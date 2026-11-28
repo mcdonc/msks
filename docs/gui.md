@@ -690,17 +690,18 @@ stands refuses too, and the note asks for another name. The key has
 no passphrase because msks cannot read an encrypted identity file.
 To add one later, run `ssh-keygen -p` on the file and `ssh-add` the
 key. The create then plants the public key file, which already
-points at the key's `.pub`. A variable that pins either key file
-refuses the button, since the page cannot change a pinned setting.
+points at the key's `.pub`. The page cannot change a pinned setting.
+A pin on the identity file leaves the button dark. A pin on the
+public key file alone refuses with the variable's name.
 
 Under `--config=none` the Connection, Files, Identity, Terminal and
 ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a `--daemon` value
 included. The Dictation subtab alone applies for the session, and
-**Apply** says so. The Identity subtab cannot save there either,
-so the create dialog's **Set up a key…** puts `MSKSC_IDENTITY_FILE`
-on the status line instead of opening the subtab.
+**Apply** says so. The Identity subtab cannot save there either.
+The create dialog's **Set up a key…** puts `MSKSC_IDENTITY_FILE` on
+the status line instead of opening the subtab.
 
 The path fields carry a **Browse…** button beside them, which opens
 the platform's file or directory picker. A path types free as well.

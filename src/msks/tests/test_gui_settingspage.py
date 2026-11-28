@@ -1884,10 +1884,11 @@ def test_create_new_key_refuses_under_a_pinned_key(qt, monkeypatch) -> None:
     assert field(page, "identity", "identity_file").text() == ""
     assert page.dirty is False
     # The identity file's own pin darkens the button itself: the
-    # row's side widget holds both buttons, so no click reaches the
-    # method, and the reseed has cleared the note.
+    # row's side widget holds both buttons, so a click on it reaches
+    # nothing, and the reseed has cleared the note.
     monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/env-key")
     page.load()
     assert button.isEnabled() is False
+    button.click()
     assert page.identity.note.isHidden()
     assert calls == []

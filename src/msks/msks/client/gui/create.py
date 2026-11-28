@@ -8,8 +8,8 @@ through the bridge; a refusal keeps the dialog standing with
 the failure on its note line; a landed create closes the
 dialog and the list behind it refreshes. A summary line under
 the fields restates the four sizes as they are typed, the
-defaults filling the blanks. The identity read runs at the first
-show: a client with no key configured sees the key notice and its
+defaults filling the blanks. The identity read runs once the first
+show has painted: a client with no key configured sees the notice and its
 **Set up a key…** button, a configured one its key on a muted line
 beside the summary (#1240).
 
@@ -511,7 +511,7 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
             self.hints_loaded = True
             self.bridge.call(IMAGES_KEY, "images")
             self.bridge.call(DEFAULTS_KEY, "create_defaults")
-            QtCore.QTimer.singleShot(0, self.probe)
+            QtCore.QTimer.singleShot(0, self, self.probe)
 
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:

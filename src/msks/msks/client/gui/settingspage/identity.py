@@ -219,9 +219,8 @@ class IdentityPanel(Panel):
         """The **Create new key…** click: the save dialog on a free
         path, the key made there, the path in the identity file field
         and its ``.pub`` in the public key file field (edits like
-        typed ones — **Apply** saves them; a pinned field is left to
-        its variable, as every edit is), and the note saying what was
-        made. Both fields change so a stale public key file cannot
+        typed ones — **Apply** saves them), and the note saying what
+        was made. Both fields change so a stale public key file cannot
         keep winning the create over the new key. A shell export
         pinning either key refuses before the save dialog opens: a
         pinned field's edit is dropped, so the pair could not be
