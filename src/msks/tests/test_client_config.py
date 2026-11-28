@@ -782,8 +782,11 @@ def test_rematerialize_hands_saved_keys_to_the_environment(
     carries nothing for loses its variable — the unset form the
     readers refuse on. The launch's ``env_layer`` follows each
     write and each removal, so the GUI's pin subtraction keeps
-    reading the pairs as the launch's own. A key no variable names
-    is passed over."""
+    reading the pairs as the launch's own. The identity pair alone
+    is written: every other key is passed over, whatever its
+    variable would carry — ``token_file`` names a file whose token
+    the launch reads, the dictation keys no launch materializes,
+    and a key with no variable at all."""
     clean_env(monkeypatch)
     path = write_config(
         tmp_path, "identity_file: ~/.ssh/old\npubkey_file: ~/.ssh/old.pub\n"
@@ -799,10 +802,21 @@ def test_rematerialize_hands_saved_keys_to_the_environment(
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/new"
     assert "MSKSC_PUBKEY_FILE" not in os.environ
     assert conf.env_layer == {"MSKSC_IDENTITY_FILE": "~/.ssh/new"}
-    # A key never materialized joins the environment the same way.
-    config.rematerialize(conf, ["state_dir"], {"state_dir": "/state"})
-    assert os.environ["MSKSC_STATE_DIR"] == "/state"
-    assert conf.env_layer["MSKSC_STATE_DIR"] == "/state"
+    # Any other key is passed over: its variable stays as it was.
+    config.rematerialize(
+        conf,
+        ["token_file", "state_dir", "dictate_model", "active_daemon"],
+        {
+            "token_file": "/tok",
+            "state_dir": "/state",
+            "dictate_model": "small",
+            "active_daemon": "lab",
+        },
+    )
+    for var in ("MSKSC_TOKEN", "MSKSC_STATE_DIR", "MSKSC_DICTATE_MODEL"):
+        assert os.environ.get(var, "") == ""  # blank: the unset form
+        assert var not in conf.env_layer
+    assert conf.env_layer == {"MSKSC_IDENTITY_FILE": "~/.ssh/new"}
 
 
 def test_identity_file_is_global_only(tmp_path, monkeypatch) -> None:

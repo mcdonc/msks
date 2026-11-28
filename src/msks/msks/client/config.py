@@ -695,7 +695,9 @@ class ClientConfig:
     #: files read before the environment and the flag layered over
     #: them, the user's keys over the system's — for the readers
     #: whose own precedence stops at the file: the GUI's dictation
-    #: keys. Empty under ``--config=none``.
+    #: keys. Empty under ``--config=none``. The GUI's settings page
+    #: replaces it after every re-read (#1235), so a re-dial's page
+    #: seeds from the files as they stand.
     doc: dict = field(default_factory=dict)
 
 
@@ -911,22 +913,17 @@ def apply(conf: ClientConfig) -> None:
         os.environ[name] = value
 
 
-#: The global keys whose variable carries the file's value verbatim
-#: (#1235): the string-form globals a launch materializes as they
-#: are written — the identity pair, the two roots, the manifest URL
-#: — and the ones :func:`rematerialize` may write back. The
-#: connection keys compose their layer otherwise (the address pick
-#: writes the loser empty, ``token_file`` names a token, not a path)
-#: and the command and port keys change form (shell-joined, digits).
-VERBATIM_KEYS = frozenset(
-    {
-        "identity_file",
-        "pubkey_file",
-        "cache_dir",
-        "state_dir",
-        "image_manifest_url",
-    }
-)
+#: The keys :func:`rematerialize` writes (#1235): the identity pair,
+#: the file keys whose readers consult the environment at use time
+#: inside a running window — the create's identity read, the shells'
+#: key rungs — so a save lands in the window without a relaunch. The
+#: launch materializes the other file keys the same way, but a
+#: running window holds their readers' values from the launch (the
+#: dictation's cache root, the Images tab's manifest URL) or resolves
+#: them at a re-dial (the connection's), and ``token_file`` names a
+#: token rather than a path: a write to those variables would reach
+#: nothing, or reach it wrong.
+REMATERIALIZABLE_KEYS = frozenset({"identity_file", "pubkey_file"})
 
 
 def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
@@ -943,10 +940,9 @@ def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
     follows, so the GUI's pin subtraction
     (:func:`msks.client.gui.connection.launchless`) keeps reading
     each pair as the launch's own, never as an export. A key
-    outside :data:`VERBATIM_KEYS` is passed over: its variable does
-    not carry the file's value as written."""
+    outside :data:`REMATERIALIZABLE_KEYS` is passed over."""
     for key in keys:
-        if key not in VERBATIM_KEYS:
+        if key not in REMATERIALIZABLE_KEYS:
             continue
         variable = GLOBAL_ENV_VARS[key]
         value = doc.get(key)

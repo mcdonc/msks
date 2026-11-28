@@ -63,13 +63,14 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
 from ...config import (
     NO_CONFIG,
+    REMATERIALIZABLE_KEYS,
     ClientConfig,
     floor_daemons,
     own_doc,
@@ -110,11 +111,12 @@ __all__ = [
 ]
 
 #: The keys a save hands to the running window (#1235): the
-#: identity pair, whose readers run in the window on every call
-#: and read the environment — the create's identity resolution,
-#: the shells' key rungs. The other file-backed keys apply at the
-#: next launch, or at a re-dial for the connection's.
-LIVE_KEYS = ("identity_file", "pubkey_file")
+#: config layer's re-materializable set, the identity pair, whose
+#: readers run in the window on every call and read the environment
+#: — the create's identity resolution, the shells' key rungs. The
+#: other file-backed keys apply at the next launch, or at a re-dial
+#: for the connection's.
+LIVE_KEYS = tuple(REMATERIALIZABLE_KEYS)
 
 #: What Apply says with no file to write (#1224, #1226): a launch
 #: under ``--config=none`` applies the dictation settings for the
@@ -465,7 +467,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             )
             return None
 
-    def hand_live_keys(self, keys) -> None:
+    def hand_live_keys(self, keys: Iterable[str]) -> None:
         """The identity pair into the running window's environment
         (#1235): *keys* land off the page's document the way a
         launch materializes them, so the window's next create plants
@@ -515,7 +517,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
     def revert(self) -> None:
         """Back to the effective settings (#1214): the layers read
         again — the environment and the files may have moved
-        under the page — and the fields reseed; nothing is
+        under the page — and the fields reseed; no file is
         written, and the controller takes the re-resolved
         settings. The identity pair follows the files into the
         running window as after a save (#1235). A file that will
