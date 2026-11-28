@@ -51,7 +51,7 @@ ALIAS_KEYS = ("url", "socket", "token_file", "cafile", "expected_image")
 #: global fields stand blank while the window connects through it.
 ALIAS_NOTE = (
     "{alias} is the active alias. Its entry under Daemon aliases "
-    "names the {keys} the client dials. {rest}"
+    "names the {keys} a bare msks reads. {rest}"
 )
 
 #: How the note ends (#1229): the plural over several keys, the
@@ -272,7 +272,7 @@ class ConnectionPanel(Panel):
 
     def dress_alias_note(self, *_args) -> None:
         """The note under the globals (#1229): the active alias's
-        entry names the keys the client dials, and the same global
+        entry names the keys a bare msks reads, and the same global
         fields apply for a launch with no active alias. An alias
         carrying none of the overridable keys, or no alias, leaves
         the note empty. A seed's own picker move dresses nothing:

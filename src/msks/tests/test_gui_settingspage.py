@@ -392,7 +392,7 @@ def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
     assert page.connection.ca.text() == "~/.config/msks/msksd-vm-ca.pem"
     assert page.connection.alias_note.text() == (
         "msksd-vm is the active alias. Its entry under Daemon aliases "
-        "names the URL, Token file, and CA file the client dials. "
+        "names the URL, Token file, and CA file a bare msks reads. "
         "Those fields above hold the keys for a launch with no "
         "active alias."
     )
@@ -429,16 +429,16 @@ def test_the_active_alias_note_follows_the_picker_and_the_entry(qt) -> None:
     page.connection.active.setCurrentIndex(1)
     assert "URL, Token file, and CA file" in note.text()
     page.connection.ca.setText("")
-    assert "names the URL, and Token file the client dials" in note.text()
+    assert "names the URL, and Token file a bare msks reads" in note.text()
     assert "Those fields above hold the keys" in note.text()
     page.connection.token.setText("")
     assert note.text() == (
         "msksd-vm is the active alias. Its entry under Daemon aliases "
-        "names the URL the client dials. That field above holds the "
+        "names the URL a bare msks reads. That field above holds the "
         "key for a launch with no active alias."
     )
     page.connection.kind.setCurrentIndex(1)  # Socket: the url goes
-    assert "names the Socket the client dials" in note.text()
+    assert "names the Socket a bare msks reads" in note.text()
     page.connection.address.setText("")
     assert note.text() == ""
     # A revert reseeds the note with the picker: the seed's own

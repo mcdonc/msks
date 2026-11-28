@@ -626,23 +626,24 @@ variable when it pins the key, else your file's value, else the
 system file's. A pinned key stands read-only, with `set by MSKSC_…`
 beside its field. Two things pin a key. A variable your shell
 exported pins it. A connection picked from the listing's picker
-pins the URL, the token file, and the CA file, because the pick
-writes the dial into the window's environment. The values a launch
-reads from the files, or from `--daemon`, do not pin. The client
-copies them into its own environment for its child processes, and
-the Settings tab leaves those copies out, so their fields stay
-editable. The token file field under an exported `MSKSC_TOKEN`
-shows the variable's name instead of the token. A key no file
-carries shows blank, and the default applies. The model is the one
-exception: its picker shows the default model.
+also pins. The pick writes the dial into the window's environment,
+and the URL, the token file, and the CA file whose values differ
+from the launch's pin. A launch with a file reads values from the
+files, or from `--daemon`, and the client copies them into its own
+environment for its child processes. Those copies do not pin. The
+Settings tab leaves them out, and their fields stay editable. The
+token file field under an exported `MSKSC_TOKEN` shows the
+variable's name instead of the token. A key no file carries shows
+blank, and the default applies. The model is the one exception:
+its picker shows the default model.
 
 The URL, Socket, Token file, CA file, and Expected image fields on
 **Connection** hold the file's global keys. They apply when the
 Active alias is `(none)`. An active alias names its own keys in its
-entry under **Daemon aliases**, and the client dials those. A stock
-install's file carries the alias alone, so those fields stand blank
-while the window is connected. A note under them names the alias
-and its keys.
+entry under **Daemon aliases**, and a bare `msks` reads those. A
+stock install's file carries the alias alone, so those fields stand
+blank while the window is connected. A note under them names the
+alias and its keys.
 
 **Apply** writes the fields you changed into
 `~/.config/msks/msks.yaml` and leaves every other line of the file
@@ -659,8 +660,10 @@ fields.
 
 Under `--config=none` the Connection, Files, Terminal and ssh, and
 Screenshot subtabs stand dark with a note. The client read their
-keys at launch and no file holds an edit. The Dictation subtab alone
-applies for the session, and **Apply** says so.
+keys at launch and no file holds an edit. The launch's own values
+show in their fields with the variable's mark, a `--daemon` value
+included. The Dictation subtab alone applies for the session, and
+**Apply** says so.
 
 The path fields carry a **Browse…** button beside them, which opens
 the platform's file or directory picker. A path types free as well.
