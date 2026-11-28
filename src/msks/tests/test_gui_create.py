@@ -23,7 +23,10 @@ from msks.client.gui.create import (  # noqa: E402
     DEFAULTS_KEY,
     FORM_FIELDS,
     IMAGES_KEY,
+    NO_KEY_NOTICE,
+    SETUP_KEY,
     STATIC_DEFAULTS,
+    TITLE,
     CreateDialog,
     create_body,
     image_options,
@@ -104,6 +107,40 @@ def make_dialog(qt) -> tuple:
     dialog.show()
     qt.keep.append(dialog)
     return dialog, bridge
+
+
+@pytest.fixture(autouse=True)
+def no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The identity pair blanked for every test: a devenv shell
+    exports ``MSKSC_IDENTITY_FILE``, and the dialog's identity read
+    would otherwise see the host's key where a test expects the
+    notice."""
+    for var in ("MSKSC_IDENTITY_FILE", "MSKSC_PUBKEY_FILE"):
+        monkeypatch.setenv(var, "")
+
+
+def carried(exc: BaseException) -> object:
+    """The data door's shape for an exit contract it caught
+    (:meth:`msks.client.data.RestData.carried`): the failure chained
+    from the exception, the cause the dialog's read turns on."""
+    from msks.client.data import RestFailure
+
+    try:
+        raise RestFailure(str(exc), reach=True) from exc
+    except RestFailure as failure:
+        return failure
+
+
+def configured_key(monkeypatch: pytest.MonkeyPatch, tmp_path) -> tuple:
+    """A real ed25519 key on disk under the identity variable, the
+    way a configured client stands: ``(path, public line)``."""
+    from testkeys import mint
+
+    pem, public = mint("ed25519")
+    path = tmp_path / "id_ed25519"
+    path.write_text(pem)
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", str(path))
+    return str(path), public
 
 
 def fill(dialog, values: dict) -> None:
@@ -530,6 +567,9 @@ def test_a_dialog_closed_mid_flight_cancels_its_own_call(qt) -> None:
     second.accepted.connect(lambda: landed.append(True))
     bridge.succeeded.emit(CREATE_KEY, {"id": "ws-a"})
     assert landed == []  # the closed dialog's answer is no one's
+
+
+def test_a_refused_create_keeps_the_dialog_standing(qt) -> None:
     """A refused create (#962): the failure lands on the note
     line, the create button returns, and the dialog stands —
     the operator keeps the fields they filled."""
@@ -550,3 +590,150 @@ def test_a_refused_hint_notes_it_and_the_form_stands(qt) -> None:
     assert dialog.note.text() == "image list failed: the daemon is down"
     bridge.failed.emit(DEFAULTS_KEY, failure("no defaults"))
     assert "defaults failed" in dialog.note.text()
+
+
+def test_an_unconfigured_client_sees_the_key_notice(qt) -> None:
+    """The identity read at the first show (#1240): a client with no
+    key configured sees the notice above the fields, in the GUI's own
+    sentence, with its **Set up a key…** button beside it; the key
+    line stays empty and the note line keeps the title. The CLI's
+    line, with its config keys, variables, and ``--pubkey``, shows
+    nowhere."""
+    dialog, _bridge = make_dialog(qt)
+    assert dialog.notice.text() == NO_KEY_NOTICE
+    assert not dialog.notice.isHidden()
+    assert dialog.setup_button.text() == SETUP_KEY
+    assert not dialog.setup_button.isHidden()
+    assert dialog.key_line.text() == ""
+    assert dialog.note.text() == TITLE
+    for spoken in ("MSKSC_", "--pubkey", "msks.yaml", "identity_file"):
+        assert spoken not in dialog.notice.text()
+
+
+def test_a_configured_key_stands_on_the_key_line(qt, monkeypatch, tmp_path):
+    """A configured client's dialog: the notice hidden, the key on
+    the muted line beside the summary, the home directory spelled
+    ``~`` the way the config file spells it."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    path, _public = configured_key(monkeypatch, tmp_path)
+    dialog, _bridge = make_dialog(qt)
+    assert dialog.notice.isHidden()
+    assert dialog.setup_button.isHidden()
+    assert dialog.key_line.text() == "Key ~/id_ed25519"
+    from PySide6 import QtGui
+
+    assert (
+        dialog.key_line.foregroundRole()
+        == QtGui.QPalette.ColorRole.PlaceholderText
+    )
+    assert dialog.summary.text() == "4 vCPU · 8 GiB RAM · — root · — home"
+
+
+def test_the_pubkey_file_names_the_key_line_first(
+    qt, monkeypatch, tmp_path
+) -> None:
+    """The identity source's order holds on the key line: the
+    public key file, when configured, is the key a create plants,
+    and the line names it over the identity file."""
+    from testkeys import mint
+
+    _pem, public = mint("ed25519")
+    pub = tmp_path / "id_ed25519.pub"
+    pub.write_text(f"{public} me@host\n")
+    monkeypatch.setenv("MSKSC_PUBKEY_FILE", str(pub))
+    configured_key(monkeypatch, tmp_path)
+    dialog, _bridge = make_dialog(qt)
+    assert dialog.notice.isHidden()
+    assert dialog.key_line.text() == f"Key {pub}"
+
+
+def test_another_identity_refusal_leaves_the_dialog_to_the_note_line(
+    qt, monkeypatch, tmp_path
+) -> None:
+    """An identity file that cannot be read is not the unconfigured
+    case: the notice stays hidden and the key line empty at open, and
+    the refusal a submit carries lands on the note line as before —
+    its line already names the file and the fix."""
+    from msks.client.create import (
+        IDENTITY_UNCONFIGURED,
+        IdentityUnconfigured,
+        operator_pubkey,
+    )
+
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", str(tmp_path / "nowhere"))
+    dialog, bridge = make_dialog(qt)
+    assert dialog.notice.isHidden()
+    assert dialog.setup_button.isHidden()
+    assert dialog.key_line.text() == ""
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert dialog.note.text() == "creating alpha …"
+    with pytest.raises(SystemExit) as refused:
+        operator_pubkey()
+    assert "is not readable" in str(refused.value)
+    bridge.failed.emit(CREATE_KEY, carried(refused.value))
+    assert dialog.notice.isHidden()
+    assert "is not readable" in dialog.note.text()
+    assert dialog.create_button.isEnabled()
+    # The typed refusal is the unconfigured client's alone.
+    assert not isinstance(refused.value, IdentityUnconfigured)
+    assert IDENTITY_UNCONFIGURED not in dialog.note.text()
+
+
+def test_set_up_a_key_closes_the_dialog_then_asks(qt) -> None:
+    """The **Set up a key…** click: the dialog closes first (its
+    modal loop ends with the reject), then the request goes out —
+    the settings page shows on Identity once nothing stands over the
+    window. The create is not accepted, so no refresh follows."""
+    dialog, _bridge = make_dialog(qt)
+    order: list[str] = []
+    dialog.rejected.connect(lambda: order.append("rejected"))
+    dialog.accepted.connect(lambda: order.append("accepted"))
+    dialog.key_setup_requested.connect(lambda: order.append("requested"))
+    dialog.setup_button.click()
+    assert order == ["rejected", "requested"]
+    assert dialog.result() == dialog.DialogCode.Rejected
+
+
+def test_an_unconfigured_create_refusal_stands_the_notice_back(
+    qt,
+) -> None:
+    """A submit over an unconfigured client: the refusal the bridge
+    carries is the typed one, and the notice stands over the
+    `creating …` line, the create button back — the CLI's text on
+    the note line is not what the dialog shows."""
+    from msks.client.create import IDENTITY_UNCONFIGURED, IdentityUnconfigured
+
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert dialog.note.text() == "creating alpha …"
+    bridge.failed.emit(
+        CREATE_KEY, carried(IdentityUnconfigured(IDENTITY_UNCONFIGURED))
+    )
+    assert dialog.note.text() == TITLE
+    assert dialog.notice.text() == NO_KEY_NOTICE
+    assert not dialog.setup_button.isHidden()
+    assert dialog.create_button.isEnabled()
+    assert "msks.yaml" not in dialog.note.text()
+
+
+def test_the_key_line_spells_the_home_directory_as_tilde() -> None:
+    """The key line's spelling: the home directory as ``~``, a
+    prefix that is not the whole directory left alone, nothing for
+    no key."""
+    from msks.client.gui.create import home_abbreviated, key_line_text
+
+    home = "/home/me"
+    assert home_abbreviated("/home/me/.ssh/id_ed25519", home) == (
+        "~/.ssh/id_ed25519"
+    )
+    assert home_abbreviated("/home/me", home) == "~"
+    assert home_abbreviated("/home/messenger/key", home) == (
+        "/home/messenger/key"
+    )
+    assert home_abbreviated("/etc/keys/op", home) == "/etc/keys/op"
+    assert key_line_text("/home/me/.ssh/id_ed25519", home) == (
+        "Key ~/.ssh/id_ed25519"
+    )
+    assert key_line_text(None, home) == ""

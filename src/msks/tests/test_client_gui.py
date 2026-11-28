@@ -16,6 +16,8 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 from msks.client import cli
+from msks.client import config as client_config
+from msks.client.config import NO_CONFIG
 from msks.client.gui import app
 from test_client_cli import client_env
 
@@ -635,6 +637,73 @@ def test_the_gui_window_opens_offscreen(
         ctypes.CDLL(str(egl), mode=os.RTLD_NOW)
 
 
+def test_the_create_dialogs_key_request_opens_settings_on_identity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The create dialog's **Set up a key…** (#1240) reaches the
+    settings page through the landing's wire: the shell's
+    ``key_setup_requested`` switches the main strip to the Settings
+    tab and opens it on the Identity subtab, where the key files
+    and **Create new key…** stand. The window stands offscreen and
+    the exec stand-in emits the request where the loop would run."""
+    if importlib.util.find_spec("PySide6") is None:
+        pytest.skip("PySide6 is not installed on this host")
+    fonts = tmp_path / "fonts.conf"
+    fonts.write_text("<fontconfig/>\n")
+    os.environ["FONTCONFIG_FILE"] = str(fonts)
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    monkeypatch.setenv("MSKSC_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    # A launch with a file to write (#1224): the template the
+    # first run generates under the temporary config dir, so the
+    # Identity subtab stands editable and the opener shows it.
+    monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path / "config"))
+    conf = client_config.resolve()
+    assert conf.config_path != NO_CONFIG
+    import PySide6.QtWidgets as QtWidgets
+
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication(
+        ["msks-gui-test"]
+    )
+    landed: dict[str, object] = {}
+
+    def request_and_exit(self: QtWidgets.QApplication) -> int:
+        # This run's window: earlier tests' offscreen windows may
+        # still stand in Qt's top-level list, built over no config;
+        # the one whose Settings tab carries this launch's conf is
+        # the one just opened.
+        window = next(
+            widget
+            for widget in self.topLevelWidgets()
+            if isinstance(widget, QtWidgets.QMainWindow)
+            and isinstance(widget.centralWidget(), QtWidgets.QTabWidget)
+            and getattr(widget.centralWidget().widget(3), "conf", None) is conf
+        )
+        tabs = window.centralWidget()
+        shell = tabs.widget(0)
+        assert tabs.currentIndex() == 0
+        settings = tabs.widget(3)
+        assert settings.bar.currentIndex() == 0  # Connection
+        shell.key_setup_requested.emit()
+        landed["tab"] = tabs.currentIndex()
+        landed["subtab"] = settings.bar.currentIndex()
+        landed["panel"] = settings.stack.currentWidget().widget()
+        landed["status"] = shell.listing.status.text()
+        landed["writable"] = settings.writable()
+        landed["identity"] = settings.identity
+        landed["path"] = settings.conf.config_path
+        return 0
+
+    monkeypatch.setattr(QtWidgets.QApplication, "exec", request_and_exit)
+    assert app.run(conf) == 0
+    assert landed["path"] == conf.config_path
+    assert landed["writable"] is True
+    assert landed["status"] == ""
+    assert landed["tab"] == 3
+    assert landed["subtab"] == 2  # Connection, Files, Identity (#1234)
+    assert landed["panel"] is landed["identity"]
+
+
 def test_open_window_reuses_an_existing_app(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -853,6 +922,7 @@ def test_open_window_reuses_an_existing_app(
 
         chrome_hidden = HiddenSignal()
 
+    FakeScreen.key_setup_requested = HiddenSignal()  # the key notice (#1240)
     monkeypatch.setattr(workspace_mod, "WorkspaceShell", FakeScreen)
 
     class FakeImagesTab:
@@ -1470,6 +1540,8 @@ def test_open_window_keeps_a_user_style_choice(
             self.hub = object()  # the zoom's handoff (#976)
             self.listing = FakeListing()  # the picker's row (#1009)
             self.detail = FakeDetail()  # the mode's ask (#1152)
+
+        key_setup_requested = FakeSignal()  # the key notice (#1240)
 
     class FakeZoom:
         """The zoom's stub: built, never read — the style test

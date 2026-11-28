@@ -338,6 +338,12 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         click's answer, the Download button's own page."""
         self.bar.setCurrentIndex(self.panels.index(self.dictate))
 
+    def show_identity(self) -> None:
+        """Open the strip on the Identity subtab: the create dialog's
+        key notice's answer, where the key files and **Create new
+        key…** stand."""
+        self.bar.setCurrentIndex(self.panels.index(self.identity))
+
     def enter_panel(self) -> None:
         """Focus the current panel's first tab stop (#1226): the
         focus chain's next focusable widget under it, the panel

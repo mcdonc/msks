@@ -1558,3 +1558,303 @@ def test_a_launch_without_a_file_hands_nothing_to_the_window(
     page.revert()
     bare.revert()
     assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""
+
+
+def keygen_seams(monkeypatch: pytest.MonkeyPatch, picked, made=None):
+    """The **Create new key…** seams (#1240): the save dialog answering
+    *picked* (a callable, or a path), and ``run_keygen`` in place of
+    ssh-keygen — recording its argv, and making a real key at the
+    ``-f`` path when *made* names a mint (``testkeys``'s) so the
+    running window's readers find one."""
+    from pathlib import Path
+
+    from msks.client.gui.settingspage import identity as identity_mod
+    from testkeys import mint
+
+    calls: list[list[str]] = []
+
+    def fake_pick(parent, start: str) -> str:
+        calls.append(["pick", start])
+        return picked() if callable(picked) else picked
+
+    def fake_keygen(args: list[str]) -> None:
+        calls.append(args)
+        if made is not None:
+            pem, public = mint(made)
+            target = Path(args[args.index("-f") + 1])
+            target.write_text(pem)  # the pair ssh-keygen writes
+            Path(f"{target}.pub").write_text(f"{public} me@host\n")
+
+    monkeypatch.setattr(identity_mod, "pick_new_file", fake_pick)
+    monkeypatch.setattr(identity_mod, "run_keygen", fake_keygen)
+    return calls
+
+
+def test_create_new_key_makes_a_key_and_apply_saves_it(
+    qt, monkeypatch
+) -> None:
+    """**Create new key…** (#1240): the save dialog opens on a free
+    path, ssh-keygen runs for an ed25519 key with no passphrase, and
+    the path lands in the identity file field as an edit — the page
+    goes dirty, and Apply writes it. The note says what was made and
+    the passphrase's way in. The running window's create then plants
+    the new key (#1235's hand-off)."""
+    from msks.client.create import operator_pubkey
+    from PySide6 import QtWidgets
+
+    conf = launched(qt)
+    page, _held = page_over(qt, conf)
+    key = qt.tmp / "id_ed25519"
+    calls = keygen_seams(monkeypatch, str(key), made="ed25519")
+    button = page.findChild(QtWidgets.QPushButton, "new-identity_file")
+    assert button.text() == "Create new key…"
+    assert page.identity.sides["identity_file"].isAncestorOf(button)
+    assert page.dirty is False
+    button.click()
+    assert calls[0][0] == "pick"  # the dialog opened on a free path
+    assert calls[1] == [
+        "ssh-keygen",
+        "-q",
+        "-t",
+        "ed25519",
+        "-N",
+        "",
+        "-f",
+        str(key),
+    ]
+    assert field(page, "identity", "identity_file").text() == str(key)
+    # The .pub lands in the public key file field too, so a stale
+    # public half cannot keep winning the create over the new key.
+    assert field(page, "identity", "pubkey_file").text() == f"{key}.pub"
+    assert page.dirty is True
+    assert page.identity.note.text() == (
+        f"Created an ed25519 key at {key}, without a passphrase. "
+        "Apply saves it as the identity file and its .pub as the "
+        f"public key file. To add a passphrase later, run ssh-keygen "
+        f"-p -f {key} and ssh-add the key: msks cannot read an "
+        "encrypted identity file, and the create then plants the "
+        "public key file."
+    )
+    assert not page.identity.note.isHidden()
+    page.apply()
+    assert file_doc(qt)["identity_file"] == str(key)
+    assert file_doc(qt)["pubkey_file"] == f"{key}.pub"
+    assert os.environ["MSKSC_IDENTITY_FILE"] == str(key)
+    assert os.environ["MSKSC_PUBKEY_FILE"] == f"{key}.pub"
+    line, note = operator_pubkey()
+    assert line.startswith("ssh-ed25519 ")
+    assert note == f"identity: {key}.pub (public half)"
+    # The reseed cleared the note: the save's flash stands instead.
+    assert page.identity.note.isHidden()
+
+
+def test_create_new_key_never_overwrites(qt, monkeypatch) -> None:
+    """The button never overwrites (#1240): a path whose file stands
+    refuses and points at Browse…, a path whose ``.pub`` stands
+    refuses too, ssh-keygen runs in neither case, and the field and
+    the dirty flag stand as they were."""
+    from pathlib import Path
+
+    from PySide6 import QtWidgets
+
+    page, _held = page_over(qt)
+    standing = qt.tmp / "id_ed25519"
+    standing.write_text("a key")
+    orphan = qt.tmp / "orphan"
+    Path(f"{orphan}.pub").write_text("a public half")
+    calls = keygen_seams(monkeypatch, str(standing))
+    button = page.findChild(QtWidgets.QPushButton, "new-identity_file")
+    button.click()
+    assert page.identity.note.text() == (
+        f"{standing} already exists: pick it with Browse… instead"
+    )
+    assert field(page, "identity", "identity_file").text() == ""
+    assert field(page, "identity", "pubkey_file").text() == ""
+    assert page.dirty is False
+    keygen_seams(monkeypatch, str(orphan))
+    button.click()
+    assert page.identity.note.text() == (
+        f"{orphan}.pub already exists: choose another name"
+    )
+    assert field(page, "identity", "identity_file").text() == ""
+    assert field(page, "identity", "pubkey_file").text() == ""
+    assert page.dirty is False
+    assert [call for call in calls if call[0] != "pick"] == []
+
+
+def test_a_failed_keygen_is_the_notes_line(qt, monkeypatch) -> None:
+    """ssh-keygen's own failure: its stderr on the note, the field
+    standing, nothing to Apply. A directory that cannot be made is
+    the same shape."""
+    import subprocess
+
+    from msks.client.gui.settingspage import identity as identity_mod
+    from PySide6 import QtWidgets
+
+    page, _held = page_over(qt)
+    key = qt.tmp / "fresh" / "id_ed25519"
+
+    def failing(args: list[str]) -> None:
+        raise subprocess.CalledProcessError(
+            255, "ssh-keygen", stderr="open failed: Permission denied\n"
+        )
+
+    keygen_seams(monkeypatch, str(key))
+    monkeypatch.setattr(identity_mod, "run_keygen", failing)
+    button = page.findChild(QtWidgets.QPushButton, "new-identity_file")
+    button.click()
+    assert page.identity.note.text() == (
+        "ssh-keygen failed: open failed: Permission denied"
+    )
+    assert field(page, "identity", "identity_file").text() == ""
+    assert field(page, "identity", "pubkey_file").text() == ""
+    assert page.dirty is False
+
+    # The directory cannot be made: a file stands where it should.
+    blocker = qt.tmp / "blocked"
+    blocker.write_text("a file where the directory should be")
+    keygen_seams(monkeypatch, str(blocker / "id_ed25519"))
+    button.click()
+    assert page.identity.note.text() == (
+        f"cannot make the key: [Errno 17] File exists: '{blocker}'"
+    )
+    assert field(page, "identity", "identity_file").text() == ""
+    assert field(page, "identity", "pubkey_file").text() == ""
+    assert page.dirty is False
+
+
+def test_a_cancelled_save_dialog_changes_nothing(qt, monkeypatch) -> None:
+    """A cancelled save dialog: no key, no edit, no note."""
+    from msks.client.gui.settingspage.identity import unused_key_path
+    from PySide6 import QtWidgets
+
+    page, _held = page_over(qt)
+    calls = keygen_seams(monkeypatch, "")
+    page.findChild(QtWidgets.QPushButton, "new-identity_file").click()
+    assert calls == [["pick", str(unused_key_path())]]
+    assert page.identity.note.isHidden()
+    assert page.dirty is False
+
+
+def test_the_unused_key_path_skips_standing_names(qt, monkeypatch) -> None:
+    """The save dialog's opening path: ``~/.ssh/id_ed25519`` on a
+    fresh account, ``id_ed25519_msks`` once that name or its ``.pub``
+    stands, then a numbered one — the first name whose file and
+    ``.pub`` are both free."""
+    from msks.client.gui.settingspage.identity import unused_key_path
+
+    home = qt.tmp / "home"
+    monkeypatch.setenv("HOME", str(home))
+    ssh = home / ".ssh"
+    assert unused_key_path() == ssh / "id_ed25519"  # no ~/.ssh yet
+    ssh.mkdir(parents=True)
+    (ssh / "id_ed25519.pub").write_text("a public half alone")
+    assert unused_key_path() == ssh / "id_ed25519_msks"
+    (ssh / "id_ed25519_msks").write_text("a key")
+    assert unused_key_path() == ssh / "id_ed25519_msks2"
+    (ssh / "id_ed25519_msks2.pub").write_text("a public half")
+    (ssh / "id_ed25519_msks3").write_text("a key")
+    assert unused_key_path() == ssh / "id_ed25519_msks4"
+
+
+def test_a_pinned_identity_file_darkens_both_buttons(qt, monkeypatch):
+    """A pinned identity file (#1226): its row's side widget goes
+    dark under the pin, and both buttons sit in it — Browse… and
+    **Create new key…** alike, since a made key could not apply."""
+    from PySide6 import QtWidgets
+
+    page, _held = page_over(qt)
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/env-key")
+    page.load()
+    side = page.identity.sides["identity_file"]
+    assert side.isEnabled() is False
+    assert side.isAncestorOf(
+        page.findChild(QtWidgets.QPushButton, "browse-identity_file")
+    )
+    assert side.isAncestorOf(
+        page.findChild(QtWidgets.QPushButton, "new-identity_file")
+    )
+
+
+def test_show_identity_opens_the_strip_on_identity(qt) -> None:
+    """The create dialog's key notice's answer (#1240): the settings
+    page opens on its Identity subtab, where the key files and
+    **Create new key…** stand."""
+    from msks.client.gui import app as gui_app
+
+    conf = launched(qt)
+    held, _fake = controller(qt, conf.doc)
+    from msks.client.gui.settingspage import SettingsPage
+
+    page = SettingsPage(held, conf)
+    shown: list = []
+
+    class Win:
+        def centralWidget(self) -> object:  # noqa: N802
+            return self
+
+        def setCurrentWidget(self, widget) -> None:  # noqa: N802
+            shown.append(widget)
+
+        def showNormal(self) -> None:  # noqa: N802
+            pass
+
+        def raise_(self) -> None:
+            pass
+
+        def activateWindow(self) -> None:  # noqa: N802
+            pass
+
+    identity = page.panels.index(page.identity)
+    gui_app.show_settings_page(Win(), {"settings": page}, "identity")
+    assert shown == [page]
+    assert page.bar.currentIndex() == identity
+    assert page.stack.currentWidget().widget() is page.identity
+    # The opener over a listing: the same page, the same subtab.
+    gui_app.open_identity_settings(Win(), {"settings": page}, page.status)
+    assert shown == [page, page]
+    assert page.bar.currentIndex() == identity
+
+
+def test_set_up_a_key_under_no_file_flashes_and_stays(qt) -> None:
+    """A launch with no file to write (#1240, #1226): the Identity
+    subtab stands dark there, so the opener flashes the variable's
+    way on the listing's status line and the page is not shown."""
+    from msks.client.config import NO_CONFIG
+    from msks.client.gui import app as gui_app
+
+    conf = launched(qt, text="")
+    conf.config_path = NO_CONFIG
+    held, _fake = controller(qt, conf.doc)
+    from msks.client.gui.settingspage import SettingsPage
+
+    page = SettingsPage(held, conf)
+    shown: list = []
+    flashed: list = []
+
+    class Win:
+        def centralWidget(self) -> object:  # noqa: N802
+            return self
+
+        def setCurrentWidget(self, widget) -> None:  # noqa: N802
+            shown.append(widget)
+
+        def showNormal(self) -> None:  # noqa: N802
+            pass
+
+        def raise_(self) -> None:
+            pass
+
+        def activateWindow(self) -> None:  # noqa: N802
+            pass
+
+    class Listing:
+        def flash(self, message: str, **_flags) -> None:
+            flashed.append(message)
+
+    gui_app.open_identity_settings(Win(), {"settings": page}, Listing())
+    assert shown == []
+    assert flashed == [
+        "--config=none reads and writes no file, so the settings cannot "
+        "save a key: set MSKSC_IDENTITY_FILE in your shell and relaunch"
+    ]

@@ -861,17 +861,20 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     """The listing's Add button (#1011, the plus badge's action
     until the badge left the tab strip, #962): the click crosses
     to the shell's create dialog — the wiring pin the badge's
-    own test once held — and a landed create refreshes the
-    listing behind it."""
+    own test once held — a landed create refreshes the listing
+    behind it, and the dialog's key notice (#1240) asks for the
+    settings page through the shell's own signal."""
     shell, window, bridge = make_shell(qt)
     opened: list[object] = []
     accepted: list[object] = []
     parents: list[object] = []
+    requested: list[object] = []
 
     class FakeDialog:
         """The dialog's stub: the constructor's bridge, the
-        accepted signal's connect surface, and an exec that
-        returns at once (the stub never enters a loop)."""
+        accepted signal's connect surface, the key notice's
+        request's, and an exec that returns at once (the stub
+        never enters a loop)."""
 
         def __init__(self, bridge: object, parent=None) -> None:
             opened.append(bridge)
@@ -881,7 +884,12 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
         def connect(self, slot: object) -> None:
             accepted.append(slot)
 
+    class FakeRequested:
+        def connect(self, slot: object) -> None:
+            requested.append(slot)
+
     FakeDialog.accepted = FakeAccepted()  # type: ignore[attr-defined]
+    FakeDialog.key_setup_requested = FakeRequested()  # type: ignore[attr-defined]
 
     def fake_exec(self: FakeDialog) -> int:
         return 0
@@ -896,6 +904,15 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     # A landed create refreshes the listing: the connected slot
     # is the list's own refresh.
     assert accepted == [shell.listing.refresh]
+    # The key notice's request crosses to the shell's own signal,
+    # the one the landing wires to the settings page (#1240): a
+    # probe on the shell's signal hears the slot the dialog was
+    # given.
+    heard: list[bool] = []
+    shell.key_setup_requested.connect(lambda: heard.append(True))
+    assert len(requested) == 1
+    requested[0].emit()
+    assert heard == [True]
     shell.listing.opened.emit("ws-a")
     page = shell.detail
     back = next(
