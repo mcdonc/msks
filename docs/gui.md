@@ -607,8 +607,9 @@ pair serves the whole page:
 - **Connection**: the URL or the local socket, the token file, the
   CA file, the expected image, the active alias, and the `daemons:`
   aliases.
-- **Files**: the cache directory, the state directory, the identity
-  file, the public key file, and the image manifest URL.
+- **Files**: the cache directory, the state directory, and the image
+  manifest URL.
+- **Identity**: the identity file and the public key file.
 - **Terminal and ssh**: the terminal launcher and the remembered
   ssh options.
 - **Screenshot**: the capture command and its port.
@@ -658,8 +659,8 @@ dark while the fields match the saved settings, and light at the
 first change. **Revert** reads the files again and reseeds the
 fields.
 
-Under `--config=none` the Connection, Files, Terminal and ssh, and
-Screenshot subtabs stand dark with a note. The client read their
+Under `--config=none` the Connection, Files, Identity, Terminal and
+ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a `--daemon` value
 included. The Dictation subtab alone applies for the session, and

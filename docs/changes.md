@@ -10,8 +10,9 @@ tagged `vX.Y.Z`.
 
 - **Every client setting in the GUI's Settings tab (#1226).** The
   Settings tab edits every key `~/.config/msks/msks.yaml` accepts,
-  under five subtabs: Connection (with a `daemons:` aliases editor:
-  add, rename, and remove), Files, Terminal and ssh, Screenshot, and
+  under six subtabs: Connection (with a `daemons:` aliases editor:
+  add, rename, and remove), Files, Identity, Terminal and ssh,
+  Screenshot, and
   Dictation. **Apply** writes only the fields you changed into your
   file and leaves every other line as you wrote it. A cleared field
   unsets its key, and a value the system file holds applies again.

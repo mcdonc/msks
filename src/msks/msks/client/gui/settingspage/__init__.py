@@ -72,6 +72,7 @@ from .connection import ConnectionPanel
 from .dictate import DictatePanel
 from .fields import Panel
 from .files import FilesPanel
+from .identity import IdentityPanel
 from .screenshot import ScreenshotPanel
 from .shell import ShellPanel
 from .vocabulary import (
@@ -165,6 +166,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         # own name for the tests and the docs chapter.
         self.connection = ConnectionPanel(self)
         self.files = FilesPanel(self)
+        self.identity = IdentityPanel(self)
         self.shell = ShellPanel(self)
         self.screenshot = ScreenshotPanel(self)
         self.dictate = DictatePanel(
@@ -173,6 +175,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         self.panels: list[Panel] = [
             self.connection,
             self.files,
+            self.identity,
             self.shell,
             self.screenshot,
             self.dictate,
