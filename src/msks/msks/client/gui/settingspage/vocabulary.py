@@ -34,7 +34,7 @@ SHELL_LABEL = "Terminal and ssh"
 SCREENSHOT_LABEL = "Screenshot"
 DICTATION_LABEL = "Dictation"
 
-#: The subtab labels in strip order (#1226).
+#: The subtab labels in strip order (#1226, #1234).
 SUBTAB_LABELS = (
     CONNECTION_LABEL,
     FILES_LABEL,

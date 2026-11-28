@@ -1,8 +1,9 @@
-"""The Identity subtab (#1234): the operator's ssh key files — the
-private half ``msks create`` plants into every workspace, and its
-public half, the form for a key kept encrypted or held by a
-hardware token. Both carry **Browse…** buttons beside their fields
-(the platform's own picker,
+"""The Identity subtab (#1234): the operator's ssh key files. The
+identity file is the private half, read in place: ``msks create``
+derives the public half from it and copies nothing. The public key
+file is the half a bare create plants instead, the form for a key
+kept encrypted or held by a hardware token. Both carry **Browse…**
+buttons beside their fields (the platform's own picker,
 :func:`msks.client.gui.settingspage.fields.pick_file`); a path types
 free as well.
 

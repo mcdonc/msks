@@ -18,6 +18,8 @@ import pytest
 from msks.client.gui.settingspage.vocabulary import (
     FILES_LABEL,
     IDENTITY_LABEL,
+    SCREENSHOT_LABEL,
+    SHELL_LABEL,
     SUBTAB_LABELS,
     TIPS,
     VARIABLES,
@@ -227,7 +229,8 @@ def test_the_key_files_stand_on_their_own_subtab(qt, monkeypatch) -> None:
     window = window_over(qt, page)
     spin(qt, 20)
     files = SUBTAB_LABELS.index(FILES_LABEL)
-    assert SUBTAB_LABELS[files + 1] == IDENTITY_LABEL
+    identity = SUBTAB_LABELS.index(IDENTITY_LABEL)
+    assert identity == files + 1
     assert list(page.identity.fields) == ["identity_file", "pubkey_file"]
     assert list(page.identity.sides) == ["identity_file", "pubkey_file"]
     assert list(page.files.fields) == [
@@ -235,7 +238,7 @@ def test_the_key_files_stand_on_their_own_subtab(qt, monkeypatch) -> None:
         "state_dir",
         "image_manifest_url",
     ]
-    page.bar.setCurrentIndex(files + 1)
+    page.bar.setCurrentIndex(identity)
     press(qt, page.bar, qt.QtCore.Qt.Key.Key_Down)
     assert window.focusWidget() is field(page, "identity", "identity_file")
     monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/env-key")
@@ -548,12 +551,17 @@ def test_the_dirty_flag_marks_the_edited_subtab(qt) -> None:
     )
     field(page, "shell", "terminal_open_cmd").setText("xterm -e")
     assert page.dirty and page.apply_button.isEnabled()
-    assert page.bar.tabText(3) == "* Terminal and ssh"
+    assert page.bar.tabText(SUBTAB_LABELS.index(SHELL_LABEL)) == (
+        "* Terminal and ssh"
+    )
     assert page.bar.tabText(0) == "Connection"
     field(page, "screenshot", "screenshot_command").setText(
         "import -window root"
     )
-    assert page.bar.tabText(4) == "* Screenshot"
+    assert (
+        page.bar.tabText(SUBTAB_LABELS.index(SCREENSHOT_LABEL))
+        == "* Screenshot"
+    )
     page.revert()
     assert not page.dirty
     assert [page.bar.tabText(i) for i in range(page.bar.count())] == list(
