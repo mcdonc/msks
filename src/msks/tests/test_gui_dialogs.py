@@ -10,7 +10,6 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from guigeometry import assert_centered_on
 
 if importlib.util.find_spec("PySide6") is None:
     pytest.skip(
@@ -70,7 +69,7 @@ def test_centering_moves_a_dialog_onto_the_windows_center(qt) -> None:
     dialog = qt.QtWidgets.QDialog(window)
     qt.keep.append(dialog)
     center_on_parent(dialog)
-    assert_centered_on(dialog.geometry().center(), window.geometry().center())
+    assert dialog.geometry().center() == window.geometry().center()
 
 
 def test_a_dialog_deeper_in_the_window_centers_the_same(qt) -> None:
@@ -83,7 +82,7 @@ def test_a_dialog_deeper_in_the_window_centers_the_same(qt) -> None:
     dialog = qt.QtWidgets.QDialog(page)
     qt.keep.append(dialog)
     center_on_parent(dialog)
-    assert_centered_on(dialog.geometry().center(), window.geometry().center())
+    assert dialog.geometry().center() == window.geometry().center()
 
 
 def test_a_parentless_dialog_stays_put(qt) -> None:
@@ -117,21 +116,45 @@ def test_the_mixin_centers_on_exec(qt, monkeypatch) -> None:
 
     monkeypatch.setattr(qt.QtWidgets.QDialog, "exec", fake_exec)
     assert dialog.exec() == 7
-    assert len(seen) == 1
-    assert_centered_on(seen[0], window.geometry().center())
+    assert seen == [window.geometry().center()]
 
 
-def test_the_shared_center_check_holds_at_a_pixel() -> None:
-    """The suites' own check (#1244): the macOS runner's box
-    center, one pixel under its window's on the failing run,
-    passes it, and a center two pixels off fails with both
-    points in the message."""
-    from PySide6 import QtCore
+def test_an_untouched_dialog_of_odd_size_centers_exactly(qt) -> None:
+    """The pre-show rect (#1244): a window Qt has not yet touched
+    answers ``frameGeometry()`` a pixel short on each axis, and the
+    placement that centered that rect put a dialog of odd size a
+    pixel off the window's center, by the parity of each dimension.
+    The dialog's own geometry is the rect centered until the
+    native window exists — the question box's path on macOS, where
+    its title call is a no-op and nothing else touches the window
+    first."""
+    window = make_window(qt)
+    dialog = qt.QtWidgets.QDialog(window)
+    dialog.setFixedSize(277, 119)
+    qt.keep.append(dialog)
+    center_on_parent(dialog)
+    assert dialog.windowHandle() is None
+    assert (dialog.width(), dialog.height()) == (277, 119)
+    assert dialog.geometry().center() == window.geometry().center()
+    box = qt.QtWidgets.QMessageBox(window)
+    box.setText("Stop beta?")
+    box.setFixedSize(277, 119)
+    qt.keep.append(box)
+    center_on_parent(box)
+    assert box.windowHandle() is None
+    assert box.geometry().center() == window.geometry().center()
 
-    window_center = QtCore.QPoint(599, 409)
-    assert_centered_on(QtCore.QPoint(599, 410), window_center)
-    assert_centered_on(QtCore.QPoint(600, 409), window_center)
-    with pytest.raises(AssertionError, match=r"QPoint\(599, 411\)"):
-        assert_centered_on(QtCore.QPoint(599, 411), window_center)
-    with pytest.raises(AssertionError, match=r"QPoint\(601, 409\)"):
-        assert_centered_on(QtCore.QPoint(601, 409), window_center)
+
+def test_a_dialog_with_a_native_window_centers_its_frame(qt) -> None:
+    """The frame path (#1244): a dialog whose native window exists
+    is centered by its frame, the rect the platform's margins live
+    in — offscreen the frame is the geometry, and the center lands
+    exactly."""
+    window = make_window(qt)
+    dialog = qt.QtWidgets.QDialog(window)
+    dialog.setFixedSize(277, 119)
+    qt.keep.append(dialog)
+    dialog.winId()
+    assert dialog.windowHandle() is not None
+    center_on_parent(dialog)
+    assert dialog.geometry().center() == window.geometry().center()

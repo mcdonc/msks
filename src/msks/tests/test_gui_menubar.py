@@ -12,7 +12,6 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from guigeometry import assert_centered_on
 
 if importlib.util.find_spec("PySide6") is None:
     pytest.skip(
@@ -181,7 +180,7 @@ def test_about_opens_the_house_shaped_box(
     assert box.text() == menubar_mod.ABOUT_TEXT
     assert box.text() == f"{WINDOW_TITLE} {__version__}"
     assert box.icon() == qt.QtWidgets.QMessageBox.Icon.Information
-    assert_centered_on(box.geometry().center(), window.geometry().center())
+    assert box.geometry().center() == window.geometry().center()
 
 
 @pytest.mark.parametrize("platform", ["linux", "win32"])
