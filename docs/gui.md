@@ -682,23 +682,25 @@ same way. A pinned key stays with its export.
 A save dialog opens on a free path under `~/.ssh`: `id_ed25519`
 on a fresh account, `id_ed25519_msks` once that name is taken,
 then a numbered one. `ssh-keygen` writes an ed25519 key there with
-no passphrase. The path lands in the identity file field and its
-`.pub` in the public key file field, and **Apply** saves both. The
-button never overwrites a file. A path whose key or `.pub` already
-stands refuses, and **Browse…** picks the standing key instead. The
-key has no passphrase because msks cannot read an encrypted identity
-file. To add one later, run `ssh-keygen -p` on the file and
-`ssh-add` the key. The create then plants the public key file, which
-already points at the key's `.pub`.
+no passphrase. The identity file field shows the path and the public
+key file field shows its `.pub`. **Apply** saves both. The button
+never overwrites a file. A path whose key already stands refuses,
+and **Browse…** picks that key instead. A path whose `.pub` already
+stands refuses too, and the note asks for another name. The key has
+no passphrase because msks cannot read an encrypted identity file.
+To add one later, run `ssh-keygen -p` on the file and `ssh-add` the
+key. The create then plants the public key file, which already
+points at the key's `.pub`. A variable that pins either key file
+refuses the button, since the page cannot change a pinned setting.
 
 Under `--config=none` the Connection, Files, Identity, Terminal and
 ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a `--daemon` value
 included. The Dictation subtab alone applies for the session, and
-**Apply** says so. The create dialog's **Set up a key…** names
-`MSKSC_IDENTITY_FILE` on the status line there, since the
-Identity subtab cannot save.
+**Apply** says so. The Identity subtab cannot save there either,
+so the create dialog's **Set up a key…** puts `MSKSC_IDENTITY_FILE`
+on the status line instead of opening the subtab.
 
 The path fields carry a **Browse…** button beside them, which opens
 the platform's file or directory picker. A path types free as well.

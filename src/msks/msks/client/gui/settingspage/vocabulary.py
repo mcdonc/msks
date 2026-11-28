@@ -139,10 +139,11 @@ TIPS = {
         "msks create plants this key into every workspace. msks reads "
         "it in place and copies it nowhere. The key is global-only: a "
         "per-alias identity_file is refused. Create new key… makes "
-        "an ed25519 key without a passphrase at a path you choose "
-        "and fills this field and pubkey_file with it. msks cannot "
-        "read an encrypted key: after adding a passphrase with "
-        "ssh-keygen -p, ssh-add the key."
+        "an ed25519 key without a passphrase at a path you choose, "
+        "puts the path in this field and its .pub in pubkey_file, "
+        "and Apply saves both. msks cannot read an encrypted key: "
+        "after adding a passphrase with ssh-keygen -p, ssh-add the "
+        "key."
     ),
     "pubkey_file": (
         "Your key's public half, such as ~/.ssh/id_ed25519.pub. A bare "

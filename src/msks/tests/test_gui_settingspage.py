@@ -1858,3 +1858,36 @@ def test_set_up_a_key_under_no_file_flashes_and_stays(qt) -> None:
         "--config=none reads and writes no file, so the settings cannot "
         "save a key: set MSKSC_IDENTITY_FILE in your shell and relaunch"
     ]
+
+
+def test_create_new_key_refuses_under_a_pinned_key(qt, monkeypatch) -> None:
+    """A shell export pinning either key file refuses the button before
+    the save dialog opens (#1240): the pair is what Apply writes, a
+    pinned field's edit is dropped, and the new key would be saved as
+    one half and never planted. The note names the variable; nothing
+    is made and nothing is dirty."""
+    from PySide6 import QtWidgets
+
+    page, _held = page_over(qt)
+    monkeypatch.setenv("MSKSC_PUBKEY_FILE", "/env-key.pub")
+    page.load()
+    button = page.findChild(QtWidgets.QPushButton, "new-identity_file")
+    assert button.isEnabled()  # the identity file's row is free
+    calls = keygen_seams(monkeypatch, "/never/picked")
+    button.click()
+    assert calls == []  # no save dialog, no ssh-keygen
+    assert page.identity.note.text() == (
+        "A new key cannot be saved: MSKSC_PUBKEY_FILE pins this setting; "
+        "the page cannot change it. Point the variable at a key instead."
+    )
+    assert not page.identity.note.isHidden()
+    assert field(page, "identity", "identity_file").text() == ""
+    assert page.dirty is False
+    # The identity file's own pin darkens the button itself: the
+    # row's side widget holds both buttons, so no click reaches the
+    # method, and the reseed has cleared the note.
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/env-key")
+    page.load()
+    assert button.isEnabled() is False
+    assert page.identity.note.isHidden()
+    assert calls == []

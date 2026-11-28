@@ -33,7 +33,7 @@ from pathlib import Path
 from PySide6 import QtWidgets
 
 from .fields import BROWSE, Panel
-from .vocabulary import IDENTITY_LABEL
+from .vocabulary import IDENTITY_LABEL, pin_notice
 
 #: The create button's label.
 CREATE_NEW = "Create new key…"
@@ -68,6 +68,15 @@ PUB_EXISTS = "%s.pub already exists: choose another name"
 #: ssh-keygen's own failure: its stderr when it gave any, the
 #: exception's text otherwise.
 KEYGEN_FAILED = "ssh-keygen failed: %s"
+
+#: The refusal when a shell export pins either key file (#1240): the
+#: pair is the unit a save writes, and a pinned field's edit is
+#: dropped, so the new key would be saved as one half and never
+#: planted. The pin notices name the variables; the way out is the
+#: variable itself.
+PINNED_NOTE = (
+    "A new key cannot be saved: %s Point the variable at a key instead."
+)
 
 
 def stands_free(path: Path) -> bool:
@@ -213,18 +222,39 @@ class IdentityPanel(Panel):
         typed ones — **Apply** saves them; a pinned field is left to
         its variable, as every edit is), and the note saying what was
         made. Both fields change so a stale public key file cannot
-        keep winning the create over the new key. A cancelled dialog
-        changes nothing; a refused path or a failed ``ssh-keygen`` is
-        the note's line and the fields stand."""
+        keep winning the create over the new key. A shell export
+        pinning either key refuses before the save dialog opens: a
+        pinned field's edit is dropped, so the pair could not be
+        saved whole. A cancelled dialog changes nothing; a refused
+        path or a failed ``ssh-keygen`` is the note's line and the
+        fields stand."""
+        pinned = self.pinned_refusal()
+        if pinned is not None:
+            self.show_note(pinned)
+            return
         chosen = pick_new_file(self, str(unused_key_path()))
         if not chosen:
             return
         path = Path(chosen).expanduser()
         refused = generate_key(path)
-        self.note.setVisible(True)
         if refused is not None:
-            self.note.setText(refused)
+            self.show_note(refused)
             return
         self.write("identity_file", str(path))
         self.write("pubkey_file", f"{path}.pub")
-        self.note.setText(CREATED_NOTE % (KEY_TYPE, path, path))
+        self.show_note(CREATED_NOTE % (KEY_TYPE, path, path))
+
+    def pinned_refusal(self) -> str | None:
+        """The refusal when a shell export pins either key file: the
+        pair is what Apply writes, and a pinned field's edit is
+        dropped, so the new key could not be saved whole. None when
+        both fields are free."""
+        pinned = [key for key in self.fields if key in self.page.pinned]
+        if not pinned:
+            return None
+        return PINNED_NOTE % " ".join(pin_notice(key) for key in pinned)
+
+    def show_note(self, text: str) -> None:
+        """The panel's note standing with *text*."""
+        self.note.setText(text)
+        self.note.setVisible(True)

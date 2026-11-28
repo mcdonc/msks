@@ -100,11 +100,13 @@ def qt(tmp_path):
 
 def make_dialog(qt) -> tuple:
     """The dialog over the stub bridge, shown — its hint reads
-    issued — in the suite's own window-less shape: a dialog is a
+    issued, its identity read landed on the loop turn after the
+    paint — in the suite's own window-less shape: a dialog is a
     top-level of its own."""
     bridge = StubBridge()
     dialog = CreateDialog(bridge)
     dialog.show()
+    qt.app.processEvents()  # the probe's zero timer
     qt.keep.append(dialog)
     return dialog, bridge
 
@@ -737,3 +739,54 @@ def test_the_key_line_spells_the_home_directory_as_tilde() -> None:
         "Key ~/.ssh/id_ed25519"
     )
     assert key_line_text(None, home) == ""
+
+
+def test_the_identity_read_waits_for_the_paint(qt) -> None:
+    """The identity read follows the first show on the next loop turn
+    (#1240): the dialog paints before the key file is read, so a slow
+    home cannot hold the open. The notice is not there before the
+    turn and is after it; a second show reads nothing again."""
+    bridge = StubBridge()
+    dialog = CreateDialog(bridge)
+    dialog.show()
+    qt.keep.append(dialog)
+    assert dialog.notice.isHidden()
+    assert bridge.calls == [
+        (IMAGES_KEY, "images", ()),
+        (DEFAULTS_KEY, "create_defaults", ()),
+    ]
+    qt.app.processEvents()
+    assert not dialog.notice.isHidden()
+    assert dialog.notice.text() == NO_KEY_NOTICE
+    dialog.hide()
+    dialog.show()
+    qt.app.processEvents()
+    assert bridge.calls[2:] == []
+
+
+async def test_the_typed_refusal_reaches_the_dialog_through_the_real_door(
+    qt, monkeypatch
+) -> None:
+    """The contract the notice rests on (#1240): the create's typed
+    refusal arrives as a ``RestFailure`` chained from the exception
+    the data door caught — through the real :class:`RestData` path,
+    not a replica — so the dialog's read of the cause holds. A
+    refusal the door carries from a plain ``SystemExit`` (an
+    unreadable identity file) reads as not the unconfigured one."""
+    from msks.client.data import RestData, RestFailure
+    from msks.client.gui.create import unconfigured
+
+    monkeypatch.setenv("MSKSC_URL", "https://daemon")
+    monkeypatch.setenv("MSKSC_TOKEN", "t" * 32)
+    data = RestData()
+    with pytest.raises(RestFailure) as refused:
+        await data.create({"name": "dev"})
+    assert isinstance(refused.value.__cause__, SystemExit)
+    assert unconfigured(refused.value) is True
+    assert "no identity configured" in str(refused.value)
+
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/nowhere/id_ed25519")
+    with pytest.raises(RestFailure) as other:
+        await data.create({"name": "dev"})
+    assert "is not readable" in str(other.value)
+    assert unconfigured(other.value) is False

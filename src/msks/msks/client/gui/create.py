@@ -375,11 +375,12 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
     window, not wherever the window manager puts a parentless
     window.
 
-    The identity read runs at the first show and after a refused
-    create: a client with no key configured sees the key notice
-    and its **Set up a key…** button above the fields, and a
-    configured one its key on a muted line beside the size
-    summary. The button closes the dialog and emits
+    The identity read runs once the first show has painted: a
+    client with no key configured sees the key notice and its
+    **Set up a key…** button above the fields, and a configured one
+    its key on a muted line beside the size summary. A submit's
+    unconfigured refusal stands the notice back over its
+    `creating …` line. The button closes the dialog and emits
     ``key_setup_requested`` — the shell opens the settings page on
     its Identity subtab, the modal dialog being gone first."""
 
@@ -501,13 +502,16 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         """The hints load on the first show (#962): the image
         catalog and the daemon's defaults, through the bridge —
         a refused hint leaves the form standing on its static
-        placeholders. The identity read runs beside them."""
+        placeholders. The identity read follows on the next loop
+        turn, so the dialog paints before the key file is read —
+        a slow home or an odd file at the identity path must not
+        hold the open."""
         super().showEvent(event)
         if not self.hints_loaded:
             self.hints_loaded = True
             self.bridge.call(IMAGES_KEY, "images")
             self.bridge.call(DEFAULTS_KEY, "create_defaults")
-            self.probe()
+            QtCore.QTimer.singleShot(0, self.probe)
 
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:

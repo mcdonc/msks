@@ -9,15 +9,13 @@ tagged `vX.Y.Z`.
 ### Added
 
 - **The GUI's create dialog guides an unconfigured client to a key (#1240).**
-  A create plants one of your ssh keys, and the dialog now reads
-  your key setup when it opens. With no key configured, a notice
-  stands above the fields and its **Set up a key…** button opens the
-  Settings tab on **Identity**. With one configured, the dialog shows
-  the key's path beside the size summary. **Create new key…** on
-  **Identity** makes an ed25519 key with no passphrase at a free path
-  under `~/.ssh` and fills the two key fields; it never overwrites
-  an existing key. See
-  [docs/gui.md](gui.md#creating-a-workspace).
+  With no ssh key configured, the dialog shows a notice above the
+  fields, and its **Set up a key…** button opens the Settings tab on
+  **Identity**. With a key configured, the dialog shows the key's
+  path beside the size summary. **Create new key…** on **Identity**
+  makes an ed25519 key with no passphrase at a free path under
+  `~/.ssh`, fills the two key fields, and never overwrites an
+  existing key. See [docs/gui.md](gui.md#creating-a-workspace).
 
 - **Every client setting in the GUI's Settings tab (#1226).** The
   Settings tab edits every key `~/.config/msks/msks.yaml` accepts,
