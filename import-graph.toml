@@ -368,8 +368,10 @@ hostshares = 2
 # template at the daemon's default path (hostsetup/configfile:
 # DEFAULT_CONFIG_PATH and render_template, the module edge beside
 # the two names) — the one coupling the setup tool and the daemon
-# share so the written path cannot drift from the read one.
-config = 9
+# share so the written path cannot drift from the read one. The
+# serve entry reads the same path (default_config_path) for the
+# absent-file warning at startup and on SIGHUP.
+config = 10
 events = 4
 # #1102: the relay route reads the bridge manager's own refusal
 # class (rows' websocket resolver answers the model's ambiguity

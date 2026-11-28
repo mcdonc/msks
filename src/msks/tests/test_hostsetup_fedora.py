@@ -285,13 +285,14 @@ def test_uninstall_round_trips_every_piece(
     assert "dnf remove " in out
     assert "conntrack-tools" in out
     # Every landed file left: the wrapper, both kernel files, the
-    # daemon's config file, the unit, its wants symlink, and the
-    # profile block's file.
+    # unit, its wants symlink, and the profile block's file. The
+    # daemon's config file stays (#1227).
     for path in (
         WRAPPER,
         hostsetup.SYSCTL_FILE,
         hostsetup.MODULES_FILE,
-        hostsetup.CONFIG_FILE,
         hostsetup.UNIT_PATH,
     ):
         assert path in host.removals
+    assert hostsetup.CONFIG_FILE in host.files
+    assert hostsetup.CONFIG_FILE not in host.removals

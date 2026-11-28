@@ -156,8 +156,9 @@ write `/etc/msks`, and a daemon that finds no file runs on
 environment variables and defaults. The setup writes the file as a
 commented template (every key shown with its built-in default),
 root-owned and world-readable, so its location is discoverable. A
-file already there is the operator's and stays as is on a re-run.
-Edit the file, then send `msksd` a SIGHUP or restart the service.
+file already there is the operator's and stays as is on a re-run,
+and `--uninstall` leaves it. Edit the file, then send `msksd` a
+SIGHUP or restart the service.
 The [Configuration](config.md) chapter has the key-by-key reference.
 
 **The systemd system service.** On a host systemd manages, the setup
@@ -428,8 +429,8 @@ restore line: `adduser` on Debian, `usermod -aG` on Fedora). It
 removes the whole `/opt/msks`
 tree: the venv, the provisioned Python, the bootstrap uv, the bundled
 owner-exec helper, and the client links that pointed into it. It
-removes the three `/etc` files the run landed (the daemon's config
-file among them) and removes the capability wrapper. It takes
+removes the two `/etc` files the run landed and removes the
+capability wrapper. It takes
 the executing user out of the `kvm` group (the tool keeps no record
 of which run added a membership, so any member leaves). It strips the
 PATH block from `~/.profile` and removes the cloud-hypervisor binary.
@@ -437,11 +438,13 @@ Kernel modules already loaded stay loaded until the next reboot.
 
 `/var/lib/msksd` stays: the VM overlays, images, and secrets there
 survive the uninstall by design. The summary prints the kept
-directory and its size. Removing the directory itself stays a by-hand
-act:
+directory and its size. `/etc/msks/msksd.yaml` stays too: the tool
+cannot tell its own template from your edits. Removing both stays a
+by-hand act:
 
 ```console
 sudo rm -rf /var/lib/msksd
+sudo rm -f /etc/msks/msksd.yaml
 ```
 
 A reinstall creates the `msksd` account again with the next free

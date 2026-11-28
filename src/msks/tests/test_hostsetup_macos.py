@@ -686,6 +686,10 @@ def test_the_bootstrap_writes_the_geometry_and_survives_reruns() -> None:
     assert script.index("mkdir -p /etc/msks\n") < script.index(
         f"cat >{mac.VM_CONF}"
     )
+    # The pre-#1227 file in a VM bootstrapped before the move goes.
+    assert script.index(f"cat >{mac.VM_CONF}") < script.index(
+        "rm -f /etc/msksd.yaml\n"
+    )
 
 
 def test_the_bootstrap_guards_the_installed_pair() -> None:

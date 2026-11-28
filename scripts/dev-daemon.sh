@@ -162,8 +162,14 @@ export MSKSD_CONFIG_DIR="${MSKSD_CONFIG_DIR:-$root}"
 seed_config() {
   local file="$MSKSD_CONFIG_DIR/msksd.yaml" py
   [ -e "$file" ] && return 0
+  # The venv's interpreter beside msksd; a msksd found on PATH
+  # may have no such sibling, and a python3 without msks imports
+  # nothing — then the daemon simply runs on env vars and defaults.
   py="${msksd_bin%/*}/python"
-  [ -x "$py" ] || py="$(command -v python3)"
+  if [ ! -x "$py" ]; then
+    py="$(command -v python3 || true)"
+    { [ -n "$py" ] && "$py" -c 'import msks.config' >/dev/null 2>&1; } || return 0
+  fi
   "$py" -c 'from msks.config import default_config_path, generate_template; generate_template(default_config_path())'
 }
 seed_config

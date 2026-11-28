@@ -102,6 +102,27 @@ def test_default_path_ignores_home_and_xdg(
     assert not (tmp_path / "xdg").exists()
 
 
+def test_default_path_empty_config_dir_var_falls_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty MSKSD_CONFIG_DIR is the unset form, as before
+    #1227: the daemon reads the documented path."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", "")
+    assert default_config_path() == DEFAULT_CONFIG_PATH
+
+
+def test_directory_at_the_default_path_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#1227 review: a directory sitting at the default path draws
+    the error an explicit --config directory draws, instead of
+    reading as "no file" in silence."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "msksd.yaml").mkdir()
+    with pytest.raises(ValueError, match="config path is a directory"):
+        load_settings(None)
+
+
 def test_bare_invocation_writes_nothing(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
@@ -152,8 +173,9 @@ def test_explicit_directory_gets_its_own_error(tmp_path) -> None:
 
 
 def test_generated_template_is_owner_only(tmp_path) -> None:
-    """The template names credentials in its examples, so the dev
-    daemon's seed is 0600 like every other secret-bearing artifact."""
+    """The dev daemon's seed is a personal file under the repo
+    root, 0600; the host setup tools write the same text 0644
+    through their own seam."""
     path = tmp_path / "msksd.yaml"
     generate_template(str(path))
     assert path.stat().st_mode & 0o777 == 0o600
@@ -651,12 +673,13 @@ def test_reload_refuses_invalid_config(tmp_path, capsys) -> None:
 
 
 def test_reload_reads_a_deleted_default_file_as_no_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys, caplog
 ) -> None:
     """#1227: the default-path file is optional, so a file deleted
     since startup reads as no file on SIGHUP: the reload applies
-    environment variables and defaults, and nothing regenerates
-    the file."""
+    environment variables and defaults, nothing regenerates the
+    file, and a warning names the absent file (a reload that drops
+    file-set values never passes in silence)."""
     cfg = tmp_path / "cfg"
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
     cfg.mkdir()
@@ -665,11 +688,23 @@ def test_reload_reads_a_deleted_default_file_as_no_file(
     app = app_with_file(tmp_path, {"port": 9001})
     main_mod.reload_settings(app, None)
     assert app.state.settings.server.port == 9021
+    assert "is absent" not in caplog.text
     (cfg / "msksd.yaml").unlink()
     main_mod.reload_settings(app, None)
     assert app.state.settings.server.port == Settings().server.port
     assert not (cfg / "msksd.yaml").exists()
     assert capsys.readouterr().err == ""
+    assert "is absent; settings come from MSKSD_* variables" in caplog.text
+    assert str(cfg / "msksd.yaml") in caplog.text
+
+
+def test_absent_config_notice_stays_silent_for_an_explicit_path(
+    tmp_path, caplog
+) -> None:
+    """An explicit --config path never draws the absent-file
+    notice: a missing one is the startup error, not a warning."""
+    main_mod.absent_config_notice(str(tmp_path / "nope.yaml"))
+    assert "is absent" not in caplog.text
 
 
 def test_reload_reads_present_default_file(

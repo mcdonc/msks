@@ -71,8 +71,10 @@ shared ``/opt/msks`` venv. This tool owns the host:
    itself — the msksd account cannot write /etc/msks, and a
    missing file runs the daemon on environment variables and
    defaults. The setup lands the commented template there (root,
-   0644) so the location is discoverable; a file already there is
-   the operator's and stays. An earlier install's generated
+   0644, in a 0755 directory whatever the caller's umask) so the
+   location is discoverable; a file already there is the
+   operator's and stays, and ``--uninstall`` leaves it too. An
+   earlier install's generated
    ``/var/lib/msksd/.config/msksd/msksd.yaml`` stays where it is:
    the daemon no longer reads it.
 
@@ -115,8 +117,7 @@ enablement symlink, the accounts the deployment created (the
 executing user's msks grant, the msksd account, the msks group —
 /var/lib/msksd stays: the VM overlays, images, and secrets
 there survive by design, and the summary's state line names the
-directory and its size), the daemon's config file
-``/etc/msks/msksd.yaml`` leaves, the sysctl and modules files leave
+directory and its size), the sysctl and modules files leave
 (``sysctl --system`` re-applies every remaining sysctl.d file,
 so a second owner's setting survives), the wrapper, the client
 links, the /opt/msks venv (#1118 — the venv, the provisioned
@@ -124,9 +125,12 @@ Python, and the bootstrap uv leave as one tree; a root that
 holds no venv stays untouched), the kvm membership (the tool
 keeps no state, so any
 member leaves — the line names the restore), the ``~/.profile``
-block, and the cloud-hypervisor binary — while the apt packages
-stay (they are shared Debian packages; the summary names the
-ones present with the ``apt-get`` line that removes them).
+block, and the cloud-hypervisor binary — while the daemon's
+config file ``/etc/msks/msksd.yaml`` stays (the operator's
+settings, the tool cannot tell its own template from), the apt
+packages stay (they are shared Debian packages; the summary names
+the ones present with the ``apt-get`` line that removes them), and
+the summary's config line says so.
 Idempotent the same way: re-run any time; a piece already gone
 is a line in the summary, not a refusal, and the first real
 refusal stops the run, the setup run's rule.
@@ -157,7 +161,7 @@ from . import (
     venv,
     wrapper,
 )
-from .configfile import CONFIG_FILE, drop_config_file, land_config_file
+from .configfile import CONFIG_FILE, kept_config_note, land_config_file
 from .kernel import (
     ABSENT,
     CONSENT_MODULES,
@@ -516,6 +520,6 @@ __all__ = [
     "verify_installed",
     "wheel_version",
     "CONFIG_FILE",
-    "drop_config_file",
+    "kept_config_note",
     "land_config_file",
 ]

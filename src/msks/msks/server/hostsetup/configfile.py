@@ -6,13 +6,15 @@ account cannot write ``/etc/msks``, and a missing file means
 environment variables and defaults. The setup lands the commented
 template there (root, 0644) so the location is discoverable, an
 existing file is the operator's and stays, and ``--uninstall``
-removes what the run landed.
+leaves it: the tool keeps no record of which run wrote the file,
+and an operator's settings survive the uninstall like
+``/var/lib/msksd`` does.
 """
 
 from __future__ import annotations
 
 from ...config import DEFAULT_CONFIG_PATH, render_template
-from .util import file_exists, remove_file, write_file
+from .util import file_exists, write_file
 
 #: Where the setup lands the template: the daemon's own default
 #: path, imported from the module that defines it so the two
@@ -33,10 +35,13 @@ def land_config_file() -> str:
     )
 
 
-def drop_config_file() -> str:
-    """The uninstall's mirror: the landed file leaves. An operator's
-    edited file leaves with it, the sysctl and modules files' rule:
-    the run removes what sits at the path it owns."""
-    if not remove_file(CONFIG_FILE):
+def kept_config_note() -> str:
+    """The uninstall summary's line: the config file stays, written
+    by the setup or by the operator, and the line says how to remove
+    it."""
+    if not file_exists(CONFIG_FILE):
         return f"{CONFIG_FILE} already absent"
-    return f"{CONFIG_FILE} removed"
+    return (
+        f"{CONFIG_FILE} stays (the daemon's settings; remove it by "
+        "hand when you want it gone)"
+    )

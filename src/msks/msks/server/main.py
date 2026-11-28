@@ -5,6 +5,7 @@ import argparse
 import asyncio
 import contextlib
 import logging
+import os
 import signal
 import sys
 from pathlib import Path
@@ -12,7 +13,7 @@ from pathlib import Path
 import uvicorn
 
 from ..app import build_app
-from ..config import load_settings
+from ..config import default_config_path, load_settings
 from ..settings import Settings
 from ..spec.version import __version__
 from . import doctor, localsocket
@@ -209,7 +210,8 @@ def reload_settings(app, config: str | None) -> None:
     previous settings in force. A default-path file deleted since
     startup reads as no file (#1227): the file is optional at its
     default location, so the reload applies environment variables
-    and defaults, and nothing regenerates it. A second SIGHUP
+    and defaults, nothing regenerates it, and a warning names the
+    absent file. A second SIGHUP
     arriving mid-reload re-enters and finishes too; each swap is one
     attribute assignment, so the last writer wins with no torn state.
     """
@@ -221,6 +223,7 @@ def reload_settings(app, config: str | None) -> None:
             file=sys.stderr,
         )
         return
+    absent_config_notice(config)
     keep_startup_bound(app.state.settings, settings)
     app.state.settings = settings
     # A root or identity swap invalidates every cached value: the
@@ -251,6 +254,25 @@ def keep_startup_bound(old: Settings, new: Settings) -> None:
     new.server.socket_group = old.server.socket_group
     new.vmm.state_dir = old.vmm.state_dir
     new.server.db_path = old.server.db_path
+
+
+def absent_config_notice(config: str | None) -> None:
+    """The warning for a default-path file that is not there
+    (#1227): the file is optional, so the daemon runs on
+    environment variables and defaults, and the journal says so
+    at startup and on every SIGHUP that finds it gone (a reload
+    that drops file-set values must not pass in silence). An
+    explicit ``--config`` path never reaches here: a missing one
+    is the startup error."""
+    if config is not None:
+        return
+    path = default_config_path()
+    if not os.path.isfile(path):
+        LOG.warning(
+            "config file %s is absent; settings come from MSKSD_* "
+            "variables and built-in defaults",
+            path,
+        )
 
 
 def install_sighup_reload(app, config: str | None) -> None:
@@ -385,6 +407,7 @@ def main(argv: list[str] | None = None) -> int:
         return doctor.doctor_main(args.config, getattr(args, "json", False))
     try:
         settings = load_settings(args.config)
+        absent_config_notice(args.config)
         nested_notice(settings)
         app = build_app(settings)
         install_sighup_reload(app, args.config)

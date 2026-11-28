@@ -416,7 +416,7 @@ def resolve_config_path(config: str | None) -> str:
       ``ValueError``. Explicit paths are never auto-generated.
     """
     if config is None:
-        return default_config_path()
+        return default_path_or_error()
     if config == NO_CONFIG:
         return NO_CONFIG
     if Path(config).is_dir():
@@ -424,6 +424,16 @@ def resolve_config_path(config: str | None) -> str:
     if not Path(config).is_file():
         raise ValueError(f"config file not found: {config}")
     return config
+
+
+def default_path_or_error() -> str:
+    """The default path, refused when a directory sits there: the
+    same error an explicit ``--config`` directory draws, so a
+    stray directory never reads as "no file" in silence."""
+    path = default_config_path()
+    if os.path.isdir(path):
+        raise ValueError(f"config path is a directory: {path}")
+    return path
 
 
 def render_template() -> str:
@@ -605,11 +615,11 @@ def generate_template(path: str) -> None:
     there (the dev daemon's first-start seed, ``scripts/dev-daemon.sh``).
 
     The parent directory is created (0700) when missing, and the
-    file is written 0600. The template's examples name credentials
-    (``bootstrap_token``), so the file joins the house pattern of
-    secret-bearing artifacts readable only by the daemon's user. An
-    existing file is the operator's config: the exclusive create
-    refuses to overwrite it. The host setup tools write their
-    root-owned 0644 copy through their own file seam instead.
+    file is written 0600: the dev tree's copy is a personal file,
+    and an existing file is the developer's config, which the
+    exclusive create refuses to overwrite. The template carries no
+    secret (every value is a commented default), so the host setup
+    tools write the same text root-owned and world-readable through
+    their own file seam.
     """
     write_exclusive(path, render_template())

@@ -1725,6 +1725,28 @@ def test_the_file_seams_touch_the_filesystem(
     assert hostsetup.which("sh") is not None
 
 
+def test_write_file_creates_the_parent_traversable_under_any_umask(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1227 review: `sudo` hands the tool the caller's umask. A
+    directory the run creates (/etc/msks on a fresh host) lands
+    0755 so the msksd account can reach the file inside it; a
+    directory already there keeps its mode."""
+    monkeypatch.setattr(hostsetup.os, "chown", lambda *a: None)
+    saved = os.umask(0o077)
+    try:
+        fresh = tmp_path / "etc" / "msks"
+        hostsetup.write_file(str(fresh / "msksd.yaml"), "# template\n")
+        assert fresh.stat().st_mode & 0o777 == 0o755
+        assert (fresh / "msksd.yaml").stat().st_mode & 0o777 == 0o644
+        kept = tmp_path / "staged"
+        kept.mkdir(mode=0o700)
+        hostsetup.write_file(str(kept / "msksd.yaml"), "# template\n")
+        assert kept.stat().st_mode & 0o777 == 0o700
+    finally:
+        os.umask(saved)
+
+
 def test_granted_caps_reads_the_set_before_ep() -> None:
     """The parser behind the order-insensitive readback: one =ep
     token's names as a set, empty when the output carries none."""
@@ -2467,16 +2489,17 @@ def test_uninstall_removes_every_piece(
     assert host.ran("groupdel") == [["groupdel", "msks"]]
     assert host.ran("sysctl") == [["sysctl", "--system"]]
     # Every landed file, in the run's teardown order — the unit
-    # and its enablement symlink, then the host pieces.
+    # and its enablement symlink, then the host pieces. The
+    # daemon's config file is not among them (#1227): it stays.
     assert host.removals == [
         hostsetup.UNIT_PATH,
         hostsetup.SYSTEM_WANTS_PATH,
         SYSCTL_FILE,
         hostsetup.MODULES_FILE,
-        hostsetup.CONFIG_FILE,
         WRAPPER,
         hostsetup.CLOUD_HYPERVISOR_BIN,
     ]
+    assert hostsetup.CONFIG_FILE in host.files
     # The profile keeps the operator's own lines, block gone.
     fresh = host.writes[f"{home}/.profile.msks-new"]
     assert fresh == "export EDITOR=vi\n"
@@ -2504,7 +2527,10 @@ def test_uninstall_removes_every_piece(
     assert f"VMM:        {hostsetup.CLOUD_HYPERVISOR_BIN} removed" in out
     assert "removed chrism from kvm (adduser chrism kvm restores it)" in out
     assert f"{hostsetup.MODULES_FILE} removed (loaded modules stay" in out
-    assert f"config:     {hostsetup.CONFIG_FILE} removed" in out
+    assert (
+        f"config:     {hostsetup.CONFIG_FILE} stays (the daemon's settings; "
+        "remove it by hand when you want it gone)" in out
+    )
     assert (
         f"{SYSCTL_FILE} removed (sysctl --system re-applied the rest — "
         "net.ipv4.ip_forward keeps its live value until the host reboots "
@@ -2544,7 +2570,7 @@ def test_uninstall_without_anything_landed_is_all_lines(
     assert "/var/lib/msksd stays" in out
     assert f"{SYSCTL_FILE} already absent" in out
     assert f"{hostsetup.MODULES_FILE} already absent" in out
-    assert f"{hostsetup.CONFIG_FILE} already absent" in out
+    assert f"config:     {hostsetup.CONFIG_FILE} already absent" in out
     assert f"{WRAPPER} already absent" in out
     assert f"{hostsetup.CLOUD_HYPERVISOR_BIN} already absent" in out
     assert "chrism is not a member of kvm" in out
@@ -2721,22 +2747,23 @@ def test_uninstall_remove_failure_refuses(
     assert hostsetup.CLOUD_HYPERVISOR_BIN in host.files
 
 
-def test_uninstall_config_remove_failure_refuses(
+def test_uninstall_keeps_the_operator_config_file(
     debian_host: Host,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
 ) -> None:
-    """The daemon's config file is a landed piece like the others
-    (#1227): one the tool cannot remove refuses the run, and every
-    piece behind it stays."""
+    """#1227 review: the tool cannot tell its own template from an
+    operator's file, so --uninstall leaves /etc/msks/msksd.yaml as
+    it found it, and the summary says so."""
     host = landed_host(debian_host, monkeypatch)
-    host.fail_remove = {hostsetup.CONFIG_FILE}
-    assert main(["--uninstall"]) == 1
-    assert f"cannot remove {hostsetup.CONFIG_FILE}" in (
-        capsys.readouterr().err
+    host.writes[hostsetup.CONFIG_FILE] = "port: 9999\n"
+    assert main(["--uninstall"]) == 0
+    assert hostsetup.CONFIG_FILE in host.files
+    assert host.writes[hostsetup.CONFIG_FILE] == "port: 9999\n"
+    assert hostsetup.CONFIG_FILE not in host.removals
+    assert f"config:     {hostsetup.CONFIG_FILE} stays" in (
+        capsys.readouterr().out
     )
-    assert WRAPPER in host.files
-    assert hostsetup.CLOUD_HYPERVISOR_BIN in host.files
 
 
 def test_config_file_present_is_kept(

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .profile import HostProfile
 
-from .configfile import drop_config_file, land_config_file
+from .configfile import kept_config_note, land_config_file
 from .kernel import (
     CONSENT_MODULES,
     LOADED,
@@ -302,7 +302,7 @@ def run_uninstall(
         accounts_note = remove_accounts(user, profile)
         forwarding = drop_sysctl(profile)
         modules = drop_modules_file()
-        config_note = drop_config_file()
+        config_note = kept_config_note()
         wrapper = drop_wrapper()
         kvm = remove_kvm_membership(user, profile)
         login_path = drop_user_path(home, uid, gid, profile)
@@ -356,11 +356,11 @@ def parse_args(
         help="undo the setup (#604): stop and remove the msksd "
         "system service, remove the msksd account and the msks "
         "group, the wrapper, the client links, the /opt/msks "
-        "venv (#1118), the routing kernel files, the daemon's "
-        "config file /etc/msks/msksd.yaml, the "
+        "venv (#1118), the routing kernel files, the "
         "cloud-hypervisor binary, the kvm membership, and the "
-        "profile block — /var/lib/msksd stays, and the apt "
-        "packages stay, and the summary names them",
+        "profile block — /var/lib/msksd stays, /etc/msks/msksd.yaml "
+        "stays, and the apt packages stay, and the summary names "
+        "them",
     )
     return parser.parse_args(argv)
 

@@ -22,11 +22,11 @@ empty string is the unset form: the file value applies.
 
 `msksd` resolves its config file in three modes:
 
-| Invocation                           | Behavior                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `msksd`                              | Reads `/etc/msks/msksd.yaml`, or `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set. The file is optional at this location: when it is missing, the daemon runs on environment variables and defaults, and `msksd` never writes a file there. The host setup tools (`msks-setup-debian-host`, `msks-setup-fedora-host`) write the file as a commented template so its location is discoverable. |
-| `msksd --config /path/to/msksd.yaml` | Reads exactly that file. A missing file is a startup error giving the path. Explicit paths are never auto-generated.                                                                                                                                                                                                                                                                                  |
-| `msksd --config=none`                | Reads environment variables and built-in defaults only; the in-tree user is the smoke-test daemon, and the deployment-host module passes an explicit `--config` path.                                                                                                                                                                                                                                 |
+| Invocation                           | Behavior                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `msksd`                              | Reads `/etc/msks/msksd.yaml`, or `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set. The file is optional at this location: when it is missing, the daemon runs on environment variables and defaults and logs a warning, and `msksd` never writes a file there. The host setup tools (`msks-setup-debian-host`, `msks-setup-fedora-host`) write the file as a commented template so its location is discoverable. |
+| `msksd --config /path/to/msksd.yaml` | Reads exactly that file. A missing file is a startup error giving the path. Explicit paths are never auto-generated.                                                                                                                                                                                                                                                                                                     |
+| `msksd --config=none`                | Reads environment variables and built-in defaults only; the in-tree user is the smoke-test daemon, and the deployment-host module passes an explicit `--config` path.                                                                                                                                                                                                                                                    |
 
 `MSKSD_CONFIG_DIR` is read before anything else and exists only as
 an environment variable: the config file cannot relocate the
@@ -267,8 +267,8 @@ and a running VM keeps the CPUID it booted with.
 A config that fails to load or validate is refused: the daemon
 reports the error on stderr and keeps the previous settings. A
 default-path file deleted since startup reads as no file: the
-reload applies environment variables and defaults, and the daemon
-writes nothing in its place.
+reload applies environment variables and defaults, the daemon
+writes nothing in its place, and the warning names the absent file.
 
 ## The GUI's dictation settings
 
