@@ -74,9 +74,8 @@ shared ``/opt/msks`` venv. This tool owns the host:
    0644, in a 0755 directory whatever the caller's umask) so the
    location is discoverable; a file already there is the
    operator's and stays, and ``--uninstall`` leaves it too. An
-   earlier install's generated
-   ``/var/lib/msksd/.config/msksd/msksd.yaml`` stays where it is:
-   the daemon no longer reads it.
+   earlier install's generated ``/var/lib/msksd/.config/msksd/
+   msksd.yaml`` stays where it is: the daemon no longer reads it.
 
 The plumbing tools the daemon execs (ip, nft, conntrack) install
 through apt when missing — and with #598, so does every other

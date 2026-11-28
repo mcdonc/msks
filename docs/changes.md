@@ -64,8 +64,8 @@ tagged `vX.Y.Z`.
   reads one file at `/etc/msks/msksd.yaml` (or
   `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set) and no
   longer looks under `~/.config/msksd`. The daemon never writes the
-  file, and a missing one runs it on environment variables and
-  defaults with a warning in the journal. `msks-setup-debian-host`
+  file: a missing one runs it on environment variables and
+  defaults, and it logs a warning. `msks-setup-debian-host`
   and `msks-setup-fedora-host` write the commented template there
   when nothing is, and `--uninstall` leaves the file. Operators who
   hand-start `msksd` move `~/.config/msksd/msksd.yaml` to the new

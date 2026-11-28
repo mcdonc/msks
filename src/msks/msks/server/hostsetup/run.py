@@ -255,7 +255,8 @@ def uninstall_summary(
 ) -> None:
     """The uninstall summary: every piece the run removed, in the
     install summary's shape, plus the kept lines — /var/lib/msksd
-    with its size (#1118) and the dependency packages, which
+    with its size (#1118), the daemon's config file, and the
+    dependency packages, which
     stay for the operator to remove himself when nothing else
     uses them."""
     say(profile.tool, "done —")

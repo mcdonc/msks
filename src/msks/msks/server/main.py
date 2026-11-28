@@ -211,9 +211,9 @@ def reload_settings(app, config: str | None) -> None:
     startup reads as no file (#1227): the file is optional at its
     default location, so the reload applies environment variables
     and defaults, nothing regenerates it, and a warning names the
-    absent file. A second SIGHUP
-    arriving mid-reload re-enters and finishes too; each swap is one
-    attribute assignment, so the last writer wins with no torn state.
+    absent file. A second SIGHUP arriving mid-reload re-enters and
+    finishes too; each swap is one attribute assignment, so the last
+    writer wins with no torn state.
     """
     try:
         settings = load_settings(config)
@@ -262,8 +262,8 @@ def absent_config_notice(config: str | None) -> None:
     environment variables and defaults, and the journal says so
     at startup and on every SIGHUP that finds it gone (a reload
     that drops file-set values must not pass in silence). An
-    explicit ``--config`` path never reaches here: a missing one
-    is the startup error."""
+    explicit ``--config`` path or ``--config=none`` returns at once:
+    a missing explicit file is the startup error, not a warning."""
     if config is not None:
         return
     path = default_config_path()

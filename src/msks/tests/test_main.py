@@ -124,7 +124,7 @@ def test_main_reload_arms_watcher(
 
 
 def test_main_without_reload_leaves_watcher_disarmed(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
+    monkeypatch: pytest.MonkeyPatch, tmp_path, caplog
 ) -> None:
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path / "cfg"))
     monkeypatch.setenv("MSKSD_STATE_DIR", str(tmp_path / "state"))
@@ -139,6 +139,12 @@ def test_main_without_reload_leaves_watcher_disarmed(
         )
         assert main([]) == 0
         assert seen == {"no_tls": False}
+        # #1227: a bare start with no file at the default path logs
+        # the absent-file warning (the config dir here is empty).
+        assert "is absent; settings come from MSKSD_* variables" in (
+            caplog.text
+        )
+        assert str(tmp_path / "cfg" / "msksd.yaml") in caplog.text
     finally:
         signal.signal(signal.SIGHUP, previous)
 

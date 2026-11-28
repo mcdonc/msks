@@ -410,7 +410,9 @@ def resolve_config_path(config: str | None) -> str:
 
     - ``None`` (bare ``msksd``, no ``--config``) → the default path
       (:func:`default_config_path`), whether or not a file is
-      there; the caller reads a missing file as no file (#1227).
+      there; the caller reads a missing file as no file (#1227). A
+      directory sitting at the path is refused, as an explicit one
+      is.
     - ``"none"`` → the explicit env-only opt-out (no config file).
     - a path → that path, required to exist; missing raises
       ``ValueError``. Explicit paths are never auto-generated.
