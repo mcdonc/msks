@@ -34,6 +34,16 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- **`msks-setup-macos-host` prints the shell exports only when
+  the kept config does not reach the daemon (#1238).** The run
+  ends with one line naming the config file a bare `msks` reads,
+  `~/.config/msks/msks.yaml`: the file the run wrote, or one
+  already pointing at this daemon. The
+  `MSKSC_URL`/`MSKSC_TOKEN`/`MSKSC_CAFILE` exports print only when
+  the run kept a config that does not reach this daemon, beside
+  the alias entry to paste into it. A shell that already carries
+  a connection variable hears of it on the same line, since each
+  one overrides the file for every command.
 - **The client config layers a system file (#1224).** A bare `msks`
   reads `/etc/msks/msks.yaml` as the floor and the user's
   `~/.config/msks/msks.yaml` over it, key by key. `MSKSC_SYSTEM_CONFIG`

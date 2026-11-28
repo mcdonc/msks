@@ -8,7 +8,9 @@ tool owns — the forward a run without ``--port`` adopts, #699),
 the bootstrap
 script's contract with the config and unit it writes, the token's
 survival across reruns, the verify pass's any-answer and
-chain-proof shapes, the preset's three exports, the check rows'
+chain-proof shapes, the preset's two shapes (the config line
+when the file on disk reaches the daemon, the exports and the
+paste hint when it does not), the check rows'
 refusals, and the two subprocess seams' failure tails — against
 one fake at ``subprocess.run`` (the whole tool is subprocesses;
 the fakes answer at that boundary so every real body runs).
@@ -983,20 +985,28 @@ def test_an_empty_ca_refuses_before_the_context_is_built(
         mac.verify_chain(8660, "")
 
 
-def test_the_preset_carries_the_three_exports(
+def test_the_preset_names_the_config_when_the_file_is_the_dial(
     monkeypatch: pytest.MonkeyPatch, procs: FakeProcesses, client_tree: Path
 ) -> None:
+    """#1238: a config that reaches this daemon is the dial, and
+    the preset names that file — no exports. The file the run
+    wrote, the same file on a rerun (current), and an operator's
+    own alias that dials this forward under a name of their own
+    (already pointing) all take the one-line shape; the CA, the
+    token, and the config land beside it whatever the print."""
     patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
+    # The suite's autouse preset exports MSKSC_URL (#555); this
+    # arm is a shell that carries none of the three.
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+    config = Path(mac.default_config_path())
+    line = "a bare msks reaches the daemon at https://127.0.0.1:8660"
+    clean = line + f" through {config}; the shell needs no exports"
     preset = mac.client_preset(mac.PORT)
-    assert "export MSKSC_URL=https://127.0.0.1:8660" in preset
-    assert "export MSKSC_TOKEN=the-token" in preset
-    assert f"export MSKSC_CAFILE={mac.MAC_CA}" in preset
+    assert preset == clean
+    assert "export MSKSC" not in preset
     assert mac.MAC_CA.read_text().startswith("-----BEGIN")
-    # The token file and the config beside it: the pair a bare
-    # msks reads (the exports remain the copy-paste fallback).
     assert mac.MAC_TOKEN.read_text() == "the-token\n"
     assert mac.MAC_TOKEN.stat().st_mode & 0o777 == 0o600
-    config = Path(mac.default_config_path())
     assert config.read_text() == mac.client_config_body(mac.PORT)
     from msks.client.config import parse_config_doc
 
@@ -1006,6 +1016,64 @@ def test_the_preset_carries_the_three_exports(
     assert entry["token_file"] == str(mac.MAC_TOKEN)
     assert entry["cafile"] == str(mac.MAC_CA)
     assert doc["active_daemon"] == mac.MANAGED_ALIAS
+    # The rerun finds the file current: the same line, still no
+    # exports.
+    assert mac.client_preset(mac.PORT) == clean
+    # An operator's own file whose active alias dials this forward
+    # under their name: kept byte-for-byte, named the same way.
+    active = f"active_daemon: {mac.MANAGED_ALIAS}"
+    theirs = (
+        config.read_text()
+        .replace(f"  {mac.MANAGED_ALIAS}:", "  theirs:")
+        .replace(active, "active_daemon: theirs")
+    )
+    config.write_text(theirs)
+    assert mac.client_preset(mac.PORT) == clean
+    assert config.read_text() == theirs
+    # A shell that carries a connection variable: the line says
+    # so, since the environment outranks the file — one variable
+    # reads as one, several as several, the socket beside the
+    # three (it outranks the alias's url), and an empty export
+    # counts as none.
+    monkeypatch.setenv("MSKSC_CAFILE", "")
+    assert mac.client_preset(mac.PORT) == clean
+    monkeypatch.setenv("MSKSC_URL", "https://127.0.0.1:9999")
+    assert mac.client_preset(mac.PORT) == (
+        line + f" through {config} once this shell's MSKSC_URL is unset "
+        "(it outranks the file)"
+    )
+    monkeypatch.setenv("MSKSC_SOCKET", "/tmp/other.sock")
+    assert mac.client_preset(mac.PORT) == (
+        line + f" through {config} once this shell's MSKSC_URL, MSKSC_SOCKET "
+        "are unset (each outranks the file)"
+    )
+    monkeypatch.setenv("MSKSC_TOKEN", "another-token")
+    monkeypatch.setenv("MSKSC_CAFILE", "/elsewhere/ca.pem")
+    assert mac.client_preset(mac.PORT) == (
+        line + f" through {config} once this shell's MSKSC_URL, MSKSC_TOKEN, "
+        "MSKSC_CAFILE, MSKSC_SOCKET are unset (each outranks the file)"
+    )
+    # The variables leave the config's verdict alone: the file
+    # still dials this daemon, and no exports print.
+    assert "export MSKSC" not in mac.client_preset(mac.PORT)
+    assert mac.config_is_the_dial(mac.PORT)
+
+
+def test_the_config_is_the_dial_answers_false_off_the_dial(
+    client_tree: Path,
+) -> None:
+    """The dial question reads the file as it stands: no file, a
+    file that will not load, and a file pointing elsewhere all
+    answer False — the exports are then the shell's fallback."""
+    assert not mac.config_is_the_dial(mac.PORT)
+    config = Path(mac.default_config_path())
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("daemons: [not, a, mapping]\n")
+    assert not mac.config_is_the_dial(mac.PORT)
+    config.unlink()
+    mac.ensure_client_config(8661)
+    assert not mac.config_is_the_dial(mac.PORT)
+    assert mac.config_is_the_dial(8661)
 
 
 def test_a_missing_ca_retries_then_refuses(
@@ -1555,6 +1623,9 @@ def test_the_entry_prints_the_preset(
     # read stay in the test tree (a dev Mac's real ~/.lima/msksd
     # would answer the port read and break the run's hermeticity).
     monkeypatch.setattr(mac.Path, "home", lambda: client_tree)
+    # A shell carrying none of the connection variables: the
+    # suite's autouse MSKSC_URL preset (#555) leaves for this run.
+    monkeypatch.delenv("MSKSC_URL", raising=False)
     # The tree's dev marker refuses the PyPI path (#704); a full
     # run rides a wheel — the dev tool's own contract.
     assert (
@@ -1562,11 +1633,15 @@ def test_the_entry_prints_the_preset(
         == 0
     )
     out = capsys.readouterr().out
-    assert "export MSKSC_URL=https://127.0.0.1:8661" in out
-    assert "export MSKSC_TOKEN=the-token" in out
-    # The wrote arm prints the exports alone: the paste hint is
-    # the kept arm's, and a reworded status must not leak it
-    # onto a run that wrote the file (#730 review).
+    # The wrote arm names the config and prints no exports
+    # (#1238); the paste hint is the kept arm's, and a reworded
+    # status must not leak it onto a run that wrote the file
+    # (#730 review).
+    assert out.strip() == (
+        "a bare msks reaches the daemon at https://127.0.0.1:8661 through "
+        f"{mac.default_config_path()}; the shell needs no exports"
+    )
+    assert "export MSKSC" not in out
     assert "daemons: mapping" not in out
     # The config and the login agent the run installed beside the
     # preset: the file a bare msks reads, and the plist launchd
@@ -1613,7 +1688,9 @@ def test_a_default_run_reaches_the_client_config_on_the_adopted_port(
     # a wheel, the dev tool's own contract.
     assert mac.main(["--wheel", wheel_in_hand(client_tree)]) == 0
     out = capsys.readouterr().out
-    assert "export MSKSC_URL=https://127.0.0.1:8661" in out
+    assert "a bare msks reaches the daemon at " in out
+    assert "https://127.0.0.1:8661" in out
+    assert "export MSKSC" not in out
     # The safety property the issue's title carries: an adopted
     # run never deletes the VM — the old remedy stays refused.
     assert not any(c[:2] == ["limactl", "delete"] for c in procs.calls)
@@ -1729,10 +1806,10 @@ def test_the_config_write_policies(
     path.write_text(past_release)
     status = mac.ensure_client_config(mac.PORT)
     assert "already points" in status
-    # The preset's paste hint rides the "kept" prefix alone — an
-    # already-pointing file must not carry a hand-edit hint, so a
-    # future reword that reaches for "kept …" fails here (#730
-    # delta review).
+    # The status's own wording pin: an already-pointing file is
+    # named as such, never under "kept …" — the hand-edit path
+    # belongs to a file that does not reach this daemon (#730
+    # delta review; the preset itself keys on the file, #1238).
     assert not status.startswith("kept")
     assert path.read_text() == past_release
     # A file that will not load takes the kept arm's hand path —
@@ -1832,6 +1909,7 @@ def test_a_kept_config_rides_the_entry_beside_the_exports(
     )
     preset = mac.client_preset(mac.PORT)
     assert "export MSKSC_URL=https://127.0.0.1:8660" in preset
+    assert "needs no exports" not in preset
     assert "update this entry under the daemons: mapping" in preset
     assert "when the file carries none" in preset
     assert "once the edit lands" in preset
