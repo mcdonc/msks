@@ -356,6 +356,18 @@ point into that venv, so every account's bare `msks` resolves the
 same shared install. `--wheel <path>` (a wheel in hand) and
 `--uninstall` carry the Linux tools' vocabulary.
 
+The run also writes the client config, `~/.config/msks/msks.yaml`,
+with a daemon alias that points a bare `msks` at the VM. The
+run's last line names that file. An existing file stays as it is.
+When the kept file does not reach this daemon, the run prints
+the `MSKSC_URL`, `MSKSC_TOKEN`, and `MSKSC_CAFILE` exports beside
+the alias entry to paste into the file. Each export overrides its
+key in the file for every command but `msks --daemon`. Paste the
+exports only into a shell that needs them. When the shell already
+carries `MSKSC_URL`, `MSKSC_TOKEN`, `MSKSC_CAFILE`, or
+`MSKSC_SOCKET`, the last line lists the variables, because each
+one overrides the file in that shell.
+
 The dictation prerequisites land with the run (#1216). The GUI's
 dictate pill calls `pw-record`, `pw-cat`, and `notify-send`. A stock
 Mac carries none of the three. The tool brews the two engines the Mac

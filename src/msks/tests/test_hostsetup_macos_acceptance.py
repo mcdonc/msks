@@ -286,12 +286,16 @@ def test_client_preset_lands_the_real_client_files(
 ) -> None:
     """The whole preset pass against the fake daemon: the CA,
     the token, and the config land with the house modes, the
-    exports name them, the config loads under the client's own
+    preset names the config a bare msks reads (#1238 — no
+    exports), the config loads under the client's own
     parser, and a second run is the idempotent no-op."""
     preset = mac.client_preset(daemon.port)
-    assert f"export MSKSC_URL=https://127.0.0.1:{daemon.port}" in preset
-    assert f"export MSKSC_CAFILE={mac.MAC_CA}" in preset
-    assert "export MSKSC_TOKEN=acceptance-token" in preset
+    assert (
+        f"a bare msks reaches the daemon at https://127.0.0.1:{daemon.port}"
+        in preset
+    )
+    assert str(Path(mac.default_config_path())) in preset
+    assert "export MSKSC" not in preset
     assert mac.MAC_CA.read_text() == daemon.ca_pem.strip() + "\n"
     assert mac.MAC_CA.stat().st_mode & 0o777 == 0o600
     assert mac.MAC_TOKEN.read_text() == "acceptance-token\n"

@@ -10,13 +10,18 @@ import socket
 import ssl
 import time
 import urllib.request
-from pathlib import Path
 
 from ...client.config import default_config_path
 from ..tls import CA_CERT
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS
 from .base import VM_NAME, VM_STATE, MacSetupError, fetch_vm_file, say
-from .clientconfig import alias_entry, ensure_client_config, write_private
+from .clientconfig import (
+    alias_entry,
+    config_is_the_dial,
+    dial_line,
+    ensure_client_config,
+    write_private,
+)
 
 # --- phase 4: the verify pass and the preset --------------------------
 
@@ -98,14 +103,22 @@ def verify_chain(port: int, ca_pem: str) -> None:
 def client_preset(port: int) -> str:
     """The CA and the token out of the VM, the client's three
     files written (the CA, the token beside it, the config naming
-    both), the preset block returned for printing — the exports a
-    shell can paste when it prefers them to the config. The CA
-    fetch retries briefly: the restart this run's bootstrap just
-    issued returns before the daemon's first startup writes the
-    file. The chain is proven against the in-memory CA before
-    any file lands (#733): a verify refusal leaves the previous
-    CA, token, and config untouched, so client runs between the
-    refused setup and the re-run keep working."""
+    both), the preset block returned for printing. When the config
+    on disk reaches this daemon — the file the run wrote, the one
+    already current, or an operator's own alias that dials this
+    forward — the block is one line naming that file (#1238): the
+    config is the dial, and a shell that carries none of the
+    connection variables needs no exports (the line says which
+    ones a shell carries otherwise). When the run kept a file
+    that points elsewhere, the block is the exports a shell can
+    paste, the entry to add to the file riding beside them. The CA
+    fetch retries briefly: the restart
+    this run's bootstrap just issued returns before the daemon's
+    first startup writes the file. The chain is proven against
+    the in-memory CA before any file lands (#733): a verify
+    refusal leaves the previous CA, token, and config untouched,
+    so client runs between the refused setup and the re-run keep
+    working."""
     ca = fetch_vm_file(f"{VM_STATE}/{CA_CERT}").strip()
     verify_chain(port, ca)
     MAC_CA.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -114,33 +127,37 @@ def client_preset(port: int) -> str:
     write_private(MAC_TOKEN, token + "\n")
     status = ensure_client_config(port)
     say(status)
+    if config_is_the_dial(port):
+        # The file a bare msks reads is the answer (#1238); the
+        # exports would outrank it in every shell that pasted
+        # them, and the status line above already said whether
+        # the run wrote the file or found it reaching this daemon.
+        return dial_line(port)
     exports = (
         f"export MSKSC_URL=https://127.0.0.1:{port}\n"
         f"export MSKSC_TOKEN={token}\n"
         f"export MSKSC_CAFILE={MAC_CA}"
     )
-    if status.startswith("kept"):
-        # Any existing file the run kept and cannot vouch for
-        # (#730): the paste-able half rides beside the exports —
-        # the entry block for the config (no top-level key, so a
-        # verbatim paste cannot duplicate one and corrupt the
-        # file), where the exports are the shell's fallback. A
-        # file already carrying the alias updates the block in
-        # place; the wording says so, and the last line names
-        # what a bare msks reaches until the edit lands.
-        return (
-            exports
-            + "\n\n# update this entry under the daemons: mapping in "
-            + str(Path(default_config_path()))
-            + "\n# (add it, and the daemons: line, when the file "
-            "carries none),\n# then set active_daemon: "
-            + MANAGED_ALIAS
-            + " there:\n"
-            + alias_entry(port)
-            + "# a bare msks reaches the daemon once the edit "
-            "lands;\n# until then the exports above do\n"
-        )
-    return exports
+    # Any existing file the run kept and cannot vouch for
+    # (#730): the paste-able half rides beside the exports —
+    # the entry block for the config (no top-level key, so a
+    # verbatim paste cannot duplicate one and corrupt the
+    # file), where the exports are the shell's fallback. A
+    # file already carrying the alias updates the block in
+    # place; the wording says so, and the last line names
+    # what a bare msks reaches until the edit lands.
+    return (
+        exports
+        + "\n\n# update this entry under the daemons: mapping in "
+        + default_config_path()
+        + "\n# (add it, and the daemons: line, when the file "
+        "carries none),\n# then set active_daemon: "
+        + MANAGED_ALIAS
+        + " there:\n"
+        + alias_entry(port)
+        + "# a bare msks reaches the daemon once the edit "
+        "lands;\n# until then the exports above do\n"
+    )
 
 
 # --- phase 5: the client config and the login agent -------------------
