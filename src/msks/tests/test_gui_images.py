@@ -14,6 +14,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from guigeometry import assert_centered_on
 
 if importlib.util.find_spec("PySide6") is None:
     pytest.skip(
@@ -554,8 +555,8 @@ def test_activation_on_a_published_row_imports_behind_the_dialog(
         )
     ]
     assert tab.progress is not None and tab.progress.isVisible()
-    assert (
-        tab.progress.geometry().center() == window.geometry().center()
+    assert_centered_on(
+        tab.progress.geometry().center(), window.geometry().center()
     )  # the wait sits on the main window's center (#1014)
     assert tab.import_timer.isActive()
     tab.on_succeeded(

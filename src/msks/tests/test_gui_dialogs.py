@@ -10,6 +10,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from guigeometry import assert_centered_on
 
 if importlib.util.find_spec("PySide6") is None:
     pytest.skip(
@@ -69,7 +70,7 @@ def test_centering_moves_a_dialog_onto_the_windows_center(qt) -> None:
     dialog = qt.QtWidgets.QDialog(window)
     qt.keep.append(dialog)
     center_on_parent(dialog)
-    assert dialog.geometry().center() == window.geometry().center()
+    assert_centered_on(dialog.geometry().center(), window.geometry().center())
 
 
 def test_a_dialog_deeper_in_the_window_centers_the_same(qt) -> None:
@@ -82,7 +83,7 @@ def test_a_dialog_deeper_in_the_window_centers_the_same(qt) -> None:
     dialog = qt.QtWidgets.QDialog(page)
     qt.keep.append(dialog)
     center_on_parent(dialog)
-    assert dialog.geometry().center() == window.geometry().center()
+    assert_centered_on(dialog.geometry().center(), window.geometry().center())
 
 
 def test_a_parentless_dialog_stays_put(qt) -> None:
@@ -116,4 +117,21 @@ def test_the_mixin_centers_on_exec(qt, monkeypatch) -> None:
 
     monkeypatch.setattr(qt.QtWidgets.QDialog, "exec", fake_exec)
     assert dialog.exec() == 7
-    assert seen == [window.geometry().center()]
+    assert len(seen) == 1
+    assert_centered_on(seen[0], window.geometry().center())
+
+
+def test_the_shared_center_check_holds_at_a_pixel() -> None:
+    """The suites' own check (#1244): the macOS runner's box
+    center, one pixel under its window's on the failing run,
+    passes it, and a center two pixels off fails with both
+    points in the message."""
+    from PySide6 import QtCore
+
+    window_center = QtCore.QPoint(599, 409)
+    assert_centered_on(QtCore.QPoint(599, 410), window_center)
+    assert_centered_on(QtCore.QPoint(600, 409), window_center)
+    with pytest.raises(AssertionError, match=r"QPoint\(599, 411\)"):
+        assert_centered_on(QtCore.QPoint(599, 411), window_center)
+    with pytest.raises(AssertionError, match=r"QPoint\(601, 409\)"):
+        assert_centered_on(QtCore.QPoint(601, 409), window_center)

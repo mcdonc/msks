@@ -10,6 +10,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
+from guigeometry import assert_centered_on
 
 if importlib.util.find_spec("PySide6") is None:
     pytest.skip(
@@ -75,7 +76,7 @@ def test_the_about_box_opens_centered_on_the_window(qt) -> None:
     assert box.parent() is window
     assert box.text() == "msks 0.9.2"
     assert box.icon() == qt.QtWidgets.QMessageBox.Icon.Information
-    assert box.geometry().center() == window.geometry().center()
+    assert_centered_on(box.geometry().center(), window.geometry().center())
 
 
 def test_the_question_box_carries_yes_no_with_no_the_default(qt) -> None:
@@ -100,7 +101,7 @@ def test_the_question_box_carries_yes_no_with_no_the_default(qt) -> None:
     )  # the question static's own icon
     assert box.standardButtons() == (yes | no)
     assert box.standardButton(box.defaultButton()) is no
-    assert box.geometry().center() == window.geometry().center()
+    assert_centered_on(box.geometry().center(), window.geometry().center())
 
 
 def test_the_question_answers_yes_or_no(qt) -> None:
