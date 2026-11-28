@@ -35,6 +35,21 @@ refuses flashes its message and writes nothing. A launch under
 stand dark under a note, and the Dictation subtab's Apply applies
 its settings for the session and says so.
 
+The identity pair is the one file-backed save the running window
+takes at once (#1235): its readers — the create's identity
+resolution, the shells' key rungs — read the environment the
+launch materialized on every call, and a save that landed in the
+file alone left the launch's pair standing over it (a create after
+the save planted the launch's key, or refused with no identity
+when the launch had none). After the re-read, Apply writes the
+saved pair's values into the environment through
+:func:`msks.client.config.rematerialize`, the launch's own layer
+following so the page's pins keep reading the pair as the
+launch's materialization. The other file-backed keys apply at the
+next launch. A re-dial's fresh page seeds from the conf's document,
+so the re-read lands there too; **Revert** reads the files again
+and hands the pair the same way, a pinned key left to its export.
+
 The subtab strip follows the spatial-navigation rule the main strip
 carries (#962): Left and Right move between the subtabs, Down
 enters the panel below at its first tab stop, and Up from a
@@ -48,17 +63,19 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
 from ...config import (
     NO_CONFIG,
+    REMATERIALIZABLE_KEYS,
     ClientConfig,
     floor_daemons,
     own_doc,
     reload_doc,
+    rematerialize,
     save_keys,
 )
 from ...dictate import download_model, list_sources
@@ -87,10 +104,19 @@ from .vocabulary import (
 )
 
 __all__ = [
+    "LIVE_KEYS",
     "SESSION_ONLY",
     "SettingsPage",
     "session_document",
 ]
+
+#: The keys a save hands to the running window (#1235): the
+#: config layer's re-materializable set, the identity pair, whose
+#: readers run in the window on every call and read the environment
+#: — the create's identity resolution, the shells' key rungs. The
+#: other file-backed keys apply at the next launch, or at a re-dial
+#: for the connection's.
+LIVE_KEYS = tuple(REMATERIALIZABLE_KEYS)
 
 #: What Apply says with no file to write (#1224, #1226): a launch
 #: under ``--config=none`` applies the dictation settings for the
@@ -406,20 +432,25 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             save_keys(self.conf, values, daemons)
 
     def reread(self) -> None:
-        """The merged document read again after a save (#1224); a
+        """The merged document read again (#1224) — after a save, and
+        on a revert — onto the page and onto the conf's own document,
+        the one a re-dial's fresh page seeds from (#1235); a
         session-only save holds its document already."""
         if self.writable():
             self.operator = reload_doc(self.conf)
+            self.conf.doc = self.operator
 
     def write_and_reread(
         self, values: dict, daemons: dict | None = None
     ) -> DictateSettings | None:
         """Apply's and the download's save (#1224): the write, then
-        the re-read, each flashing its own refusal — a write that
-        refuses leaves the file as it was, a re-read that refuses
-        comes after a write that landed and says so — and answering
-        None; else the settings as the layers resolve them after
-        both."""
+        the re-read, then the identity pair's hand-off to the
+        running window (#1235) — the write and the re-read each
+        flashing its own refusal: a write that refuses leaves the
+        file as it was, a re-read that refuses comes after a write
+        that landed, says so, and hands nothing to the window — and
+        answering None; else the settings as the layers resolve
+        them after all three."""
         try:
             self.save(values, daemons)
         except (OSError, ValueError) as exc:
@@ -427,6 +458,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             return None
         try:
             self.reread()
+            self.hand_live_keys([key for key in LIVE_KEYS if key in values])
             return self.resolve_settings()
         except (OSError, ValueError) as exc:
             self.flash(
@@ -434,6 +466,18 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
                 error=True,
             )
             return None
+
+    def hand_live_keys(self, keys: Iterable[str]) -> None:
+        """The identity pair into the running window's environment
+        (#1235): *keys* land off the page's document the way a
+        launch materializes them, so the window's next create plants
+        the file's key. Apply hands the keys it saved; Revert hands
+        the pair once the files are read again, a pinned key left to
+        its export. A launch with no file to write hands nothing —
+        its file-backed subtabs stand dark — and a download's save
+        carries neither key."""
+        if keys and self.writable():
+            rematerialize(self.conf, keys, self.operator)
 
     def resolve_settings(self) -> DictateSettings:
         """The dictation settings as the layers resolve them right
@@ -473,19 +517,23 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
     def revert(self) -> None:
         """Back to the effective settings (#1214): the layers read
         again — the environment and the files may have moved
-        under the page — and the fields reseed; nothing is
+        under the page — and the fields reseed; no file is
         written, and the controller takes the re-resolved
-        settings. A file that will not read flashes the reason
-        and the fields reseed from the standing settings."""
+        settings. The identity pair follows the files into the
+        running window as after a save (#1235). A file that will
+        not read flashes the reason and the fields reseed from the
+        standing settings."""
         try:
-            if self.writable():
-                self.operator = reload_doc(self.conf)
+            self.reread()
             settings = self.resolve_settings()
         except ValueError as exc:
             self.flash(str(exc), error=True)
             self.load(self.dictation.settings)
             return
         self.dictation.reload(settings)
+        self.hand_live_keys(
+            [key for key in LIVE_KEYS if key not in self.pinned]
+        )
         self.load(settings)
 
     def matches_file(self) -> bool:

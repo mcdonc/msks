@@ -92,6 +92,14 @@ terminal UI instead`, and exits 1. See [docs/gui.md](gui.md) and
 
 ### Fixed
 
+- **The GUI's Settings tab hands the identity pair to the running
+  window (#1235).** **Apply** on the **Identity** subtab reaches the
+  running window at once: its next create plants the saved key, and
+  a shell opened after the save resolves through the saved identity
+  file. A cleared field applies the same way, and **Revert** hands
+  the pair after it reads the files again. See
+  [docs/gui.md](gui.md#the-settings-tab).
+
 - **The GUI Settings tab pins only what the shell exported (#1229).**
   On a stock install the Connection and Files fields for the URL,
   the token, the CA file, and the two key paths stood read-only with
