@@ -622,16 +622,27 @@ change wears `*` before its label. Hover a setting's name or its
 field for its description.
 
 Each field shows the value the client resolves right now: the
-variable when a shell export pins the key, else your file's value,
-else the system file's. A pinned key stands read-only, with `set by
-MSKSC_…` beside its field. Only a variable your shell exported pins
-a key. A bare `msks` copies the values it reads from the files into
-its own environment for its child processes, and the Settings tab
-leaves those out: their fields stay editable and show what the file
-holds. The token file field under `MSKSC_TOKEN` shows the variable's
-name instead of the token. A key no file carries shows blank, and
-the default applies. The model is the one exception: its picker
-shows the default model.
+variable when it pins the key, else your file's value, else the
+system file's. A pinned key stands read-only, with `set by MSKSC_…`
+beside its field. Two things pin a key. A variable your shell
+exported pins it. A connection picked from the listing's picker
+pins the URL, the token file, and the CA file, because the pick
+writes the dial into the window's environment. The values a launch
+reads from the files, or from `--daemon`, do not pin. The client
+copies them into its own environment for its child processes, and
+the Settings tab leaves those copies out, so their fields stay
+editable. The token file field under an exported `MSKSC_TOKEN`
+shows the variable's name instead of the token. A key no file
+carries shows blank, and the default applies. The model is the one
+exception: its picker shows the default model.
+
+The URL, Socket, Token file, CA file, and Expected image fields on
+**Connection** hold the file's global keys. They apply when the
+Active alias is `(none)`. An active alias names its own keys in its
+entry under **Daemon aliases**, and the client dials those. A stock
+install's file carries the alias alone, so those fields stand blank
+while the window is connected. A note under them names the alias
+and its keys.
 
 **Apply** writes the fields you changed into
 `~/.config/msks/msks.yaml` and leaves every other line of the file
@@ -639,7 +650,9 @@ as you wrote it. A field you did not change stays out of the file.
 A value the system file holds stays inherited. A field you clear
 deletes its key, and the system file's value applies again. A value
 the loader refuses (a port out of range, an alias with no address)
-shows its message and writes nothing. **Apply** and **Revert** stand
+shows its message and writes nothing. A connection key you save
+applies at the next launch. The running window keeps the connection
+it opened with. **Apply** and **Revert** stand
 dark while the fields match the saved settings, and light at the
 first change. **Revert** reads the files again and reseeds the
 fields.

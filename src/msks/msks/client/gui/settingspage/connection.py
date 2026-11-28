@@ -15,10 +15,14 @@ entry vocabulary, so an entry with no address is refused with its
 message and nothing is written.
 
 A socket entry authenticates by peer credential, so the token and
-CA fields stand dark while the entry's kind is Socket. An alias
-the system file defines comes back after a remove (the user's
-file cannot delete a layer's entry), and the panel says so — only
-for the system file's aliases. The connection picker in the
+CA fields stand dark while the entry's kind is Socket. The global
+fields above the aliases hold the keys a launch with no active
+alias reads, and a note under them names the active alias's own
+keys (#1229): a stock install's file names the alias alone, so
+those fields stand blank while the window connects through it.
+An alias the system file defines comes back after a remove (the
+user's file cannot delete a layer's entry), and the panel says so —
+only for the system file's aliases. The connection picker in the
 listing's status row stays a pick for the session (#1009); the
 active alias here is the durable pick a bare ``msks`` reads.
 
@@ -36,6 +40,26 @@ from .vocabulary import CONNECTION_LABEL, LABELS, TIPS
 
 #: The entry kinds' labels (#1226) with the key each writes.
 ADDRESS_KINDS = (("URL", "url"), ("Socket", "socket"))
+
+#: The global keys an alias entry may override (#1226): the ones
+#: the note under the globals names while the alias is active.
+ALIAS_KEYS = ("url", "socket", "token_file", "cafile", "expected_image")
+
+#: The note under the globals while an alias is active (#1229): the
+#: entry's own keys dial, and the same global keys apply with no
+#: alias. A stock install's file names the alias alone, so the
+#: global fields stand blank while the window connects through it.
+ALIAS_NOTE = (
+    "{alias} is the active alias. Its entry under Daemon aliases "
+    "names the {keys} the client dials. {rest}"
+)
+
+#: How the note ends (#1229): the plural over several keys, the
+#: singular over one.
+MANY_KEYS = (
+    "Those fields above hold the keys for a launch with no active alias."
+)
+ONE_KEY = "That field above holds the key for a launch with no active alias."
 
 #: The active alias picker's first item (#1226): no alias, the
 #: unset form.
@@ -124,6 +148,12 @@ class ConnectionPanel(Panel):
         self.active = ModePicker(self)
         self.active.addItem(NO_ACTIVE, "")
         self.row("active_daemon", self.active)
+        # The active alias's note closes the group (#1229): a pick
+        # on the picker re-reads it.
+        self.alias_note = QtWidgets.QLabel("", self)
+        self.alias_note.setWordWrap(True)
+        self.form.addRow(self.alias_note)
+        self.active.currentIndexChanged.connect(self.dress_alias_note)
 
     def build_aliases(self) -> None:
         """The ``daemons:`` editor (#1226): the list of aliases with
@@ -238,6 +268,20 @@ class ConnectionPanel(Panel):
         self.fill_list()
         self.fill_picker(self.value("active_daemon") if pick is None else pick)
         self.show_row(current)
+        self.dress_alias_note()
+
+    def dress_alias_note(self, *_args) -> None:
+        """The note under the globals (#1229): the active alias's
+        entry names the keys the client dials, and the same global
+        fields apply for a launch with no active alias. An alias
+        carrying none of the overridable keys, or no alias, leaves
+        the note empty. A seed's own picker move dresses nothing:
+        the aliases still stand as the last load held them."""
+        if self.filling:
+            return
+        alias = self.value("active_daemon")
+        entry = self.daemons.get(alias, {}) if alias else {}
+        self.alias_note.setText(alias_note(alias, entry))
 
     def fill_list(self) -> None:
         """The list rebuilt over the working aliases (#1226), each
@@ -362,6 +406,7 @@ class ConnectionPanel(Panel):
         self.aliases.currentItem().setText(
             f"{alias} — {entry_address(self.daemons[alias])}"
         )
+        self.dress_alias_note()
         self.changed()
 
     def read_entry(self) -> dict:
@@ -482,6 +527,27 @@ class ConnectionPanel(Panel):
             self.active.setCurrentIndex(0)
         self.refresh_aliases()
         self.changed()
+
+
+def alias_note(alias: str | None, entry: dict) -> str:
+    """The note under the globals in words (#1229): the active
+    alias's own keys among the overridable ones, in the form's
+    labels, and the same global keys for a launch with no alias.
+    No alias, or an entry carrying none of them, is the empty
+    note."""
+    labels = [LABELS[key] for key in ALIAS_KEYS if entry.get(key)]
+    if not labels:
+        return ""
+    rest = MANY_KEYS if len(labels) > 1 else ONE_KEY
+    return ALIAS_NOTE.format(alias=alias, keys=listing_and(labels), rest=rest)
+
+
+def listing_and(words: list[str]) -> str:
+    """The words as a listing with a final "and" (#1229): "URL,
+    Token file, and CA file", the one word alone."""
+    if len(words) == 1:
+        return words[0]
+    return ", ".join(words[:-1]) + f", and {words[-1]}"
 
 
 def aliases_of(doc: dict) -> dict[str, dict]:

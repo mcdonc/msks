@@ -19,7 +19,9 @@ user's file over the system's, #1224). The pins read the shell's
 exports alone (#1229): the values the launch's own bootstrap
 materialized into the environment (the conf's ``env_layer``) are
 subtracted from the snapshot, so the mark means the operator
-exported something. Apply writes the edits — the
+exported something. A launch with no file to write makes no
+subtraction: its dark subtabs show the dial the window runs on.
+Apply writes the edits — the
 fields whose value moved from the seed — into the user's
 ``msks.yaml`` through :func:`msks.client.config.save_keys`
 (:func:`msks.configio.set_scalars` for the scalar keys,
@@ -86,7 +88,6 @@ __all__ = [
     "SESSION_ONLY",
     "SettingsPage",
     "session_document",
-    "shell_exports",
 ]
 
 #: What Apply says with no file to write (#1224, #1226): a launch
@@ -110,20 +111,6 @@ NO_FILE_NOTE = (
 #: What Apply says over fields that stand as saved (#1226): the dirty
 #: flag lit on a change changed back, nothing to write.
 NOTHING_TO_SAVE = "nothing to save: the fields stand as saved"
-
-
-def shell_exports(conf) -> dict[str, str]:
-    """The shell's exports alone (#1229): every variable the page
-    reads, as the environment holds it now, minus the pairs the
-    launch's own bootstrap materialized (the conf's ``env_layer``)
-    — the connection picker's own subtraction over the page's
-    variables. A stock install's file provides the address, the
-    token, the CA, and the two key paths, and bootstrap writes
-    them into the environment for the window's children; without
-    the subtraction those five keys would pin their fields on a
-    launch that exported nothing."""
-    snapshot = {var: os.environ.get(var, "") for var in VARIABLES.values()}
-    return launchless(snapshot, conf)
 
 
 def session_document(operator: dict, values: dict) -> dict:
@@ -166,7 +153,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         self.operator = {} if conf is None else copy.deepcopy(conf.doc)
         #: The shell's exports alone (#1229), read at every load:
         #: the environment minus the launch's materialized pairs.
-        self.exports: dict[str, str] = shell_exports(conf)
+        self.exports: dict[str, str] = self.read_exports()
         #: The keys a variable pins (#1226), read at every load.
         self.pinned: frozenset = pinned_keys(self.exports)
         self.status = TintedLabel("", self)
@@ -216,6 +203,25 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             panel.note.setVisible(True)
 
     # --- the page -------------------------------------------------------
+
+    def read_exports(self) -> dict[str, str]:
+        """The shell's exports alone (#1229): every variable the
+        page reads, as the environment holds it now, minus the
+        pairs the launch's own bootstrap materialized (the conf's
+        ``env_layer``) — the connection picker's own subtraction
+        over the page's variables. A stock install's file provides
+        the address, the token, the CA, and the two key paths, and
+        bootstrap writes them into the environment for the window's
+        children; without the subtraction those keys would pin
+        their fields on a launch that exported nothing. A launch
+        with no file to write keeps the launch's values in the
+        snapshot: its file-backed subtabs stand dark under a note
+        that the settings stand as they are, and the fields show
+        the dial the window runs on."""
+        snapshot = {var: os.environ.get(var, "") for var in VARIABLES.values()}
+        if not self.writable():
+            return snapshot
+        return launchless(snapshot, self.conf)
 
     @property
     def doc(self) -> dict:
@@ -341,7 +347,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         the shell's exports, the general panels from the merged
         document, the dictation panel from its record; the seed's
         own signals are not the operator's."""
-        self.exports = shell_exports(self.conf)
+        self.exports = self.read_exports()
         self.pinned = pinned_keys(self.exports)
         for panel in self.panels:
             panel.load(settings)

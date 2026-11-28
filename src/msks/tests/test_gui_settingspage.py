@@ -18,6 +18,7 @@ import pytest
 from msks.client.gui.settingspage.vocabulary import (
     SUBTAB_LABELS,
     TIPS,
+    VARIABLES,
     display_value,
     effective,
     pinned_keys,
@@ -76,14 +77,21 @@ ALIASES_TEXT = textwrap.dedent(
     """
 )
 
-#: A stock install's file (#1229): the five keys a stock macOS
-#: install's ``msks.yaml`` provides, the ones bootstrap
-#: materializes into the environment.
+#: A stock install's file (#1229), the shape
+#: ``msks-setup-macos-host`` writes: the ``msksd-vm`` alias carries
+#: the URL, the token file, and the CA file, ``active_daemon``
+#: names it, and the identity pair stands as the two global keys
+#: (the tool leaves them commented; the issue's reporter had them
+#: live). The five keys bootstrap materializes into the
+#: environment.
 STOCK = textwrap.dedent(
     """\
-    url: https://127.0.0.1:8660
-    token_file: {token}
-    cafile: ~/.config/msks/msksd-vm-ca.pem
+    daemons:
+      msksd-vm:
+        url: https://127.0.0.1:8660
+        token_file: {token}
+        cafile: ~/.config/msks/msksd-vm-ca.pem
+    active_daemon: msksd-vm
     identity_file: ~/.ssh/id_ed25519
     pubkey_file: ~/.ssh/id_ed25519.pub
     """
@@ -104,11 +112,13 @@ def bootstrapped(qt, text: str):
 
 @pytest.fixture(autouse=True)
 def client_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every client variable blanked: a devenv shell exports
-    ``MSKSC_CACHE_DIR`` and ``MSKSC_IDENTITY_FILE``, and a pinned
-    field would make the suite read the host's shell."""
-    for name in CLIENT_VARS:
-        monkeypatch.setenv(name, "")
+    """Every variable the page reads blanked: a devenv shell
+    exports ``MSKSC_CACHE_DIR`` and ``MSKSC_IDENTITY_FILE``, a
+    pinned field would make the suite read the host's shell, and
+    an exact ``page.pinned`` reads a host's ``MSKSC_DICTATE_*``
+    export too."""
+    for var in (*CLIENT_VARS, *VARIABLES.values()):
+        monkeypatch.setenv(var, "")
 
 
 def system_file(qt, text: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -326,46 +336,133 @@ def test_a_pinned_key_reads_read_only_on_its_subtab_and_apply_leaves_it(
     assert field(page, "files", "cache_dir").text() == "/env-cache"
 
 
-def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
-    """The pins read the shell's exports alone (#1229): a launch
-    whose file provides the five connection keys materializes them
-    into the environment (the token read from its file), exactly
-    as a stock macOS install does with nothing exported, and the
-    Settings tab leaves every one of their fields editable, reading
-    the file's values, with no mark and no notice. The token field
-    shows the file's path, not the materialized token. The
-    environment keeps the materialized values: the window's child
-    processes still inherit the dial."""
+def stock_token(qt):
+    """The stock alias's token file under the temporary tree, its
+    path in the stock text."""
     token = qt.tmp / "dev.token"
     token.write_text("devtok\n")
-    conf = bootstrapped(qt, STOCK.format(token=token))
-    assert conf.env_layer["MSKSC_TOKEN"] == "devtok"
+    return token, STOCK.format(token=token)
+
+
+def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
+    """The pins read the shell's exports alone (#1229): a launch
+    over the stock file materializes its five keys into the
+    environment (the token read from its file), exactly as a stock
+    macOS install does with nothing exported, and the Settings tab
+    pins nothing. The Files fields read the two key paths, editable.
+    The Connection globals hold the file's global keys, which the
+    stock file leaves absent: they read blank and editable, the
+    alias's own entry below carries the dial, and a note under the
+    globals names it. The environment keeps the materialized
+    values: the window's child processes still inherit the dial."""
+    token, text = stock_token(qt)
+    conf = bootstrapped(qt, text)
+    assert sorted(k for k, v in conf.env_layer.items() if v) == [
+        "MSKSC_CAFILE",
+        "MSKSC_IDENTITY_FILE",
+        "MSKSC_PUBKEY_FILE",
+        "MSKSC_TOKEN",
+        "MSKSC_URL",
+    ]
     page, _held = page_over(qt, conf)
     assert page.pinned == frozenset()
-    for panel, key, value in (
-        ("connection", "url", "https://127.0.0.1:8660"),
-        ("connection", "token_file", str(token)),
-        ("connection", "cafile", "~/.config/msks/msksd-vm-ca.pem"),
-        ("files", "identity_file", "~/.ssh/id_ed25519"),
-        ("files", "pubkey_file", "~/.ssh/id_ed25519.pub"),
-    ):
-        widget = field(page, panel, key)
-        assert widget.text() == value
+    for key in ("url", "token_file", "cafile"):
+        widget = field(page, "connection", key)
+        assert widget.text() == ""
         assert widget.isEnabled() is True
         assert widget.toolTip() == TIPS[key]  # no pin notice
-        assert getattr(page, panel).marks[key].isHidden()
-        # The Browse button beside a path field stands bright too.
-        if key in getattr(page, panel).sides:
-            assert getattr(page, panel).sides[key].isEnabled() is True
-    assert "devtok" not in field(page, "connection", "token_file").text()
+        assert page.connection.marks[key].isHidden()
+    for key, value in (
+        ("identity_file", "~/.ssh/id_ed25519"),
+        ("pubkey_file", "~/.ssh/id_ed25519.pub"),
+    ):
+        widget = field(page, "files", key)
+        assert widget.text() == value
+        assert widget.isEnabled() is True
+        assert widget.toolTip() == TIPS[key]
+        assert page.files.marks[key].isHidden()
+        assert page.files.sides[key].isEnabled() is True
+    # The dial stands in the alias's entry, and the note says so.
+    assert page.connection.active.currentData() == "msksd-vm"
+    assert page.connection.aliases.item(0).text() == (
+        "msksd-vm — https://127.0.0.1:8660"
+    )
+    assert page.connection.address.text() == "https://127.0.0.1:8660"
+    assert page.connection.token.text() == str(token)
+    assert page.connection.ca.text() == "~/.config/msks/msksd-vm-ca.pem"
+    assert page.connection.alias_note.text() == (
+        "msksd-vm is the active alias. Its entry under Daemon aliases "
+        "names the URL, Token file, and CA file the client dials. "
+        "Those fields above hold the keys for a launch with no "
+        "active alias."
+    )
+    assert "devtok" not in page.connection.token.text()
     # The launch's materialization stands in the environment: the
     # subtraction is the page's snapshot alone.
     assert os.environ["MSKSC_URL"] == "https://127.0.0.1:8660"
     assert os.environ["MSKSC_TOKEN"] == "devtok"
-    # An edit writes the file's key: nothing is left out as pinned.
-    field(page, "connection", "url").setText("https://elsewhere:8660")
+    # An edit writes the file's key: nothing is left out as pinned,
+    # and the alias's entry stays as the file holds it.
+    field(page, "files", "identity_file").setText("~/.ssh/other")
     page.apply()
-    assert file_doc(qt)["url"] == "https://elsewhere:8660"
+    assert file_doc(qt)["identity_file"] == "~/.ssh/other"
+    assert file_doc(qt)["daemons"] == {
+        "msksd-vm": {
+            "url": "https://127.0.0.1:8660",
+            "token_file": str(token),
+            "cafile": "~/.config/msks/msksd-vm-ca.pem",
+        }
+    }
+
+
+def test_the_active_alias_note_follows_the_picker_and_the_entry(qt) -> None:
+    """The note under the globals (#1229) reads the working state:
+    no alias picked and no note, the entry's own keys named and
+    only those (a socket entry, or one the operator cleared, names
+    fewer), and the singular form for one key."""
+    _token, text = stock_token(qt)
+    page, _held = page_over(qt, bootstrapped(qt, text))
+    note = page.connection.alias_note
+    assert note.text().startswith("msksd-vm is the active alias.")
+    page.connection.active.setCurrentIndex(0)  # (none)
+    assert note.text() == ""
+    page.connection.active.setCurrentIndex(1)
+    assert "URL, Token file, and CA file" in note.text()
+    page.connection.ca.setText("")
+    assert "names the URL, and Token file the client dials" in note.text()
+    assert "Those fields above hold the keys" in note.text()
+    page.connection.token.setText("")
+    assert note.text() == (
+        "msksd-vm is the active alias. Its entry under Daemon aliases "
+        "names the URL the client dials. That field above holds the "
+        "key for a launch with no active alias."
+    )
+    page.connection.kind.setCurrentIndex(1)  # Socket: the url goes
+    assert "names the Socket the client dials" in note.text()
+    page.connection.address.setText("")
+    assert note.text() == ""
+    # A revert reseeds the note with the picker: the seed's own
+    # move dresses nothing, and the rebuild after it dresses all.
+    page.connection.active.setCurrentIndex(0)
+    page.revert()
+    assert page.connection.active.currentData() == "msksd-vm"
+    assert "URL, Token file, and CA file" in note.text()
+
+
+def test_a_launch_without_a_file_shows_the_dial_it_runs_on(qt) -> None:
+    """A launch with no file to write (#1229) makes no subtraction:
+    ``--config=none --daemon <url>`` leaves the flagged dial in the
+    snapshot, so the dark Connection globals show it, as they did
+    before the pins read the launchless snapshot."""
+    from msks.client import config as client_config
+
+    conf = client_config.resolve(daemon="https://flagged:8660", config="none")
+    client_config.apply(conf)
+    page, _held = page_over(qt, conf)
+    assert page.pinned == frozenset({"url"})
+    assert field(page, "connection", "url").text() == "https://flagged:8660"
+    assert field(page, "connection", "url").isEnabled() is False
+    assert page.connection.note.isHidden() is False
 
 
 def test_an_export_over_a_materialized_launch_still_pins(
@@ -376,9 +473,8 @@ def test_an_export_over_a_materialized_launch_still_pins(
     export and pins, and so is one the shell set to a value other
     than the materialized one. A page with no config subtracts
     nothing."""
-    token = qt.tmp / "dev.token"
-    token.write_text("devtok\n")
-    conf = bootstrapped(qt, STOCK.format(token=token))
+    token, text = stock_token(qt)
+    conf = bootstrapped(qt, text)
     monkeypatch.setenv("MSKSC_STATE_DIR", "/env-state")
     monkeypatch.setenv("MSKSC_CAFILE", "/shell-ca.pem")  # not the file's
     page, _held = page_over(qt, conf)
@@ -396,9 +492,10 @@ def test_an_export_over_a_materialized_launch_still_pins(
     assert "url" in page.pinned
     assert field(page, "connection", "url").text() == "https://shell:8660"
     # No conf at all: the suite's form, nothing to subtract.
-    from msks.client.gui.settingspage import shell_exports
+    from msks.client.gui.settingspage import SettingsPage
 
-    assert shell_exports(None)["MSKSC_URL"] == "https://shell:8660"
+    bare = SettingsPage(_held, None)
+    assert bare.exports["MSKSC_URL"] == "https://shell:8660"
 
 
 def test_the_dirty_flag_marks_the_edited_subtab(qt) -> None:
