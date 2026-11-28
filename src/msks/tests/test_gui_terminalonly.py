@@ -694,12 +694,23 @@ def test_the_corner_labels_re_elide_under_a_new_font(qt) -> None:
     """The corner's labels elide again when their font changes
     (#1152, the whole-client zoom #976): the cap is in pixels,
     and a name that fit under the default font cuts under a
-    larger one, with the whole name then in the tooltip."""
+    larger one, with the whole name then in the tooltip. The
+    name is sized from the label's own font to under half the
+    cap (#1242): the default font is the host's, and a fixed
+    glyph count sat a glyph's width from the cap on the macOS
+    runner, where one run's font resolved wider than the
+    last."""
     page, _window, _bridge = make_page(qt)
     mode = page.terminal_only
-    name = "m" * 20
-    advance = mode.name.fontMetrics().horizontalAdvance(name)
-    assert advance < mode.name.maximumWidth()
+    cap = mode.name.maximumWidth()
+    metrics = mode.name.fontMetrics()
+    # The longest run of "m" under half the cap: it fits the
+    # default font with room to spare and cuts at three times
+    # the size.
+    name = "m"
+    while metrics.horizontalAdvance(name + "m") * 2 <= cap:
+        name += "m"
+    assert metrics.horizontalAdvance(name) * 2 <= cap
     mode.set_name(name)
     settle(qt)
     assert mode.name.text() == name
