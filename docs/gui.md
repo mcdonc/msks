@@ -120,6 +120,15 @@ the daemon refuses keeps the dialog standing with the reason on
 its note line. A landed create closes the dialog and refreshes
 the list, which holds the new workspace on its first row.
 
+The dialog reads your key setup when it opens. A workspace needs
+one of your ssh keys, and the create plants it. When no key is
+configured, a notice stands above the fields and says so. Its
+**Set up a key…** button closes the dialog and opens the Settings
+tab on [**Identity**](#the-settings-tab), where you pick a key
+file or make a new one. Create the workspace again afterwards.
+When a key is configured, the dialog shows its path on a muted
+line beside the size summary: `Key ~/.ssh/id_ed25519`.
+
 You may need to [import an
 image](first-run.md#importing-a-guest-vm-image) before the first
 create.
@@ -609,7 +618,8 @@ pair serves the whole page:
   aliases.
 - **Files**: the cache directory, the state directory, and the image
   manifest URL.
-- **Identity**: the identity file and the public key file.
+- **Identity**: the identity file and the public key file, with
+  **Create new key…** beside the identity file.
 - **Terminal and ssh**: the terminal launcher and the remembered
   ssh options.
 - **Screenshot**: the capture command and its port.
@@ -668,12 +678,30 @@ light at the first change. **Revert** reads the files again and
 reseeds the fields. It hands the two key files to the window the
 same way. A pinned key stays with its export.
 
+**Create new key…** makes a key when you have none to point at.
+A save dialog opens on a free path under `~/.ssh`: `id_ed25519`
+on a fresh account, `id_ed25519_msks` once that name is taken,
+then a numbered one. `ssh-keygen` writes an ed25519 key there with
+no passphrase. The identity file field shows the path and the public
+key file field shows its `.pub`. **Apply** saves both. The button
+never overwrites a file. A path whose key already stands refuses,
+and **Browse…** picks that key instead. A path whose `.pub` already
+stands refuses too, and the note asks for another name. The key has
+no passphrase because msks cannot read an encrypted identity file.
+To add one later, run `ssh-keygen -p` on the file and `ssh-add` the
+key. The create then plants the public key file, which already
+points at the key's `.pub`. The page cannot change a pinned setting.
+A pin on the identity file leaves the button dark. A pin on the
+public key file alone refuses with the variable's name.
+
 Under `--config=none` the Connection, Files, Identity, Terminal and
 ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a `--daemon` value
 included. The Dictation subtab alone applies for the session, and
-**Apply** says so.
+**Apply** says so. The Identity subtab cannot save there either.
+The create dialog's **Set up a key…** puts `MSKSC_IDENTITY_FILE` on
+the status line instead of opening the subtab.
 
 The path fields carry a **Browse…** button beside them, which opens
 the platform's file or directory picker. A path types free as well.
