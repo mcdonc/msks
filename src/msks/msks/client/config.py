@@ -68,7 +68,10 @@ exports ``MSKSC_URL``.
 The user's file is also the one file the client writes after the
 first run: :func:`save_keys` merges keys into it in place
 (:func:`msks.configio.set_scalars`), through a symlink and never
-into the system file, for the GUI's settings page (#1224).
+into the system file, for the GUI's settings page (#1224). A save
+of the identity pair then hands it to the running window
+(:func:`rematerialize`), whose readers read the environment the
+launch materialized.
 
 ``MSKSC_CONFIG_DIR`` is deliberately not a config key: the file
 cannot relocate the config tree it lives in (klangkd's bootstrap
@@ -92,6 +95,7 @@ from __future__ import annotations
 
 import os
 import shlex
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -905,6 +909,37 @@ def apply(conf: ClientConfig) -> None:
     """
     for name, value in conf.env_layer.items():
         os.environ[name] = value
+
+
+def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
+    """Write *keys*' values from the merged document *doc* into the
+    environment (#1235), the way a launch materializes them: the
+    running window's readers are environment-driven, and a save
+    that lands in the file alone leaves the launch's own
+    materialization standing over it — a create after the save
+    planted the key the launch read, or refused with no identity
+    when the launch had none. Each key's value in *doc* — the
+    user's over the system's — is written to its variable, and a
+    key the document carries nothing for loses its variable, so
+    the readers see the unset form. The conf's ``env_layer``
+    follows, so the GUI's pin subtraction
+    (:func:`msks.client.gui.connection.launchless`) keeps reading
+    each pair as the launch's own, never as an export. *keys* are
+    the string-valued globals whose variable carries the file's
+    value verbatim — ``identity_file``, ``pubkey_file``, the
+    state and cache roots; a key no variable names is passed
+    over."""
+    for key in keys:
+        variable = GLOBAL_ENV_VARS.get(key)
+        if variable is None:
+            continue
+        value = doc.get(key)
+        if value:
+            os.environ[variable] = str(value)
+            conf.env_layer[variable] = str(value)
+        else:
+            os.environ.pop(variable, None)
+            conf.env_layer.pop(variable, None)
 
 
 def bootstrap(daemon: str | None = None, config: str | None = None):

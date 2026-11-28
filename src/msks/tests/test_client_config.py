@@ -773,6 +773,38 @@ def test_apply_writes_the_file_derived_winners(tmp_path, monkeypatch) -> None:
     assert os.environ["MSKSC_IDENTITY_FILE"] == "/global-key"
 
 
+def test_rematerialize_hands_saved_keys_to_the_environment(
+    tmp_path, monkeypatch
+) -> None:
+    """A save the running window takes at once (#1235): the keys
+    named land in the environment off the merged document, the
+    launch's standing value replaced, and a key the document
+    carries nothing for loses its variable — the unset form the
+    readers refuse on. The launch's ``env_layer`` follows each
+    write and each removal, so the GUI's pin subtraction keeps
+    reading the pairs as the launch's own. A key no variable names
+    is passed over."""
+    clean_env(monkeypatch)
+    path = write_config(
+        tmp_path, "identity_file: ~/.ssh/old\npubkey_file: ~/.ssh/old.pub\n"
+    )
+    conf = config.resolve(None, path)
+    config.apply(conf)
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/old"
+    config.rematerialize(
+        conf,
+        ["identity_file", "pubkey_file", "active_daemon"],
+        {"identity_file": "~/.ssh/new", "pubkey_file": None},
+    )
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/new"
+    assert "MSKSC_PUBKEY_FILE" not in os.environ
+    assert conf.env_layer == {"MSKSC_IDENTITY_FILE": "~/.ssh/new"}
+    # A key never materialized joins the environment the same way.
+    config.rematerialize(conf, ["state_dir"], {"state_dir": "/state"})
+    assert os.environ["MSKSC_STATE_DIR"] == "/state"
+    assert conf.env_layer["MSKSC_STATE_DIR"] == "/state"
+
+
 def test_identity_file_is_global_only(tmp_path, monkeypatch) -> None:
     """identity_file names the operator's own private key (#336):
     a scalar global key whose variable carries the same shape (a

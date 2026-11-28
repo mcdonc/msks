@@ -35,6 +35,19 @@ refuses flashes its message and writes nothing. A launch under
 stand dark under a note, and the Dictation subtab's Apply applies
 its settings for the session and says so.
 
+The identity pair is the one file-backed save the running window
+takes at once (#1235): its readers — the create's identity
+resolution, the shells' key rungs — read the environment the
+launch materialized on every call, and a save that landed in the
+file alone left the launch's pair standing over it (a create after
+the save planted the launch's key, or refused with no identity
+when the launch had none). After the re-read, Apply writes the
+saved pair's values into the environment through
+:func:`msks.client.config.rematerialize`, the launch's own layer
+following so the page's pins keep reading the pair as the
+launch's materialization. The other file-backed keys apply at the
+next launch.
+
 The subtab strip follows the spatial-navigation rule the main strip
 carries (#962): Left and Right move between the subtabs, Down
 enters the panel below at its first tab stop, and Up from a
@@ -59,6 +72,7 @@ from ...config import (
     floor_daemons,
     own_doc,
     reload_doc,
+    rematerialize,
     save_keys,
 )
 from ...dictate import download_model, list_sources
@@ -87,10 +101,18 @@ from .vocabulary import (
 )
 
 __all__ = [
+    "LIVE_KEYS",
     "SESSION_ONLY",
     "SettingsPage",
     "session_document",
 ]
+
+#: The keys a save hands to the running window (#1235): the
+#: identity pair, whose readers run in the window on every call
+#: and read the environment — the create's identity resolution,
+#: the shells' key rungs. The other file-backed keys apply at the
+#: next launch, or at a re-dial for the connection's.
+LIVE_KEYS = ("identity_file", "pubkey_file")
 
 #: What Apply says with no file to write (#1224, #1226): a launch
 #: under ``--config=none`` applies the dictation settings for the
@@ -427,6 +449,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             return None
         try:
             self.reread()
+            self.hand_live_keys(values)
             return self.resolve_settings()
         except (OSError, ValueError) as exc:
             self.flash(
@@ -434,6 +457,16 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
                 error=True,
             )
             return None
+
+    def hand_live_keys(self, values: dict) -> None:
+        """The saved keys the running window reads (#1235): the
+        identity pair's edits land in the environment off the
+        re-read document, the way a launch materializes them, so
+        the window's next create plants the saved key. A download's
+        save carries neither key and writes nothing here."""
+        keys = [key for key in LIVE_KEYS if key in values]
+        if keys:
+            rematerialize(self.conf, keys, self.operator)
 
     def resolve_settings(self) -> DictateSettings:
         """The dictation settings as the layers resolve them right

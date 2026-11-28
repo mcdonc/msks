@@ -654,7 +654,13 @@ deletes its key, and the system file's value applies again. A value
 the loader refuses (a port out of range, an alias with no address)
 shows its message and writes nothing. A connection key you save
 applies at the next launch. The running window keeps the connection
-it opened with. **Apply** and **Revert** stand
+it opened with. The identity file and the public key file apply
+at once: **Apply** hands the two files to the running window, its
+next create plants the saved key, and its shells resolve through the
+saved identity file. A cleared field applies the same way, and the
+create reads what the files hold after it. The cache directory, the
+state directory, and the image manifest URL apply at the next
+launch. **Apply** and **Revert** stand
 dark while the fields match the saved settings, and light at the
 first change. **Revert** reads the files again and reseeds the
 fields.
