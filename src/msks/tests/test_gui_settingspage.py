@@ -11,6 +11,7 @@ variables blanked so no shell export pins a field."""
 
 from __future__ import annotations
 
+import os
 import textwrap
 
 import pytest
@@ -74,6 +75,31 @@ ALIASES_TEXT = textwrap.dedent(
         socket: /run/user/1000/msks/msksd.sock
     """
 )
+
+#: A stock install's file (#1229): the five keys a stock macOS
+#: install's ``msks.yaml`` provides, the ones bootstrap
+#: materializes into the environment.
+STOCK = textwrap.dedent(
+    """\
+    url: https://127.0.0.1:8660
+    token_file: {token}
+    cafile: ~/.config/msks/msksd-vm-ca.pem
+    identity_file: ~/.ssh/id_ed25519
+    pubkey_file: ~/.ssh/id_ed25519.pub
+    """
+)
+
+
+def bootstrapped(qt, text: str):
+    """A launch the way ``msks gui`` gets one (#1229): the file
+    resolved, then the file-derived winners materialized into the
+    environment — what the window's children inherit, and what a
+    pin read off the raw environment would mistake for an export."""
+    from msks.client.config import apply as apply_config
+
+    conf = launched(qt, text=text)
+    apply_config(conf)
+    return conf
 
 
 @pytest.fixture(autouse=True)
@@ -298,6 +324,81 @@ def test_a_pinned_key_reads_read_only_on_its_subtab_and_apply_leaves_it(
     doc = file_doc(qt)
     assert doc == {"terminal_open_cmd": ["xterm", "-e"]}
     assert field(page, "files", "cache_dir").text() == "/env-cache"
+
+
+def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
+    """The pins read the shell's exports alone (#1229): a launch
+    whose file provides the five connection keys materializes them
+    into the environment (the token read from its file), exactly
+    as a stock macOS install does with nothing exported, and the
+    Settings tab leaves every one of their fields editable, reading
+    the file's values, with no mark and no notice. The token field
+    shows the file's path, not the materialized token. The
+    environment keeps the materialized values: the window's child
+    processes still inherit the dial."""
+    token = qt.tmp / "dev.token"
+    token.write_text("devtok\n")
+    conf = bootstrapped(qt, STOCK.format(token=token))
+    assert conf.env_layer["MSKSC_TOKEN"] == "devtok"
+    page, _held = page_over(qt, conf)
+    assert page.pinned == frozenset()
+    for panel, key, value in (
+        ("connection", "url", "https://127.0.0.1:8660"),
+        ("connection", "token_file", str(token)),
+        ("connection", "cafile", "~/.config/msks/msksd-vm-ca.pem"),
+        ("files", "identity_file", "~/.ssh/id_ed25519"),
+        ("files", "pubkey_file", "~/.ssh/id_ed25519.pub"),
+    ):
+        widget = field(page, panel, key)
+        assert widget.text() == value
+        assert widget.isEnabled() is True
+        assert widget.toolTip() == TIPS[key]  # no pin notice
+        assert getattr(page, panel).marks[key].isHidden()
+        # The Browse button beside a path field stands bright too.
+        if key in getattr(page, panel).sides:
+            assert getattr(page, panel).sides[key].isEnabled() is True
+    assert "devtok" not in field(page, "connection", "token_file").text()
+    # The launch's materialization stands in the environment: the
+    # subtraction is the page's snapshot alone.
+    assert os.environ["MSKSC_URL"] == "https://127.0.0.1:8660"
+    assert os.environ["MSKSC_TOKEN"] == "devtok"
+    # An edit writes the file's key: nothing is left out as pinned.
+    field(page, "connection", "url").setText("https://elsewhere:8660")
+    page.apply()
+    assert file_doc(qt)["url"] == "https://elsewhere:8660"
+
+
+def test_an_export_over_a_materialized_launch_still_pins(
+    qt, monkeypatch
+) -> None:
+    """The subtraction takes only what the launch left standing
+    (#1229): a variable the file never provided is the shell's own
+    export and pins, and so is one the shell set to a value other
+    than the materialized one. A page with no config subtracts
+    nothing."""
+    token = qt.tmp / "dev.token"
+    token.write_text("devtok\n")
+    conf = bootstrapped(qt, STOCK.format(token=token))
+    monkeypatch.setenv("MSKSC_STATE_DIR", "/env-state")
+    monkeypatch.setenv("MSKSC_CAFILE", "/shell-ca.pem")  # not the file's
+    page, _held = page_over(qt, conf)
+    assert page.pinned == frozenset({"state_dir", "cafile"})
+    assert page.exports["MSKSC_CAFILE"] == "/shell-ca.pem"
+    assert page.exports["MSKSC_URL"] == ""  # the launch's, subtracted
+    assert page.exports["MSKSC_STATE_DIR"] == "/env-state"
+    assert field(page, "connection", "cafile").text() == "/shell-ca.pem"
+    assert field(page, "connection", "cafile").isEnabled() is False
+    assert field(page, "files", "state_dir").text() == "/env-state"
+    assert field(page, "files", "state_dir").isEnabled() is False
+    assert field(page, "connection", "url").isEnabled() is True
+    monkeypatch.setenv("MSKSC_URL", "https://shell:8660")
+    page.load()
+    assert "url" in page.pinned
+    assert field(page, "connection", "url").text() == "https://shell:8660"
+    # No conf at all: the suite's form, nothing to subtract.
+    from msks.client.gui.settingspage import shell_exports
+
+    assert shell_exports(None)["MSKSC_URL"] == "https://shell:8660"
 
 
 def test_the_dirty_flag_marks_the_edited_subtab(qt) -> None:

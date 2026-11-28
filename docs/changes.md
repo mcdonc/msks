@@ -92,6 +92,14 @@ terminal UI instead`, and exits 1. See [docs/gui.md](gui.md) and
 
 ### Fixed
 
+- **The GUI Settings tab pins only what the shell exported (#1229).**
+  On a stock install the Connection and Files fields for the URL,
+  the token, the CA file, and the two key paths stood read-only with
+  `set by MSKSC_…` beside them, because the client copies the file's
+  values into its own environment at launch. The tab now counts only
+  a variable your shell exported as a pin, and the five fields stay
+  editable.
+
 - **A stopped holder takes the screenshot pipe's ssh child with
   it (#1209).** A holder that stopped while its ssh child was
   starting left that child running, and the guest's screenshot port

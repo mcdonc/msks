@@ -351,7 +351,10 @@ def launchless(startup: dict[str, str], conf) -> dict[str, str]:
     conf's own ``env_layer`` names exactly the pairs bootstrap
     wrote, and a value the operator changed after the launch is
     a genuine export, not the materialized one — the
-    subtraction takes only what the launch left standing.
+    subtraction takes only what the launch left standing. The
+    Settings page computes its pins from the same subtraction
+    (#1229), over its own variables' snapshot: a pin there means
+    an operator's export too, never the launch's materialization.
     """
     for name, value in (getattr(conf, "env_layer", None) or {}).items():
         if startup.get(name) == value:
