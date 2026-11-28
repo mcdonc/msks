@@ -2,11 +2,12 @@
 every setting the client's ``msks.yaml`` accepts, partitioned into
 subtabs — Connection (the address keys, the active alias, and the
 ``daemons:`` editor, :mod:`.connection`), Files (:mod:`.files`),
-Terminal and ssh (:mod:`.shell`), Screenshot (:mod:`.screenshot`),
-and Dictation (:mod:`.dictate`, the model download with it). The
+Identity (the key files, :mod:`.identity`, #1234), Terminal and ssh
+(:mod:`.shell`), Screenshot (:mod:`.screenshot`), and Dictation
+(:mod:`.dictate`, the model download with it). The
 subtabs share one **Apply** / **Revert** pair and one status line;
 a subtab with unsaved edits wears a marker on its tab. A launch
-with no file to write (``--config=none``) stands the four
+with no file to write (``--config=none``) stands the five
 file-backed subtabs dark under a note: their keys were read at
 launch, and only the dictation settings, which the running window
 re-resolves, apply for the session.
@@ -30,7 +31,7 @@ of the file stays as the operator wrote it, and the system file
 under it is never written. A cleared field unsets its key, so a
 value the system file holds applies again. A result the loader
 refuses flashes its message and writes nothing. A launch under
-``--config=none`` has no file to write: the four file-backed subtabs
+``--config=none`` has no file to write: the five file-backed subtabs
 stand dark under a note, and the Dictation subtab's Apply applies
 its settings for the session and says so.
 
@@ -72,6 +73,7 @@ from .connection import ConnectionPanel
 from .dictate import DictatePanel
 from .fields import Panel
 from .files import FilesPanel
+from .identity import IdentityPanel
 from .screenshot import ScreenshotPanel
 from .shell import ShellPanel
 from .vocabulary import (
@@ -165,6 +167,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         # own name for the tests and the docs chapter.
         self.connection = ConnectionPanel(self)
         self.files = FilesPanel(self)
+        self.identity = IdentityPanel(self)
         self.shell = ShellPanel(self)
         self.screenshot = ScreenshotPanel(self)
         self.dictate = DictatePanel(
@@ -173,6 +176,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         self.panels: list[Panel] = [
             self.connection,
             self.files,
+            self.identity,
             self.shell,
             self.screenshot,
             self.dictate,

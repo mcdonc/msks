@@ -244,8 +244,8 @@ comment on that line goes with it), a `daemons:` alias's own block
 is rewritten, and every other line stays as you wrote it. The system
 file is never written. A symlink is written through, so a file
 home-manager links stays a link. Under `--config=none` the tab has
-no file to write: its Connection, Files, Terminal and ssh, and
-Screenshot subtabs stand dark, and the Dictation subtab alone
+no file to write: its Connection, Files, Identity, Terminal and ssh,
+and Screenshot subtabs stand dark, and the Dictation subtab alone
 applies its settings for the session and says so. The
 [GUI chapter](gui.md#the-settings-tab) describes the subtabs.
 
