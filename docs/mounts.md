@@ -7,7 +7,7 @@ carries. On the guest side, each workspace gives a host path, the absolute
 guest path it lands at, and a mode (`ro` or `rw`, defaulting to `rw`).
 
 You can motify `mount_host_roots` Within the daemon hosts's
-`~/.config/msksd/msksd.yaml`:
+`/etc/msks/msksd.yaml`:
 
 ```bash
 # the operator allows the roots (msksd.yaml; reloadable on SIGHUP)

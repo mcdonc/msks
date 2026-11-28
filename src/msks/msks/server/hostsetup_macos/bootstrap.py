@@ -125,6 +125,9 @@ if [ ! -s "$token_file" ]; then
   chmod 600 "$token_file"
 fi
 token=$(cat "$token_file")
+# The config's directory (#1227): /etc/msks is the client's too;
+# a fresh VM carries none.
+mkdir -p {os.path.dirname(VM_CONF)}
 cat >{VM_CONF} <<CONF
 # Written by {TOOL} (#676); re-run the tool to refresh this file.
 # The bootstrap token and the state dir survive reruns. The file

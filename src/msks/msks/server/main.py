@@ -205,15 +205,16 @@ def reload_settings(app, config: str | None) -> None:
     so the swap propagates without per-module ``reconfigure()``
     calls. The listener (host, port, TLS material) and the database
     path are bound at startup and keep their startup values until a
-    restart. A config that fails to load or validate — including a
-    default-path file deleted since startup, which is refused rather
-    than regenerated (a reload is not a first run) — leaves the
-    previous settings in force. A second SIGHUP arriving mid-reload
-    re-enters and finishes too; each swap is one attribute
-    assignment, so the last writer wins with no torn state.
+    restart. A config that fails to load or validate leaves the
+    previous settings in force. A default-path file deleted since
+    startup reads as no file (#1227): the file is optional at its
+    default location, so the reload applies environment variables
+    and defaults, and nothing regenerates it. A second SIGHUP
+    arriving mid-reload re-enters and finishes too; each swap is one
+    attribute assignment, so the last writer wins with no torn state.
     """
     try:
-        settings = load_settings(config, generate=False)
+        settings = load_settings(config)
     except Exception as exc:  # any operator config mistake, foreseen or not
         print(
             f"msksd: SIGHUP reload refused, keeping current settings: {exc}",
@@ -273,7 +274,9 @@ CONFIG_FLAGS.add_argument(
     help=(
         "YAML config file to read (env vars still override it); "
         "'none' reads env vars and defaults only; default: "
-        "$MSKSD_CONFIG_DIR/msksd.yaml, generated on first run"
+        "$MSKSD_CONFIG_DIR/msksd.yaml, else /etc/msks/msksd.yaml "
+        "(a missing file reads env vars and defaults; msksd never "
+        "writes one)"
     ),
 )
 SHARED_FLAGS = argparse.ArgumentParser(add_help=False, parents=[CONFIG_FLAGS])

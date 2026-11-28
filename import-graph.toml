@@ -364,8 +364,12 @@ hostshares = 2
 # (load_settings) beside serve's — the checks name what the
 # daemon will actually exec. #874 wave two: the doctor split
 # spreads load_settings across its run submodule and the package
-# root's suite seam.
-config = 6
+# root's suite seam. #1227: the host setup lands the daemon's
+# template at the daemon's default path (hostsetup/configfile:
+# DEFAULT_CONFIG_PATH and render_template, the module edge beside
+# the two names) — the one coupling the setup tool and the daemon
+# share so the written path cannot drift from the read one.
+config = 9
 events = 4
 # #1102: the relay route reads the bridge manager's own refusal
 # class (rows' websocket resolver answers the model's ambiguity

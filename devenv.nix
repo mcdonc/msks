@@ -868,11 +868,13 @@ in
       : "''${MSKSC_IDENTITY_FILE:=$dev_identity}"
       export MSKSC_IDENTITY_FILE
     fi
-    # The daemon's config-tree root (#262): the dev daemon script
-    # exports this itself, but a hand-run bare `msksd` from a
-    # devenv shell resolves the same <repo>/msksd.yaml. A non-empty
-    # value exported before entering the shell survives; the file
-    # is gitignored, so local edits stay personal.
+    # The daemon's config directory (#262): the dev daemon script
+    # exports this itself and seeds <repo>/msksd.yaml as the commented
+    # template (#1227: the daemon never writes one), but a hand-run
+    # bare `msksd` from a devenv shell resolves the same
+    # <repo>/msksd.yaml. A non-empty value exported before entering
+    # the shell survives; the file is gitignored, so local edits stay
+    # personal.
     : "''${MSKSD_CONFIG_DIR:=$DEVENV_ROOT}"
     export MSKSD_CONFIG_DIR
     # Tidy the state tree (#156): every `devenv shell --` /

@@ -60,6 +60,20 @@ tagged `vX.Y.Z`.
 
 ### Breaking
 
+- **`msksd` reads `/etc/msks/msksd.yaml` (#1227).** A bare `msksd`
+  reads one file at `/etc/msks/msksd.yaml` (or
+  `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set) and no
+  longer looks under `~/.config/msksd`. The daemon never writes the
+  file: a missing one runs it on environment variables and defaults.
+  `msks-setup-debian-host` and `msks-setup-fedora-host` write the
+  commented template there and `--uninstall` removes it. Operators
+  who hand-start `msksd`: move `~/.config/msksd/msksd.yaml` to
+  `/etc/msks/msksd.yaml` (or pass `--config`). The system service's
+  old generated file under `/var/lib/msksd/.config/msksd/` is no
+  longer read; remove it by hand. The documented key, TLS, and
+  environment files move from `/etc/msksd/` to `/etc/msks/`. See
+  [docs/config.md](config.md#the---config-flag).
+
 - **A bare `msks` opens the GUI (#1221).** `msks` with no subcommand
   opens the desktop window, the same window `msks gui` opens. An
   operator who typed `msks` for the TUI now runs `msks tui`

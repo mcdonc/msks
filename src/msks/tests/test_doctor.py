@@ -1611,24 +1611,22 @@ def test_run_doctor_error_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_settings_for_doctor_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
-    patch_phase(
-        monkeypatch, "load_settings", lambda config, generate: settings
-    )
+    patch_phase(monkeypatch, "load_settings", lambda config: settings)
     assert settings_for_doctor("x.yaml") == (settings, None)
 
 
 def test_settings_for_doctor_default_path_miss_is_silent(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
 ) -> None:
-    def refuse(config, generate):
-        raise ValueError(
-            "config file not found: /home/u/.config/msksd/msksd.yaml"
-        )
-
-    patch_phase(monkeypatch, "load_settings", refuse)
+    """#1227: a missing default-path file is the normal state of a
+    host whose setup wrote none. Doctor reads env plus defaults
+    through the real resolver and writes nothing."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
     settings, notice = settings_for_doctor(None)
     assert notice is None
     assert settings == Settings.from_env()
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_settings_for_doctor_broken_default_warns(
@@ -1636,7 +1634,7 @@ def test_settings_for_doctor_broken_default_warns(
 ) -> None:
     # A default config that exists but will not load is a finding:
     # doctor would otherwise go green over names the daemon refuses.
-    def refuse(config, generate):
+    def refuse(config):
         raise ValueError("bad yaml at line 3")
 
     patch_phase(monkeypatch, "load_settings", refuse)
@@ -1648,7 +1646,7 @@ def test_settings_for_doctor_broken_default_warns(
 def test_settings_for_doctor_explicit_failure_warns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refuse(config, generate):
+    def refuse(config):
         raise ValueError("bad yaml")
 
     patch_phase(monkeypatch, "load_settings", refuse)
@@ -1669,9 +1667,7 @@ def test_doctor_main_exit_codes_and_output(
     # deployment's rows seam green (#1080).
     patch_phase(monkeypatch, "MIDR_EL1", pathlib.Path("/nonexistent-midr"))
     systemd_seam(monkeypatch, tmp_path)
-    patch_phase(
-        monkeypatch, "load_settings", lambda config, generate: Settings()
-    )
+    patch_phase(monkeypatch, "load_settings", lambda config: Settings())
     assert doctor_main(None) == 0
     out = capsys.readouterr().out
     assert "msksd doctor" in out
@@ -1686,7 +1682,7 @@ def test_doctor_main_appends_config_notice(
     patch_phase(
         monkeypatch,
         "load_settings",
-        lambda config, generate: (_ for _ in ()).throw(ValueError("boom")),
+        lambda config: (_ for _ in ()).throw(ValueError("boom")),
     )
     assert doctor_main("/tmp/msksd.yaml") == 0  # a warning still passes
     out = capsys.readouterr().out
@@ -1698,9 +1694,7 @@ def test_doctor_main_error_exits_one(
 ) -> None:
     monkeypatch.setattr(doctor_mod.shutil, "which", lambda name: None)
     patch_phase(monkeypatch, "run", lambda cmd, timeout=10.0: (1, "", "no"))
-    patch_phase(
-        monkeypatch, "load_settings", lambda config, generate: Settings()
-    )
+    patch_phase(monkeypatch, "load_settings", lambda config: Settings())
     assert doctor_main(None) == 1
 
 
@@ -1864,9 +1858,7 @@ def test_main_legacy_flags_still_serve(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     served = {}
-    monkeypatch.setattr(
-        main_mod, "load_settings", lambda config, generate=True: Settings()
-    )
+    monkeypatch.setattr(main_mod, "load_settings", lambda config: Settings())
     monkeypatch.setattr(
         main_mod,
         "serve",
@@ -1879,9 +1871,7 @@ def test_main_legacy_flags_still_serve(
 
 def test_main_serve_subcommand(monkeypatch: pytest.MonkeyPatch) -> None:
     served = {}
-    monkeypatch.setattr(
-        main_mod, "load_settings", lambda config, generate=True: Settings()
-    )
+    monkeypatch.setattr(main_mod, "load_settings", lambda config: Settings())
     monkeypatch.setattr(
         main_mod, "serve", lambda app, no_tls: served.update(no_tls=no_tls)
     )
@@ -1893,9 +1883,7 @@ def test_main_bare_invocation_fills_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     served = {}
-    monkeypatch.setattr(
-        main_mod, "load_settings", lambda config, generate=True: Settings()
-    )
+    monkeypatch.setattr(main_mod, "load_settings", lambda config: Settings())
     monkeypatch.setattr(main_mod, "arm_tls", lambda app, no_tls: None)
     monkeypatch.setattr(
         main_mod,

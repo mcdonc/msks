@@ -508,7 +508,19 @@ def test_happy_path_lands_every_piece(
         c for c in debian_host.ran("modprobe") if "--dry-run" not in c
     ]
     assert len(real_loads) == len(MODULES)
+    # The daemon's config file (#1227): the commented template at the
+    # daemon's default path, landed before the unit that starts the
+    # daemon reading it.
+    config_file = debian_host.writes[hostsetup.CONFIG_FILE]
+    assert "# msksd configuration" in config_file
+    assert "port: 8660" in config_file
+    assert "/etc/msks/msksd.yaml" in config_file
+    order = list(debian_host.writes)
+    assert order.index(hostsetup.CONFIG_FILE) < order.index(
+        hostsetup.UNIT_PATH
+    )
     out = capsys.readouterr().out
+    assert f"config:     {hostsetup.CONFIG_FILE} written" in out
     assert "consent:    interactive egress consent available" in out
     assert "wrapper:    /usr/local/bin/msks-caps" in out
     assert "dev-daemon use: DEV_CAPS=/usr/local/bin/msks-caps msks-dev" in out
@@ -2389,6 +2401,7 @@ def landed_host(debian_host: Host, monkeypatch: pytest.MonkeyPatch) -> Host:
             hostsetup.SYSTEM_WANTS_PATH,
             SYSCTL_FILE,
             hostsetup.MODULES_FILE,
+            hostsetup.CONFIG_FILE,
             WRAPPER,
             hostsetup.CLOUD_HYPERVISOR_BIN,
         }
@@ -2460,6 +2473,7 @@ def test_uninstall_removes_every_piece(
         hostsetup.SYSTEM_WANTS_PATH,
         SYSCTL_FILE,
         hostsetup.MODULES_FILE,
+        hostsetup.CONFIG_FILE,
         WRAPPER,
         hostsetup.CLOUD_HYPERVISOR_BIN,
     ]
@@ -2490,6 +2504,7 @@ def test_uninstall_removes_every_piece(
     assert f"VMM:        {hostsetup.CLOUD_HYPERVISOR_BIN} removed" in out
     assert "removed chrism from kvm (adduser chrism kvm restores it)" in out
     assert f"{hostsetup.MODULES_FILE} removed (loaded modules stay" in out
+    assert f"config:     {hostsetup.CONFIG_FILE} removed" in out
     assert (
         f"{SYSCTL_FILE} removed (sysctl --system re-applied the rest — "
         "net.ipv4.ip_forward keeps its live value until the host reboots "
@@ -2529,6 +2544,7 @@ def test_uninstall_without_anything_landed_is_all_lines(
     assert "/var/lib/msksd stays" in out
     assert f"{SYSCTL_FILE} already absent" in out
     assert f"{hostsetup.MODULES_FILE} already absent" in out
+    assert f"{hostsetup.CONFIG_FILE} already absent" in out
     assert f"{WRAPPER} already absent" in out
     assert f"{hostsetup.CLOUD_HYPERVISOR_BIN} already absent" in out
     assert "chrism is not a member of kvm" in out
@@ -2703,6 +2719,39 @@ def test_uninstall_remove_failure_refuses(
     assert main(["--uninstall"]) == 1
     assert f"cannot remove {WRAPPER}" in capsys.readouterr().err
     assert hostsetup.CLOUD_HYPERVISOR_BIN in host.files
+
+
+def test_uninstall_config_remove_failure_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The daemon's config file is a landed piece like the others
+    (#1227): one the tool cannot remove refuses the run, and every
+    piece behind it stays."""
+    host = landed_host(debian_host, monkeypatch)
+    host.fail_remove = {hostsetup.CONFIG_FILE}
+    assert main(["--uninstall"]) == 1
+    assert f"cannot remove {hostsetup.CONFIG_FILE}" in (
+        capsys.readouterr().err
+    )
+    assert WRAPPER in host.files
+    assert hostsetup.CLOUD_HYPERVISOR_BIN in host.files
+
+
+def test_config_file_present_is_kept(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """#1227: a config file already at the daemon's default path is
+    the operator's edits. The run leaves its content alone and the
+    summary says so."""
+    debian_host.files.add(hostsetup.CONFIG_FILE)
+    debian_host.writes[hostsetup.CONFIG_FILE] = "port: 9999\n"
+    assert main() == 0
+    assert debian_host.writes[hostsetup.CONFIG_FILE] == "port: 9999\n"
+    assert f"config:     {hostsetup.CONFIG_FILE} present (kept)" in (
+        capsys.readouterr().out
+    )
 
 
 def test_uninstall_kvm_group_absent_names_it(

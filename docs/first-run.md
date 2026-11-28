@@ -27,9 +27,10 @@ systemd system unit):
 
 When msksd is first started on Linux (or within the Lima VM that runs Linux on
 Mac), it creates a state dir (`~/.local/state/msksd` under the daemon account's
-home on a dev daemon; `/var/lib/msksd` under the system unit). The
-`msksd.yaml` config file is generated within it as a commented template (see
-[Configuration](config.md)).
+home on a dev daemon; `/var/lib/msksd` under the system unit). Its
+`msksd.yaml` config file is `/etc/msks/msksd.yaml`: the host setup tools write
+it as a commented template, and a daemon that finds no file runs on
+environment variables and defaults (see [Configuration](config.md)).
 
 The unix listener binds `/run/msks/msksd.sock` under the system unit. Same-host
 clients in the `msks` group connect through it on peer-credential

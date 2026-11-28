@@ -16,10 +16,10 @@
 #   MSKSD_STATE_DIR   state dir (default .devenv/state/msksd) — the
 #                     same documented var msks-dev-ready and the
 #                     image builder honor
-#   MSKSD_CONFIG_DIR  config-tree root for the daemon's msksd.yaml
-#                     (default the devenv root; the file is
-#                     generated as the commented template on first
-#                     start, gitignored — edit it freely)
+#   MSKSD_CONFIG_DIR  config directory for the daemon's msksd.yaml
+#                     (default the devenv root; this script seeds
+#                     the commented template there on first start,
+#                     gitignored — edit it freely)
 #   DEV_HOST          bind address (default 127.0.0.1)
 #   DEV_UPLINK        egress NAT uplink (default the host's
 #                     default-route interface — the original dev
@@ -149,13 +149,24 @@ esac
 
 export MSKSD_STATE_DIR="$state"
 # The daemon's config file: bare msksd resolves
-# $MSKSD_CONFIG_DIR/msksd.yaml, and the tree root is the devenv
+# $MSKSD_CONFIG_DIR/msksd.yaml, and the directory is the devenv
 # root — so the dev daemon's durable settings live in
-# <repo>/msksd.yaml (generated as the commented template on first
-# start; gitignored, since local edits are personal). The exports
-# below still win over file values (env > file > defaults), so the
+# <repo>/msksd.yaml. The daemon never writes the file itself
+# (#1227: a bare daemon reads /etc/msks/msksd.yaml and runs on
+# env vars and defaults when nothing is there), so this script
+# seeds the commented template on first start; the file is
+# gitignored, since local edits are personal. The exports below
+# still win over file values (env > file > defaults), so the
 # port/state/egress wiring this script owns stays authoritative.
 export MSKSD_CONFIG_DIR="${MSKSD_CONFIG_DIR:-$root}"
+seed_config() {
+  local file="$MSKSD_CONFIG_DIR/msksd.yaml" py
+  [ -e "$file" ] && return 0
+  py="${msksd_bin%/*}/python"
+  [ -x "$py" ] || py="$(command -v python3)"
+  "$py" -c 'from msks.config import default_config_path, generate_template; generate_template(default_config_path())'
+}
+seed_config
 MSKSD_BOOTSTRAP_TOKEN="$(cat "$state/bootstrap-token")"
 export MSKSD_BOOTSTRAP_TOKEN
 export MSKSD_HOST="${DEV_HOST:-127.0.0.1}"

@@ -65,6 +65,16 @@ shared ``/opt/msks`` venv. This tool owns the host:
    keeps today's behavior: every host piece above, no unit. The
    developer's own daemon runs through devenv (development.md),
    not a landed unit.
+6. The daemon's config file (#1227): a bare ``msksd`` reads
+   ``/etc/msks/msksd.yaml`` (``$MSKSD_CONFIG_DIR/msksd.yaml`` when
+   that variable is set), and the daemon never writes the file
+   itself — the msksd account cannot write /etc/msks, and a
+   missing file runs the daemon on environment variables and
+   defaults. The setup lands the commented template there (root,
+   0644) so the location is discoverable; a file already there is
+   the operator's and stays. An earlier install's generated
+   ``/var/lib/msksd/.config/msksd/msksd.yaml`` stays where it is:
+   the daemon no longer reads it.
 
 The plumbing tools the daemon execs (ip, nft, conntrack) install
 through apt when missing — and with #598, so does every other
@@ -105,7 +115,8 @@ enablement symlink, the accounts the deployment created (the
 executing user's msks grant, the msksd account, the msks group —
 /var/lib/msksd stays: the VM overlays, images, and secrets
 there survive by design, and the summary's state line names the
-directory and its size), the sysctl and modules files leave
+directory and its size), the daemon's config file
+``/etc/msks/msksd.yaml`` leaves, the sysctl and modules files leave
 (``sysctl --system`` re-applies every remaining sysctl.d file,
 so a second owner's setting survives), the wrapper, the client
 links, the /opt/msks venv (#1118 — the venv, the provisioned
@@ -134,6 +145,7 @@ import sys as sys
 from pathlib import Path as Path
 
 from . import (
+    configfile,
     kernel,
     links,
     packages,
@@ -145,6 +157,7 @@ from . import (
     venv,
     wrapper,
 )
+from .configfile import CONFIG_FILE, drop_config_file, land_config_file
 from .kernel import (
     ABSENT,
     CONSENT_MODULES,
@@ -329,6 +342,7 @@ from .wrapper import (
 # on the package root rebinds nothing a phase sees, so the suites
 # patch each defining and importing submodule instead.
 SUBMODULES = (
+    configfile,
     kernel,
     links,
     packages,
@@ -501,4 +515,7 @@ __all__ = [
     "uv_env",
     "verify_installed",
     "wheel_version",
+    "CONFIG_FILE",
+    "drop_config_file",
+    "land_config_file",
 ]
