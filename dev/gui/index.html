@@ -2064,8 +2064,9 @@ pair serves the whole page:</p>
 <li><strong>Connection</strong>: the URL or the local socket, the token file, the
   CA file, the expected image, the active alias, and the <code>daemons:</code>
   aliases.</li>
-<li><strong>Files</strong>: the cache directory, the state directory, the identity
-  file, the public key file, and the image manifest URL.</li>
+<li><strong>Files</strong>: the cache directory, the state directory, and the image
+  manifest URL.</li>
+<li><strong>Identity</strong>: the identity file and the public key file.</li>
 <li><strong>Terminal and ssh</strong>: the terminal launcher and the remembered
   ssh options.</li>
 <li><strong>Screenshot</strong>: the capture command and its port.</li>
@@ -2111,8 +2112,8 @@ it opened with. <strong>Apply</strong> and <strong>Revert</strong> stand
 dark while the fields match the saved settings, and light at the
 first change. <strong>Revert</strong> reads the files again and reseeds the
 fields.</p>
-<p>Under <code>--config=none</code> the Connection, Files, Terminal and ssh, and
-Screenshot subtabs stand dark with a note. The client read their
+<p>Under <code>--config=none</code> the Connection, Files, Identity, Terminal and
+ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a <code>--daemon</code> value
 included. The Dictation subtab alone applies for the session, and
