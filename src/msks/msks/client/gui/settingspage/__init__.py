@@ -12,10 +12,16 @@ launch, and only the dictation settings, which the running window
 re-resolves, apply for the session.
 
 The page shows the *effective* settings and seeds its fields from
-them: a key the environment pins reads as the variable's value and
+them: a key a shell export pins reads as the variable's value and
 its field stands read-only with the variable marked beside it, the way every
 client key behaves; the other keys read the merged document (the
-user's file over the system's, #1224). Apply writes the edits — the
+user's file over the system's, #1224). The pins read the shell's
+exports alone (#1229): the values the launch's own bootstrap
+materialized into the environment (the conf's ``env_layer``) are
+subtracted from the snapshot, so the mark means the operator
+exported something. A launch with no file to write makes no
+subtraction: its dark subtabs show the dial the window runs on.
+Apply writes the edits — the
 fields whose value moved from the seed — into the user's
 ``msks.yaml`` through :func:`msks.client.config.save_keys`
 (:func:`msks.configio.set_scalars` for the scalar keys,
@@ -55,6 +61,7 @@ from ...config import (
     save_keys,
 )
 from ...dictate import download_model, list_sources
+from ..connection import launchless
 from ..dictatekeys import DictateSettings, resolve
 from ..dictatepill import seat_pill
 from ..focuswalk import first_tab_stop
@@ -144,8 +151,11 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         #: #1224): the user's keys over the system's, read again
         #: after every save.
         self.operator = {} if conf is None else copy.deepcopy(conf.doc)
+        #: The shell's exports alone (#1229), read at every load:
+        #: the environment minus the launch's materialized pairs.
+        self.exports: dict[str, str] = self.read_exports()
         #: The keys a variable pins (#1226), read at every load.
-        self.pinned: frozenset = pinned_keys(os.environ)
+        self.pinned: frozenset = pinned_keys(self.exports)
         self.status = TintedLabel("", self)
         self.flash_seq = 0
         self.daemon_down = False
@@ -194,6 +204,25 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
 
     # --- the page -------------------------------------------------------
 
+    def read_exports(self) -> dict[str, str]:
+        """The shell's exports alone (#1229): every variable the
+        page reads, as the environment holds it now, minus the
+        pairs the launch's own bootstrap materialized (the conf's
+        ``env_layer``) — the connection picker's own subtraction
+        over the page's variables. A stock install's file provides
+        the address, the token, the CA, and the two key paths, and
+        bootstrap writes them into the environment for the window's
+        children; without the subtraction those keys would pin
+        their fields on a launch that exported nothing. A launch
+        with no file to write keeps the launch's values in the
+        snapshot: its file-backed subtabs stand dark under a note
+        that the settings stand as they are, and the fields show
+        the dial the window runs on."""
+        snapshot = {var: os.environ.get(var, "") for var in VARIABLES.values()}
+        if not self.writable():
+            return snapshot
+        return launchless(snapshot, self.conf)
+
     @property
     def doc(self) -> dict:
         """The merged document the panels seed from (#1226): the
@@ -202,8 +231,9 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
 
     def effective(self, key: str) -> tuple[str, bool]:
         """One key's value for its field (#1226): the variable's
-        text when it pins, else the merged document's."""
-        return resolve_key(key, os.environ, self.operator)
+        text when a shell export pins it, else the merged
+        document's."""
+        return resolve_key(key, self.exports, self.operator)
 
     @staticmethod
     def variable_of(key: str) -> str:
@@ -314,10 +344,11 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
 
     def load(self, settings: DictateSettings | None = None) -> None:
         """Seed every panel (#1214, #1226): the pins read again from
-        the environment, the general panels from the merged
+        the shell's exports, the general panels from the merged
         document, the dictation panel from its record; the seed's
         own signals are not the operator's."""
-        self.pinned = pinned_keys(os.environ)
+        self.exports = self.read_exports()
+        self.pinned = pinned_keys(self.exports)
         for panel in self.panels:
             panel.load(settings)
         self.settled()
