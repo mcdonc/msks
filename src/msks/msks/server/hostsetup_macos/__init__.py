@@ -64,11 +64,15 @@ the other tools never see:
    launchd agent that runs ``limactl start msksd`` at login —
    kickstarted when installed, so the VM starts through the
    agent immediately too — so the daemon answers after a reboot.
-   The printed exports remain
-   as a copy-paste fallback, and an existing config file is kept
-   exactly as it is, whatever wrote it (#730) — the run names
-   the file and prints the alias block to paste or update in
-   it, and the config is written only when the file is missing.
+   The config is written only when the file is missing; an
+   existing file stays exactly as it is, whatever wrote it
+   (#730). When the file on disk reaches this daemon — the one
+   the run wrote, or an existing one whose active alias dials
+   this forward — it is the dial, and the run's last line names
+   it (#1238), listing any connection variable the shell
+   carries, since each outranks the file. The shell exports and
+   the alias block to paste into the file print only when the
+   kept file points elsewhere.
 7. **The client links (#719, #734)** — ``msks`` and
    ``msks-term-popup`` linked into the brew prefix's bin dir
    (``$(brew --prefix)/bin`` — the Homebrew the tool already
@@ -175,14 +179,18 @@ from .bootstrap import (
     vm_version,
 )
 from .clientconfig import (
+    CONNECTION_ENV_VARS,
     active_daemon_entry,
     alias_entry,
     alias_stanza,
     client_config_body,
     client_config_row,
+    config_is_the_dial,
+    dial_line,
     ensure_client_config,
     entry_points_at,
     existing_config_status,
+    exported_connection_settings,
     identity_examples,
     points_at_this_daemon,
     write_private,
@@ -336,9 +344,13 @@ __all__ = [
     "alias_stanza",
     "client_config_body",
     "client_config_row",
+    "config_is_the_dial",
+    "CONNECTION_ENV_VARS",
+    "dial_line",
     "ensure_client_config",
     "entry_points_at",
     "existing_config_status",
+    "exported_connection_settings",
     "identity_examples",
     "points_at_this_daemon",
     "write_private",

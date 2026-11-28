@@ -16,6 +16,20 @@ from .base import TOOL, MacSetupError
 
 # --- phase 5: the client config and the login agent -------------------
 
+#: The connection variables a shell can carry (#1238), the
+#: client's documented names (docs/cli.md) — spelled here as the
+#: exports block spells them, since the package's coupling to the
+#: client's key table stays at the two names it reads. The socket
+#: belongs beside the three: an exported socket outranks the
+#: alias's url (the client's own tiers), so a bare msks in that
+#: shell reaches the socket, not the VM's forward.
+CONNECTION_ENV_VARS = (
+    "MSKSC_URL",
+    "MSKSC_TOKEN",
+    "MSKSC_CAFILE",
+    "MSKSC_SOCKET",
+)
+
 
 def write_private(path: Path, body: str) -> None:
     """Write a private file the house way: the parent 0700 when
@@ -161,6 +175,56 @@ def points_at_this_daemon(text: str, port: int, path: Path) -> bool:
     except MacSetupError:
         return False
     return entry_points_at(entry, port)
+
+
+def config_is_the_dial(port: int) -> bool:
+    """Whether the user's client config as it stands on disk dials
+    this daemon through its active alias (#1238): the file the
+    run wrote, the one already current, or an operator's own
+    whose alias dials this forward under a name of their own. The
+    read is the check row's — the user's file alone, no system
+    file under it — so the two agree on every input. A file the
+    read cannot reach answers False: the exports are then the
+    shell's fallback."""
+    path = Path(default_config_path())
+    try:
+        text = path.read_text()
+    except OSError:
+        return False
+    return points_at_this_daemon(text, port, path)
+
+
+def exported_connection_settings() -> list[str]:
+    """The connection variables this shell carries (#1238), in
+    the config's own key order. Each one outranks the active
+    alias — the socket over its url, the others over the keys
+    they name — so a bare ``msks`` run from this shell reaches
+    what the variables say. An empty value does not count: the
+    client reads an empty export as unset."""
+    return [name for name in CONNECTION_ENV_VARS if os.environ.get(name)]
+
+
+def dial_line(port: int) -> str:
+    """The preset for a config that is the dial (#1238): the one
+    line naming the file a bare ``msks`` reads. A shell that
+    carries a connection variable hears of it — the file's claim
+    holds only where the environment stays out of the way, so
+    the line says when the shell's variables leave."""
+    line = (
+        "a bare msks reaches the daemon at "
+        f"https://127.0.0.1:{port} through {default_config_path()}"
+    )
+    exported = exported_connection_settings()
+    if not exported:
+        return line + "; the shell needs no exports"
+    names = ", ".join(exported)
+    alone = len(exported) == 1
+    be = "is" if alone else "are"
+    one = "it" if alone else "each"
+    return (
+        line + f" once this shell's {names} {be} unset ({one} outranks "
+        "the file)"
+    )
 
 
 def client_config_row(port: int) -> str:
