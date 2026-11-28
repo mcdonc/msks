@@ -148,8 +148,8 @@ def test_an_untouched_dialog_of_odd_size_centers_exactly(qt) -> None:
 def test_a_dialog_with_a_native_window_centers_its_frame(qt) -> None:
     """The frame path (#1244): a dialog whose native window exists
     is centered by its frame, the rect the platform's margins live
-    in — offscreen the frame is the geometry, and the center lands
-    exactly."""
+    in — offscreen adds a two-pixel margin on each side, and the
+    frame's center lands exactly."""
     window = make_window(qt)
     dialog = qt.QtWidgets.QDialog(window)
     dialog.setFixedSize(277, 119)
