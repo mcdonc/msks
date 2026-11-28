@@ -125,6 +125,9 @@ if [ ! -s "$token_file" ]; then
   chmod 600 "$token_file"
 fi
 token=$(cat "$token_file")
+# The config's directory (#1227): /etc/msks is the client's too;
+# a fresh VM carries none.
+mkdir -p {os.path.dirname(VM_CONF)}
 cat >{VM_CONF} <<CONF
 # Written by {TOOL} (#676); re-run the tool to refresh this file.
 # The bootstrap token and the state dir survive reruns. The file
@@ -144,6 +147,9 @@ egress_enabled: true
 mount_host_mode: prefix
 mount_host_roots: ["{home}"]
 CONF
+# The pre-#1227 location: a VM bootstrapped before the move still
+# holds the old file, and nothing reads it.
+rm -f /etc/msksd.yaml
 # The coherence guard, config half (#706, #704): the config
 # this tool writes must parse under the daemon this bootstrap
 # installed — the #704 shape (a same-numbered stale release that

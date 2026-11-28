@@ -65,6 +65,17 @@ shared ``/opt/msks`` venv. This tool owns the host:
    keeps today's behavior: every host piece above, no unit. The
    developer's own daemon runs through devenv (development.md),
    not a landed unit.
+6. The daemon's config file (#1227): a bare ``msksd`` reads
+   ``/etc/msks/msksd.yaml`` (``$MSKSD_CONFIG_DIR/msksd.yaml`` when
+   that variable is set), and the daemon never writes the file
+   itself — the msksd account cannot write /etc/msks, and a
+   missing file runs the daemon on environment variables and
+   defaults. The setup lands the commented template there (root,
+   0644, in a 0755 directory whatever the caller's umask) so the
+   location is discoverable; a file already there is the
+   operator's and stays, and ``--uninstall`` leaves it too. An
+   earlier install's generated ``/var/lib/msksd/.config/msksd/
+   msksd.yaml`` stays where it is: the daemon no longer reads it.
 
 The plumbing tools the daemon execs (ip, nft, conntrack) install
 through apt when missing — and with #598, so does every other
@@ -113,9 +124,12 @@ Python, and the bootstrap uv leave as one tree; a root that
 holds no venv stays untouched), the kvm membership (the tool
 keeps no state, so any
 member leaves — the line names the restore), the ``~/.profile``
-block, and the cloud-hypervisor binary — while the apt packages
-stay (they are shared Debian packages; the summary names the
-ones present with the ``apt-get`` line that removes them).
+block, and the cloud-hypervisor binary — while the daemon's
+config file ``/etc/msks/msksd.yaml`` stays (the operator's
+settings, the tool cannot tell its own template from), the apt
+packages stay (they are shared Debian packages; the summary names
+the ones present with the ``apt-get`` line that removes them), and
+the summary's config line says so.
 Idempotent the same way: re-run any time; a piece already gone
 is a line in the summary, not a refusal, and the first real
 refusal stops the run, the setup run's rule.
@@ -134,6 +148,7 @@ import sys as sys
 from pathlib import Path as Path
 
 from . import (
+    configfile,
     kernel,
     links,
     packages,
@@ -145,6 +160,7 @@ from . import (
     venv,
     wrapper,
 )
+from .configfile import CONFIG_FILE, kept_config_note, land_config_file
 from .kernel import (
     ABSENT,
     CONSENT_MODULES,
@@ -329,6 +345,7 @@ from .wrapper import (
 # on the package root rebinds nothing a phase sees, so the suites
 # patch each defining and importing submodule instead.
 SUBMODULES = (
+    configfile,
     kernel,
     links,
     packages,
@@ -501,4 +518,7 @@ __all__ = [
     "uv_env",
     "verify_installed",
     "wheel_version",
+    "CONFIG_FILE",
+    "kept_config_note",
+    "land_config_file",
 ]

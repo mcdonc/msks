@@ -12,6 +12,8 @@ import subprocess
 import sys
 import time
 
+from ..hostsetup.configfile import CONFIG_FILE
+
 TOOL = "msks-setup-macos-host"
 
 #: The Lima instance name. The course VM (#649) is ``msks``; the
@@ -79,7 +81,10 @@ CH_SHA256 = "e8a6d9786ea678e739f1a386682846e93742dcb9c7b6e3e0c62e3bda6cff0ef3"
 #: venv phase (hostsetup.venv): the host-side install of #1118
 #: provisions through the same one.
 
-VM_CONF = "/etc/msksd.yaml"
+#: The daemon's config inside the VM: the one path a bare msksd
+#: reads (#1227), shared with the Linux setup tools so the two
+#: cannot drift. The unit passes it to --config as well.
+VM_CONF = CONFIG_FILE
 
 VM_UNIT = "/etc/systemd/system/msksd.service"
 

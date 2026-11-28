@@ -14,9 +14,9 @@ import yaml
 from msks.app import build_app
 from msks.config import (
     CONFIG_ENV_VARS,
+    DEFAULT_CONFIG_PATH,
     SETTING_ENV_VARS,
     LayeredEnv,
-    config_dir,
     default_config_path,
     file_env_overrides,
     generate_template,
@@ -76,45 +76,86 @@ def test_config_dir_var_is_not_a_config_key() -> None:
 # --- path resolution: the three --config modes ---
 
 
+def test_default_path_is_the_one_documented_location() -> None:
+    """#1227: a bare msksd reads /etc/msks/msksd.yaml, beside the
+    client's /etc/msks/msks.yaml."""
+    assert DEFAULT_CONFIG_PATH == "/etc/msks/msksd.yaml"
+
+
 def test_default_path_honors_config_dir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", "/etc/msksd")
-    assert default_config_path() == "/etc/msksd/msksd.yaml"
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", "/etc/msks")
+    assert default_config_path() == "/etc/msks/msksd.yaml"
 
 
-def test_default_path_xdg_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
-    monkeypatch.setenv("XDG_CONFIG_HOME", "/xdg")
-    assert default_config_path() == "/xdg/msksd/msksd.yaml"
-
-
-def test_default_path_home_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    assert default_config_path().endswith("/.config/msksd/msksd.yaml")
-    assert config_dir().endswith("/.config/msksd")
-
-
-def test_bare_invocation_generates_the_template(
+def test_default_path_ignores_home_and_xdg(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path / "cfg"))
-    path = resolve_config_path(None)
-    assert path == str(tmp_path / "cfg" / "msksd.yaml")
-    body = (tmp_path / "cfg" / "msksd.yaml").read_text()
-    assert "msksd configuration" in body
-    # The template is valid YAML (every line commented -> empty doc).
-    assert parse_config_doc(body, path) == {}
+    """#1227: no per-user or XDG lookup. The unit under the msksd
+    account and a hand-run daemon on the same host read one file,
+    whatever $HOME and $XDG_CONFIG_HOME say."""
+    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert default_config_path() == DEFAULT_CONFIG_PATH
+    assert not (tmp_path / "xdg").exists()
 
 
-def test_existing_default_file_is_left_alone(
+def test_default_path_empty_config_dir_var_falls_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty MSKSD_CONFIG_DIR is the unset form, as before
+    #1227: the daemon reads the documented path."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", "")
+    assert default_config_path() == DEFAULT_CONFIG_PATH
+
+
+def test_directory_at_the_default_path_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#1227 review: a directory sitting at the default path draws
+    the error an explicit --config directory draws, instead of
+    reading as "no file" in silence."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "msksd.yaml").mkdir()
+    with pytest.raises(ValueError, match="config path is a directory"):
+        load_settings(None)
+
+
+def test_bare_invocation_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#1227: the daemon never generates the file. A missing
+    default-path file resolves to its path and reads as env vars
+    plus defaults; the directory holds nothing afterwards."""
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
+    assert resolve_config_path(None) == str(cfg / "msksd.yaml")
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
+    assert load_settings(None) == Settings.from_env()
+    assert not cfg.exists()
+
+
+def test_present_default_file_is_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
     path = write_config(tmp_path, "port: 9000\n")
     assert resolve_config_path(None) == path
-    assert "9000" in Path(path).read_text()
+    assert load_settings(None).server.port == 9000
+
+
+def test_template_at_the_default_path_reads_as_no_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The setup tools land an all-comments template: a daemon
+    reading it runs on env vars and defaults, the same as with no
+    file (#1227)."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
+    generate_template(str(tmp_path / "msksd.yaml"))
+    assert load_settings(None) == Settings.from_env()
 
 
 def test_explicit_path_missing_is_an_error(tmp_path) -> None:
@@ -132,8 +173,9 @@ def test_explicit_directory_gets_its_own_error(tmp_path) -> None:
 
 
 def test_generated_template_is_owner_only(tmp_path) -> None:
-    """The template names credentials in its examples, so the file
-    is 0600 like every other secret-bearing artifact."""
+    """The dev daemon's seed is a personal file under the repo
+    root, 0600; the host setup tools write the same text 0644
+    through their own seam."""
     path = tmp_path / "msksd.yaml"
     generate_template(str(path))
     assert path.stat().st_mode & 0o777 == 0o600
@@ -146,25 +188,19 @@ def test_generate_template_refuses_to_overwrite(tmp_path) -> None:
         generate_template(path)
 
 
-def test_default_generation_race_is_survived(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-) -> None:
-    """A concurrent msksd generating the file mid-check proceeds."""
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
-
-    def raced(path: str) -> None:
-        raise FileExistsError(path)
-
-    monkeypatch.setattr("msks.config.generate_template", raced)
-    assert resolve_config_path(None) == str(tmp_path / "msksd.yaml")
-
-
 def test_template_mentions_docs_and_rule() -> None:
     body = render_template()
     assert "docs/config.md" in body
     assert "MSKSD_PORT -> port" in body
+    assert "/etc/msks/msksd.yaml" in body
     for key in ("port:", "state_dir:", "egress_subnet:"):
         assert key in body
+    # The template is valid YAML (every line commented -> empty doc),
+    # so a daemon reading the setup tool's fresh file sees no key.
+    assert parse_config_doc(body, DEFAULT_CONFIG_PATH) == {}
+    # #1227: the sibling material files under msks too.
+    assert "tls_cert: /etc/msks/tls.crt" in body
+    assert "/etc/msksd" not in body
 
 
 # --- parsing: key validation and scalar coercion ---
@@ -636,29 +672,45 @@ def test_reload_refuses_invalid_config(tmp_path, capsys) -> None:
     assert "reload refused" in capsys.readouterr().err
 
 
-def test_reload_refuses_deleted_default_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys
+def test_reload_reads_a_deleted_default_file_as_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys, caplog
 ) -> None:
-    """A deleted default-path file is refused, not regenerated (#46
-    review): a reload is not a first run, and regenerating would
-    silently revert every file-set value."""
+    """#1227: the default-path file is optional, so a file deleted
+    since startup reads as no file on SIGHUP: the reload applies
+    environment variables and defaults, nothing regenerates the
+    file, and a warning names the absent file (a reload that drops
+    file-set values never passes in silence)."""
     cfg = tmp_path / "cfg"
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
     cfg.mkdir()
     (cfg / "msksd.yaml").write_text("port: 9021\n")
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
     app = app_with_file(tmp_path, {"port": 9001})
+    main_mod.reload_settings(app, None)
+    assert app.state.settings.server.port == 9021
+    assert "is absent" not in caplog.text
     (cfg / "msksd.yaml").unlink()
     main_mod.reload_settings(app, None)
-    assert app.state.settings.server.port == 9001
-    assert not (cfg / "msksd.yaml").exists()  # not regenerated
-    assert "config file not found" in capsys.readouterr().err
+    assert app.state.settings.server.port == Settings().server.port
+    assert not (cfg / "msksd.yaml").exists()
+    assert capsys.readouterr().err == ""
+    assert "is absent; settings come from MSKSD_* variables" in caplog.text
+    assert str(cfg / "msksd.yaml") in caplog.text
+
+
+def test_absent_config_notice_stays_silent_for_an_explicit_path(
+    tmp_path, caplog
+) -> None:
+    """An explicit --config path never draws the absent-file
+    notice: a missing one is the startup error, not a warning."""
+    main_mod.absent_config_notice(str(tmp_path / "nope.yaml"))
+    assert "is absent" not in caplog.text
 
 
 def test_reload_reads_present_default_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    """SIGHUP with the default-path file present re-reads it (no
-    generation involved on the reload path)."""
+    """SIGHUP with the default-path file present re-reads it."""
     cfg = tmp_path / "cfg"
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
     cfg.mkdir()

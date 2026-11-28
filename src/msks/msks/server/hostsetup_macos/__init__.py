@@ -46,7 +46,7 @@ the other tools never see:
    routing setting, the pinned cloud-hypervisor static release,
    the wheel installed into /opt/msks
    (the PyPI release matching this tool's version, or ``--wheel``
-   for a build in hand), ``/etc/msksd.yaml`` written (the daemon
+   for a build in hand), ``/etc/msks/msksd.yaml`` written (the daemon
    on the forwarded port, host-share mode ``prefix`` — the
    reserved-prefix geometry the template mounted, the invoking
    user's home the default allowed root), and a systemd unit that
