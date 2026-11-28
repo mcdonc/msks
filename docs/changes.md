@@ -71,7 +71,7 @@ tagged `vX.Y.Z`.
   hand-start `msksd` move `~/.config/msksd/msksd.yaml` to the new
   path (or pass `--config`), and the system service's old generated
   file under `/var/lib/msksd/.config/msksd/` is no longer read.
-  See [docs/config.md](config.md#the---config-flag).
+  See [docs/config.md](config.md#the-config-flag).
 
 - **Key, TLS, and environment files live under `/etc/msks/`
   (#1227).** The documented paths `/etc/msksd/env`,
