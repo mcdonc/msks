@@ -68,7 +68,10 @@ exports ``MSKSC_URL``.
 The user's file is also the one file the client writes after the
 first run: :func:`save_keys` merges keys into it in place
 (:func:`msks.configio.set_scalars`), through a symlink and never
-into the system file, for the GUI's settings page (#1224).
+into the system file, for the GUI's settings page (#1224). A save
+of the identity pair then hands it to the running window
+(:func:`rematerialize`), whose readers read the environment the
+launch materialized.
 
 ``MSKSC_CONFIG_DIR`` is deliberately not a config key: the file
 cannot relocate the config tree it lives in (klangkd's bootstrap
@@ -92,6 +95,7 @@ from __future__ import annotations
 
 import os
 import shlex
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -691,7 +695,9 @@ class ClientConfig:
     #: files read before the environment and the flag layered over
     #: them, the user's keys over the system's — for the readers
     #: whose own precedence stops at the file: the GUI's dictation
-    #: keys. Empty under ``--config=none``.
+    #: keys. Empty under ``--config=none``. The GUI's settings page
+    #: replaces it after every re-read (#1235), so a re-dial's page
+    #: seeds from the files as they stand.
     doc: dict = field(default_factory=dict)
 
 
@@ -905,6 +911,47 @@ def apply(conf: ClientConfig) -> None:
     """
     for name, value in conf.env_layer.items():
         os.environ[name] = value
+
+
+#: The keys :func:`rematerialize` writes (#1235): the identity pair,
+#: the file keys whose readers consult the environment at use time
+#: inside a running window — the create's identity read, the shells'
+#: key rungs — so a save lands in the window without a relaunch. The
+#: launch materializes the other file keys the same way, but a
+#: running window holds their readers' values from the launch (the
+#: dictation's cache root, the Images tab's manifest URL) or resolves
+#: them at a re-dial (the connection's), and ``token_file`` names a
+#: token rather than a path: a write to those variables would reach
+#: nothing, or reach it wrong.
+REMATERIALIZABLE_KEYS = frozenset({"identity_file", "pubkey_file"})
+
+
+def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
+    """Write *keys*' values from the merged document *doc* into the
+    environment (#1235), the way a launch materializes them: the
+    running window's readers are environment-driven, and a save
+    that lands in the file alone leaves the launch's own
+    materialization standing over it — a create after the save
+    planted the key the launch read, or refused with no identity
+    when the launch had none. Each key's value in *doc* — the
+    user's over the system's — is written to its variable, and a
+    key the document carries nothing for loses its variable, so
+    the readers see the unset form. The conf's ``env_layer``
+    follows, so the GUI's pin subtraction
+    (:func:`msks.client.gui.connection.launchless`) keeps reading
+    each pair as the launch's own, never as an export. A key
+    outside :data:`REMATERIALIZABLE_KEYS` is passed over."""
+    for key in keys:
+        if key not in REMATERIALIZABLE_KEYS:
+            continue
+        variable = GLOBAL_ENV_VARS[key]
+        value = doc.get(key)
+        if value:
+            os.environ[variable] = str(value)
+            conf.env_layer[variable] = str(value)
+        else:
+            os.environ.pop(variable, None)
+            conf.env_layer.pop(variable, None)
 
 
 def bootstrap(daemon: str | None = None, config: str | None = None):
