@@ -652,7 +652,11 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
     and the detail page over one bridge — the list's opened row
     swaps to the page, the page's back returns. The shell hub
     (#954) lives here: the terminals outlive the detail page,
-    and the quit path closes every session."""
+    and the quit path closes every session. ``key_setup_requested``
+    carries the create dialog's **Set up a key…** (#1240) out to the
+    landing, which owns the settings page's opener."""
+
+    key_setup_requested = QtCore.Signal()
 
     def __init__(
         self,
@@ -768,9 +772,11 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         create dialog atop the workspaces — the TUI's create
         popup's counterpart (#309) — a landed create refreshing
         the listing behind it; a cancel or a refusal decides
-        nothing."""
+        nothing. The dialog's key notice (#1240) asks for the
+        settings page through the shell's own signal."""
         dialog = CreateDialog(self.bridge, self)
         dialog.accepted.connect(self.listing.refresh)
+        dialog.key_setup_requested.connect(self.key_setup_requested)
         dialog.exec()
 
     @QtCore.Slot(str)

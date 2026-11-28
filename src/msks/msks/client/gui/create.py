@@ -8,7 +8,10 @@ through the bridge; a refusal keeps the dialog standing with
 the failure on its note line; a landed create closes the
 dialog and the list behind it refreshes. A summary line under
 the fields restates the four sizes as they are typed, the
-defaults filling the blanks.
+defaults filling the blanks. The identity read runs once the first
+show has painted: a client with no key configured sees the notice and its
+**Set up a key…** button, a configured one its key on a muted line
+beside the summary (#1240).
 
 This module imports PySide6 at module scope — the same contract
 as the screens' modules: nothing imports it at CLI parse time,
@@ -16,11 +19,13 @@ and the shell imports it beside the screens.
 """
 
 import contextlib
+from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..create import invoking_user
+from ..create import IdentityUnconfigured, invoking_user, operator_pubkey
 from ..data import RestFailure
+from ..identity import configured_identity_file, configured_pubkey_file
 from ..images import ordered_image_rows
 from .dialogs import (
     SIZE_FIELDS,
@@ -89,6 +94,68 @@ UNKNOWN = "—"
 #: carries no image, and the daemon answers its designated
 #: default, the TUI's own blank-select behavior.
 DEFAULT_IMAGE_LABEL = "the daemon's default"
+
+#: The dialog's title line, the note label's standing text.
+TITLE = "Create a workspace"
+
+#: The key notice's text (#1240): a client with no identity configured
+#: cannot create — msks generates no key — and the GUI's own sentence
+#: points at the settings page's Identity subtab, where **Create new
+#: key…** and the two key files stand. The CLI's line names the
+#: config keys, the variables, and ``--pubkey``; the dialog shows this
+#: instead.
+NO_KEY_NOTICE = (
+    "Workspaces need one of your ssh keys, and none is set up yet. "
+    "Set up a key, then create the workspace."
+)
+
+#: The notice's button: opens the settings page on its Identity
+#: subtab once the dialog has closed.
+SETUP_KEY = "Set up a key…"
+
+
+def probe_identity() -> tuple[str | None, str | None]:
+    """The identity read at the dialog's open: ``(notice, key)``. An
+    unconfigured client (:class:`IdentityUnconfigured`) gets the
+    notice and no key; a configured one gets the key file's path for
+    the dialog's key line — the public half's file when it is the
+    configured one, else the identity file. Another identity refusal
+    (an unreadable, encrypted, or mis-typed file) answers ``(None,
+    None)``: the dialog leaves it to the note line, which names the
+    file and the fix, as before."""
+    try:
+        operator_pubkey()
+    except IdentityUnconfigured:
+        return NO_KEY_NOTICE, None
+    except SystemExit:
+        return None, None
+    key = configured_pubkey_file() or configured_identity_file()
+    return None, str(key) if key is not None else None
+
+
+def unconfigured(failure: RestFailure) -> bool:
+    """Whether a refused create is the unconfigured client's own
+    refusal: the data door carries the exit contract as
+    :class:`RestFailure` chained from the exception it caught
+    (:meth:`msks.client.data.RestData.carried`), and the cause's type
+    is the signal — never the message's text."""
+    return isinstance(failure.__cause__, IdentityUnconfigured)
+
+
+def home_abbreviated(path: str, home: str) -> str:
+    """The path with the home directory spelled ``~``: how the
+    config file spells it, and shorter on the key line."""
+    if path == home or path.startswith(home + "/"):
+        return "~" + path[len(home) :]
+    return path
+
+
+def key_line_text(key: str | None, home: str) -> str:
+    """The key line's text: ``Key ~/.ssh/id_ed25519`` for a configured
+    key, empty for none."""
+    if key is None:
+        return ""
+    return f"Key {home_abbreviated(key, home)}"
 
 
 def placeholder_text(field: str, default: int) -> str:
@@ -306,7 +373,18 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
     hears nothing after. The opener's widget lands as the
     parent (#1014): the dialog opens centered on the main
     window, not wherever the window manager puts a parentless
-    window."""
+    window.
+
+    The identity read runs once the first show has painted: a
+    client with no key configured sees the key notice and its
+    **Set up a key…** button above the fields, and a configured one
+    its key on a muted line beside the size summary. A submit's
+    unconfigured refusal stands the notice back over its
+    `creating …` line. The button closes the dialog and emits
+    ``key_setup_requested`` — the shell opens the settings page on
+    its Identity subtab, the modal dialog being gone first."""
+
+    key_setup_requested = QtCore.Signal()
 
     def __init__(self, bridge, parent=None) -> None:
         super().__init__(parent)
@@ -316,8 +394,17 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         # The defaults the summary fills blanks with (#1164): the
         # client's own until the daemon's answer lands.
         self.defaults: dict[str, int] = dict(STATIC_DEFAULTS)
-        self.setWindowTitle("Create a workspace")
-        self.note = QtWidgets.QLabel("Create a workspace")
+        self.setWindowTitle(TITLE)
+        self.note = QtWidgets.QLabel(TITLE)
+        # The key notice (#1240): hidden until the identity read
+        # refuses, its button beside it on the row.
+        self.notice = QtWidgets.QLabel("", self)
+        self.notice.setWordWrap(True)
+        self.setup_button = QtWidgets.QPushButton(SETUP_KEY, self)
+        self.setup_button.clicked.connect(self.setup_key)
+        notice_row = QtWidgets.QHBoxLayout()
+        notice_row.addWidget(self.notice, stretch=1)
+        notice_row.addWidget(self.setup_button)
         form = QtWidgets.QFormLayout()
         self.fields: dict[str, QtWidgets.QWidget] = {}
         for field, label in FORM_FIELDS:
@@ -326,11 +413,19 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         # The summary line (#1164): under the fields, always
         # present, in the placeholder's muted gray — the note
         # line above keeps its own job, the refusals and the
-        # failures.
+        # failures. The configured key stands at the row's end, in
+        # the same gray.
         self.summary = QtWidgets.QLabel(summary_text({}, self.defaults), self)
         self.summary.setForegroundRole(
             QtGui.QPalette.ColorRole.PlaceholderText
         )
+        self.key_line = QtWidgets.QLabel("", self)
+        self.key_line.setForegroundRole(
+            QtGui.QPalette.ColorRole.PlaceholderText
+        )
+        summary_row = QtWidgets.QHBoxLayout()
+        summary_row.addWidget(self.summary, stretch=1)
+        summary_row.addWidget(self.key_line)
         self.create_button = QtWidgets.QPushButton("Create")
         self.create_button.setDefault(True)
         self.create_button.clicked.connect(self.submit)
@@ -341,10 +436,48 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         buttons.addWidget(cancel)
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(self.note)
+        layout.addLayout(notice_row)
         layout.addLayout(form)
-        layout.addWidget(self.summary)
+        layout.addLayout(summary_row)
         layout.addLayout(buttons)
+        self.hide_notice()
         self.hook_bridge(bridge)
+
+    # --- the identity -------------------------------------------------
+
+    def probe(self) -> None:
+        """The identity read onto the dialog: the notice for an
+        unconfigured client, the key line for a configured one,
+        nothing for another refusal (the note line's)."""
+        notice, key = probe_identity()
+        if notice is not None:
+            self.show_notice(notice)
+            return
+        self.hide_notice()
+        self.key_line.setText(key_line_text(key, str(Path.home())))
+
+    def show_notice(self, text: str) -> None:
+        """The key notice standing: its text, its button, and the note
+        line back at the title — a submit's `creating …` line must
+        not stand over the notice it explains."""
+        self.note.setText(TITLE)
+        self.notice.setText(text)
+        self.notice.setVisible(True)
+        self.setup_button.setVisible(True)
+
+    def hide_notice(self) -> None:
+        """The key notice gone: a configured key's dialog."""
+        self.notice.setVisible(False)
+        self.setup_button.setVisible(False)
+
+    @QtCore.Slot()
+    def setup_key(self) -> None:
+        """The **Set up a key…** click: the dialog closes first (its
+        modal loop ends with the reject), then the request goes out
+        — the settings page shows on Identity once nothing stands
+        over the window."""
+        self.reject()
+        self.key_setup_requested.emit()
 
     def values(self) -> dict:
         """The form's values by field: the picker's data value,
@@ -369,12 +502,16 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         """The hints load on the first show (#962): the image
         catalog and the daemon's defaults, through the bridge —
         a refused hint leaves the form standing on its static
-        placeholders."""
+        placeholders. The identity read follows on the next loop
+        turn, so the dialog paints before the key file is read —
+        a slow home or an odd file at the identity path must not
+        hold the open."""
         super().showEvent(event)
         if not self.hints_loaded:
             self.hints_loaded = True
             self.bridge.call(IMAGES_KEY, "images")
             self.bridge.call(DEFAULTS_KEY, "create_defaults")
+            QtCore.QTimer.singleShot(0, self, self.probe)
 
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:
@@ -409,6 +546,12 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         placeholders."""
         if key == CREATE_KEY:
             self.create_button.setEnabled(True)
+            if unconfigured(failure):
+                # The refusal the open's read already showed (#1240):
+                # the notice stands again over the `creating …`
+                # line, not the CLI's text on the note line.
+                self.show_notice(NO_KEY_NOTICE)
+                return
             self.note.setText(str(failure))
         elif key == IMAGES_KEY:
             self.note.setText(f"image list failed: {failure}")

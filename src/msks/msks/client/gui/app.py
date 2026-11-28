@@ -114,6 +114,14 @@ FONT_SCALE_ENV = "MSKSC_GUI_FONT_SCALE"
 #: remembers a geometry.
 GEOMETRY_FILE = "gui-window.json"
 
+#: What the listing's status line says for **Set up a key…** under a
+#: launch with no file to write (#1240): the Identity subtab stands
+#: dark there, so the settings page is no answer — the variable is.
+NO_FILE_IDENTITY = (
+    "--config=none reads and writes no file, so the settings cannot "
+    "save a key: set MSKSC_IDENTITY_FILE in your shell and relaunch"
+)
+
 
 def apply_identity(app) -> None:
     """Name the application and window for the desktop (#1021,
@@ -522,6 +530,14 @@ class Landing:
             self.unlock,
             self.tree,
         )
+        # The create dialog's key notice (#1240): the settings page
+        # on Identity, through the landing — the one place that
+        # holds the window and the tree together.
+        shell.key_setup_requested.connect(
+            lambda: open_identity_settings(
+                self.window, self.tree, shell.listing
+            )
+        )
         return shell
 
 
@@ -533,22 +549,36 @@ def refuse_pick(listing, connections, name: str) -> None:
     listing.host_presets(connections.presets())
 
 
-def show_settings_page(window, tree: dict) -> None:
-    """The no-model click's answer (#1214): the settings page
-    shows on the main window, whichever window's pill asked, and
-    the window comes forward."""
+def show_settings_page(window, tree: dict, subtab: str = "dictation") -> None:
+    """The settings page on the main window (#1214): whichever
+    window's pill or dialog asked, the window comes forward, and the
+    strip opens on the named subtab — the Dictation subtab for the
+    no-model click's answer (the form with the Download button), the
+    Identity subtab for the create dialog's key notice — not on the
+    Connection subtab the strip starts on. A page without the
+    subtab's opener shows on whatever it stands on."""
     page = tree.get("settings")
     if page is not None:
         window.centralWidget().setCurrentWidget(page)
-        # The Dictation subtab (#1226): the page opens on the form
-        # with the Download button, not on the Connection subtab
-        # the strip starts on.
-        show_dictation = getattr(page, "show_dictation", None)
-        if show_dictation is not None:
-            show_dictation()
+        opener = getattr(page, f"show_{subtab}", None)
+        if opener is not None:
+            opener()
     window.showNormal()
     window.raise_()
     window.activateWindow()
+
+
+def open_identity_settings(window, tree: dict, listing) -> None:
+    """The create dialog's **Set up a key…** (#1240): the settings
+    page on its Identity subtab. A launch with no file to write
+    cannot save a key path, so the listing's status line says so
+    and the page stays where it is — the dialog has closed either
+    way."""
+    page = tree.get("settings")
+    if page is not None and not page.writable():
+        listing.flash(NO_FILE_IDENTITY)
+        return
+    show_settings_page(window, tree, "identity")
 
 
 def open_window(QtWidgets: ModuleType, conf=None) -> int:
