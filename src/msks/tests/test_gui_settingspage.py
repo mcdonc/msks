@@ -1320,8 +1320,8 @@ async def test_a_saved_identity_pair_reaches_the_running_windows_create(
     key.write_text(pem)
     pub = qt.tmp / "id_ed25519.pub"
     pub.write_text(f"{public} me@host\n")
-    field(page, "files", "identity_file").setText(str(key))
-    field(page, "files", "pubkey_file").setText(str(pub))
+    field(page, "identity", "identity_file").setText(str(key))
+    field(page, "identity", "pubkey_file").setText(str(pub))
     page.apply()
     assert page.status.text() == "saved to msks.yaml"
     assert os.environ["MSKSC_IDENTITY_FILE"] == str(key)
@@ -1332,11 +1332,11 @@ async def test_a_saved_identity_pair_reaches_the_running_windows_create(
     }
     assert page.pinned == frozenset()
     for key_name in ("identity_file", "pubkey_file"):
-        widget = field(page, "files", key_name)
+        widget = field(page, "identity", key_name)
         assert widget.isEnabled() is True
         assert widget.toolTip() == TIPS[key_name]  # no pin notice
-        assert page.files.marks[key_name].isHidden()
-    assert field(page, "files", "pubkey_file").text() == str(pub)
+        assert page.identity.marks[key_name].isHidden()
+    assert field(page, "identity", "pubkey_file").text() == str(pub)
     # The window's create: the public half the saved file names.
     row = await data.create({"name": "dev"})
     assert row == {"id": "ws-9"}
@@ -1362,23 +1362,23 @@ async def test_a_saved_pair_replaces_the_launchs_and_a_cleared_one_leaves(
     pem, public = mint("ed25519")
     key = qt.tmp / "other"
     key.write_text(pem)
-    field(page, "files", "identity_file").setText(str(key))
+    field(page, "identity", "identity_file").setText(str(key))
     page.apply()
     assert page.status.text() == "saved to msks.yaml"
     assert os.environ["MSKSC_IDENTITY_FILE"] == str(key)
     assert conf.env_layer["MSKSC_IDENTITY_FILE"] == str(key)
     assert conf.env_layer["MSKSC_PUBKEY_FILE"] == "~/.ssh/id_ed25519.pub"
     assert page.pinned == frozenset()
-    assert field(page, "files", "identity_file").isEnabled() is True
-    assert field(page, "files", "identity_file").text() == str(key)
+    assert field(page, "identity", "identity_file").isEnabled() is True
+    assert field(page, "identity", "identity_file").text() == str(key)
     # The saved identity file supplies the half once the public
     # key file is gone: the derived line, no comment.
-    field(page, "files", "pubkey_file").setText("")
+    field(page, "identity", "pubkey_file").setText("")
     page.apply()
     assert "MSKSC_PUBKEY_FILE" not in os.environ
     await data.create({"name": "dev"})
     assert seen[0]["ssh_pubkey"] == public
-    field(page, "files", "identity_file").setText("")
+    field(page, "identity", "identity_file").setText("")
     page.apply()
     assert file_doc(qt) == {
         "daemons": {
@@ -1414,14 +1414,14 @@ def test_a_cleared_pair_takes_the_system_files_value(qt, monkeypatch) -> None:
     conf = bootstrapped(qt, "identity_file: /user-key\n")
     assert os.environ["MSKSC_IDENTITY_FILE"] == "/user-key"
     page, _held = page_over(qt, conf)
-    field(page, "files", "identity_file").setText("")
+    field(page, "identity", "identity_file").setText("")
     page.apply()
     assert page.status.text() == "saved to msks.yaml"
     assert file_doc(qt) == {}
     assert os.environ["MSKSC_IDENTITY_FILE"] == "/etc/msks/id_ed25519"
     assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "/etc/msks/id_ed25519"
     assert page.pinned == frozenset()
-    shown = field(page, "files", "identity_file")
+    shown = field(page, "identity", "identity_file")
     assert shown.text() == "/etc/msks/id_ed25519"
     assert shown.isEnabled() is True
 
@@ -1438,7 +1438,7 @@ def test_a_refused_re_read_hands_nothing_to_the_window(
     token, text = stock_token(qt)
     conf = bootstrapped(qt, text)
     page, _held = page_over(qt, conf)
-    field(page, "files", "identity_file").setText("~/.ssh/other")
+    field(page, "identity", "identity_file").setText("~/.ssh/other")
 
     def broken(_conf):
         raise ValueError("cannot read config file x: gone")
@@ -1469,23 +1469,25 @@ def test_a_pinned_export_stands_through_a_save_and_a_revert(
     page, _held = page_over(qt, conf)
     assert page.pinned == frozenset({"pubkey_file"})
     assert "MSKSC_PUBKEY_FILE" not in conf.env_layer  # the launch's rule
-    field(page, "files", "identity_file").setText("~/.ssh/other")
+    field(page, "identity", "identity_file").setText("~/.ssh/other")
     page.apply()
     assert page.status.text() == "saved to msks.yaml"
     assert os.environ["MSKSC_PUBKEY_FILE"] == str(exported)
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
     assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
     assert page.pinned == frozenset({"pubkey_file"})
-    assert field(page, "files", "pubkey_file").isEnabled() is False
+    assert field(page, "identity", "pubkey_file").isEnabled() is False
     # A hand edit under the page, then Revert: the pair follows the
     # file, the export stands.
     user_file(qt).write_text(text.replace("id_ed25519", "hand-edited"))
-    field(page, "files", "identity_file").setText("~/.ssh/typed")
+    field(page, "identity", "identity_file").setText("~/.ssh/typed")
     page.revert()
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/hand-edited"
     assert os.environ["MSKSC_PUBKEY_FILE"] == str(exported)
     assert conf.doc["identity_file"] == "~/.ssh/hand-edited"
-    assert field(page, "files", "identity_file").text() == "~/.ssh/hand-edited"
+    assert (
+        field(page, "identity", "identity_file").text() == "~/.ssh/hand-edited"
+    )
 
 
 def test_a_reverts_hand_off_follows_the_files(qt) -> None:
@@ -1503,7 +1505,7 @@ def test_a_reverts_hand_off_follows_the_files(qt) -> None:
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/second"
     assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "~/.ssh/second"
     assert conf.doc == {"identity_file": "~/.ssh/second"}
-    assert field(page, "files", "identity_file").text() == "~/.ssh/second"
+    assert field(page, "identity", "identity_file").text() == "~/.ssh/second"
     assert field(page, "files", "state_dir").text() == ""
     assert user_file(qt).read_text() == "identity_file: ~/.ssh/second\n"
 
@@ -1517,14 +1519,14 @@ def test_a_redials_page_seeds_from_the_saved_pair(qt) -> None:
     token, text = stock_token(qt)
     conf = bootstrapped(qt, text)
     page, held = page_over(qt, conf)
-    field(page, "files", "identity_file").setText("~/.ssh/other")
+    field(page, "identity", "identity_file").setText("~/.ssh/other")
     page.apply()
     fresh = SettingsPage(held, conf)
-    assert field(fresh, "files", "identity_file").text() == "~/.ssh/other"
-    assert field(fresh, "files", "pubkey_file").text() == (
+    assert field(fresh, "identity", "identity_file").text() == "~/.ssh/other"
+    assert field(fresh, "identity", "pubkey_file").text() == (
         "~/.ssh/id_ed25519.pub"
     )
-    assert field(fresh, "files", "identity_file").isEnabled() is True
+    assert field(fresh, "identity", "identity_file").isEnabled() is True
     assert fresh.pinned == frozenset()
     assert fresh.doc["identity_file"] == "~/.ssh/other"
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
@@ -1542,13 +1544,13 @@ def test_a_launch_without_a_file_hands_nothing_to_the_window(
 
     conf = client_config.resolve(config="none")
     page, held = page_over(qt, conf)
-    field(page, "files", "identity_file").setText("/forced")
+    field(page, "identity", "identity_file").setText("/forced")
     page.apply()
     assert page.status.text() == SESSION_ONLY  # the session's apply
     assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""
     assert conf.env_layer == {}
     bare = SettingsPage(held, None)
-    field(bare, "files", "identity_file").setText("/forced")
+    field(bare, "identity", "identity_file").setText("/forced")
     bare.apply()
     assert bare.status.text() == SESSION_ONLY
     assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""
