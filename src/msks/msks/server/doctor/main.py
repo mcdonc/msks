@@ -191,36 +191,24 @@ def run_doctor(settings: Settings) -> DoctorReport:
 # ---------------------------------------------------------------------------
 
 
-def default_path_absent(exc: Exception) -> bool:
-    """True when the load failure is the missing default-path file.
-
-    The not-found raise is config.py's stable in-tree contract
-    (``"config file not found: <path>"``); every other failure —
-    unreadable file, invalid YAML, a bad value — names a config
-    that exists and is broken, which doctor must surface.
-    """
-    return str(exc).startswith("config file not found")
-
-
 def settings_for_doctor(
     config: str | None,
 ) -> tuple[Settings, CheckResult | None]:
     """Settings that name the tools doctor checks, plus a notice.
 
     ``load_settings`` reads the same sources the daemon will (env
-    over file over defaults) without ever generating the first-run
-    template — doctor takes no side effects. A default-path miss
-    on a fresh host is the normal pre-first-run state and stays
-    silent; any config that exists but fails to load produces a
-    warning result naming the error, and the checks fall back to
-    env-plus-defaults so the run still reports the host's tools.
+    over file over defaults) and takes no side effects (#1227: the
+    daemon generates no file, so neither does doctor). A missing
+    default-path file is the normal state of a host whose setup
+    wrote none and stays silent; any config that exists but fails
+    to load produces a warning result naming the error, and the
+    checks fall back to env-plus-defaults so the run still reports
+    the host's tools.
     """
     try:
-        return load_settings(config, generate=False), None
+        return load_settings(config), None
     except Exception as exc:  # any operator config mistake, foreseen or not
         fallback = Settings.from_env()
-        if config is None and default_path_absent(exc):
-            return fallback, None
         notice = CheckResult(
             name="config",
             ok=False,

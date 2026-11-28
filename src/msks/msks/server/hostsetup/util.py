@@ -88,10 +88,16 @@ def version_tuple(text: str) -> tuple[int, ...] | None:
 
 def write_file(path: str, text: str) -> None:
     """Install one root-owned config file (mode 0644). The parent
-    is created when absent — a minimal Debian (a slim image, a
-    container) ships without /etc/sysctl.d until procps lands."""
+    is created when absent (a minimal Debian (a slim image, a
+    container) ships without /etc/sysctl.d until procps lands) as
+    0755 whatever the caller's umask: a directory the run creates
+    must stay traversable by the service account that reads the
+    file, and `sudo` hands the tool the caller's umask (#1227). A
+    parent already there keeps its mode."""
     target = Path(path)
-    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.parent.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.parent.chmod(0o755)
     target.write_text(text, encoding="utf-8")
     os.chown(target, 0, 0)
     target.chmod(0o644)

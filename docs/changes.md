@@ -60,6 +60,27 @@ tagged `vX.Y.Z`.
 
 ### Breaking
 
+- **`msksd` reads `/etc/msks/msksd.yaml` (#1227).** A bare `msksd`
+  reads one file at `/etc/msks/msksd.yaml` (or
+  `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set) and no
+  longer looks under `~/.config/msksd`. The daemon never writes the
+  file: a missing one runs it on environment variables and
+  defaults, and it logs a warning. `msks-setup-debian-host`
+  and `msks-setup-fedora-host` write the commented template there
+  when nothing is, and `--uninstall` leaves the file. Operators who
+  hand-start `msksd` move `~/.config/msksd/msksd.yaml` to the new
+  path (or pass `--config`), and the system service's old generated
+  file under `/var/lib/msksd/.config/msksd/` is no longer read.
+  See [docs/config.md](config.md#the---config-flag).
+
+- **Key, TLS, and environment files live under `/etc/msks/`
+  (#1227).** The documented paths `/etc/msksd/env`,
+  `/etc/msksd/openai.key`, `/etc/msksd/anthropic.key`,
+  `/etc/msksd/tls.crt`, and `/etc/msksd/tls.key` are now
+  `/etc/msks/env`, `/etc/msks/openai.key`, and so on. Move the files
+  and update the paths in your `msksd.yaml`, the NixOS module's
+  `environmentFile`, and `MSKSD_LLM_MODELS`.
+
 - **A bare `msks` opens the GUI (#1221).** `msks` with no subcommand
   opens the desktop window, the same window `msks gui` opens. An
   operator who typed `msks` for the TUI now runs `msks tui`

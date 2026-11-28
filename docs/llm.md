@@ -26,7 +26,7 @@ llm_models:
     params:
       model: openai/gpt-4o
       api_base: https://api.openai.com/v1
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
   - model_name: claude-sonnet-4
     params:
       model: anthropic/claude-sonnet-4
@@ -50,7 +50,7 @@ the string grammar split with two exceptions, so the common shapes all parse:
 
 - an entry whose key is a `file:` or `cmd:` reference keeps
   everything from the marker (paths and commands carry colons:
-  `openai/gpt-4o::file:/etc/msksd/openai.key`);
+  `openai/gpt-4o::file:/etc/msks/openai.key`);
 - a scheme-bearing base keeps its port and any key after its path
   (`openai/gpt-4o:https://api.openai.com/v1:sk-...`).
 
@@ -65,7 +65,7 @@ llm_models:
   - model_name: "*"
     params:
       api_base: https://api.openai.com/v1
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
 ```
 
 Any other list is _multi-provider mode_: the entries become a
@@ -91,11 +91,11 @@ llm_models:
   - model_name: "*"
     params:
       api_base: https://api.anthropic.com/v1
-      api_key: file:/etc/msksd/anthropic.key
+      api_key: file:/etc/msks/anthropic.key
 ```
 
 The environment form is equivalent:
-`MSKSD_LLM_MODELS='*:https://api.anthropic.com/v1:file:/etc/msksd/anthropic.key'`.
+`MSKSD_LLM_MODELS='*:https://api.anthropic.com/v1:file:/etc/msks/anthropic.key'`.
 
 An Anthropic-compatible gateway works the same way: point
 `api_base` at the gateway's own base.
@@ -110,11 +110,11 @@ llm_models:
   - model_name: claude-sonnet-4-5
     params:
       model: anthropic/claude-sonnet-4-5
-      api_key: file:/etc/msksd/anthropic.key
+      api_key: file:/etc/msks/anthropic.key
   - model_name: gpt-4o
     params:
       model: openai/gpt-4o
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
 ```
 
 With this list, a claude-code request for `claude-sonnet-4-5`

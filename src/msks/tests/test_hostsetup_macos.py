@@ -26,6 +26,7 @@ from urllib.error import HTTPError
 
 import pytest
 from msks.server import hostsetup_macos as mac
+from msks.server.hostsetup import CONFIG_FILE
 from msks.server.hostsetup import venv as host_venv
 from msks.server.hostsetup_macos import dictation
 
@@ -677,6 +678,18 @@ def test_the_bootstrap_writes_the_geometry_and_survives_reruns() -> None:
     assert f"msks=={mac.vm_version()}" in script
     assert "systemctl restart msksd.service" in script
     assert f"--config {mac.VM_CONF}" in script
+    # #1227: the config lands under /etc/msks, the daemon's default
+    # path shared with the Linux setup tools, and the directory is
+    # created ahead of the write (a fresh VM carries none).
+    assert mac.VM_CONF == "/etc/msks/msksd.yaml"
+    assert mac.VM_CONF == CONFIG_FILE
+    assert script.index("mkdir -p /etc/msks\n") < script.index(
+        f"cat >{mac.VM_CONF}"
+    )
+    # The pre-#1227 file in a VM bootstrapped before the move goes.
+    assert script.index(f"cat >{mac.VM_CONF}") < script.index(
+        "rm -f /etc/msksd.yaml\n"
+    )
 
 
 def test_the_bootstrap_guards_the_installed_pair() -> None:

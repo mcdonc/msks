@@ -118,9 +118,10 @@ above stays the faster inner loop.
 
 The dev daemon runs bare: `scripts/dev-daemon.sh` points
 `MSKSD_CONFIG_DIR` at the devenv root. The daemon's durable
-settings therefore live in `<repo>/msksd.yaml`, generated as
-the commented template on first daemon start and untracked, so
-local edits stay personal. The environment the dev script
+settings therefore live in `<repo>/msksd.yaml`, seeded as
+the commented template by the script on first daemon start and
+untracked, so local edits stay personal. The daemon itself writes
+no config file (#1227). The environment the dev script
 exports (API port, state dir, egress wiring) wins over file
 values under the precedence the [Configuration](config.md)
 chapter documents.
@@ -355,10 +356,11 @@ MSKSD_STATE_DIR=/tmp/msksd MSKSD_BOOTSTRAP_TOKEN=dev-secret MSKSD_PORT=8660 msks
   until revoked via the API.
 - **Config file**: settings also live in a YAML file: `msksd --config
 /path/to/msksd.yaml` reads exactly that file, `--config=none` reads env
-  vars only, and a bare `msksd` resolves `$MSKSD_CONFIG_DIR/msksd.yaml`
-  (default `~/.config/msksd/msksd.yaml`), generating a commented template
-  on first run. Env vars override the file; see `docs/config.md` for the
-  key-by-key reference.
+  vars only, and a bare `msksd` reads `/etc/msks/msksd.yaml`, or
+  `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set (the dev
+  shell sets it to the repo root). A missing file reads env vars and
+  defaults; `msksd` writes no file itself. Env vars override the file;
+  see `docs/config.md` for the key-by-key reference.
 - **Schema**: the SQLite database is created and upgraded by Alembic at
   startup (inside the package: `msks/migrations`).
 
