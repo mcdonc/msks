@@ -1551,9 +1551,10 @@ above stays the faster inner loop.</p>
 <h2 id="the-daemons-config-file">The daemon's config file<a class="headerlink" href="#the-daemons-config-file" title="Permanent link">&para;</a></h2>
 <p>The dev daemon runs bare: <code>scripts/dev-daemon.sh</code> points
 <code>MSKSD_CONFIG_DIR</code> at the devenv root. The daemon's durable
-settings therefore live in <code>&lt;repo&gt;/msksd.yaml</code>, generated as
-the commented template on first daemon start and untracked, so
-local edits stay personal. The environment the dev script
+settings therefore live in <code>&lt;repo&gt;/msksd.yaml</code>, seeded as
+the commented template by the script on first daemon start and
+untracked, so local edits stay personal. The daemon itself writes
+no config file (#1227). The environment the dev script
 exports (API port, state dir, egress wiring) wins over file
 values under the precedence the <a href="../config/">Configuration</a>
 chapter documents.</p>
@@ -1735,10 +1736,11 @@ re-login), the smoke tests skip themselves.</p>
   until revoked via the API.</li>
 <li><strong>Config file</strong>: settings also live in a YAML file: <code>msksd --config
 /path/to/msksd.yaml</code> reads exactly that file, <code>--config=none</code> reads env
-  vars only, and a bare <code>msksd</code> resolves <code>$MSKSD_CONFIG_DIR/msksd.yaml</code>
-  (default <code>~/.config/msksd/msksd.yaml</code>), generating a commented template
-  on first run. Env vars override the file; see <code>docs/config.md</code> for the
-  key-by-key reference.</li>
+  vars only, and a bare <code>msksd</code> reads <code>/etc/msks/msksd.yaml</code>, or
+  <code>$MSKSD_CONFIG_DIR/msksd.yaml</code> when that variable is set (the dev
+  shell sets it to the repo root). A missing file reads env vars and
+  defaults; <code>msksd</code> writes no file itself. Env vars override the file;
+  see <code>docs/config.md</code> for the key-by-key reference.</li>
 <li><strong>Schema</strong>: the SQLite database is created and upgraded by Alembic at
   startup (inside the package: <code>msks/migrations</code>).</li>
 </ul>

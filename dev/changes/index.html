@@ -2745,22 +2745,60 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>A bare <code>msks</code> opens the GUI (#1221).</strong> <code>msks</code> with no subcommand
+<li>
+<p><strong><code>msksd</code> reads <code>/etc/msks/msksd.yaml</code> (#1227).</strong> A bare <code>msksd</code>
+  reads one file at <code>/etc/msks/msksd.yaml</code> (or
+  <code>$MSKSD_CONFIG_DIR/msksd.yaml</code> when that variable is set) and no
+  longer looks under <code>~/.config/msksd</code>. The daemon never writes the
+  file: a missing one runs it on environment variables and
+  defaults, and it logs a warning. <code>msks-setup-debian-host</code>
+  and <code>msks-setup-fedora-host</code> write the commented template there
+  when nothing is, and <code>--uninstall</code> leaves the file. Operators who
+  hand-start <code>msksd</code> move <code>~/.config/msksd/msksd.yaml</code> to the new
+  path (or pass <code>--config</code>), and the system service's old generated
+  file under <code>/var/lib/msksd/.config/msksd/</code> is no longer read.
+  See <a href="../config/#the-config-flag">docs/config.md</a>.</p>
+</li>
+<li>
+<p><strong>Key, TLS, and environment files live under <code>/etc/msks/</code>
+  (#1227).</strong> The documented paths <code>/etc/msksd/env</code>,
+  <code>/etc/msksd/openai.key</code>, <code>/etc/msksd/anthropic.key</code>,
+  <code>/etc/msksd/tls.crt</code>, and <code>/etc/msksd/tls.key</code> are now
+  <code>/etc/msks/env</code>, <code>/etc/msks/openai.key</code>, and so on. Move the files
+  and update the paths in your <code>msksd.yaml</code>, the NixOS module's
+  <code>environmentFile</code>, and <code>MSKSD_LLM_MODELS</code>.</p>
+</li>
+<li>
+<p><strong>A bare <code>msks</code> opens the GUI (#1221).</strong> <code>msks</code> with no subcommand
   opens the desktop window, the same window <code>msks gui</code> opens. An
   operator who typed <code>msks</code> for the TUI now runs <code>msks tui</code>
   (<code>msks tui &lt;workspace&gt;</code> opens that workspace's page). Where no
   display is reachable (a plain ssh login, a headless host), a bare
   <code>msks</code> prints one line whose last clause is <code>msks tui opens the
 terminal UI instead</code>, and exits 1. See <a href="../gui/">docs/gui.md</a> and
-  <a href="../tui/">docs/tui.md</a>.</li>
+  <a href="../tui/">docs/tui.md</a>.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>A stopped holder takes the screenshot pipe's ssh child with
+<li>
+<p><strong>The GUI Settings tab pins only what the shell exported (#1229).</strong>
+  On a stock install the Connection and Files fields for the URL,
+  the token, the CA file, and the two key paths stood read-only with
+  <code>set by MSKSC_…</code> beside them. The tab now counts a pin only when
+  the shell exported the variable, and those fields stay editable.
+  On a stock install's file the URL, Token file, and CA file fields
+  on <strong>Connection</strong> stand blank: the <code>msksd-vm</code> alias carries them,
+  and a note under the fields says so. See
+  <a href="../gui/#the-settings-tab">docs/gui.md</a>.</p>
+</li>
+<li>
+<p><strong>A stopped holder takes the screenshot pipe's ssh child with
   it (#1209).</strong> A holder that stopped while its ssh child was
   starting left that child running, and the guest's screenshot port
   stayed bound after the holder was gone. The stop now takes that
-  child with it like any other.</li>
+  child with it like any other.</p>
+</li>
 </ul>
 <h2 id="v0111-2026-11-27">[v0.11.1] - 2026-11-27<a class="headerlink" href="#v0111-2026-11-27" title="Permanent link">&para;</a></h2>
 <h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>

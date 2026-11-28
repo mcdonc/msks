@@ -1187,7 +1187,7 @@ gives the allowed roots a guest's mounts must sit under via
 carries. On the guest side, each workspace gives a host path, the absolute
 guest path it lands at, and a mode (<code>ro</code> or <code>rw</code>, defaulting to <code>rw</code>).</p>
 <p>You can motify <code>mount_host_roots</code> Within the daemon hosts's
-<code>~/.config/msksd/msksd.yaml</code>:</p>
+<code>/etc/msks/msksd.yaml</code>:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># the operator allows the roots (msksd.yaml; reloadable on SIGHUP)</span>
 </span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>mount_host_roots:
 </span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>-<span class="w"> </span>/srv/projects

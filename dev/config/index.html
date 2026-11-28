@@ -1286,7 +1286,7 @@ empty string is the unset form: the file value applies.</p>
 <tbody>
 <tr>
 <td><code>msksd</code></td>
-<td>Reads <code>$MSKSD_CONFIG_DIR/msksd.yaml</code> (default <code>~/.config/msksd/msksd.yaml</code>, honoring <code>$XDG_CONFIG_HOME</code>). A missing file is <strong>generated</strong> as a commented template pointing at this chapter: the first run writes the file so its location is discoverable, and the daemon then runs on environment variables and defaults.</td>
+<td>Reads <code>/etc/msks/msksd.yaml</code>, or <code>$MSKSD_CONFIG_DIR/msksd.yaml</code> when that variable is set. The file is optional at this location: when it is missing, the daemon runs on environment variables and defaults and logs a warning, and <code>msksd</code> never writes a file there. The host setup tools (<code>msks-setup-debian-host</code>, <code>msks-setup-fedora-host</code>) write the file as a commented template so its location is discoverable.</td>
 </tr>
 <tr>
 <td><code>msksd --config /path/to/msksd.yaml</code></td>
@@ -1300,8 +1300,11 @@ empty string is the unset form: the file value applies.</p>
 </table>
 <p><code>MSKSD_CONFIG_DIR</code> is read before anything else and exists only as
 an environment variable: the config file cannot relocate the
-directory it lives in, so the tree root must be resolvable before
-the file is located.</p>
+directory it lives in, so the directory must be resolvable before
+the file is located. The dev daemon sets it to the repo root
+(see <a href="../development/">Development environment</a>). A bare <code>msksd</code>
+reads no per-user file: <code>HOME</code> and <code>XDG_CONFIG_HOME</code> play no part
+in the lookup.</p>
 <h2 id="msksd-doctor"><code>msksd doctor</code><a class="headerlink" href="#msksd-doctor" title="Permanent link">&para;</a></h2>
 <p><code>msksd doctor</code> checks the host for the tools the daemon and the
 client exec, reading the config the same way the daemon does: the
@@ -1930,10 +1933,9 @@ live the same way: the next start sends the flag the reload gave,
 and a running VM keeps the CPUID it booted with.</p>
 <p>A config that fails to load or validate is refused: the daemon
 reports the error on stderr and keeps the previous settings. A
-default-path file deleted since startup is likewise refused rather
-than regenerated, because a reload is not a first run and
-regenerating the template would silently revert every file-set
-value to its default.</p>
+default-path file deleted since startup reads as no file: the
+reload applies environment variables and defaults, the daemon
+writes nothing in its place, and the warning names the absent file.</p>
 <h2 id="the-guis-dictation-settings">The GUI's dictation settings<a class="headerlink" href="#the-guis-dictation-settings" title="Permanent link">&para;</a></h2>
 <p>The GUI's dictation keys (<code>dictate_model</code>, <code>dictate_device</code>,
 <code>dictate_prompt</code>) are client config keys. They live in the user's

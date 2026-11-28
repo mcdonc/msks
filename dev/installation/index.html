@@ -1335,6 +1335,17 @@ socket: the daemon binds <code>/run/msks/msksd.sock</code> and hands it to the
 group, and a member connects with no token and no CA. The setup grants
 the executing user the membership, so the single-user workstation
 needs no further step. The membership applies at the next login.</p>
+<p><strong>The daemon's config file.</strong> A bare <code>msksd</code> reads
+<code>/etc/msks/msksd.yaml</code>, beside the client's <code>/etc/msks/msks.yaml</code>.
+The daemon never writes the file itself: the <code>msksd</code> account cannot
+write <code>/etc/msks</code>, and a daemon that finds no file runs on
+environment variables and defaults. The setup writes the file as a
+commented template (every key shown with its built-in default),
+root-owned and world-readable, so its location is discoverable. A
+file already there is the operator's and stays as is on a re-run,
+and <code>--uninstall</code> leaves it. Edit the file, then send <code>msksd</code> a
+SIGHUP or restart the service.
+The <a href="../config/">Configuration</a> chapter has the key-by-key reference.</p>
 <p><strong>The systemd system service.</strong> On a host systemd manages, the setup
 writes <code>/etc/systemd/system/msksd.service</code> and enables it. The unit
 runs the daemon under the <code>msksd</code> account with
@@ -1547,17 +1558,19 @@ restore line: <code>adduser</code> on Debian, <code>usermod -aG</code> on Fedora
 removes the whole <code>/opt/msks</code>
 tree: the venv, the provisioned Python, the bootstrap uv, the bundled
 owner-exec helper, and the client links that pointed into it. It
-removes the two <code>/etc</code>
-files the run landed, and removes the capability wrapper. It takes
+removes the two <code>/etc</code> files the run landed and removes the
+capability wrapper. It takes
 the executing user out of the <code>kvm</code> group (the tool keeps no record
 of which run added a membership, so any member leaves). It strips the
 PATH block from <code>~/.profile</code> and removes the cloud-hypervisor binary.
 Kernel modules already loaded stay loaded until the next reboot.</p>
 <p><code>/var/lib/msksd</code> stays: the VM overlays, images, and secrets there
 survive the uninstall by design. The summary prints the kept
-directory and its size. Removing the directory itself stays a by-hand
-act:</p>
+directory and its size. <code>/etc/msks/msksd.yaml</code> stays too: the tool
+cannot tell its own template from your edits. Removing both stays a
+by-hand act:</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="go">sudo rm -rf /var/lib/msksd</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="go">sudo rm -f /etc/msks/msksd.yaml</span>
 </span></code></pre></div>
 <p>A reinstall creates the <code>msksd</code> account again with the next free
 system uid. When that uid differs from the one that owned the kept
