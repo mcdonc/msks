@@ -5,7 +5,8 @@ desktop window over the daemon's REST API. It reads the same environment
 variables and config file as the TUI and the CLI. It reads no daemon state
 directly: every page uses the API.
 
-`msks gui` opens the window.
+A bare `msks` (no subcommand) opens the window, and `msks gui` is the same
+command. The TUI has its own command, `msks tui` ([the TUI chapter](tui.md)).
 
 ## The connection picker
 
@@ -25,8 +26,8 @@ it.
 
 ## The main window
 
-The window opens on three top-level tabs: **Workspaces**,
-**Images**, and **Secrets**.
+The window opens on four top-level tabs: **Workspaces**,
+**Images**, **Secrets**, and **Settings**.
 
 The content appears once it is final. At open and on every tab
 change, the page holds clear until its refresh has landed and the
@@ -119,6 +120,15 @@ the daemon refuses keeps the dialog standing with the reason on
 its note line. A landed create closes the dialog and refreshes
 the list, which holds the new workspace on its first row.
 
+The dialog reads your key setup when it opens. A workspace needs
+one of your ssh keys, and the create plants it. When no key is
+configured, a notice stands above the fields and says so. Its
+**Set up a key…** button closes the dialog and opens the Settings
+tab on [**Identity**](#the-settings-tab), where you pick a key
+file or make a new one. Create the workspace again afterwards.
+When a key is configured, the dialog shows its path on a muted
+line beside the size summary: `Key ~/.ssh/id_ed25519`.
+
 You may need to [import an
 image](first-run.md#importing-a-guest-vm-image) before the first
 create.
@@ -180,13 +190,50 @@ tab forward.
 | `Ctrl+1` to `Ctrl+9`         | the Nth shell                                           |
 | `Alt+1` to `Alt+5`           | the page's tab: Shells, Mounts, Proxies, Egress, Events |
 
-The keys belong to the workspace page. The Workspaces list and
-the Images and Secrets pages do not answer them.
+The keys belong to the workspace page. A window torn off it answers
+the same keys, except `Alt+1` to `Alt+5`, which name the page's tabs.
+The Workspaces list and the Images and Secrets pages do not answer
+them.
 
 The keys take precedence over the same keys inside the shell. A
 program that binds `Ctrl+Tab` or `Alt+1` to `Alt+5`, such as tmux
 or WeeChat, does not receive them from the GUI. Bind such a program
 to other keys.
+
+The terminal has keys of its own. Linux and Windows spell them
+`Ctrl+Shift`, as Konsole and GNOME Terminal do, because plain
+`Ctrl+C` is the program's interrupt. macOS spells them with
+Command, as Terminal.app and iTerm2 do, and answers the
+`Ctrl+Shift` keys as well.
+
+| Key                                         | Action                       |
+| ------------------------------------------- | ---------------------------- |
+| `Ctrl+Shift+C` (macOS: `Cmd+C`)             | copy the selection           |
+| `Ctrl+Shift+V` (macOS: `Cmd+V`)             | paste the clipboard          |
+| `Ctrl+Shift+F` (macOS: `Cmd+F`)             | open or close the find bar   |
+| `Shift+PgUp`, `Shift+PgDn`                  | page the scrollback          |
+| `Ctrl+Click` on a link (macOS: `Cmd+Click`) | open the link in the browser |
+
+`Ctrl+Shift+X` copies on Linux and Windows. `Cmd+X` is not a copy
+key on macOS, so the program inside the terminal receives it.
+
+On macOS the Control key is the program's Control key. `Ctrl+C`
+inside a terminal is the program's interrupt, as it is on Linux.
+The terminal keeps the keys in the table above for itself. The
+program inside receives neither the press nor the release.
+
+A right-click opens a menu with Copy and Paste. The menu shows
+the keys of the platform.
+
+Output wrapped in a synchronized-output block (mode 2026) holds
+its presentation until the block closes. The terminal then
+paints the block's whole change once, as the mode specifies.
+Your own actions still paint right away: scrolling the buffer,
+selecting, resizing, and searching each show the current state
+at once. A block that stays open past half a second presents
+anyway, so a program wedged inside its own block cannot freeze
+the terminal. A program that writes without the mode sees each
+chunk painted as it arrives.
 
 A tab shows the title the program inside sets. A program that
 sets the terminal's title (vim, less, ssh, or a prompt with an
@@ -200,6 +247,31 @@ The sessions outlive the page. Back to the list closes nothing,
 and a return visit finds them running the whole time. Closing
 the window closes every open shell.
 
+### Tearing a shell off into a window
+
+A left-button drag on a shell tab moves the tab, the way a drag moves
+a tab in Firefox. Along the strip, the other tabs make room under the
+pointer, and the tab takes its new place when the button is released.
+`Ctrl+Tab` follows the new order. A click that does not move the
+pointer stays a click. Escape during the drag cancels it, and the tab
+returns to where it started.
+
+Drop the tab off every tab strip and it opens as a window of its own,
+under the pointer on X11 and macOS. Wayland places new windows itself,
+so the window opens where the desktop puts it. The window holds that
+shell's terminal in a tab strip of its own, and its title bar shows
+the shell's title. The session keeps running through the move. The
+tab's close button, the double-click rename, and the shell keys work in
+the window, and the **+** tab opens one more shell there. `Ctrl+Tab`
+steps among the window's own tabs.
+
+Drop the tab on the tab strip of another window and it becomes a tab
+there. The strip shows where the shell will land while the pointer
+hovers over it. The other window can be the workspace page or a
+window torn off earlier.
+
+The same gestures work on the tab row in terminal-only mode.
+
 ### Terminal-only mode
 
 ![The workspace page in terminal-only mode: the shell tabs, the workspace's name and the restore button at the right end, the terminal](screens/gui-terminal-only.png)
@@ -209,20 +281,30 @@ window's top-level tab strip. `Ctrl+Shift+M` does the same from
 the keyboard, from a terminal too. The window then shows the
 shell tabs and the terminal alone, in the layout of a tabbed
 terminal app: the tab row on top, the terminal filling the rest.
-The workspace's name shows in gray at the tab row's right end,
-and the restore button follows it, where the terminal-only button
-stood: the pointer that clicked the one rests over the other.
-Above the tab row the window keeps a slim band, the row the
-top-level tabs held. The band keeps the restore button under the
-pointer.
+The mode sets the page's top margin to zero. With no egress hold
+waiting, the tab row is then the window's first row, flush under
+the title bar. The workspace's name shows in gray at the tab
+row's right end, and the restore button follows it. The restore
+button keeps the right edge the terminal-only button stood at,
+and it rides the tab row. Where the page's top row stood taller
+than the tab row, the pointer rests on the terminal, below the
+restore button. Leaving the mode by mouse then takes one move of
+the pointer. `Ctrl+Shift+M` leaves the mode from anywhere on the
+page.
 
 The mode shows the Shells tab when another page tab was current.
 The shell tabs, the **+** tab, the rename, the close buttons, and
-their keys work as before. The consent panel keeps its place above
-the terminals while a hold waits. The status line moves to the tab
-row. A flash or an outage shows beside the workspace's name. A
-long one elides at its width, and the whole text reads in its
-tooltip.
+their keys work as before. The footer row goes with the page's other
+controls, the [dictate pill](#dictation) seated in it with them, and
+the window's own pill floats at the tab row's right end instead, left
+of the restore button. The terminal keeps the window's whole width. So
+do the drag gestures: a left-drag
+tears a tab off into a window, reorders the tabs, and puts a
+torn-off shell back on the row. The consent panel keeps its place
+above the terminals while a hold waits. The status line moves to
+the tab row. A flash or an outage shows beside the workspace's
+name. A long one elides at its width, and the whole text reads in
+its tooltip.
 
 The restore button and `Ctrl+Shift+M` bring every control back:
 the top-level strip, the page's top row, and the footer. The same
@@ -454,6 +536,239 @@ retry flashes. The first answered read after it says
 the outage. The status line shows the action's result, not the
 recovery line.
 
+## Dictation
+
+![The dictate pill in a recording on the workspace list: the red
+mic, the timer, and the discard button in the quick-facts row, under
+the connection picker](screens/gui-dictate.png)
+
+A small pill sits on every page of the main window and on each
+torn-off shell window. It is the same control everywhere, and one
+recording runs behind all of them. On each page it sits at the right
+end of the page's own bottom row: beside the quick facts on the
+workspace list, where the connection picker stands above it, the
+counts on Images and Secrets, the status line on Settings, and the
+footer on a workspace page. The workspace page's terminal-only mode
+hides its footer, and the pill then floats at the tab row's right
+end, left of the restore button. Dialogs carry no pill. Click it to start talking. Click it
+again to finish. Nothing ends a recording on your behalf: a pause
+inside a sentence is not the end of one. A three-minute cap ends a
+clip that nobody stopped.
+
+The transcript goes to the clipboard and to the primary selection.
+You paste it where you want it. A tone plays when the recording
+starts and another when the text is on the clipboard. A desktop
+notification carries the first line of the transcript. When every
+window is minimized, the tones and the notification are the only
+sign that a recording is running.
+
+The pill changes with the recording:
+
+- Idle: a microphone glyph in the window's own text color.
+- Recording: the glyph in red, a timer (`● 0:12`), and a small
+  `x`. A click finishes the recording. The `x` discards the clip.
+- Transcribing: an ellipsis in place of the timer. A click abandons
+  the transcript and starts a new recording. The `x` discards it.
+- Done: `copied` for two seconds. Failed: the reason for four
+  seconds, and the notification carries it too.
+- No model yet: a download glyph. A click opens the **Settings**
+  tab.
+
+The recorder finds speech against the room's noise floor, and keeps
+the half second before the speech starts so the first word survives.
+The level that counts as speech sits 14 dB above the tracked floor
+(the 10th percentile of the last three seconds) and never below -60
+dBFS. The first 0.3 seconds calibrate the floor, so start talking
+after the tone. A speakerphone's floor in a quiet room sits near -33
+dBFS, and a fixed level would take the room itself for speech. A
+clip with no speech in it ends with no transcript and no tone.
+
+Capture runs on the host because a workspace guest has no audio
+device. `pw-record` captures 16 kHz mono, and `whisper-cli` (from
+whisper.cpp) transcribes the clip once it ends. The model loads for
+each clip, which takes about one second with `small`. The model is
+not shipped: the first click opens the **Settings** tab on its
+**Dictation** subtab, whose **Download** button fetches it into
+`~/.cache/msks/whisper/`. The
+[CLI chapter](cli.md#the-client-config-file) describes the
+settings, their file, and the precedence.
+
+On a Mac the same calls answer through the shims that
+`msks-setup-macos-host` lands (#1216). `pw-record` captures through
+ffmpeg's avfoundation, `pw-cat` plays through `afplay`, and
+`notify-send` shows the notification through `osascript`. The run
+brews `whisper-cli` and `ffmpeg`. The first recording asks macOS for
+the microphone. The prompt shows the name of the terminal that
+launched the GUI. The capture device is the desktop's default input,
+and the Device setting below selects another one by its avfoundation
+index. `PW_RECORD_AUDIO_INDEX` overrides the setting for one launch.
+
+## The Settings tab
+
+![The Settings tab on its Dictation subtab: the dictation form, the
+model's state and its Download button, the status
+line](screens/gui-dictation-settings.png)
+
+The fourth tab edits every setting the client's `msks.yaml` accepts.
+A strip of subtabs partitions them, and one **Apply** and **Revert**
+pair serves the whole page:
+
+- **Connection**: the URL or the local socket, the token file, the
+  CA file, the expected image, the active alias, and the `daemons:`
+  aliases.
+- **Files**: the cache directory, the state directory, and the image
+  manifest URL.
+- **Identity**: the identity file and the public key file, with
+  **Create new key…** beside the identity file.
+- **Terminal and ssh**: the terminal launcher and the remembered
+  ssh options.
+- **Screenshot**: the capture command and its port.
+- **Dictation**: the speech model, the microphone, and the vocabulary
+  prompt, with the model download.
+
+Left and Right move between the subtabs, Down enters the subtab's
+first field, and Up from the first field returns to the strip. Every
+field shows the value in effect now, and a subtab with an unsaved
+change wears `*` before its label. Hover a setting's name or its
+field for its description.
+
+Each field shows the value the client resolves right now: the
+variable when it pins the key, else your file's value, else the
+system file's. A pinned key stands read-only, with `set by MSKSC_…`
+beside its field. Two things pin a key. A variable your shell
+exported pins it. A connection picked from the listing's picker
+also pins. The pick writes the dial into the window's environment,
+and the URL, the token file, and the CA file whose values differ
+from the launch's pin. A launch with a file reads values from the
+files, or from `--daemon`, and the client copies them into its own
+environment for its child processes. Those copies do not pin. The
+Settings tab leaves them out, and their fields stay editable. The
+token file field under an exported `MSKSC_TOKEN` shows the
+variable's name instead of the token. A key no file carries shows
+blank, and the default applies. The model is the one exception:
+its picker shows the default model.
+
+The URL, Socket, Token file, CA file, and Expected image fields on
+**Connection** hold the file's global keys. They apply when the
+Active alias is `(none)`. An active alias names its own keys in its
+entry under **Daemon aliases**, and a bare `msks` reads those. A
+stock install's file carries the alias alone, so those fields stand
+blank while the window is connected. A note under them names the
+alias and its keys.
+
+**Apply** writes the fields you changed into
+`~/.config/msks/msks.yaml` and leaves every other line of the file
+as you wrote it. A field you did not change stays out of the file.
+A value the system file holds stays inherited. A field you clear
+deletes its key, and the system file's value applies again. A value
+the loader refuses (a port out of range, an alias with no address)
+shows its message and writes nothing. A connection key you save
+applies at the next launch. The running window keeps the connection
+it opened with. The identity file and the public key file apply
+at once. **Apply** on **Identity** hands the two key files to the
+running window. Its next create plants the saved key. A shell opened
+after the save resolves through the saved identity file. A workspace
+created under the previous key needs that key for its shells. A new
+shell into it refuses until your ssh agent holds the key. A cleared
+field applies at once in the same way. The create then reads the
+pair the files hold. The cache directory, the state directory, and
+the image manifest URL apply at the next launch. **Apply** and
+**Revert** stand dark while the fields match the saved settings, and
+light at the first change. **Revert** reads the files again and
+reseeds the fields. It hands the two key files to the window the
+same way. A pinned key stays with its export.
+
+**Create new key…** makes a key when you have none to point at.
+A save dialog opens on a free path under `~/.ssh`: `id_ed25519`
+on a fresh account, `id_ed25519_msks` once that name is taken,
+then a numbered one. `ssh-keygen` writes an ed25519 key there with
+no passphrase. The identity file field shows the path and the public
+key file field shows its `.pub`. **Apply** saves both. The button
+never overwrites a file. A path whose key already stands refuses,
+and **Browse…** picks that key instead. A path whose `.pub` already
+stands refuses too, and the note asks for another name. The key has
+no passphrase because msks cannot read an encrypted identity file.
+To add one later, run `ssh-keygen -p` on the file and `ssh-add` the
+key. The create then plants the public key file, which already
+points at the key's `.pub`. The page cannot change a pinned setting.
+A pin on the identity file leaves the button dark. A pin on the
+public key file alone refuses with the variable's name.
+
+Under `--config=none` the Connection, Files, Identity, Terminal and
+ssh, and Screenshot subtabs stand dark with a note. The client read their
+keys at launch and no file holds an edit. The launch's own values
+show in their fields with the variable's mark, a `--daemon` value
+included. The Dictation subtab alone applies for the session, and
+**Apply** says so. The Identity subtab cannot save there either.
+The create dialog's **Set up a key…** puts `MSKSC_IDENTITY_FILE` on
+the status line instead of opening the subtab.
+
+The path fields carry a **Browse…** button beside them, which opens
+the platform's file or directory picker. A path types free as well.
+A list-form value (`terminal_open_cmd`, `ssh_options`,
+`screenshot_command`) shows its string form, shell-joined. A field
+you change saves the string form. A list you leave alone stays a
+list in the file.
+
+### Daemon aliases
+
+The **Daemon aliases** group on **Connection** lists the file's
+aliases with their addresses. **Add…** asks for a name and opens an
+empty entry. **Rename…** asks for the new name and moves the entry,
+and the active alias follows when it named the old one. **Remove**
+deletes the entry on the next **Apply**. An alias the system file
+defines comes back after a remove, and the status line says where
+it comes from: your file cannot delete the system's entry.
+
+The selected alias's entry sits under the list. Pick **URL** or
+**Socket** for the address and type it beside the picker. A URL
+entry takes a token file and a CA file. A socket entry authenticates
+by peer credential, and its token and CA fields stand dark. The
+expected image overrides the global one for the alias. The loader
+checks each entry when **Apply** lands: an alias needs a URL or a
+socket, never both. The rule runs over the entry merged with the
+system file's entry of the same name.
+
+An edit to an alias the system file completes writes the keys you
+changed and the keys your file already carried. A key the system
+file holds and you left alone stays inherited. **Rename…** moves
+the entry to the end of the block. A `daemons:` line written inline
+(`daemons: {lab: {url: ...}}`) is refused with a message: write the
+aliases out under the key to edit them here.
+
+**Active alias** is the alias a bare `msks` addresses. The
+connection picker in the listing's status row stays a pick for the
+session.
+
+### Dictation
+
+- **Model**: a whisper.cpp ggml model. The picker lists the known
+  names with their sizes, and a path to a `.bin` file types free.
+  A NixOS host can pin a model as a derivation and type its store
+  path. A larger model transcribes more accurately and loads more
+  slowly at each clip: about a second with `small`, two to three
+  with `large-v3-turbo`.
+- **Device**: the microphone `pw-record` captures from. On Linux it
+  is a PipeWire source: the picker lists the sources the desktop
+  serves, **Refresh** reads the list again, and the default input
+  follows the desktop's own choice. A node name or serial typed free
+  selects one the list does not carry. On macOS the picker holds the
+  default input alone, and a number typed free selects the
+  avfoundation input with that index. The default input follows the
+  desktop's choice there too.
+- **Vocabulary prompt**: the words whisper-cli biases its spelling
+  toward, such as `msks, devenv, NixOS, pi`. Leave it empty for
+  plain dictation.
+
+A recording ends at the pill's second click, whatever the settings.
+
+**Speech model** shows where the picked model points and whether
+it is on disk, with its size; the line follows the picker as it
+changes. **Download** fetches a missing model into the cache with a
+progress bar and makes it the configured model, and **Cancel**
+abandons the download. A path setting downloads nothing, and the
+line says so.
+
 ## The zoom keys
 
 Ctrl+Plus, Ctrl+=, and Ctrl+Shift++ (the plus key without a
@@ -520,18 +835,30 @@ colors with the rest of the window.
 The window needs a display. A Linux session provides one through
 `DISPLAY` or `WAYLAND_DISPLAY`, and `QT_QPA_PLATFORM=offscreen`
 also works. A start that finds no display prints one line on
-stderr and exits. A macOS session needs a desktop login. The
+stderr and exits. The line's last clause is `msks tui opens the terminal
+UI instead`. [Dictation](#dictation) needs four host tools
+the window itself does not: PipeWire's `pw-record` and `pw-cat`
+(capture and the tones), whisper.cpp's `whisper-cli` (the
+transcription), and `notify-send` for the desktop notification.
+The pill shows the missing tool's name when a recording fails
+without one, and the tones and the notification stay off on a host
+without theirs. The packages carry the tools under their own
+names: `pw-record` and `pw-cat` ship with PipeWire, `whisper-cli`
+with whisper.cpp (`whisper-cpp` on NixOS), and `notify-send` with
+libnotify. The transcript reaches the clipboard through Qt, so
+no clipboard helper is needed. A macOS session needs a desktop login. The
 window opens fine over ssh while one stands.
 
 The window plants its own desktop entry and taskbar icon on a
-Linux desktop. Every `msks gui` launch installs both under the
-XDG data home before the window opens. The taskbar shows the
-msks icon from the first launch after a fresh install, and the
-next launch after an upgrade refreshes the icon renders. When
-the install fails, msks prints one line on stderr and the
-window still opens. `msks gui-shortcut` does the same work by
-hand and prints the entry's path. On macOS nothing is planted.
-The dock reads the icon the window itself already carries.
+Linux desktop. Every launch of the window (`msks gui` or a bare
+`msks`) installs both under the XDG data home before the window
+opens. The taskbar shows the msks icon from the first launch after
+a fresh install, and the next launch after an upgrade refreshes
+the icon renders. When the install fails, msks prints one line on
+stderr and the window still opens. `msks gui-shortcut` does the
+same work by hand and prints the entry's path. On macOS nothing
+is planted. The dock reads the icon the window itself already
+carries.
 
 Uninstalling the wheel leaves the entry and the icons in
 place, because they live in the XDG data home, outside the

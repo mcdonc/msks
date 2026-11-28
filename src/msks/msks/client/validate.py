@@ -19,16 +19,12 @@ from .config_keys import (
 )
 
 
-def parse_config_doc(text: str, path: str) -> dict:
-    """Parse config-file text into its validated key walk.
-
-    Unknown keys are errors naming the key and the valid ones; a
-    null value (``key:`` with nothing after it) is the unset form —
-    the environment (or the default) applies, exactly as an unset
-    variable would. Duplicate keys are refused by the loader
+def load_mapping(text: str, path: str, what: str = "config file") -> dict:
+    """The YAML text as a flat mapping: an empty document is an
+    empty mapping, anything but a mapping is refused with the file
+    in the message, and duplicate keys are refused by the loader
     (:class:`msks.configio.UniqueKeyLoader`), shared with msksd so
-    the two files carry one duplicate-key story.
-    """
+    every file carries one duplicate-key story."""
     try:
         doc = yaml.load(text, Loader=UniqueKeyLoader)
     except yaml.YAMLError as exc:
@@ -38,9 +34,29 @@ def parse_config_doc(text: str, path: str) -> dict:
     if not isinstance(doc, dict):
         kind = type(doc).__name__
         raise ValueError(
-            f"{path}: the config file must be a mapping of keys, got {kind}"
+            f"{path}: the {what} must be a mapping of keys, got {kind}"
         )
-    return validated_doc(doc, path)
+    return doc
+
+
+def parse_config_doc(text: str, path: str, floor: dict | None = None) -> dict:
+    """Parse config-file text into its validated key walk.
+
+    Unknown keys are errors naming the key and the valid ones; a
+    null value (``key:`` with nothing after it) is the unset form —
+    the environment (or the default) applies, exactly as an unset
+    variable would. Duplicate keys are refused by the loader
+    (:class:`msks.configio.UniqueKeyLoader`), shared with msksd so
+    the two files carry one duplicate-key story.
+
+    *floor* is the ``daemons:`` mapping of the file layered under
+    this one (#1224), None for a file read alone: the one-address
+    rule runs over an entry merged with the floor's entry of the
+    same alias, so an overlay entry that adds a key to a floor
+    alias needs no address of its own, and one that adds a socket
+    to a floor alias carrying a url is refused as both.
+    """
+    return validated_doc(load_mapping(text, path), path, floor)
 
 
 def normalized_key(key: str) -> str:
@@ -54,8 +70,10 @@ def normalized_key(key: str) -> str:
     return key.replace("-", "_")
 
 
-def validated_doc(doc: dict, path: str) -> dict:
-    """The validated key walk: each key normalized, then checked."""
+def validated_doc(doc: dict, path: str, floor: dict | None = None) -> dict:
+    """The validated key walk: each key normalized, then checked
+    against the floor's aliases where a ``daemons:`` entry needs
+    one (#1224)."""
     out: dict = {}
     seen: set[str] = set()
     for key, value in doc.items():
@@ -70,15 +88,21 @@ def validated_doc(doc: dict, path: str) -> dict:
                 "and underscores spell the same key"
             )
         seen.add(name)
-        out.update(validated_pair(name, key, value, path))
+        out.update(validated_pair(name, key, value, path, floor))
     return out
 
 
-def validated_pair(key: str, spelling: str, value: object, path: str) -> dict:
+def validated_pair(
+    key: str,
+    spelling: str,
+    value: object,
+    path: str,
+    floor: dict | None = None,
+) -> dict:
     """One top-level key's checked {key: value} pair — *key* the
     normalized name, *spelling* the operator's own, echoed by the
     refusal."""
-    pair = sectioned_pair(key, value, path)
+    pair = sectioned_pair(key, value, path, floor)
     if pair is not None:
         return pair
     if key in GLOBAL_ENV_VARS:
@@ -90,19 +114,22 @@ def validated_pair(key: str, spelling: str, value: object, path: str) -> dict:
     )
 
 
-def sectioned_pair(key: str, value: object, path: str) -> dict | None:
-    """The structural and list-valued keys' checked pairs — None
+def sectioned_pair(
+    key: str, value: object, path: str, floor: dict | None = None
+) -> dict | None:
+    """The structural and typed-value keys' checked pairs — None
     when the key is none of them, handing the scalar globals and
-    the refusal back to :func:`validated_pair`."""
+    the refusal back to :func:`validated_pair`. The typed-value
+    keys dispatch through :data:`SECTIONED_VALUE_KEYS`, one reader
+    per key."""
     if key == "daemons":
-        return {key: daemons_section(value, path)}
+        return {key: daemons_section(value, path, floor)}
     if key == "active_daemon":
         return {key: active_value(value, path)}
-    if key == "terminal_open_cmd":
-        return optional_pair(key, terminal_value(value, path))
-    if key == "ssh_options":
-        return optional_pair(key, ssh_options_value(value, path))
-    return None
+    reader = SECTIONED_VALUE_KEYS.get(key)
+    if reader is None:
+        return None
+    return optional_pair(key, reader(value, path))
 
 
 def optional_pair(key: str, value) -> dict:
@@ -147,8 +174,12 @@ def active_value(value: object, path: str) -> str:
     return value
 
 
-def daemons_section(value: object, path: str) -> dict[str, dict]:
-    """The ``daemons:`` mapping: alias name → validated entry."""
+def daemons_section(
+    value: object, path: str, floor: dict | None = None
+) -> dict[str, dict]:
+    """The ``daemons:`` mapping: alias name → validated entry, each
+    entry's address rule run against the floor's entry of the same
+    alias (#1224)."""
     if not isinstance(value, dict):
         kind = type(value).__name__
         raise ValueError(
@@ -156,14 +187,17 @@ def daemons_section(value: object, path: str) -> dict[str, dict]:
             f"settings, got {kind}"
         )
     return {
-        alias: daemon_entry(alias, entry, path)
+        alias: daemon_entry(alias, entry, path, floor)
         for alias, entry in value.items()
     }
 
 
-def daemon_entry(alias: object, entry: object, path: str) -> dict:
+def daemon_entry(
+    alias: object, entry: object, path: str, floor: dict | None = None
+) -> dict:
     """One alias's settings: its keys, with the address rule —
-    exactly one of ``url`` and ``socket`` (#555)."""
+    exactly one of ``url`` and ``socket`` (#555) — over the entry
+    the floor's alias of the same name completes (#1224)."""
     if not isinstance(alias, str) or not alias:
         raise ValueError(
             f"{path}: daemon aliases must be names, got {alias!r}"
@@ -175,7 +209,9 @@ def daemon_entry(alias: object, entry: object, path: str) -> dict:
             f"got {kind}"
         )
     out = entry_keys(alias, entry, path)
-    refuse_addressless_entry(out, alias, path)
+    refuse_addressless_entry(
+        {**(floor or {}).get(alias, {}), **out}, alias, path
+    )
     return out
 
 
@@ -335,3 +371,84 @@ def split_words(value: str, key: str, path: str) -> list[str]:
         return shlex.split(value)
     except ValueError as exc:
         raise ValueError(f"{path}: config key {key!r}: {exc}") from None
+
+
+def screenshot_command_value(value: object, path: str) -> list[str] | None:
+    """``screenshot_command`` (#1194): the capture command the
+    client holder runs per guest request, string or list form —
+    the command's own argv exactly as the operator writes it.
+
+    The string form is shell-split (the operator writes it the
+    way the shell would take it); the list form is taken
+    verbatim. The empty form is the unset one: the pipe stays
+    down. A ``--`` token is legitimate command argv (an
+    end-of-options marker the command itself reads), so unlike
+    ``ssh_options`` it is not refused.
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return screenshot_command_string(value, path)
+    if isinstance(value, list):
+        return nonempty_words(value, "screenshot_command", path) or None
+    kind = type(value).__name__
+    raise ValueError(
+        f"{path}: screenshot_command must be a string or a list of "
+        f"strings, got {kind}"
+    )
+
+
+def screenshot_command_string(value: str, path: str) -> list[str] | None:
+    """The string form: shell-split, blank meaning unset."""
+    if not value.strip():
+        return None
+    return split_words(value, "screenshot_command", path)
+
+
+def screenshot_port_value(value: object, path: str) -> int | None:
+    """``screenshot_port`` (#1194): the loopback TCP port the
+    guest's sshd binds for the pipe, 1-65535 — a whole number
+    in YAML's native int or digit-string form. The unset form is
+    the built-in default.
+    """
+    if value is None or value == "":
+        return None
+    if not port_value_shape(value):
+        kind = type(value).__name__
+        raise ValueError(
+            f"{path}: screenshot_port must be a port number, got {kind}"
+        )
+    return port_in_range(int(value), path)
+
+
+def port_value_shape(value: object) -> bool:
+    """Whether the value spells a whole port number: YAML's native
+    int or a digit string. A boolean is not one — it spells an
+    integer but answers a different question."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (
+        isinstance(value, str) and value.strip().isdigit()
+    )
+
+
+def port_in_range(port: int, path: str) -> int:
+    """The 1-65535 check, naming the key on the refusal."""
+    if 1 <= port <= 65535:
+        return port
+    raise ValueError(
+        f"{path}: screenshot_port {port} is out of range (1-65535)"
+    )
+
+
+#: The typed-value keys' readers (#314's shapes beside #1194's
+#: and #1214's): a command prefix, ssh option tokens, a capture
+#: command, and a port. Defined after
+#: its readers (each is a plain function above) —
+#: :func:`sectioned_pair` reads it at call time.
+SECTIONED_VALUE_KEYS = {
+    "terminal_open_cmd": terminal_value,
+    "ssh_options": ssh_options_value,
+    "screenshot_command": screenshot_command_value,
+    "screenshot_port": screenshot_port_value,
+}

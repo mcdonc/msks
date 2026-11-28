@@ -1,12 +1,13 @@
 # The CLI client
 
-Along with invoking the TUI, the `msks` command is a client for the daemon's
+Along with invoking the GUI, the `msks` command is a client for the daemon's
 `/api/v1` REST surface.
 
 Here's an overview of the common command set:
 
 ```bash
-msks                         # the workspace tree TUI
+msks                         # the GUI window
+msks tui                     # the workspace tree TUI
 msks ls                      # what exists, and what state is it in
 msks create ws                # make a workspace
 msks clone ws fork            # copy a workspace into a new one
@@ -100,18 +101,23 @@ The client reads environment variables prefixed `MSKSC_` (client) to stay apart
 from the daemon's `MSKSD_*` (server) namespace. Each of the environment
 variables has a config-file equivalent.
 
-| Variable                   | Config file key      | Meaning                                                                                                                                                                                                                                                                                                         | Default                                                   |
-| -------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `MSKSC_URL`                | `url`                | The remote daemon's base URL, the TCP + TLS + token shape; the client opens a TCP connection only when a URL gives one                                                                                                                                                                                          | unset (the local socket answers, else the client refuses) |
-| `MSKSC_SOCKET`             | `socket`             | The local listener's socket path: peer-credential authentication, with no token and no TLS                                                                                                                                                                                                                      | unset (the default socket is looked for)                  |
-| `MSKSC_TOKEN`              | `token_file`         | A daemon bearer token (see tokens below); a socket connection needs none                                                                                                                                                                                                                                        | — (required for a URL)                                    |
-| `MSKSC_CAFILE`             | `cafile`             | A PEM file to verify the daemon's TLS certificate; a socket connection verifies nothing (the kernel vouches for both ends)                                                                                                                                                                                      | unverified with warning                                   |
-| `MSKSC_EXPECTED_IMAGE`     | `expected_image`     | An image reference the operator sets; `msks ls` compares it with the image the daemon reports in `/health` and reports drift                                                                                                                                                                                    | unset (no check)                                          |
-| `MSKSC_CACHE_DIR`          | `cache_dir`          | The directory the per-workspace host-key caches live under; the per-workspace directories are created below it                                                                                                                                                                                                  | `~/.cache/msks`                                           |
-| `MSKSC_STATE_DIR`          | `state_dir`          | The msks state root: every interactive `msks ssh` heartbeats a session record under its `sessions` subtree (see [The TUI](tui.md#open-shells-and-the-session-records))                                                                                                                                          | `~/.local/state/msks`                                     |
-| `MSKSC_IDENTITY_FILE`      | `identity_file`      | Your own private key file, the ssh identity `msks create` plants into every workspace (msks generates none; [the identity section](first-run.md#the-key-files) owns the whole story); a leading `~` expands                                                                                                     | unset (`pubkey_file` answers, else `msks create` refuses) |
-| `MSKSC_PUBKEY_FILE`        | `pubkey_file`        | Your key's public half, what a bare `msks create` plants instead of reading `identity_file`. The form for a key you keep encrypted: create reads no private half, ssh sessions sign through your agent when it holds the key, and the secrets unlock still needs `identity_file`; same naming rule, global-only | unset (`identity_file` answers)                           |
-| `MSKSC_IMAGE_MANIFEST_URL` | `image_manifest_url` | Where the TUI's Import image action (`i` on the workspace list) reads the published channel's manifest (a fork's or self-hoster's channel gives its own); the picker shows each row's ref, description, and size, and the pick POSTs the row's URL to the daemon's import endpoint                              | this repository's latest release's `images.json`          |
+| Variable                   | Config file key      | Meaning                                                                                                                                                                                                                                                                                                                                                               | Default                                                   |
+| -------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `MSKSC_URL`                | `url`                | The remote daemon's base URL, the TCP + TLS + token shape; the client opens a TCP connection only when a URL gives one                                                                                                                                                                                                                                                | unset (the local socket answers, else the client refuses) |
+| `MSKSC_SOCKET`             | `socket`             | The local listener's socket path: peer-credential authentication, with no token and no TLS                                                                                                                                                                                                                                                                            | unset (the default socket is looked for)                  |
+| `MSKSC_TOKEN`              | `token_file`         | A daemon bearer token (see tokens below); a socket connection needs none                                                                                                                                                                                                                                                                                              | — (required for a URL)                                    |
+| `MSKSC_CAFILE`             | `cafile`             | A PEM file to verify the daemon's TLS certificate; a socket connection verifies nothing (the kernel vouches for both ends)                                                                                                                                                                                                                                            | unverified with warning                                   |
+| `MSKSC_EXPECTED_IMAGE`     | `expected_image`     | An image reference the operator sets; `msks ls` compares it with the image the daemon reports in `/health` and reports drift                                                                                                                                                                                                                                          | unset (no check)                                          |
+| `MSKSC_CACHE_DIR`          | `cache_dir`          | The directory the per-workspace host-key caches live under; the per-workspace directories are created below it                                                                                                                                                                                                                                                        | `~/.cache/msks`                                           |
+| `MSKSC_STATE_DIR`          | `state_dir`          | The msks state root: every interactive `msks ssh` heartbeats a session record under its `sessions` subtree (see [The TUI](tui.md#open-shells-and-the-session-records))                                                                                                                                                                                                | `~/.local/state/msks`                                     |
+| `MSKSC_IDENTITY_FILE`      | `identity_file`      | Your own private key file, the ssh identity `msks create` plants into every workspace (msks generates none; [the identity section](first-run.md#the-key-files) owns the whole story); a leading `~` expands                                                                                                                                                           | unset (`pubkey_file` answers, else `msks create` refuses) |
+| `MSKSC_PUBKEY_FILE`        | `pubkey_file`        | Your key's public half, what a bare `msks create` plants instead of reading `identity_file`. The form for a key you keep encrypted: create reads no private half, ssh sessions sign through your agent when it holds the key, and the secrets unlock still needs `identity_file`; same naming rule, global-only                                                       | unset (`identity_file` answers)                           |
+| `MSKSC_IMAGE_MANIFEST_URL` | `image_manifest_url` | Where the TUI's Import image action (`i` on the workspace list) reads the published channel's manifest (a fork's or self-hoster's channel gives its own); the picker shows each row's ref, description, and size, and the pick POSTs the row's URL to the daemon's import endpoint                                                                                    | this repository's latest release's `images.json`          |
+| `MSKSC_SCREENSHOT_COMMAND` | `screenshot_command` | The capture command the [screenshot pipe](screenshot.md) runs on this client per guest request; its presence enables the pipe, its stdout is the image the guest receives, and its argv is the config's alone (the requested monitor arrives as the `MSKS_SCREENSHOT_MONITOR` variable). String or list form; global-only, the same rule `identity_file` carries      | unset (the pipe stays down)                               |
+| `MSKSC_SCREENSHOT_PORT`    | `screenshot_port`    | The loopback port the guest's sshd binds for the [screenshot pipe](screenshot.md), when a configured client holds one. The holder writes it to `/tmp/msks-screenshot-port` in the guest for the guest's `screenshot` tool                                                                                                                                             | `8662`                                                    |
+| `MSKSC_DICTATE_MODEL`      | `dictate_model`      | The GUI's dictation model: a whisper.cpp ggml name the Settings tab's **Download** button fetches into the cache, or a path to a `.bin` file (a NixOS store path, for one). Global-only, the rule `identity_file` carries. The [GUI chapter](gui.md#dictation) describes the feature; the Settings tab writes the key into [the config file](#the-client-config-file) | `small`                                                   |
+| `MSKSC_DICTATE_DEVICE`     | `dictate_device`     | The microphone the dictation captures from: a PipeWire node name or serial, the `pw-record --target` form. Unset takes the default source. Global-only                                                                                                                                                                                                                | unset (the default source)                                |
+| `MSKSC_DICTATE_PROMPT`     | `dictate_prompt`     | The vocabulary whisper-cli biases its spelling toward (`msks, devenv, NixOS, pi`). Global-only                                                                                                                                                                                                                                                                        | unset                                                     |
 
 `MSKSC_CACHE_DIR` exists because the host-key cache is disposable: a swept
 cache costs one trust-on-first-use re-pin. Pointing it at a per-project,
@@ -196,48 +202,52 @@ The environment variables above have a durable home: a YAML file at
 `~/.config/msks/msks.yaml` (relocated by `MSKSC_CONFIG_DIR`, or
 `XDG_CONFIG_HOME`). The variables keep working beside it, and each one
 overrides the same key in the file. A fresh devenv shell with its presets
-exported behaves exactly as it does today. Precedence, highest first:
+exported behaves exactly as it does today. A bare `msks` reads two
+files: the host's `/etc/msks/msks.yaml` as the floor, and the user's
+file over it, key by key. The two read as one file, and the precedence
+is the one-file rule over the merged document, highest first:
 
 ```text
---daemon flag > MSKSC_* environment > the file's daemon aliases >
-    the file's global keys > built-in defaults
+--daemon flag > MSKSC_* environment > the active alias's entry >
+    global keys (the user's over the host's) > built-in defaults
 ```
 
-A bare `msks` reads the default path and, on the first run,
-generates a commented near-empty template there (the directory
-0700, the file 0600). `--config <path>` reads exactly that file:
-a missing one is an error, and an explicit path is never
-generated. `--config=none` reads the environment and the
-built-in defaults only.
+A bare `msks` reads the user file at the default path and, on the
+first run, generates a commented near-empty template there (the
+directory 0700, the file 0600). The template parses to no keys, so
+over a host file it reads as "every key inherited". `--config <path>`
+reads exactly that file, with no system file under it: a missing one
+is an error, and an explicit path is never generated. `--config=none`
+reads the environment and the built-in defaults only.
 
-Every scalar key is its `MSKSC_*` variable with the prefix stripped and
-lowercased (`MSKSC_URL` → `url`, `MSKSC_EXPECTED_IMAGE` → `expected_image`),
-with the same semantics as the variable. A leading `~` expands, and a key
-set to nothing (`key:` with no value, or `""`) is the unset form. Hyphens
-and underscores spell the same key: `token-file` and `token_file` are one
-key (klangk's file spelled kebab; msks's variables spell snake). A file that
-carries both spellings of one key is refused, the second treated as a
-duplicate.
+The system file is `/etc/msks/msks.yaml` unless `MSKSC_SYSTEM_CONFIG`
+points elsewhere. An empty value means there is no system file. A
+host can put its daemon's address, CA, and token file there for every
+user, with `active_daemon` picking it. A user's file overrides one key
+or adds an alias without copying the rest. `daemons:` merges by alias:
+an alias both files define merges key by key, and an alias either file
+defines is kept. A user's entry that adds a key to a host alias needs
+no address of its own.
 
-`token_file` is the one key whose variable carries a different
-shape: the file points at a file holding one daemon token. The
-config tree therefore stays free of inline credentials, and the
-token keeps the permissions of the file that holds it.
-`MSKSC_TOKEN` still carries an inline token when the environment
-is the more convenient place for one. For the invocation, the
-token is read out of its file into the process environment, the
-substrate every reader already speaks, where child processes
-(console shells, the terminal launcher) inherit it. The file
-itself stays the durable, permissioned home. An unreadable or
-empty token file is an error before any network activity, giving
-both places a token can come from.
+The active alias's entry beats every global key. A user who wants a
+daemon other than the host's pick defines an alias of their own and
+sets `active_daemon` to it. For one invocation, `msks --daemon <url>`
+addresses another daemon outright. `MSKSC_URL` alone changes the
+address and keeps the host alias's token file and CA. A user's file
+cannot replace or unset a host alias's address. It can only outrank
+the alias with an alias of its own. Each file is validated on its
+own, and a refusal gives the file.
 
-`identity_file` follows the `token_file` pattern for a different
-secret: it gives your private key file by path, read in place
-and never copied (see the create default below). It is
-global-only, and a `daemons:` entry that carries it is refused,
-because an ssh identity belongs to you, not to one daemon
-connection.
+The GUI's Settings tab writes the keys you changed into the user's
+file by merging them in place: a key's own line is rewritten (a
+comment on that line goes with it), a `daemons:` alias's own block
+is rewritten, and every other line stays as you wrote it. The system
+file is never written. A symlink is written through, so a file
+home-manager links stays a link. Under `--config=none` the tab has
+no file to write: its Connection, Files, Identity, Terminal and ssh,
+and Screenshot subtabs stand dark, and the Dictation subtab alone
+applies its settings for the session and says so. The
+[GUI chapter](gui.md#the-settings-tab) describes the subtabs.
 
 Unknown keys and duplicate keys are refused at load, each error
 giving the key and the valid ones, the same fail-fast rules
@@ -1515,6 +1525,27 @@ empty-host fill keeps pointing at the workspace id your own transport must
 then reach), the same override shape ssh passthrough options have. The host
 prerequisites are `ssh` and `rsync`. The exit code is rsync's own.
 
+## `msks screenshot`
+
+The client-held screenshot pipe (#1194): a loopback port inside the
+guest that, through an ssh reverse forward held by the bridge holder,
+reaches the capture command this client runs. [The screenshot pipe
+chapter](screenshot.md) owns the concept, the recipes, and the guest's
+failure shapes; this section is the command reference. The holder also
+writes the configured port to `/tmp/msks-screenshot-port` in the guest
+(#1197), where the guest's pi `screenshot` tool reads it.
+
+```bash
+msks screenshot hold my-workspace
+```
+
+`hold` runs the same holder `msks start` leaves behind (the bridge and
+the pipe serve together, one ssh session held by this client), and
+refuses first, with the remedy spelled out, when this client carries no
+`screenshot_command` configured. The command exits with the holder's
+own exit line: a stopped workspace, a daemon refusal, or a Ctrl-C all
+take the paths `msks proxy hold` takes.
+
 ## `msks gui-shortcut`
 
 The GUI window shows an msks icon once the desktop can resolve
@@ -1530,14 +1561,14 @@ lands under `applications`, and the icon renders land under
 installing shell resolved, so the desktop finds the client even when
 the venv's bin directory is not on the desktop's `PATH`.
 
-The `msks gui` launch plants the same entry and renders before
-the window opens (#1045). The taskbar icon works from the
-first launch after a fresh install, and the next launch after
-an upgrade refreshes the renders. A launch from the desktop
-entry replants the entry's own absolute path. A launch that
-resolves no client keeps the absolute path the entry carries.
-The command stays for a manual plant: it prints the entry's
-path, and it overwrites in place and is safe to re-run.
+Every launch of the window (`msks gui` or a bare `msks`) plants
+the same entry and renders before the window opens (#1045). The
+taskbar icon works from the first launch after a fresh install,
+and the next launch after an upgrade refreshes the renders. A
+launch from the desktop entry replants the entry's own absolute
+path. A launch that resolves no client keeps the absolute path the
+entry carries. The command stays for a manual plant: it prints the
+entry's path, and it overwrites in place and is safe to re-run.
 
 The window itself also sets the icon directly, so on X11 and macOS the
 window carries it without the install. Linux is the only desktop the

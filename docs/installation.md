@@ -249,6 +249,18 @@ group, and a member connects with no token and no CA. The setup grants
 the executing user the membership, so the single-user workstation
 needs no further step. The membership applies at the next login.
 
+**The daemon's config file.** A bare `msksd` reads
+`/etc/msks/msksd.yaml`, beside the client's `/etc/msks/msks.yaml`.
+The daemon never writes the file itself: the `msksd` account cannot
+write `/etc/msks`, and a daemon that finds no file runs on
+environment variables and defaults. The setup writes the file as a
+commented template (every key shown with its built-in default),
+root-owned and world-readable, so its location is discoverable. A
+file already there is the operator's and stays as is on a re-run,
+and `--uninstall` leaves it. Edit the file, then send `msksd` a
+SIGHUP or restart the service.
+The [Configuration](config.md) chapter has the key-by-key reference.
+
 **The systemd system service.** On a host systemd manages, the setup
 writes `/etc/systemd/system/msksd.service` and enables it. The unit
 runs the daemon under the `msksd` account with
@@ -444,6 +456,38 @@ point into that venv, so every account's bare `msks` resolves the
 same shared install. `--wheel <path>` (a wheel in hand) and
 `--uninstall` carry the Linux tools' vocabulary.
 
+The run also writes the client config, `~/.config/msks/msks.yaml`,
+with a daemon alias that points a bare `msks` at the VM. The
+run's last line names that file. An existing file stays as it is.
+When the kept file does not reach this daemon, the run prints
+the `MSKSC_URL`, `MSKSC_TOKEN`, and `MSKSC_CAFILE` exports beside
+the alias entry to paste into the file. Each export overrides its
+key in the file for every command but `msks --daemon`. Paste the
+exports only into a shell that needs them. When the shell already
+carries `MSKSC_URL`, `MSKSC_TOKEN`, `MSKSC_CAFILE`, or
+`MSKSC_SOCKET`, the last line lists the variables, because each
+one overrides the file in that shell.
+
+The dictation prerequisites land with the run (#1216). The GUI's
+dictate pill calls `pw-record`, `pw-cat`, and `notify-send`. A stock
+Mac carries none of the three. The tool brews the two engines the Mac
+can hold: `whisper.cpp` provides `whisper-cli`, and `ffmpeg` captures.
+It then lands three shims at the brew prefix's bin, beside the client
+links. `pw-record` captures through ffmpeg's avfoundation,
+`pw-cat` plays through `afplay`, and `notify-send` shows the
+notification through `osascript`. Each shim carries the tool's
+sentinel. A foreign file at a shim path refuses by name, and the
+uninstall arm removes only the tool's own shims. The brew packages
+stay on uninstall, the Linux tools' rule for shared packages.
+
+The first recording asks macOS for the microphone. The prompt shows
+the name of the terminal that launched the GUI, and the grant lands
+in Privacy & Security. The capture device is the desktop's default
+input. The Device setting in the GUI selects another one by its
+avfoundation index, and `ffmpeg -f avfoundation -list_devices true -i
+""` lists the indexes. `PW_RECORD_AUDIO_INDEX` overrides the setting
+for one launch.
+
 The msksd VM that `msks-setup-macos-host` creates from the shipped
 Lima template is the host that shares Mac folders into workspaces.
 The VM mounts them under its reserved prefix and forwards each
@@ -497,8 +541,8 @@ restore line: `adduser` on Debian, `usermod -aG` on Fedora). It
 removes the whole `/opt/msks`
 tree: the venv, the provisioned Python, the bootstrap uv, the bundled
 owner-exec helper, and the client links that pointed into it. It
-removes the two `/etc`
-files the run landed, and removes the capability wrapper. It takes
+removes the two `/etc` files the run landed and removes the
+capability wrapper. It takes
 the executing user out of the `kvm` group (the tool keeps no record
 of which run added a membership, so any member leaves). It strips the
 PATH block from `~/.profile` and removes the cloud-hypervisor binary.
@@ -506,11 +550,13 @@ Kernel modules already loaded stay loaded until the next reboot.
 
 `/var/lib/msksd` stays: the VM overlays, images, and secrets there
 survive the uninstall by design. The summary prints the kept
-directory and its size. Removing the directory itself stays a by-hand
-act:
+directory and its size. `/etc/msks/msksd.yaml` stays too: the tool
+cannot tell its own template from your edits. Removing both stays a
+by-hand act:
 
 ```console
 sudo rm -rf /var/lib/msksd
+sudo rm -f /etc/msks/msksd.yaml
 ```
 
 A reinstall creates the `msksd` account again with the next free

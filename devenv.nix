@@ -175,6 +175,12 @@ let
     # the load at these store paths.
     libnetfilter_queue
     libnfnetlink
+    # The GUI's dictation (#1214): whisper-cli transcribes each
+    # clip once from the checkout's `msks gui`. The capture and
+    # the tones run through the host session's own PipeWire
+    # (pw-record, pw-cat), the notification through its libnotify,
+    # and the models land in the user's cache.
+    whisper-cpp
   ];
 in
 {
@@ -668,6 +674,24 @@ in
       language = "system";
       pass_filenames = false;
     };
+    # Test-assertion gate (#1219): every test under src/msks/tests
+    # carries an assertion signal — its own assert, a helper that
+    # asserts, a poll that raises on timeout, or a helper that
+    # raises on a failed condition — graded by
+    # scripts/check_test_assertions.py. Whole-tree check like
+    # import-cycles: the resolver needs every module's imports, so
+    # a staged subset cannot be graded alone; it triggers on the
+    # suite, the shipped package the resolver reads, and the script.
+    # `# no-assert: <reason>` on the def line exempts a test by
+    # design; a stale marker fails.
+    test-assertions = {
+      enable = true;
+      name = "test-assertions";
+      entry = "${config.languages.python.package}/bin/python scripts/check_test_assertions.py";
+      files = "^src/msks/.*\\.py$|^scripts/check_test_assertions\\.py$";
+      language = "system";
+      pass_filenames = false;
+    };
     # Shell (#72, klangk settings): format + static analysis + the
     # shebang guard on executable text files.
     shfmt.enable = true;
@@ -844,11 +868,13 @@ in
       : "''${MSKSC_IDENTITY_FILE:=$dev_identity}"
       export MSKSC_IDENTITY_FILE
     fi
-    # The daemon's config-tree root (#262): the dev daemon script
-    # exports this itself, but a hand-run bare `msksd` from a
-    # devenv shell resolves the same <repo>/msksd.yaml. A non-empty
-    # value exported before entering the shell survives; the file
-    # is gitignored, so local edits stay personal.
+    # The daemon's config directory (#262): the dev daemon script
+    # exports this itself and seeds <repo>/msksd.yaml as the commented
+    # template (#1227: the daemon never writes one), but a hand-run
+    # bare `msksd` from a devenv shell resolves the same
+    # <repo>/msksd.yaml. A non-empty value exported before entering
+    # the shell survives; the file is gitignored, so local edits stay
+    # personal.
     : "''${MSKSD_CONFIG_DIR:=$DEVENV_ROOT}"
     export MSKSD_CONFIG_DIR
     # Tidy the state tree (#156): every `devenv shell --` /

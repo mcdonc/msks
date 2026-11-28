@@ -25,8 +25,16 @@ CLIENT_VARS = (
     "MSKSC_CACHE_DIR",
     "MSKSC_STATE_DIR",
     "MSKSC_IDENTITY_FILE",
+    "MSKSC_PUBKEY_FILE",
+    "MSKSC_IMAGE_MANIFEST_URL",
     "MSKSC_TERMINAL_OPEN_CMD",
     "MSKSC_SSH_OPTIONS",
+    "MSKSC_SCREENSHOT_COMMAND",
+    "MSKSC_SCREENSHOT_PORT",
+    # The empty value is the "no system file" form (#1224): every
+    # test that clears the client variables reads the user file
+    # alone, and the layer tests set the variable themselves.
+    "MSKSC_SYSTEM_CONFIG",
 )
 
 
@@ -765,6 +773,52 @@ def test_apply_writes_the_file_derived_winners(tmp_path, monkeypatch) -> None:
     assert os.environ["MSKSC_IDENTITY_FILE"] == "/global-key"
 
 
+def test_rematerialize_hands_saved_keys_to_the_environment(
+    tmp_path, monkeypatch
+) -> None:
+    """A save the running window takes at once (#1235): the keys
+    named land in the environment off the merged document, the
+    launch's standing value replaced, and a key the document
+    carries nothing for loses its variable — the unset form the
+    readers refuse on. The launch's ``env_layer`` follows each
+    write and each removal, so the GUI's pin subtraction keeps
+    reading the pairs as the launch's own. The identity pair alone
+    is written: every other key is passed over, whatever its
+    variable would carry — ``token_file`` names a file whose token
+    the launch reads, the dictation keys no launch materializes,
+    and a key with no variable at all."""
+    clean_env(monkeypatch)
+    path = write_config(
+        tmp_path, "identity_file: ~/.ssh/old\npubkey_file: ~/.ssh/old.pub\n"
+    )
+    conf = config.resolve(None, path)
+    config.apply(conf)
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/old"
+    config.rematerialize(
+        conf,
+        ["identity_file", "pubkey_file", "active_daemon"],
+        {"identity_file": "~/.ssh/new", "pubkey_file": None},
+    )
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/new"
+    assert "MSKSC_PUBKEY_FILE" not in os.environ
+    assert conf.env_layer == {"MSKSC_IDENTITY_FILE": "~/.ssh/new"}
+    # Any other key is passed over: its variable stays as it was.
+    config.rematerialize(
+        conf,
+        ["token_file", "state_dir", "dictate_model", "active_daemon"],
+        {
+            "token_file": "/tok",
+            "state_dir": "/state",
+            "dictate_model": "small",
+            "active_daemon": "lab",
+        },
+    )
+    for var in ("MSKSC_TOKEN", "MSKSC_STATE_DIR", "MSKSC_DICTATE_MODEL"):
+        assert os.environ.get(var, "") == ""  # blank: the unset form
+        assert var not in conf.env_layer
+    assert conf.env_layer == {"MSKSC_IDENTITY_FILE": "~/.ssh/new"}
+
+
 def test_identity_file_is_global_only(tmp_path, monkeypatch) -> None:
     """identity_file names the operator's own private key (#336):
     a scalar global key whose variable carries the same shape (a
@@ -831,8 +885,15 @@ def test_pubkey_file_is_global_only(tmp_path, monkeypatch) -> None:
 
 def test_the_template_documents_pubkey_file() -> None:
     """The first-run template shows the key (#495) beside
-    identity_file's example, commented like every other one."""
-    assert "# pubkey_file:" in config.render_template()
+    identity_file's example, commented like every other one, and
+    states the precedence over a host's system file the way
+    docs/cli.md does (#1224)."""
+    template = config.render_template()
+    assert "# pubkey_file:" in template
+    assert (
+        "#   --daemon flag > MSKSC_* environment > the active alias's entry >"
+        in template
+    )
 
 
 def test_bootstrap_maps_config_errors_to_one_line(
@@ -1090,4 +1151,735 @@ def test_the_image_manifest_url_resolves_in_tier_order(
     bare = write_config(tmp_path, "url: https://d:8660\n")
     assert config.resolve(None, bare).image_manifest_url == (
         "https://github.com/mcdonc/msks/releases/latest/download/images.json"
+    )
+
+
+# --- the screenshot pipe's keys (#1194) ---
+
+
+def test_screenshot_command_takes_both_forms(tmp_path: Path) -> None:
+    """The capture command: string form shell-split, list form
+    verbatim — the command's own argv either way."""
+    doc = config.load_config(
+        write_config(tmp_path, "screenshot_command: import -crop 1x1+0+0\n")
+    )
+    assert doc["screenshot_command"] == ["import", "-crop", "1x1+0+0"]
+    doc = config.load_config(
+        write_config(
+            tmp_path,
+            "screenshot_command:\n  - import\n  - -crop\n  - 1x1+0+0\n",
+        )
+    )
+    assert doc["screenshot_command"] == ["import", "-crop", "1x1+0+0"]
+
+
+def test_screenshot_command_unset_and_refused_forms(
+    tmp_path: Path,
+) -> None:
+    # Null, blank, and the empty list are the unset form: the pipe
+    # stays down. A `--` token is legitimate command argv, so
+    # unlike ssh_options it is kept.
+    for body in (
+        "screenshot_command:\n",
+        "screenshot_command: ''\n",
+        "screenshot_command: []\n",
+    ):
+        assert config.load_config(write_config(tmp_path, body)) == {}
+    doc = config.load_config(
+        write_config(tmp_path, "screenshot_command: import -- all\n")
+    )
+    assert doc["screenshot_command"] == ["import", "--", "all"]
+    for body, message in (
+        ('screenshot_command: import "unclosed\n', "screenshot_command"),
+        ("screenshot_command:\n  - import\n  - 3\n", "non-empty strings"),
+        ("screenshot_command:\n  - import\n  - ''\n", "non-empty strings"),
+        ("screenshot_command: 3\n", "string or a list of strings"),
+    ):
+        path = write_config(tmp_path, body)
+        with pytest.raises(ValueError, match=message):
+            config.load_config(path)
+
+
+@pytest.mark.parametrize(
+    ("body", "port"),
+    [
+        ("screenshot_port: 8662\n", 8662),
+        ("screenshot_port: '9000'\n", 9000),
+        ("screenshot_port: 1\n", 1),
+    ],
+)
+def test_screenshot_port_takes_whole_numbers(
+    tmp_path: Path, body: str, port: int
+) -> None:
+    assert config.load_config(write_config(tmp_path, body)) == {
+        "screenshot_port": port
+    }
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("screenshot_port: 0\n", "out of range"),
+        ("screenshot_port: 65536\n", "out of range"),
+        ("screenshot_port: true\n", "got bool"),
+        ("screenshot_port: x\n", "port number"),
+        ("screenshot_port: 8.5\n", "port number"),
+    ],
+)
+def test_screenshot_port_refuses_the_rest(
+    tmp_path: Path, body: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        config.load_config(write_config(tmp_path, body))
+
+
+def test_screenshot_port_unset_forms_drop_out(tmp_path: Path) -> None:
+    for body in ("screenshot_port:\n", "screenshot_port: ''\n"):
+        assert config.load_config(write_config(tmp_path, body)) == {}
+
+
+def test_a_daemon_entry_refuses_the_screenshot_keys(
+    tmp_path: Path,
+) -> None:
+    """Both keys are global-only: the screen the pipe captures is
+    the operator's desktop, not a daemon connection's."""
+    path = write_config(
+        tmp_path,
+        "daemons:\n  lab:\n    url: https://lab:8660\n"
+        "    screenshot_command: import\n",
+    )
+    with pytest.raises(ValueError, match="screenshot_command"):
+        config.load_config(path)
+
+
+def test_resolve_layers_the_screenshot_settings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The file's values resolve onto the config and materialize
+    into the environment the holder's children inherit; the
+    environment's own values win and are left as they stand."""
+    clean_env(monkeypatch)
+    path = write_config(
+        tmp_path,
+        "url: https://daemon\nscreenshot_command: import -crop 1x1\n"
+        "screenshot_port: 9001\n",
+    )
+    conf = config.resolve(config=path)
+    assert conf.screenshot_command == ["import", "-crop", "1x1"]
+    assert conf.screenshot_port == 9001
+    assert conf.env_layer["MSKSC_SCREENSHOT_COMMAND"] == "import -crop 1x1"
+    assert conf.env_layer["MSKSC_SCREENSHOT_PORT"] == "9001"
+
+    clean_env(monkeypatch)
+    monkeypatch.setenv("MSKSC_SCREENSHOT_COMMAND", "spectacle -b")
+    monkeypatch.setenv("MSKSC_SCREENSHOT_PORT", "9002")
+    conf = config.resolve(config=path)
+    assert conf.screenshot_command == ["spectacle", "-b"]
+    assert conf.screenshot_port == 9002
+    assert "MSKSC_SCREENSHOT_COMMAND" not in conf.env_layer
+    assert "MSKSC_SCREENSHOT_PORT" not in conf.env_layer
+
+
+def test_resolve_refuses_an_invalid_port_variable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    clean_env(monkeypatch)
+    path = write_config(tmp_path, "url: https://daemon\n")
+    for raw in ("junk", "65536", "0"):
+        monkeypatch.setenv("MSKSC_SCREENSHOT_PORT", raw)
+        with pytest.raises(ValueError, match="MSKSC_SCREENSHOT_PORT"):
+            config.resolve(config=path)
+
+
+# --- the dictation keys (#1214) ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "doc"),
+    [
+        (
+            "dictate_model: small\ndictate_device: scarlett\n"
+            "dictate_prompt: msks, devenv\n",
+            {
+                "dictate_model": "small",
+                "dictate_device": "scarlett",
+                "dictate_prompt": "msks, devenv",
+            },
+        ),
+        ("dictate-model: base.en\n", {"dictate_model": "base.en"}),
+    ],
+)
+def test_dictation_keys_read_both_spellings(
+    tmp_path: Path, body: str, doc: dict
+) -> None:
+    assert config.load_config(write_config(tmp_path, body)) == doc
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("dictate_model: 7\n", "must be a string"),
+        ("dictate_prompt: [a, b]\n", "must be a string"),
+        # The gate's numbers are not keys (#1214): the leaf's own.
+        ("dictate_threshold: -60\n", "unknown config key 'dictate_threshold'"),
+        ("dictate_margin: 14\n", "unknown config key 'dictate_margin'"),
+        ("dictate_silence: 1\n", "unknown config key 'dictate_silence'"),
+    ],
+)
+def test_dictation_keys_refuse_bad_values(
+    tmp_path: Path, body: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        config.load_config(write_config(tmp_path, body))
+
+
+def test_dictation_keys_unset_forms_drop_out(tmp_path: Path) -> None:
+    for key in ("dictate_model", "dictate_device"):
+        for body in (f"{key}:\n", f"{key}: ''\n"):
+            assert config.load_config(write_config(tmp_path, body)) == {}
+
+
+def test_a_daemon_entry_refuses_the_dictation_keys(tmp_path: Path) -> None:
+    """The keys are global-only: the microphone belongs to the
+    operator's desktop, not to a daemon connection."""
+    path = write_config(
+        tmp_path,
+        "daemons:\n  lab:\n    url: https://lab:8660\n"
+        "    dictate_model: small\n",
+    )
+    with pytest.raises(ValueError, match="dictate_model"):
+        config.load_config(path)
+
+
+def test_resolve_carries_the_validated_file_keys(
+    tmp_path: Path,
+) -> None:
+    """The resolution hands the GUI the file's validated keys
+    (#1214): the dictation settings resolve from them under their
+    own precedence. The environment wins nothing here — the
+    dictation keys materialize nowhere, the GUI reads them off
+    the doc itself."""
+    conf = config.resolve(
+        config=write_config(
+            tmp_path, "url: https://daemon\ndictate_model: base.en\n"
+        )
+    )
+    assert conf.doc == {"url": "https://daemon", "dictate_model": "base.en"}
+    assert conf.env_layer == {}
+    assert config.resolve(config="none").doc == {}
+
+
+# --- the system file layer (#1224) ---------------------------------------
+
+SYSTEM = """\
+# the host's file
+url: https://system:8660
+cafile: /etc/msks/hv-1-ca.pem
+daemons:
+  host:
+    url: https://host:8660
+    token_file: /etc/msks/token
+  lab:
+    url: https://lab:8660
+    expected_image: msks/sys-img
+"""
+
+
+def system_file(tmp_path: Path, text: str, monkeypatch) -> str:
+    """The system file under the temporary tree, pointed at by the
+    relocation variable (#1224)."""
+    path = tmp_path / "system" / "msks.yaml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    monkeypatch.setenv("MSKSC_SYSTEM_CONFIG", str(path))
+    return str(path)
+
+
+def user_tree(tmp_path: Path, monkeypatch) -> Path:
+    """The user's config dir under the temporary tree."""
+    user = tmp_path / "user"
+    monkeypatch.setenv("MSKSC_CONFIG_DIR", str(user))
+    return user
+
+
+def test_system_config_path_reads_the_variable(monkeypatch) -> None:
+    monkeypatch.delenv("MSKSC_SYSTEM_CONFIG", raising=False)
+    assert config.system_config_path() == "/etc/msks/msks.yaml"
+    monkeypatch.setenv("MSKSC_SYSTEM_CONFIG", "/elsewhere/msks.yaml")
+    assert config.system_config_path() == "/elsewhere/msks.yaml"
+    monkeypatch.setenv("MSKSC_SYSTEM_CONFIG", "")
+    assert config.system_config_path() is None
+
+
+def test_a_bare_msks_layers_the_system_file_under_the_users(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The layer (#1224): a bare ``msks`` reads the system file as
+    the floor and the user's file over it, key by key — the user's
+    alias pick and image override stand, the system's url, CA,
+    and token file fill in, and the paths record floor first with
+    the user file the one a save writes."""
+    clean_env(monkeypatch)
+    system = system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text(
+        "active_daemon: lab\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    expected_image: msks/my-img\n"
+        "    cafile: ~/lab-ca.pem\n"
+        "dictate_model: small\n"
+    )
+    conf = config.resolve()
+    assert conf.config_paths == [system, str(user_file)]
+    assert conf.config_path == str(user_file)  # the save target
+    assert conf.config_arg is None  # the bare mode
+    assert conf.daemon == "lab"
+    assert conf.url == "https://lab:8660"  # the system's entry
+    assert conf.expected_image == "msks/my-img"  # the user's override
+    assert conf.cafile.endswith("/lab-ca.pem")  # the user's, expanded
+    assert conf.doc["daemons"]["host"] == {
+        "url": "https://host:8660",
+        "token_file": "/etc/msks/token",
+    }  # a system-only alias survives
+    assert conf.doc["dictate_model"] == "small"
+    # The global keys layer too: the system's url stands where the
+    # user's file says nothing.
+    assert conf.doc["url"] == "https://system:8660"
+
+
+def test_daemons_merge_by_alias_key_by_key(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text(
+        "daemons:\n"
+        "  lab:\n"
+        "    token_file: ~/lab.token\n"
+        "  extra:\n"
+        "    socket: /run/msks/extra.sock\n"
+    )
+    doc = config.resolve().doc
+    assert doc["daemons"] == {
+        "host": {"url": "https://host:8660", "token_file": "/etc/msks/token"},
+        "lab": {
+            "url": "https://lab:8660",  # the system's
+            "expected_image": "msks/sys-img",  # the system's
+            "token_file": "~/lab.token",  # the user's
+        },
+        "extra": {"socket": "/run/msks/extra.sock"},  # the user's alone
+    }
+    assert doc["url"] == "https://system:8660"
+
+
+def test_the_user_file_replaces_a_scalar_the_system_file_carries(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("url: https://user:8660\n")
+    conf = config.resolve()
+    assert conf.url == "https://user:8660"
+    assert conf.doc["cafile"] == "/etc/msks/hv-1-ca.pem"  # the system's
+
+
+def test_the_first_run_template_over_a_system_file_inherits_every_key(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The template an empty document: over a system file it layers
+    as "every key inherited" (#1224), never as a shadow."""
+    clean_env(monkeypatch)
+    system = system_file(tmp_path, SYSTEM, monkeypatch)
+    user_tree(tmp_path, monkeypatch)
+    conf = config.resolve()
+    assert conf.config_paths == [system, conf.config_path]
+    assert Path(conf.config_path).read_text().startswith("# msks client")
+    assert conf.url == "https://system:8660"
+    assert set(conf.doc["daemons"]) == {"host", "lab"}
+
+
+def test_an_explicit_config_path_reads_no_system_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    explicit = user / "msks.yaml"
+    explicit.write_text("expected_image: msks/mine\n")
+    conf = config.resolve(config=str(explicit))
+    assert conf.config_paths == [str(explicit)]
+    assert conf.config_arg == str(explicit)
+    assert conf.url == ""  # nothing layered under it
+    assert conf.doc == {"expected_image": "msks/mine"}
+
+
+def test_config_none_reads_neither_file(tmp_path: Path, monkeypatch) -> None:
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    conf = config.resolve(config="none")
+    assert conf.config_paths == []
+    assert conf.config_path == "none"
+    assert conf.config_arg == "none"
+    assert conf.doc == {}
+
+
+def test_the_merged_file_resolves_under_the_one_file_rule(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The two files read as one (#1224 review): the active alias's
+    entry beats every global, the user's global ``url`` included,
+    so a host's ``active_daemon`` pick dials the host's daemon.
+    The override paths are the user's own alias and pick, and the
+    environment."""
+    clean_env(monkeypatch)
+    # A host pick with no token file to read: the alias's url, not
+    # the user's global.
+    system_file(
+        tmp_path,
+        "active_daemon: host\ndaemons:\n  host:\n    url: https://host:8660\n",
+        monkeypatch,
+    )
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text("url: https://user-global:8660\n")
+    conf = config.resolve()
+    assert conf.daemon == "host"
+    assert conf.url == "https://host:8660"
+    assert conf.doc["url"] == "https://user-global:8660"  # merged, not dialled
+    # The user's own alias and pick override the host's.
+    user_file.write_text(
+        "active_daemon: mine\ndaemons:\n  mine:\n    url: https://mine:8660\n"
+    )
+    assert config.resolve().url == "https://mine:8660"
+    # The environment outranks the entry for the invocation.
+    monkeypatch.setenv("MSKSC_URL", "https://env:8660")
+    assert config.resolve().url == "https://env:8660"
+
+
+def test_a_system_file_removed_under_the_window_stops_layering(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The launch's file list is re-checked at every re-read and save
+    (#1224 review): a system file removed after launch is no layer,
+    not a refusal on every later save."""
+    clean_env(monkeypatch)
+    system = system_file(tmp_path, SYSTEM, monkeypatch)
+    user_tree(tmp_path, monkeypatch)
+    conf = config.resolve()
+    assert conf.config_paths == [system, conf.config_path]
+    Path(system).unlink()
+    assert config.reload_doc(conf) == {}
+    config.save_keys(conf, {"dictate_model": "small"})
+    assert config.reload_doc(conf) == {"dictate_model": "small"}
+
+
+def test_save_keys_regenerates_a_user_file_removed_under_the_window(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A missing user file is the first-run case again (#1224 review):
+    the save lands the template with the keys merged in, and the
+    template's comments are there to stay."""
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("url: https://u\n")
+    conf = config.resolve()
+    (user / "msks.yaml").unlink()
+    config.save_keys(conf, {"dictate_model": "small"})
+    text = (user / "msks.yaml").read_text()
+    assert text.startswith("# msks client configuration")
+    assert text.endswith("dictate_model: small\n")
+
+
+def test_save_keys_never_generates_an_explicit_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """An explicit ``--config <path>`` that vanished under the window
+    is the launch's read error again (#1224 delta review), never the
+    first-run template: explicit paths are not generated."""
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text("url: https://u\n")
+    conf = config.resolve(config=str(user_file))
+    user_file.unlink()
+    with pytest.raises(ValueError, match="cannot read config file") as refused:
+        config.save_keys(conf, {"dictate_model": "small"})
+    assert str(user_file) in str(refused.value)
+    assert not user_file.exists()
+
+
+def test_an_empty_system_variable_means_no_system_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("url: https://user:8660\n")
+    conf = config.resolve()
+    assert conf.config_paths == [str(user / "msks.yaml")]
+    assert conf.url == "https://user:8660"
+
+
+def test_a_system_file_that_does_not_stand_there_is_no_layer(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    monkeypatch.setenv("MSKSC_SYSTEM_CONFIG", str(tmp_path / "absent.yaml"))
+    user_tree(tmp_path, monkeypatch)
+    conf = config.resolve()
+    assert conf.config_paths == [conf.config_path]
+
+
+def test_each_file_refuses_with_its_own_path(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("url: https://user\n")
+    system = system_file(tmp_path, "url: [\n", monkeypatch)
+    with pytest.raises(ValueError) as broken_system:
+        config.resolve()
+    assert str(system) in str(broken_system.value)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    (user / "msks.yaml").write_text("daemons: 7\n")
+    with pytest.raises(ValueError) as broken_user:
+        config.resolve()
+    assert str(user / "msks.yaml") in str(broken_user.value)
+
+
+def test_reload_doc_rereads_the_files_conf_resolved(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    system_file(tmp_path, "dictate_model: small\n", monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("dictate_device: mic-a\n")
+    conf = config.resolve()
+    assert conf.doc == {"dictate_model": "small", "dictate_device": "mic-a"}
+    (user / "msks.yaml").write_text("dictate_device: mic-b\n")
+    assert config.reload_doc(conf)["dictate_device"] == "mic-b"
+
+
+# --- the in-place save (#1224) ------------------------------------------
+
+
+def test_save_keys_merges_into_the_user_file_in_place(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """:func:`save_keys` writes the user's file and never the system
+    file: the keys land in place, every other byte of the file —
+    the comment, the alias block, the hyphen spelling — as the
+    operator wrote it."""
+    clean_env(monkeypatch)
+    system = system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text(
+        "# mine\n"
+        "url: https://user:8660\n"
+        "\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    url: https://my-lab:8660\n"
+        "\n"
+        "dictate-device: mic-a\n"
+    )
+    conf = config.resolve()
+    config.save_keys(
+        conf,
+        {"dictate_model": "small", "dictate_device": "mic-b"},
+    )
+    assert user_file.read_text() == (
+        "# mine\n"
+        "url: https://user:8660\n"
+        "\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    url: https://my-lab:8660\n"
+        "\n"
+        "dictate-device: mic-b\n"  # the file's own spelling
+        "dictate_model: small\n"  # appended
+    )
+    assert Path(system).read_text() == SYSTEM  # untouched
+    reloaded = config.reload_doc(conf)
+    assert reloaded["dictate_model"] == "small"
+    assert reloaded["dictate_device"] == "mic-b"
+    assert reloaded["url"] == "https://user:8660"
+
+
+def test_an_overlay_entry_takes_the_floor_aliass_address_one_way(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The one-address rule runs over the merged entry (#1224): a
+    user entry that adds a socket to a floor alias carrying a url
+    is refused with the user file named, and a user entry that
+    carries no address passes when the floor alias has one."""
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text("daemons:\n  lab:\n    token_file: ~/lab.token\n")
+    assert config.resolve().doc["daemons"]["lab"]["url"] == "https://lab:8660"
+    user_file.write_text("daemons:\n  lab:\n    socket: /run/lab.sock\n")
+    with pytest.raises(
+        ValueError, match="carries both a url and a socket"
+    ) as both:
+        config.resolve()
+    assert str(user_file) in str(both.value)
+    # A single file keeps the rule on its own: no address is refused.
+    user_file.write_text("daemons:\n  lab:\n    token_file: ~/lab.token\n")
+    monkeypatch.setenv("MSKSC_SYSTEM_CONFIG", "")
+    with pytest.raises(ValueError, match="needs a url or a socket"):
+        config.resolve()
+
+
+def test_save_keys_drops_a_blank_key(tmp_path: Path, monkeypatch) -> None:
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    (user / "msks.yaml").write_text("dictate_model: small\nurl: https://u\n")
+    conf = config.resolve()
+    config.save_keys(conf, {"dictate_model": None})
+    assert (user / "msks.yaml").read_text() == "url: https://u\n"
+
+
+def test_save_keys_under_config_none_writes_nothing(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    user_tree(tmp_path, monkeypatch)
+    conf = config.resolve(config="none")
+    config.save_keys(conf, {"dictate_model": "small"})
+    assert not (tmp_path / "user").exists()
+
+
+def test_save_keys_refuses_a_result_the_loader_refuses(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """A file broken outside the keys: the merge lands its key and
+    the self-check refuses the whole — nothing is written, the
+    file stands as it was, and the refusal gives the path."""
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text("url: https://u\n")
+    conf = config.resolve(config=str(user_file))
+    user_file.write_text("url: [\n")  # broke under the window
+    with pytest.raises(ValueError, match="invalid YAML") as refused:
+        config.save_keys(conf, {"dictate_model": "small"})
+    assert str(user_file) in str(refused.value)
+    assert user_file.read_text() == "url: [\n"
+
+
+def test_save_keys_names_an_unreadable_file(
+    tmp_path: Path, monkeypatch
+) -> None:
+    clean_env(monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text("url: https://u\n")
+    user_file.chmod(0o000)
+    if os.getuid() == 0:  # root reads anything
+        pytest.skip("root reads a mode-000 file")
+    conf = config.ClientConfig(
+        url="",
+        socket="",
+        token=None,
+        cafile="",
+        expected_image="",
+        cache_dir=None,
+        state_dir=None,
+        identity_file=None,
+        pubkey_file=None,
+        terminal_open_cmd=None,
+        image_manifest_url="",
+        ssh_options=[],
+        daemon=None,
+        config_path=str(user_file),
+        config_paths=[str(user_file)],
+    )
+    with pytest.raises(ValueError, match="cannot read config file") as refused:
+        config.save_keys(conf, {"dictate_model": "small"})
+    assert str(user_file) in str(refused.value)
+
+
+def test_save_keys_lands_daemon_entries_beside_the_scalars(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The aliases' edits (#1226): an entry dict replaces or adds the
+    alias through the in-place block merge, ``None`` removes one,
+    and the loader checks every entry over the floor's — an entry
+    that breaks the one-address rule refuses the whole save and the
+    file stands as it was."""
+    clean_env(monkeypatch)
+    system_file(tmp_path, SYSTEM, monkeypatch)
+    user = user_tree(tmp_path, monkeypatch)
+    user.mkdir()
+    user_file = user / "msks.yaml"
+    user_file.write_text(
+        "# mine\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    token_file: ~/lab.token\n"
+        "  extra:\n"
+        "    socket: /run/extra.sock\n"
+    )
+    conf = config.resolve()
+    config.save_keys(
+        conf,
+        {"active_daemon": "farm"},
+        {
+            "lab": {"url": "https://my-lab:8660", "token_file": "~/lab.token"},
+            "extra": None,
+            "farm": {"socket": "/run/farm.sock"},
+        },
+    )
+    assert user_file.read_text() == (
+        "# mine\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    url: https://my-lab:8660\n"
+        "    token_file: ~/lab.token\n"
+        "  farm:\n"
+        "    socket: /run/farm.sock\n"
+        "active_daemon: farm\n"
+    )
+    assert (
+        Path(system_file(tmp_path, SYSTEM, monkeypatch)).read_text() == SYSTEM
+    )
+    reloaded = config.reload_doc(conf)
+    assert reloaded["daemons"] == {
+        "host": {"url": "https://host:8660", "token_file": "/etc/msks/token"},
+        "lab": {
+            "url": "https://my-lab:8660",
+            "token_file": "~/lab.token",
+            "expected_image": "msks/sys-img",  # the system file's
+        },
+        "farm": {"socket": "/run/farm.sock"},
+    }
+    assert reloaded["active_daemon"] == "farm"
+    # The floor's lab carries a url: a socket on top is refused.
+    user_file.write_text("daemons:\n  lab:\n    token_file: ~/lab.token\n")
+    conf = config.resolve()
+    with pytest.raises(ValueError, match="carries both a url and a socket"):
+        config.save_keys(conf, {}, {"lab": {"socket": "/run/lab.sock"}})
+    assert user_file.read_text() == (
+        "daemons:\n  lab:\n    token_file: ~/lab.token\n"
     )

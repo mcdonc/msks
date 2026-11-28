@@ -43,6 +43,14 @@ IDENTITY_UNCONFIGURED = (
 )
 
 
+class IdentityUnconfigured(SystemExit):
+    """The unconfigured client's refusal at create (#486, #1240), typed so a
+    UI can tell it from the daemon's own answers and shape its own
+    line — the GUI's create dialog opens its key notice on it. ``str``
+    stays :data:`IDENTITY_UNCONFIGURED`, the text the CLI and the TUI
+    keep showing through their ``SystemExit`` handling."""
+
+
 def operator_pubkey() -> tuple[str, str]:
     """The create's identity (#336, #486, #495): ``(public line,
     note)``.
@@ -63,7 +71,7 @@ def operator_pubkey() -> tuple[str, str]:
         return configured
     resolved = operator_identity(ENCRYPTED_CREATE_RECOVERY)
     if resolved is None:
-        raise SystemExit(IDENTITY_UNCONFIGURED)
+        raise IdentityUnconfigured(IDENTITY_UNCONFIGURED)
     pem, source = resolved
     return public_line(pem), f"identity: {source}"
 

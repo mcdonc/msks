@@ -770,15 +770,23 @@ def list_children(app) -> int:
 
 
 def listing_settled(app) -> bool:
-    """Whether the listing stands past a rebuild's swap window
-    (#519): the list answers its query and the click's own read
-    — the focused row the screen's rows imply — is not None. The
-    status line alone cannot gate a single-shot read or press:
-    its 0.5s timer reads ``len(self.rows)``, which the rebuild
-    sets before it mounts the fresh list, so under a descheduled
-    runner the count stands on the line while no list does, and
-    a click fired there no-ops into the no-focus flash."""
+    """Whether the screen answers a focused row (#519, #1179):
+    past a rebuild's swap window the list answers it, and inside
+    the window the stand-in does (``swap_focus``), so this gate
+    passes in both. The status line alone cannot gate a read: its
+    0.5s timer reads ``len(self.rows)``, which the rebuild sets
+    before it mounts the fresh list. A key or a selection message
+    fired inside the window lands on the row the swap returns to;
+    a real click cannot (no ``#rows`` is registered in the
+    window's head). A test that needs the list itself reads
+    ``swap_closed`` and ``rows_widget``."""
     return app.screen.focused_row() is not None
+
+
+def swap_closed(app) -> bool:
+    """Whether no rebuild's swap stands open (#1179): the screen
+    holds no stand-in row."""
+    return app.screen.swap_focus is None
 
 
 def action_rows(app):
@@ -1170,6 +1178,45 @@ async def test_the_detail_strip_hides_on_an_empty_list() -> None:
             )
         )
         assert not app.query_one("#detail", Static).display
+
+
+async def test_the_empty_state_never_stands_over_a_visible_strip() -> None:
+    """#1179 (the fourth flake's shape): the strip starts hidden.
+    The status line paints the empty state on its own timer and
+    on a failing refresh, both before any paint of the strip — a
+    strip visible beside ``No workspaces`` was a blank two-line
+    box, and the bare assert after the wait read it. The timer's
+    paint stands before the first flight lands, and neither the
+    landing nor a failing refresh shows the strip: no row stands
+    focused on either side."""
+    gate = asyncio.Event()
+
+    class GatedData(FakeData):
+        async def workspaces(self) -> list[dict]:
+            await gate.wait()
+            return await super().workspaces()
+
+    data = GatedData([])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: on_main(app))
+        screen = app.screen
+        strip = app.query_one("#detail", Static)
+        assert not strip.display
+        screen.sync_status()  # the status timer's paint, before the landing
+        assert "No workspaces" in str(app.query_one("#empty", Static).content)
+        assert not strip.display
+        gate.set()
+        await wait_for(lambda: screen.rows_widget() is not None)
+        await startup_quiet(pilot, app)
+        assert not strip.display
+        # A failing refresh paints the status line alone: the strip
+        # stays hidden behind the empty state.
+        data.fail.add("workspaces")
+        screen.action_refresh()
+        await wait_for(lambda: "listing failed" in status_text(app))
+        await startup_quiet(pilot, app)
+        assert not strip.display
 
 
 async def startup_quiet(pilot, app) -> None:
@@ -3256,9 +3303,10 @@ def test_the_tui_subcommand_dispatches(monkeypatch) -> None:
     assert launched == [None, "my-workspace"]
 
 
-def test_a_bare_msks_launches_the_tui(monkeypatch) -> None:
-    """`msks` with no arguments at all is the TUI (#309) — not a
-    usage error."""
+def test_a_bare_msks_leaves_the_tui_to_its_command(monkeypatch) -> None:
+    """`msks` with no arguments at all opens the GUI (#1221), not
+    the TUI and not a usage error: the tree is `msks tui`'s own,
+    and the bare launch never reaches it."""
     launched: list = []
 
     def fake_run(open_ref=None, data=None, conf=None):
@@ -3266,8 +3314,9 @@ def test_a_bare_msks_launches_the_tui(monkeypatch) -> None:
         return 0
 
     monkeypatch.setattr(cli.wscommands, "run_main_tui", fake_run)
-    assert cli.main([]) == 0
-    assert launched == [None]
+    monkeypatch.setattr(cli.wscommands, "run_gui", lambda conf=None: 4)
+    assert cli.main([]) == 4
+    assert launched == []
 
 
 async def test_the_tree_reopens_the_page_it_left(monkeypatch) -> None:
@@ -6771,29 +6820,30 @@ async def test_a_row_selection_opens_the_page(monkeypatch) -> None:
         await wait_for(lambda: "1 workspace" in status_text(app))
         # The settle gate, not the status line: the count can
         # stand on the line while the first rebuild's swap window
-        # is still open (#519), and the click fired there no-ops.
+        # is still open (#519). Since #1179 the message fired
+        # there opens the stand-in row's page all the same — the
+        # gated and the ungated press read the same row.
         await wait_for(lambda: listing_settled(app))
         app.screen.on_list_view_selected(None)  # the click's message
         await wait_for(lambda: on_page(app))
 
 
-async def test_a_row_selection_waits_out_the_listing_swap_window(
+async def test_a_row_selection_inside_the_swap_window_opens_the_row(
     monkeypatch,
 ) -> None:
-    """#519: the click's message must not fire inside the first
-    rebuild's swap window. The status line cannot gate it — the
-    0.5s status timer reads ``len(self.rows)``, which the rebuild
-    sets before it mounts the fresh list, so the count stands on
-    the line while no list does; a click fired in that window
-    no-ops (the no-focus flash) and the page never opens, the
-    exact CI lane shape (#518's run: "condition never landed"
-    while the code under test completed fine). The mount seam
-    here holds the window open the way a descheduled runner
-    does; the settle gate rides past it before the click fires."""
+    """#1179, over #519: the selection message fired inside the
+    first rebuild's swap window opens the page of the row the
+    swap returns to. #519 gated the message past the window
+    because one fired there no-oped into the no-focus flash (the
+    #518 lane's shape); the window answers now, so the gate is a
+    read's gate, not the message's. The mount seam holds the
+    window open the way a descheduled runner does."""
     original = Vertical.mount
+    window = asyncio.Event()
 
     async def stalled_mount(self, *widgets, **kwargs):
         if any(getattr(widget, "id", None) == "rows" for widget in widgets):
+            window.set()
             await asyncio.sleep(0.7)  # the deschedule the CI lane rides
         return await original(self, *widgets, **kwargs)
 
@@ -6802,10 +6852,143 @@ async def test_a_row_selection_waits_out_the_listing_swap_window(
     data = FakeData([row()])
     app, _ = make_app(data)
     async with app.run_test():
-        await wait_for(lambda: "1 workspace" in status_text(app))
-        await wait_for(lambda: listing_settled(app))
-        app.screen.on_list_view_selected(None)  # the click's message
+        await wait_for(window.is_set)
+        assert list_children(app) == -1  # inside the window: no list answers
+        listing = app.screen
+        listing.on_list_view_selected(None)  # the click's message
         await wait_for(lambda: on_page(app))
+        # The swap runs on under the page and lands its list.
+        await wait_for(lambda: listing.swap_focus is None)
+        assert listing.rows_widget() is not None
+
+
+async def test_a_press_inside_the_swap_window_reaches_the_row(
+    monkeypatch,
+) -> None:
+    """#1179: a key pressed inside a rebuild's swap window reaches
+    the row the swap returns to. Between the old list's removal and
+    the fresh one's focus no widget holds the focus — a bare press
+    there lands on the screen's binding, and the screen used to
+    answer ``no workspace focused`` with the row on its way. The
+    mount seam holds the window open the way a descheduled runner
+    does; the press starts the focused row — not the top one —
+    and the fresh list lands on that same row."""
+    original = Vertical.mount
+    window = asyncio.Event()
+
+    async def stalled_mount(self, *widgets, **kwargs):
+        if any(getattr(widget, "id", None) == "rows" for widget in widgets):
+            window.set()
+            await asyncio.sleep(0.7)  # the deschedule the CI lane rides
+        return await original(self, *widgets, **kwargs)
+
+    monkeypatch.setattr(Vertical, "mount", stalled_mount)
+    scripted_listing(monkeypatch, [])
+    data = FakeData(
+        [row(status="running"), row(id="ws-b", name="beta", status="stopped")]
+    )
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: list_children(app) == 2)
+        await startup_quiet(pilot, app)
+        screen = app.screen
+        screen.rows_widget().index = 1  # beta, the row the swap keeps
+        await pilot.pause()
+        window.clear()  # the first build's mount set it
+        # A poke with a row changed: the listing swaps.
+        data.rows[0]["status"] = "stopped"
+        screen.action_refresh()
+        await wait_for(window.is_set)
+        # The window stands: no list answers, nothing holds the
+        # focus, and the screen still knows its row.
+        assert list_children(app) == -1
+        assert app.focused is None
+        assert screen.focused_row()["id"] == "ws-b"
+        await pilot.press("s")
+        await wait_for(lambda: data.calls == [("start", "ws-b")])
+        await wait_for(lambda: swap_closed(app))
+        await wait_for(lambda: screen.rows_widget() is not None)
+        assert screen.rows_widget().highlighted_child.workspace_id == "ws-b"
+        assert "beta running" in status_text(app)
+
+
+async def test_a_first_builds_window_answers_its_top_row(monkeypatch) -> None:
+    """#1179: the first build's window answers too — the status
+    line can read the count while the first list still mounts, and
+    the press there takes the row the fresh list is about to
+    highlight."""
+    original = Vertical.mount
+    window = asyncio.Event()
+
+    async def stalled_mount(self, *widgets, **kwargs):
+        if any(getattr(widget, "id", None) == "rows" for widget in widgets):
+            window.set()
+            await asyncio.sleep(0.7)
+        return await original(self, *widgets, **kwargs)
+
+    monkeypatch.setattr(Vertical, "mount", stalled_mount)
+    scripted_listing(monkeypatch, [])
+    data = FakeData([row(status="running")])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(window.is_set)
+        assert app.focused is None
+        # The status timer's paint, by hand: the count stands on
+        # the line while the first list still mounts.
+        app.screen.sync_status()
+        assert "1 workspace" in status_text(app)
+        assert app.screen.focused_row()["id"] == WS
+        await pilot.press("s")
+        await wait_for(
+            lambda: "Start skipped: workspace is running" in status_text(app)
+        )
+        await wait_for(lambda: swap_closed(app))
+        await wait_for(lambda: app.screen.rows_widget() is not None)
+        assert app.screen.rows_widget().highlighted_child.workspace_id == WS
+        assert data.calls == []
+
+
+async def test_the_swap_windows_tail_answers_the_kept_row(
+    monkeypatch,
+) -> None:
+    """#1179: the window's tail, where the fresh list stands
+    registered and its mount event has already highlighted the top
+    row while the kept row is still a call away. The list's own
+    answer there is the top row; the stand-in answers the kept one,
+    so a press in that slice reaches the row the operator highlighted
+    and not the listing's first. The probe reads both at the moment
+    the kept row is applied."""
+    seen: dict = {}
+    original = main_screen_mod.focus_attr
+
+    def probing_focus_attr(rows, attr, target) -> None:
+        seen["row"] = app.screen.focused_row()["id"]
+        seen["highlighted"] = rows.highlighted_child.workspace_id
+        original(rows, attr, target)
+
+    monkeypatch.setattr(main_screen_mod, "focus_attr", probing_focus_attr)
+    scripted_listing(monkeypatch, [])
+    data = FakeData(
+        [row(), row(id="ws-b", name="beta"), row(id="ws-c", name="gamma")]
+    )
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: list_children(app) == 3)
+        await startup_quiet(pilot, app)
+        screen = app.screen
+        screen.rows_widget().index = 2  # gamma, the row the swap keeps
+        await pilot.pause()
+        seen.clear()  # the first build's apply is not the probe
+        data.rows[0]["status"] = "running"  # a poke that swaps
+        screen.action_refresh()
+        await wait_for(lambda: "row" in seen)
+        assert seen["row"] == "ws-c"  # the stand-in answers first
+        assert (
+            seen["highlighted"] == "ws-a"
+        )  # the list's own answer: the top row
+        await wait_for(lambda: swap_closed(app))
+        assert screen.focused_row()["id"] == "ws-c"
+        assert screen.rows_widget().highlighted_child.workspace_id == "ws-c"
 
 
 async def test_a_stale_child_skips_in_the_repaint(monkeypatch) -> None:
@@ -8159,8 +8342,15 @@ async def test_a_none_selection_and_a_declined_confirm_decide_nothing() -> (
         highlighted = None
 
     screen.query_one = lambda selector, expect=None: FakeOptions()
-    screen.on_option_list_option_selected(SimpleNamespace(option=None))
-    await screen.delete_answered(False, catalog_row())
+    assert (
+        screen.selected_entry() is None
+    )  # nothing actionable stands selected
+    assert (
+        screen.on_option_list_option_selected(SimpleNamespace(option=None))
+        is None
+    )
+    # The declined confirm: the return comes before any delete or flash.
+    assert await screen.delete_answered(False, catalog_row()) is None
 
 
 async def test_the_data_seam_deletes_by_hash(monkeypatch) -> None:
@@ -9942,12 +10132,298 @@ async def test_a_refresh_in_flight_skips_instead_of_cancelling(
         await wait_for(lambda: fetches == 1)
         screen.refresh_rows()
         assert fetches == 1  # the gated flight alone
+        assert screen.rows_pending  # the skip armed the landing flight
         gate.set()
         await wait_for(lambda: list_children(app) == 1)
         # The armed poke served: the landing flight re-reads — the
         # skip never lost the frame, and the tree never stranded.
-        await wait_for(lambda: fetches == 2)
+        # At least the one read: the mount's deferred startup poke
+        # runs on the screen's idle callback and can land during
+        # the landing flight under a loaded runner, arming a third
+        # read (#1179's mac-lane flake: an exact count skipped from
+        # one to three between two polls, with both marks clear).
+        await wait_for(lambda: fetches >= 2)
+        await startup_quiet(pilot, app)
         assert screen.rows_widget() is not None
+
+
+async def test_a_startup_poke_landing_on_the_landing_flight_is_served(
+    monkeypatch,
+) -> None:
+    """#1179's mechanism B, settled from its own diagnostics line
+    (``loading=False pending=False``): the mount's deferred startup
+    poke runs on the screen's idle callback, and under a loaded
+    runner it can land during the flight that serves an earlier
+    arm. It arms a third read there, and a test polling an exact
+    count misses it — one to three between two polls. The listing
+    is consistent throughout: every arm served, both marks clear.
+    Here the startup poke is held by hand and released while the
+    landing flight stands parked on its own gate."""
+    import asyncio as _asyncio
+
+    gate = _asyncio.Event()
+    landing = _asyncio.Event()
+    fetches = 0
+
+    class GatedData(FakeData):
+        async def workspaces(self) -> list[dict]:
+            nonlocal fetches
+            fetches += 1
+            if fetches == 1:
+                await gate.wait()
+            elif fetches == 2:
+                await landing.wait()
+            return self.rows
+
+    held: list = []
+
+    def hold_refresh(self, callback, *args, **kwargs) -> None:
+        held.append(callback)  # the mount's deferred startup poke
+
+    monkeypatch.setattr(MainScreen, "call_after_refresh", hold_refresh)
+    data = GatedData([row()])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: on_main(app))
+        screen = app.screen
+        # The link's connect poke opened the gated flight alone.
+        while not screen.rows_loading:
+            await pilot.pause()
+        await wait_for(lambda: fetches == 1)
+        assert held and held[0] == screen.refresh_rows
+        screen.refresh_rows()  # the arm the landing flight serves
+        gate.set()
+        await wait_for(lambda: fetches == 2)  # the landing flight, parked
+        assert screen.rows_loading  # inside its read, the first list standing
+        held[0]()  # the startup poke lands mid-flight: armed, not lost
+        assert screen.rows_pending
+        landing.set()
+        await wait_for(lambda: fetches >= 3)  # served as the third read
+        await startup_quiet(pilot, app)
+        assert not screen.rows_loading
+        assert not screen.rows_pending
+        assert screen.rows_widget() is not None
+
+
+async def test_a_power_key_does_not_cancel_the_refresh_in_flight(
+    monkeypatch,
+) -> None:
+    """#1179: the power keys' exclusive workers used to share the
+    screen's default group with the listing's flights, and an
+    exclusive worker cancels every worker its node started in its
+    group — so ``s`` pressed while the first refresh stood in its
+    fetch cancelled the flight: no rows landed, the armed poke had
+    no flight left to serve it, and a cancel inside a swap would
+    have stranded the tree (#776's shape by another door). The
+    flights run in their own group: the press answers with the
+    empty listing's own note, the gated flight still lands, and
+    the armed poke is served."""
+    import asyncio as _asyncio
+
+    gate = _asyncio.Event()
+    fetches = 0
+
+    class GatedData(FakeData):
+        async def workspaces(self) -> list[dict]:
+            nonlocal fetches
+            fetches += 1
+            if fetches == 1:
+                await gate.wait()
+            return self.rows
+
+    data = GatedData([row(status="running")])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: on_main(app))
+        screen = app.screen
+        while not screen.rows_loading:
+            await pilot.pause()
+        await wait_for(lambda: fetches == 1)
+        screen.refresh_rows()  # a poke armed behind the gated flight
+        assert screen.rows_pending
+        # The key lands with the listing still empty and the first
+        # flight in its fetch: the screen's binding answers (no
+        # row stands yet), and the flight keeps standing — the
+        # exclusive worker cancelled nothing.
+        await pilot.press("s")
+        await wait_for(lambda: "no workspace focused" in status_text(app))
+        assert screen.rows_loading
+        assert screen.rows_pending
+        gate.set()
+        await wait_for(lambda: list_children(app) == 1)
+        await wait_for(lambda: fetches >= 2)  # the armed poke served
+        await startup_quiet(pilot, app)
+        assert screen.rows_widget() is not None
+        assert data.calls == []
+
+
+async def test_a_listing_wait_timeout_names_its_in_flight_marks(
+    capfd,
+) -> None:
+    """#1179: a wait that gives up on the listing prints the
+    in-flight marks and the worker count beside the screen — the
+    triage key for a wait that ran its whole budget with an empty
+    queue (a flight that holds the mark and lands nothing, an
+    armed poke no flight will serve)."""
+    data = FakeData([])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await startup_quiet(pilot, app)  # no real flight stands
+        screen = app.screen
+        screen.rows_loading = True
+        screen.rows_pending = True
+        with pytest.raises(AssertionError, match="never landed"):
+            await wait_for(lambda: False, timeout=0.1)
+        line = capfd.readouterr().err
+    assert "screen=MainScreen" in line
+    assert "focused=" in line
+    assert "queue=" in line
+    assert "loading=True pending=True" in line
+    assert "screen_workers=" in line
+
+
+async def test_a_power_key_keeps_the_earlier_keys_refresh_alive(
+    monkeypatch,
+) -> None:
+    """#1179 (the third flake, reproduced under load) over #1187:
+    ``s`` lands its start and refreshes the listing; ``S``
+    pressed while that re-read stands used to cancel it (#1179),
+    and once the flight survived, the standing row still read
+    ``stopped`` until it landed, so the key skipped client-side
+    against the stale row and the stop never reached the daemon
+    (#1187). The reply's status lands on the standing row before
+    the refresh flies: the row paints ``running`` while the flight
+    stands, and ``S`` reads it and reaches the daemon."""
+    gate = asyncio.Event()
+    hold = [0]
+    fetches = 0
+
+    class GatedData(FakeData):
+        async def workspaces(self) -> list[dict]:
+            nonlocal fetches
+            fetches += 1
+            if hold[0] and fetches == hold[0]:
+                await gate.wait()
+            return await super().workspaces()
+
+    data = GatedData([row(status="stopped")])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: listing_settled(app))
+        await startup_quiet(pilot, app)
+        screen = app.screen
+        # The start's own refresh is the gated flight.
+        hold[0] = fetches + 1
+        await pilot.press("s")
+        await wait_for(lambda: data.calls == [("start", WS)])
+        await wait_for(lambda: fetches == hold[0])  # inside its fetch
+        assert screen.rows_loading
+        # The reply's status stands on the row while the re-read
+        # is still in flight: the painted cell reads it, the
+        # item's status class follows it, and the standing row
+        # answers it.
+        await wait_for(lambda: "running" in row_text(app, 0))
+        assert screen.focused_row()["status"] == "running"
+        item = screen.rows_widget().children[0]
+        assert "running" in item.classes and "stopped" not in item.classes
+        # S lands while the re-read stands: the row reads the
+        # reply's running, so the verb reaches the daemon — and
+        # the flight keeps standing, the stop's own poke armed
+        # behind it.
+        await pilot.press("S")
+        await wait_for(lambda: ("stop", WS) in data.calls)
+        await wait_for(lambda: "alpha stopped" in status_text(app))
+        assert "skipped" not in status_text(app)
+        assert screen.rows_loading
+        assert screen.rows_pending
+        assert "stopped" in item.classes and "running" not in item.classes
+        # The gated flight lands the daemon's row behind the
+        # reply's write, the armed poke flies after it, and the
+        # listing settles quiet.
+        gate.set()
+        await startup_quiet(pilot, app)
+        assert fetches >= hold[0] + 1  # the armed poke served
+        assert list_children(app) == 1
+        assert data.calls == [("start", WS), ("stop", WS)]
+
+
+async def test_the_opposite_power_key_reads_the_stops_reply(
+    monkeypatch,
+) -> None:
+    """#1187, the other direction: ``S`` lands its stop on a
+    running row and refreshes; ``s`` pressed while that re-read
+    stands reads the reply's ``stopped`` and reaches the daemon,
+    where it used to skip against the row's stale ``running``."""
+    gate = asyncio.Event()
+    hold = [0]
+    fetches = 0
+
+    class GatedData(FakeData):
+        async def workspaces(self) -> list[dict]:
+            nonlocal fetches
+            fetches += 1
+            if hold[0] and fetches == hold[0]:
+                await gate.wait()
+            return await super().workspaces()
+
+    data = GatedData([row(status="running")])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: listing_settled(app))
+        await startup_quiet(pilot, app)
+        screen = app.screen
+        hold[0] = fetches + 1  # the stop's own refresh
+        await pilot.press("S")
+        await wait_for(lambda: data.calls == [("stop", WS)])
+        await wait_for(lambda: fetches == hold[0])
+        assert screen.rows_loading
+        await wait_for(lambda: "stopped" in row_text(app, 0))
+        await pilot.press("s")
+        await wait_for(lambda: data.calls == [("stop", WS), ("start", WS)])
+        await wait_for(lambda: "alpha running" in status_text(app))
+        assert "skipped" not in status_text(app)
+        gate.set()
+        await startup_quiet(pilot, app)
+
+
+async def test_a_power_reply_whose_row_left_decides_nothing() -> None:
+    """#1187: the reply's status lands on the row found by id at
+    reply time, and a row another surface removed while the boot
+    flew is not there to take it — the flash names the outcome,
+    the refresh follows, and the empty listing stays as it is."""
+    entered = asyncio.Event()
+    gate = asyncio.Event()
+    gone = [False]
+
+    class GatedStart(FakeData):
+        async def start(self, workspace_id: str) -> dict:
+            entered.set()
+            await gate.wait()
+            return await super().start(workspace_id)
+
+        async def workspaces(self) -> list[dict]:
+            rows = await super().workspaces()
+            return [] if gone[0] else rows
+
+    data = GatedStart([row()])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await wait_for(lambda: listing_settled(app))
+        await startup_quiet(pilot, app)
+        screen = app.screen
+        await pilot.press("s")
+        await wait_for(entered.is_set)  # the boot flies
+        # Another surface removes the workspace meanwhile: the
+        # listing's next read finds no row.
+        gone[0] = True
+        screen.action_refresh()
+        await wait_for(lambda: list_children(app) == 0)
+        await wait_for(lambda: screen.focused_row() is None)
+        gate.set()  # the boot's reply lands on a row that left
+        await wait_for(lambda: "alpha running" in status_text(app))
+        await startup_quiet(pilot, app)
+        assert list_children(app) == 0
+        assert data.calls == [("start", WS)]
 
 
 def bridge_cause_rows(ws: str = WS) -> list[dict]:
@@ -9989,6 +10465,14 @@ def lost_frame(ws: str = WS) -> dict:
     }
 
 
+def running_frame() -> dict:
+    """The watcher's running transition (#1127, #1198)."""
+    return {
+        "event": "workspace.status",
+        "data": {"id": WS, "status": "running"},
+    }
+
+
 async def test_the_listing_reholds_a_lost_bridge(monkeypatch) -> None:
     """#1127: a holder's death publishes its rows' failure; the
     listing's watch reads the rows, spawns the detached holder,
@@ -10017,23 +10501,95 @@ async def test_the_listing_reholds_a_lost_bridge(monkeypatch) -> None:
 async def test_the_listing_reholds_a_start_that_left_no_holder(
     monkeypatch,
 ) -> None:
-    """#1127: a start over the raw API leaves no holder; the
-    running transition it publishes weighs the rows and takes the
-    holder the start itself would have left."""
+    """#1127, #1198: a start over the raw API leaves no holder;
+    the running transition it publishes opens the watch's
+    window, the tick's drain weighs the rows once it closes, and
+    the read takes the holder the start itself would have left."""
     data = FakeData([row(status="stopped")])
     data.proxy_rows = bridge_cause_rows()
     factory = scripted_listing(monkeypatch, [])
     app, _ = make_app(data)
     async with app.run_test():
         await wait_for(lambda: "1 workspace" in status_text(app))
+        pushed(factory, running_frame())
+        # The boot's window stands (#1198): no read, no spawn.
+        await asyncio.sleep(0.3)
+        assert data.proxies_fetches == 0
+        assert data.holder_spawns == []
+        data.holder_clock.past_windows()
+        await wait_for(lambda: data.holder_spawns == [WS])
+        assert "bridge" not in status_text(app)
+
+
+async def test_the_listing_stacks_no_holder_on_a_boot_another_client_makes(
+    monkeypatch,
+) -> None:
+    """#1198: a boot another client makes — `msks ssh` in a
+    terminal, a start from the CLI — announces itself with its
+    binds and the running word, and the booting client's start
+    path leaves the holder. The running word opens the watch's
+    window and reads nothing on its own; the holder's own
+    listener ends the wait, so the watch reads no rows, spawns
+    nothing, and spends nothing."""
+    data = FakeData([row(status="stopped")])
+    data.proxy_rows = bridge_cause_rows()
+    factory = scripted_listing(monkeypatch, [])
+    app, _ = make_app(data)
+    async with app.run_test():
+        await wait_for(lambda: "1 workspace" in status_text(app))
+        # The boot's binds publish their listeners before the
+        # running word: they answer no spawn of this session.
         pushed(
             factory,
-            {
-                "event": "workspace.status",
-                "data": {"id": WS, "status": "running"},
-            },
+            {"event": "proxy.listening", "data": {"id": WS, "proxy": 7}},
         )
-        await wait_for(lambda: data.holder_spawns == [WS])
+        pushed(factory, running_frame())
+        await wait_for(lambda: data.reholder.pending == {WS})
+        assert data.proxies_fetches == 0
+        # The booting client's holder registers: the hub's
+        # listener resolves the deferred running signal.
+        pushed(
+            factory,
+            {"event": "proxy.listening", "data": {"id": WS, "proxy": 7}},
+        )
+        await wait_for(lambda: data.reholder.pending == set())
+        # The window closes with nothing pending: a forced drain
+        # reads nothing.
+        data.holder_clock.past_windows()
+        app.screen.watch_rehold()
+        await asyncio.sleep(0.3)
+        assert data.proxies_fetches == 0
+        assert data.holder_spawns == []
+        assert data.reholder.spent == {}
+        assert "bridge" not in status_text(app)
+
+
+async def test_the_listing_reads_once_when_the_boots_listener_is_missed(
+    monkeypatch,
+) -> None:
+    """#1198: a running word whose holder's listener never
+    reached this client is read when the window closes, and rows
+    that then read listening spawn nothing and spend nothing."""
+    data = FakeData([row(status="stopped")])
+    data.proxy_rows = bridge_cause_rows()
+    factory = scripted_listing(monkeypatch, [])
+    app, _ = make_app(data)
+    async with app.run_test():
+        await wait_for(lambda: "1 workspace" in status_text(app))
+        pushed(factory, running_frame())
+        await asyncio.sleep(0.3)
+        assert data.proxies_fetches == 0
+        assert data.holder_spawns == []
+        # The window closes with the booting client's holder
+        # standing: the read finds the rows listening.
+        data.proxy_rows = [
+            {**bridge_cause_rows()[0], "status": "listening", "reason": None}
+        ]
+        data.holder_clock.past_windows()
+        await wait_for(lambda: data.proxies_fetches == 1)
+        await asyncio.sleep(0.3)
+        assert data.holder_spawns == []
+        assert data.reholder.spent == {}
         assert "bridge" not in status_text(app)
 
 

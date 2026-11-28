@@ -114,7 +114,6 @@ from .kvm import (
 )
 from .main import (
     add_path_note,
-    default_path_absent,
     doctor_main,
     report_document,
     run_doctor,
@@ -245,7 +244,6 @@ __all__ = [
     "session_predates_result",
     "shared_socket_result",
     "add_path_note",
-    "default_path_absent",
     "doctor_main",
     "report_document",
     "run_doctor",

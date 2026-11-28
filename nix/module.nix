@@ -193,7 +193,7 @@ in
       type = lib.types.nullOr lib.types.str;
       default = null;
       description = ''
-        A path string (pass /etc/msksd/env, not a store path — a
+        A path string (pass /etc/msks/env, not a store path — a
         path value would copy the secret into the store) to an
         EnvironmentFile holding MSKSD_* variables — secrets above
         all: the MSKSD_BOOTSTRAP_TOKEN seeding the first API

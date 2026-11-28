@@ -1,4 +1,5 @@
-"""The GUI entry: what the ``msks gui`` command runs.
+"""The GUI entry: what a bare ``msks`` and the ``msks gui`` command
+run.
 
 The Qt import lives inside :func:`run` — the CLI imports this
 module at load time (``wscommands.py``), so a module-scope
@@ -21,8 +22,14 @@ from types import ModuleType
 
 from ..sshsessions import state_dir
 from .data import GuiData
+from .dictatekeys import SETTINGS_TAB_LABEL
 from .rows import WINDOW_TITLE
 from .shortcut import DESKTOP_ID, ICON_FILE, ensure_installed, icon_dir
+
+# The terminal entry every refusal below ends with (#1221): a
+# bare ``msks`` opens the window now, and an operator who typed
+# that where the window cannot open needs the TUI's own command.
+TUI_POINTER = "; msks tui opens the terminal UI instead"
 
 # What a stripped or partial install hears when it asks for
 # the window (#928) — and what a nix-built install hears by
@@ -32,13 +39,14 @@ from .shortcut import DESKTOP_ID, ICON_FILE, ensure_installed, icon_dir
 HINT = (
     "msks: the desktop GUI needs PySide6, a base dependency of "
     "the wheel: pip install --force-reinstall msks (a nix-built "
-    "install: pip install msks)"
+    "install: pip install msks)" + TUI_POINTER
 )
 
 # The binding is installed but will not load (a broken wheel set
 # or missing system libraries): the reinstall that fixes one
 # shape; the caught error's own text names the other (the exact
-# missing soname).
+# missing soname). The print site adds that text in parentheses
+# and the pointer after it, so this line too ends with the entry.
 BROKEN = (
     "msks: the PySide6 install does not load; reinstall it with "
     "pip install --force-reinstall msks"
@@ -52,7 +60,7 @@ BROKEN = (
 # needs none of them.
 NO_DISPLAY = (
     "msks: the GUI needs a display (set DISPLAY or "
-    "WAYLAND_DISPLAY, or QT_QPA_PLATFORM=offscreen)"
+    "WAYLAND_DISPLAY, or QT_QPA_PLATFORM=offscreen)" + TUI_POINTER
 )
 
 
@@ -105,6 +113,14 @@ FONT_SCALE_ENV = "MSKSC_GUI_FONT_SCALE"
 #: and the fixed default applies only until the first close
 #: remembers a geometry.
 GEOMETRY_FILE = "gui-window.json"
+
+#: What the listing's status line says for **Set up a key…** under a
+#: launch with no file to write (#1240): the Identity subtab stands
+#: dark there, so the settings page is no answer — the variable is.
+NO_FILE_IDENTITY = (
+    "--config=none reads and writes no file, so the settings cannot "
+    "save a key: set MSKSC_IDENTITY_FILE in your shell and relaunch"
+)
 
 
 def apply_identity(app) -> None:
@@ -309,7 +325,7 @@ def run(conf=None) -> int:
         # answered absence).
         from PySide6 import QtWidgets
     except ImportError as exc:
-        print(f"{BROKEN} ({exc})", file=sys.stderr)
+        print(f"{BROKEN} ({exc}){TUI_POINTER}", file=sys.stderr)
         return 1
     # The gate sits between the import and the window: the
     # import needs no display; the constructor does.
@@ -336,6 +352,233 @@ def terminal_command(conf) -> list[str] | None:
     if conf is None or not conf.terminal_open_cmd:
         return None
     return list(conf.terminal_open_cmd)
+
+
+def compose_dictation(conf, app):
+    """The dictation's composition (#1214): the controller over
+    the resolved settings — the environment and the merged config
+    document, in that precedence (#1224) — and the client's cache
+    root, plus the pill host that equips every top-level window
+    the application shows. The config the launch resolved is the
+    one the controller reads: a file that would not load refused
+    the launch on the CLI. The imports land here, on the window
+    path, never at CLI parse time: the Qt-free leaves first, then
+    the two that carry PySide6 at module scope (the screens' own
+    contract).
+    """
+    # allow-deferred-import — the client's cache root (Qt-free):
+    # the speech models and the tones live under it.
+    from ..identity import cache_dir
+
+    # allow-deferred-import — Qt-free: the dictation keys'
+    # resolution.
+    from .dictatekeys import resolve
+
+    # allow-deferred-import — PySide6 at module scope there.
+    from .dictatepill import PillHost
+
+    # allow-deferred-import — PySide6 at module scope there, the
+    # screens' own contract.
+    from .dictation import Dictation
+
+    operator = conf.doc if conf is not None else {}
+    dictation = Dictation(resolve(os.environ, operator), cache_dir())
+    pills = PillHost(dictation, app)
+    return dictation, pills
+
+
+def seat_settings(tabs, dictation, conf, tree: dict):
+    """The settings page under one landing's strip (#1214): the
+    page as the fourth tab over the controller and the launch's
+    resolved config (the merged keys it resolves over, the user
+    file it writes, #1224), kept under ``tree["settings"]`` for
+    the no-model click's opener to find."""
+    # allow-deferred-import — the settings page carries the
+    # screens' own contract: PySide6 at module scope, loaded only
+    # on the window path after the guards.
+    from .settingspage import SettingsPage
+
+    page = SettingsPage(dictation, conf)
+    tabs.addTab(page, SETTINGS_TAB_LABEL)
+    tree["settings"] = page
+
+
+def wire_tree(
+    shell, tabs, secrets, bridge, connections, reconnect, unlock, tree
+):
+    """A landed tree's wires (#1009, #1152, #1147): the picker's
+    menu hosts from the presenter's rows and its picks re-dial;
+    the page's terminal-only mode asks the strip to hide its bar
+    through this wire — the page's own hide ends the mode, so the
+    listing and the other tabs never show under a hidden strip;
+    the unlock follows the fresh tree, its outcome flashing on the
+    listing and the offer of the daemon's locked rows going out at
+    once; and the tree remembers its bridge and shell."""
+    shell.listing.host_presets(connections.presets())
+    shell.listing.connection_picked.connect(reconnect)
+    shell.detail.chrome_hidden.connect(tabs.set_bar_hidden)
+    unlock.retarget(bridge, shell.listing, secrets)
+    tree["bridge"] = bridge
+    tree["shell"] = shell
+
+
+class Landing:
+    """The window's content tree builder (#962, #1009): one call
+    lands the shell under the strip — the bridge behind it, the
+    Images and Secrets pages, the settings page (#1214) — and
+    wires the tree (#1009, #1152, #1147). The first build and every
+    re-dial share this one construction; the collaborators are the
+    window's own, standing past the trees."""
+
+    def __init__(
+        self, window, app, conf, connections, unlock, dictation, tree
+    ) -> None:
+        self.window = window
+        self.app = app
+        self.conf = conf
+        self.connections = connections
+        self.unlock = unlock
+        self.dictation = dictation
+        self.tree = tree
+        #: The re-dial's retargets (#976, #1006): each takes the
+        #: fresh tree's hub — the zoom and the scheme pairing join
+        #: once they stand.
+        self.followers: list = []
+
+    def reconnect(self, preset) -> None:
+        """One pick's re-dial (#1009): the preset applies to the
+        environment through the config layer's own resolution,
+        the standing tree closes — its bridge stopped, its shell
+        hub's terminals gone with the connection they belonged to
+        — and a fresh tree lands over the picked values, the
+        followers retargeted at the new hub. A pick the presenter
+        refused (the file changed under the menu) re-dials
+        nothing — the picker re-hosts on the standing truth
+        instead."""
+        if not self.connections.pick(preset):
+            refuse_pick(
+                self.tree["shell"].listing, self.connections, preset.name
+            )
+            return
+        self.tree["bridge"].stop()
+        self.tree["shell"].hub.shutdown()
+        shell = self.land()
+        for follow in self.followers:
+            follow(shell.hub)
+
+    def land(self):
+        """Land one tree (#1009): the bridge started, the shell and
+        its pages under the strip, the tree wired — the picker's
+        picks re-dialing through :meth:`reconnect` — and the strip
+        the window's central widget."""
+        # allow-deferred-import — the bridge brings PySide6 with
+        # it (module scope there); this module stays Qt-free at
+        # parse time, so the import lands only on the window path.
+        from .bridge import Bridge
+
+        # allow-deferred-import — Qt-free: the asyncio events feed
+        # riding the same window path.
+        from .feed import EventsFeed
+
+        # allow-deferred-import — the Images tab's cells (#964):
+        # the channel URL, plain data beside the Qt-bearing tab.
+        from .images.cells import channel_url
+
+        # allow-deferred-import — the Images tab (#964) carries
+        # the screens' contract: PySide6 at module scope, loaded
+        # only on the window path.
+        from .images.tab import ImagesTab
+
+        # allow-deferred-import — the Secrets tab (#966) carries
+        # the screens' contract: PySide6 at module scope, loaded
+        # only on the window path.
+        from .secrets.tab import SecretsTab
+
+        # allow-deferred-import — the strip carries the screens'
+        # own shape (#962): PySide6 at module scope there.
+        from .tabs import IMAGES_LABEL, SECRETS_LABEL, MainTabs
+
+        # allow-deferred-import — the screen module brings
+        # PySide6 with it (module scope there, like the bridge);
+        # the window path loads it after the guards.
+        from .workspace import WorkspaceShell
+
+        conf = self.conf
+        bridge = Bridge(GuiData(), feed_factory=EventsFeed)
+        bridge.start()
+        self.app.aboutToQuit.connect(bridge.stop)
+        shell = WorkspaceShell(
+            bridge,
+            terminal_cmd=terminal_command(conf),
+            dictation=self.dictation,
+        )
+        tabs = MainTabs(shell, bridge)
+        tabs.addTab(
+            ImagesTab(bridge, channel_url(conf), self.dictation), IMAGES_LABEL
+        )
+        secrets = SecretsTab(bridge, self.dictation)
+        tabs.addTab(secrets, SECRETS_LABEL)
+        seat_settings(tabs, self.dictation, conf, self.tree)
+        self.window.setCentralWidget(tabs)
+        wire_tree(
+            shell,
+            tabs,
+            secrets,
+            bridge,
+            self.connections,
+            self.reconnect,
+            self.unlock,
+            self.tree,
+        )
+        # The create dialog's key notice (#1240): the settings page
+        # on Identity, through the landing — the one place that
+        # holds the window and the tree together.
+        shell.key_setup_requested.connect(
+            lambda: open_identity_settings(
+                self.window, self.tree, shell.listing
+            )
+        )
+        return shell
+
+
+def refuse_pick(listing, connections, name: str) -> None:
+    """A refused connection pick (#1009): the refusal shows where
+    every flash shows — the listing's own status line — and the
+    picker re-hosts on the standing truth beside it."""
+    listing.flash(f"the connection pick was refused — {name} did not resolve")
+    listing.host_presets(connections.presets())
+
+
+def show_settings_page(window, tree: dict, subtab: str = "dictation") -> None:
+    """The settings page on the main window (#1214): whichever
+    window's pill or dialog asked, the window comes forward, and the
+    strip opens on the named subtab — the Dictation subtab for the
+    no-model click's answer (the form with the Download button), the
+    Identity subtab for the create dialog's key notice — not on the
+    Connection subtab the strip starts on. A page without the
+    subtab's opener shows on whatever it stands on."""
+    page = tree.get("settings")
+    if page is not None:
+        window.centralWidget().setCurrentWidget(page)
+        opener = getattr(page, f"show_{subtab}", None)
+        if opener is not None:
+            opener()
+    window.showNormal()
+    window.raise_()
+    window.activateWindow()
+
+
+def open_identity_settings(window, tree: dict, listing) -> None:
+    """The create dialog's **Set up a key…** (#1240): the settings
+    page on its Identity subtab. A launch with no file to write
+    cannot save a key path, so the listing's status line says so
+    and the page stays where it is — the dialog has closed either
+    way."""
+    page = tree.get("settings")
+    if page is not None and not page.writable():
+        listing.flash(NO_FILE_IDENTITY)
+        return
+    show_settings_page(window, tree, "identity")
 
 
 def open_window(QtWidgets: ModuleType, conf=None) -> int:
@@ -365,15 +608,10 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     offering the unlock at every landing — the prompt is the
     session's one, whichever tree asked it.
     """
-    # allow-deferred-import — the bridge brings PySide6 with it
-    # (module scope there); this module stays Qt-free at parse
-    # time, so the import lands only on the window path.
-    from .bridge import Bridge
-
-    # allow-deferred-import — the feed is Qt-free but rides the
-    # same window path: nothing parses it before the guards.
-    from .feed import EventsFeed
-
+    # The dictation's composition (#1214) lands before the first
+    # tree: its Qt-free leaves and its two PySide6-bearing modules
+    # import there, never here — this module stays Qt-free at
+    # parse time, and the window path loads each piece once.
     # The style pin sits in the environment, before the
     # constructor: QApplication's own theme setup resolves the
     # session's style name (a Plasma portal answers "union"
@@ -394,6 +632,14 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     # chrome's anchor is the default those faces open at, read
     # here on the window path after the guards.
     from .terminal import fonts
+
+    # The bundled faces sit in the database before the first
+    # widget builds (#1211): a host with no fonts answers every
+    # font request with the fallback face until they are seated,
+    # and a tab bar sizes itself once and keeps that size. The
+    # first terminal used to seat them, so the strips built before
+    # it carried a bar 4 px shorter than every strip after it.
+    fonts.register_faces()
 
     # The chrome's anchor sits on the application before the
     # first widget builds (#939, #1046, #1056): every screen the
@@ -435,41 +681,6 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     # Qt-free, plain data over the client's own config layer.
     from .connection import Connections
 
-    # allow-deferred-import — the Images tab's cells (#964):
-    # the channel URL, plain data beside the Qt-bearing tab.
-    from .images.cells import channel_url
-
-    # allow-deferred-import — the Images tab itself (#964)
-    # carries the screens' contract: PySide6 at module scope,
-    # loaded only on the window path — the package's init
-    # presents it lazily, and the import takes the defining
-    # submodule, not the package's presentation (the
-    # names-from-definers rule).
-    from .images.tab import ImagesTab
-
-    # allow-deferred-import — the Secrets tab itself (#966)
-    # carries the screens' contract: PySide6 at module scope,
-    # loaded only on the window path — the images package's
-    # own presentation.
-    from .secrets.tab import SecretsTab
-
-    # allow-deferred-import — the strip carries the screens'
-    # own shape (#962): the screens land under the Workspaces
-    # tab, the strip the phase 4.6 pages join.
-    from .tabs import IMAGES_LABEL, SECRETS_LABEL, MainTabs
-
-    # allow-deferred-import — the unlock flow (#1147) carries
-    # the screens' own contract: PySide6 at module scope, loaded
-    # only on the window path after the guards.
-    from .unlock import UnlockFlow
-
-    # allow-deferred-import — the screen module brings PySide6
-    # with it (module scope there, like the bridge); the window
-    # path loads it after the guards — the same reachability
-    # the gate counts, and the stub tests patch the name off
-    # the module.
-    from .workspace import WorkspaceShell
-
     # The connection picker and its re-dial (#1009, phase 5):
     # the picker rides the listing's status row below the flash
     # line (the presenter feeds it), never a pane of its own,
@@ -477,71 +688,33 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     # the picked values — the shell, the tabs, the bridge
     # behind them. The first build lands the same path a pick
     # re-runs, so the standing tree and every re-dial share one
-    # construction.
+    # construction (:class:`Landing`).
     connections = Connections(conf)
+    # The dictation (#1214): one controller over the window's
+    # whole life, standing past the strip's swaps the unlock
+    # does — every pill on every window reads it, and each
+    # landing's settings page writes its settings back into it.
+    dictation, pills = compose_dictation(conf, app)
+    app.aboutToQuit.connect(dictation.shutdown)
+    app.aboutToQuit.connect(pills.remove)
     tree: dict = {}
     # The unlock flow (#1147): one per window, before the first
     # tree lands — each landing retargets it at its own bridge,
     # listing, and Secrets tab, and the offer stands from there.
+    # allow-deferred-import — the unlock flow carries the screens'
+    # own contract: PySide6 at module scope there, loaded only on
+    # the window path after the guards.
+    from .unlock import UnlockFlow
+
     unlock = UnlockFlow(window)
-
-    def land() -> WorkspaceShell:
-        bridge = Bridge(GuiData(), feed_factory=EventsFeed)
-        bridge.start()
-        app.aboutToQuit.connect(bridge.stop)
-        shell = WorkspaceShell(bridge, terminal_cmd=terminal_command(conf))
-        tabs = MainTabs(shell, bridge)
-        tabs.addTab(ImagesTab(bridge, channel_url(conf)), IMAGES_LABEL)
-        secrets = SecretsTab(bridge)
-        tabs.addTab(secrets, SECRETS_LABEL)
-        window.setCentralWidget(tabs)
-        # The picker's menu hosts from the presenter's rows
-        # (#1009): the fresh listing's own button, fed here so
-        # the standing connection names itself on every build.
-        shell.listing.host_presets(connections.presets())
-        shell.listing.connection_picked.connect(reconnect)
-        # The page's terminal-only mode (#1152): the page hides
-        # its own controls and asks the strip to hide its bar
-        # through this wire; the page's own hide ends the mode,
-        # so the listing and the other tabs never show under a
-        # hidden strip.
-        shell.detail.chrome_hidden.connect(tabs.set_bar_hidden)
-        # The unlock follows the fresh tree (#1147): its outcome
-        # flashes on the listing, the Secrets tab's button asks
-        # by hand, and the offer of the daemon's locked rows goes
-        # out at once.
-        unlock.retarget(bridge, shell.listing, secrets)
-        tree["bridge"] = bridge
-        tree["shell"] = shell
-        return shell
-
-    def reconnect(preset) -> None:
-        """One pick's re-dial (#1009): the preset applies to the
-        environment through the config layer's own resolution,
-        the standing tree closes — its bridge stopped, its
-        shell hub's terminals gone with the connection they
-        belonged to — and a fresh tree lands over the picked
-        values, the zoom carrying its steps to the new hub. A
-        pick the presenter refused (the file changed under the
-        menu) re-dials nothing — the picker re-hosts on the
-        standing truth instead."""
-        if not connections.pick(preset):
-            # The refusal shows where every flash shows (#1009):
-            # the listing's own status line, the menu re-hosted
-            # on the standing truth beside it.
-            tree["shell"].listing.flash(
-                f"the connection pick was refused — {preset.name} "
-                "did not resolve"
-            )
-            tree["shell"].listing.host_presets(connections.presets())
-            return
-        tree["bridge"].stop()
-        tree["shell"].hub.shutdown()
-        shell = land()
-        zoom.retarget(shell.hub)
-        scheme.retarget(shell.hub)
-
-    shell = land()
+    # The no-model click (#1214) opens the settings page on the
+    # main window, whichever window's pill was clicked.
+    dictation.settings_requested.connect(
+        lambda: show_settings_page(window, tree)
+    )
+    landing = Landing(window, app, conf, connections, unlock, dictation, tree)
+    shell = landing.land()
+    # allow-deferred-import — the whole-client zoom (#976)
     # allow-deferred-import — the whole-client zoom (#976)
     # carries the screen modules' own contract: PySide6 at
     # module scope there, loaded only on the window path.
@@ -555,6 +728,9 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     # carries the operator's steps to each re-dialed tree's
     # hub.
     zoom = Zoom(shell.hub, window)
+    # Every re-dial (#1009) retargets the zoom and the scheme
+    # pairing at the fresh tree's hub.
+    landing.followers.append(lambda hub: zoom.retarget(hub))
     # allow-deferred-import — the desktop-scheme pairing
     # (#1006) carries the screens' own contract: PySide6 at
     # module scope there, loaded only on the window path.
@@ -568,6 +744,7 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     # retarget carries the standing scheme to each re-dialed
     # tree's hub.
     scheme = Scheme(shell.hub, app)
+    landing.followers.append(lambda hub: scheme.retarget(hub))
     # The opening geometry (#939): the last-closed rect wins —
     # a saved geometry the screens still show — and the fixed
     # 1280 by 720 is the first-open shape until a close
@@ -599,5 +776,7 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     settle = arm_sigint(app)
     code = app.exec()
     tree["bridge"].stop()
+    dictation.shutdown()
+    pills.remove()
     save_geometry(window)
     return settle(code)

@@ -1,8 +1,10 @@
 """The msksd YAML config file: modes, precedence, reload (#46)."""
 
+import io
 import os
 import re
 import signal
+import stat
 from pathlib import Path
 
 import msks.server.main as main_mod
@@ -12,9 +14,9 @@ import yaml
 from msks.app import build_app
 from msks.config import (
     CONFIG_ENV_VARS,
+    DEFAULT_CONFIG_PATH,
     SETTING_ENV_VARS,
     LayeredEnv,
-    config_dir,
     default_config_path,
     file_env_overrides,
     generate_template,
@@ -74,45 +76,86 @@ def test_config_dir_var_is_not_a_config_key() -> None:
 # --- path resolution: the three --config modes ---
 
 
+def test_default_path_is_the_one_documented_location() -> None:
+    """#1227: a bare msksd reads /etc/msks/msksd.yaml, beside the
+    client's /etc/msks/msks.yaml."""
+    assert DEFAULT_CONFIG_PATH == "/etc/msks/msksd.yaml"
+
+
 def test_default_path_honors_config_dir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", "/etc/msksd")
-    assert default_config_path() == "/etc/msksd/msksd.yaml"
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", "/etc/msks")
+    assert default_config_path() == "/etc/msks/msksd.yaml"
 
 
-def test_default_path_xdg_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
-    monkeypatch.setenv("XDG_CONFIG_HOME", "/xdg")
-    assert default_config_path() == "/xdg/msksd/msksd.yaml"
-
-
-def test_default_path_home_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
-    assert default_config_path().endswith("/.config/msksd/msksd.yaml")
-    assert config_dir().endswith("/.config/msksd")
-
-
-def test_bare_invocation_generates_the_template(
+def test_default_path_ignores_home_and_xdg(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path / "cfg"))
-    path = resolve_config_path(None)
-    assert path == str(tmp_path / "cfg" / "msksd.yaml")
-    body = (tmp_path / "cfg" / "msksd.yaml").read_text()
-    assert "msksd configuration" in body
-    # The template is valid YAML (every line commented -> empty doc).
-    assert parse_config_doc(body, path) == {}
+    """#1227: no per-user or XDG lookup. The unit under the msksd
+    account and a hand-run daemon on the same host read one file,
+    whatever $HOME and $XDG_CONFIG_HOME say."""
+    monkeypatch.delenv("MSKSD_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    assert default_config_path() == DEFAULT_CONFIG_PATH
+    assert not (tmp_path / "xdg").exists()
 
 
-def test_existing_default_file_is_left_alone(
+def test_default_path_empty_config_dir_var_falls_through(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An empty MSKSD_CONFIG_DIR is the unset form, as before
+    #1227: the daemon reads the documented path."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", "")
+    assert default_config_path() == DEFAULT_CONFIG_PATH
+
+
+def test_directory_at_the_default_path_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#1227 review: a directory sitting at the default path draws
+    the error an explicit --config directory draws, instead of
+    reading as "no file" in silence."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
+    (tmp_path / "msksd.yaml").mkdir()
+    with pytest.raises(ValueError, match="config path is a directory"):
+        load_settings(None)
+
+
+def test_bare_invocation_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#1227: the daemon never generates the file. A missing
+    default-path file resolves to its path and reads as env vars
+    plus defaults; the directory holds nothing afterwards."""
+    cfg = tmp_path / "cfg"
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
+    assert resolve_config_path(None) == str(cfg / "msksd.yaml")
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
+    assert load_settings(None) == Settings.from_env()
+    assert not cfg.exists()
+
+
+def test_present_default_file_is_read(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
     path = write_config(tmp_path, "port: 9000\n")
     assert resolve_config_path(None) == path
-    assert "9000" in Path(path).read_text()
+    assert load_settings(None).server.port == 9000
+
+
+def test_template_at_the_default_path_reads_as_no_keys(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """The setup tools land an all-comments template: a daemon
+    reading it runs on env vars and defaults, the same as with no
+    file (#1227)."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
+    generate_template(str(tmp_path / "msksd.yaml"))
+    assert load_settings(None) == Settings.from_env()
 
 
 def test_explicit_path_missing_is_an_error(tmp_path) -> None:
@@ -130,8 +173,9 @@ def test_explicit_directory_gets_its_own_error(tmp_path) -> None:
 
 
 def test_generated_template_is_owner_only(tmp_path) -> None:
-    """The template names credentials in its examples, so the file
-    is 0600 like every other secret-bearing artifact."""
+    """The dev daemon's seed is a personal file under the repo
+    root, 0600; the host setup tools write the same text 0644
+    through their own seam."""
     path = tmp_path / "msksd.yaml"
     generate_template(str(path))
     assert path.stat().st_mode & 0o777 == 0o600
@@ -144,25 +188,19 @@ def test_generate_template_refuses_to_overwrite(tmp_path) -> None:
         generate_template(path)
 
 
-def test_default_generation_race_is_survived(
-    monkeypatch: pytest.MonkeyPatch, tmp_path
-) -> None:
-    """A concurrent msksd generating the file mid-check proceeds."""
-    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path))
-
-    def raced(path: str) -> None:
-        raise FileExistsError(path)
-
-    monkeypatch.setattr("msks.config.generate_template", raced)
-    assert resolve_config_path(None) == str(tmp_path / "msksd.yaml")
-
-
 def test_template_mentions_docs_and_rule() -> None:
     body = render_template()
     assert "docs/config.md" in body
     assert "MSKSD_PORT -> port" in body
+    assert "/etc/msks/msksd.yaml" in body
     for key in ("port:", "state_dir:", "egress_subnet:"):
         assert key in body
+    # The template is valid YAML (every line commented -> empty doc),
+    # so a daemon reading the setup tool's fresh file sees no key.
+    assert parse_config_doc(body, DEFAULT_CONFIG_PATH) == {}
+    # #1227: the sibling material files under msks too.
+    assert "tls_cert: /etc/msks/tls.crt" in body
+    assert "/etc/msksd" not in body
 
 
 # --- parsing: key validation and scalar coercion ---
@@ -634,29 +672,45 @@ def test_reload_refuses_invalid_config(tmp_path, capsys) -> None:
     assert "reload refused" in capsys.readouterr().err
 
 
-def test_reload_refuses_deleted_default_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys
+def test_reload_reads_a_deleted_default_file_as_no_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, capsys, caplog
 ) -> None:
-    """A deleted default-path file is refused, not regenerated (#46
-    review): a reload is not a first run, and regenerating would
-    silently revert every file-set value."""
+    """#1227: the default-path file is optional, so a file deleted
+    since startup reads as no file on SIGHUP: the reload applies
+    environment variables and defaults, nothing regenerates the
+    file, and a warning names the absent file (a reload that drops
+    file-set values never passes in silence)."""
     cfg = tmp_path / "cfg"
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
     cfg.mkdir()
     (cfg / "msksd.yaml").write_text("port: 9021\n")
+    monkeypatch.delenv("MSKSD_PORT", raising=False)
     app = app_with_file(tmp_path, {"port": 9001})
+    main_mod.reload_settings(app, None)
+    assert app.state.settings.server.port == 9021
+    assert "is absent" not in caplog.text
     (cfg / "msksd.yaml").unlink()
     main_mod.reload_settings(app, None)
-    assert app.state.settings.server.port == 9001
-    assert not (cfg / "msksd.yaml").exists()  # not regenerated
-    assert "config file not found" in capsys.readouterr().err
+    assert app.state.settings.server.port == Settings().server.port
+    assert not (cfg / "msksd.yaml").exists()
+    assert capsys.readouterr().err == ""
+    assert "is absent; settings come from MSKSD_* variables" in caplog.text
+    assert str(cfg / "msksd.yaml") in caplog.text
+
+
+def test_absent_config_notice_stays_silent_for_an_explicit_path(
+    tmp_path, caplog
+) -> None:
+    """An explicit --config path never draws the absent-file
+    notice: a missing one is the startup error, not a warning."""
+    main_mod.absent_config_notice(str(tmp_path / "nope.yaml"))
+    assert "is absent" not in caplog.text
 
 
 def test_reload_reads_present_default_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:
-    """SIGHUP with the default-path file present re-reads it (no
-    generation involved on the reload path)."""
+    """SIGHUP with the default-path file present re-reads it."""
     cfg = tmp_path / "cfg"
     monkeypatch.setenv("MSKSD_CONFIG_DIR", str(cfg))
     cfg.mkdir()
@@ -973,3 +1027,433 @@ def test_the_socket_group_reads_env_and_file(
     monkeypatch.delenv("MSKSD_SOCKET_GROUP")
     path = dump_config(tmp_path, {"socket_group": "msks"})
     assert load_settings(path).server.socket_group == "msks"
+
+
+# --- the atomic replace (#1214, #1224) -----------------------------------
+
+
+def test_write_atomic_replaces_a_standing_file(tmp_path: Path) -> None:
+    """The client's in-place writer: the new text lands whole over
+    the old, the tree is created owner-only when missing, the file
+    is written 0600 like the rest of the config tree, and no
+    temporary file is left behind."""
+    from msks.configio import write_atomic
+
+    path = tmp_path / "new" / "msks.yaml"
+    write_atomic(str(path), "dictate_model: small\n")
+    write_atomic(str(path), "dictate_model: base\n")
+    assert path.read_text() == "dictate_model: base\n"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
+    assert [p.name for p in path.parent.iterdir()] == ["msks.yaml"]
+
+
+def test_write_atomic_leaves_no_debris_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A write that raises mid-way takes its temporary file with
+    it and leaves the standing file whole."""
+    from msks import configio
+
+    path = tmp_path / "msks.yaml"
+    path.write_text("old\n")
+
+    class Torn(io.StringIO):
+        def write(self, text: str) -> int:
+            raise OSError("disk full")
+
+    monkeypatch.setattr(configio.os, "fdopen", lambda fd, *a, **kw: Torn())
+    with pytest.raises(OSError, match="disk full"):
+        configio.write_atomic(str(path), "new\n")
+    assert path.read_text() == "old\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["msks.yaml"]
+
+
+# --- the in-place key edit (#1224) ---------------------------------------
+
+
+def test_write_atomic_writes_through_a_symlink(tmp_path: Path) -> None:
+    """A file home-manager links into a writable tree (#1224): the
+    link stays a link, the link's own file changes, and no
+    temporary file is left in either tree."""
+    from msks.configio import write_atomic
+
+    real = tmp_path / "real" / "msks.yaml"
+    real.parent.mkdir()
+    real.write_text("url: https://old\n")
+    link = tmp_path / "link" / "msks.yaml"
+    link.parent.mkdir()
+    link.symlink_to(real)
+    write_atomic(str(link), "url: https://new\n")
+    assert link.is_symlink()
+    assert os.path.realpath(link) == str(real)
+    assert real.read_text() == "url: https://new\n"
+    assert [p.name for p in real.parent.iterdir()] == ["msks.yaml"]
+    assert [p.name for p in link.parent.iterdir()] == ["msks.yaml"]
+
+
+def test_write_atomic_refuses_a_link_into_a_read_only_tree(
+    tmp_path: Path,
+) -> None:
+    """A link into a tree the user cannot write (the store's
+    shape): the temporary file cannot land beside the target, the
+    error carries the path, and the link and its file stand as
+    they were (#1224)."""
+    from msks.configio import write_atomic
+
+    store = tmp_path / "store"
+    store.mkdir()
+    target = store / "msks.yaml"
+    target.write_text("url: https://store\n")
+    link = tmp_path / "msks.yaml"
+    link.symlink_to(target)
+    store.chmod(0o500)
+    if os.getuid() == 0:  # root writes anything
+        store.chmod(0o700)
+        pytest.skip("root writes into a mode-500 directory")
+    try:
+        with pytest.raises(OSError) as refused:
+            write_atomic(str(link), "url: https://new\n")
+    finally:
+        store.chmod(0o700)
+    assert str(target) in str(refused.value)
+    assert link.is_symlink()
+    assert target.read_text() == "url: https://store\n"
+    assert [p.name for p in store.iterdir()] == ["msks.yaml"]
+
+
+HANDWRITTEN = (
+    "# msks client configuration — generated on first run.\n"
+    "url: https://h:1  # host\n"
+    "\n"
+    "# the aliases\n"
+    "daemons:\n"
+    "  lab:\n"
+    "    url: https://lab:8660\n"
+    "    token_file: /t\n"
+    "\n"
+    "dictate-model: |\n"
+    "  first\n"
+    "\n"
+    "  second\n"
+    "# trailing comment\n"
+    "token_file: /etc/msks/token\n"
+)
+
+
+def test_set_scalars_edits_the_keys_and_leaves_the_rest_byte_for_byte() -> (
+    None
+):
+    """The merge (#1224): a hyphen-spelled key is rewritten in its
+    own spelling, an absent key appends, a block scalar is
+    replaced whole, a deleted key takes its block and leaves the
+    separator blank, and every other byte — comments, the alias
+    block, the order — stands as written. The result loads."""
+    from msks.client.validate import parse_config_doc
+    from msks.configio import set_scalars
+
+    out = set_scalars(
+        HANDWRITTEN,
+        {
+            "dictate_model": "msks: a #b",
+            "dictate_prompt": "one\ntwo\n\nfour",
+            "token_file": None,
+        },
+    )
+    assert out == (
+        "# msks client configuration — generated on first run.\n"
+        "url: https://h:1  # host\n"
+        "\n"
+        "# the aliases\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    url: https://lab:8660\n"
+        "    token_file: /t\n"
+        "\n"
+        "dictate-model: 'msks: a #b'\n"
+        "# trailing comment\n"
+        'dictate_prompt: "one\\ntwo\\n\\nfour"\n'
+    )
+    assert parse_config_doc(out, "msks.yaml") == {
+        "url": "https://h:1",
+        "daemons": {"lab": {"url": "https://lab:8660", "token_file": "/t"}},
+        "dictate_model": "msks: a #b",
+        "dictate_prompt": "one\ntwo\n\nfour",
+    }
+
+
+def test_set_scalars_appends_after_a_last_line_without_a_newline() -> None:
+    from msks.configio import set_scalars
+
+    assert set_scalars("url: x", {"dictate_model": "small"}) == (
+        "url: x\ndictate_model: small\n"
+    )
+    assert (
+        set_scalars("", {"dictate_model": "small"}) == "dictate_model: small\n"
+    )
+    assert set_scalars("# only a comment\n", {"dictate_model": "small"}) == (
+        "# only a comment\ndictate_model: small\n"
+    )
+
+
+def test_set_scalars_deletes_a_key_and_its_block() -> None:
+    from msks.configio import set_scalars
+
+    assert set_scalars(
+        "a: 1\ndictate_model: |\n  x\n\n  y\n\nb: 2\n", {"dictate_model": ""}
+    ) == ("a: 1\n\nb: 2\n")
+    # A key the file does not carry: a delete is a no-op.
+    assert set_scalars("a: 1\n", {"dictate_model": None}) == "a: 1\n"
+    # The last key: its block goes, the trailing newline stays.
+    assert (
+        set_scalars("a: 1\ndictate_model: small\n", {"dictate_model": None})
+        == "a: 1\n"
+    )
+
+
+def test_set_scalars_bounds_a_block_at_the_files_end() -> None:
+    """A block scalar that runs to the last line with no trailing
+    newline is the key's block; a key before trailing blank lines
+    ends at the first of them (#1224)."""
+    from msks.configio import set_scalars
+
+    assert set_scalars("dictate_prompt: |\n  x", {"dictate_prompt": "y"}) == (
+        "dictate_prompt: y"
+    )
+    assert set_scalars(
+        "a: 1\n\ndictate_model: x\n\n\n", {"dictate_model": None}
+    ) == ("a: 1\n\n\n\n")
+
+
+def test_set_scalars_refuses_a_non_string_and_keeps_non_ascii() -> None:
+    """The merge edits string keys only (#1224): a list is refused by
+    name, and a non-ASCII value is written as written, not as
+    escapes — the prompt is where other languages land."""
+    from msks.configio import set_scalars
+
+    with pytest.raises(ValueError, match="'dictate_prompt' must be a string"):
+        set_scalars("url: x\n", {"dictate_prompt": ["msks", "devenv"]})
+    out = set_scalars("", {"dictate_prompt": "msks,añé, 日本語"})
+    assert out == "dictate_prompt: msks,añé, 日本語\n"
+
+
+def test_set_scalars_quotes_what_yaml_needs() -> None:
+    """The plain form when the dump keeps one line, whatever quoting
+    that needs; a blank and None both delete."""
+    from msks.configio import set_scalars
+
+    out = set_scalars("", {"dictate_prompt": "yes", "dictate_model": "small"})
+    assert out == "dictate_prompt: 'yes'\ndictate_model: small\n"
+
+
+# --- the in-place alias merge (#1226) ------------------------------------
+
+
+def test_set_daemon_edits_one_alias_and_leaves_the_rest_byte_for_byte() -> (
+    None
+):
+    """:func:`msks.configio.set_daemon` rewrites one alias's block in
+    place — the comments above it and the next alias stay, the inner
+    comment goes with the block it sat in — and the loader reads the
+    result."""
+    from msks.client.validate import parse_config_doc
+    from msks.configio import set_daemon
+
+    text = (
+        "url: x\n"
+        "\n"
+        "daemons:\n"
+        "  # the lab\n"
+        "  lab:\n"
+        "    url: old\n"
+        "    # inner comment\n"
+        "    token_file: t\n"
+        "  # the farm\n"
+        "  farm:\n"
+        "    url: f\n"
+    )
+    out = set_daemon(text, "lab", {"url": "new", "cafile": "~/ca.pem"})
+    assert out == (
+        "url: x\n"
+        "\n"
+        "daemons:\n"
+        "  # the lab\n"
+        "  lab:\n"
+        "    url: new\n"
+        "    cafile: ~/ca.pem\n"
+        "  # the farm\n"
+        "  farm:\n"
+        "    url: f\n"
+    )
+    assert parse_config_doc(out, "p")["daemons"]["lab"] == {
+        "url": "new",
+        "cafile": "~/ca.pem",
+    }
+
+
+def test_set_daemon_joins_a_block_and_opens_an_empty_one() -> None:
+    """An alias the block lacks joins at the block's end, before the
+    blank line that parts it from the next key; a ``daemons:`` line
+    with an inline value is opened up; a file without the block
+    gains one at its end, after the scalar keys."""
+    from msks.configio import set_daemon, set_scalars
+
+    entry = {"socket": "/run/s.sock"}
+    assert set_daemon(
+        "url: x\n\ndaemons:\n  lab:\n    url: u\n\nactive_daemon: lab\n",
+        "dev",
+        entry,
+    ) == (
+        "url: x\n"
+        "\n"
+        "daemons:\n"
+        "  lab:\n"
+        "    url: u\n"
+        "  dev:\n"
+        "    socket: /run/s.sock\n"
+        "\n"
+        "active_daemon: lab\n"
+    )
+    assert set_daemon("url: x\n\ndaemons: {}\n", "dev", entry) == (
+        "url: x\n\ndaemons:\n  dev:\n    socket: /run/s.sock\n"
+    )
+    assert set_daemon("url: x\n\ndaemons:\n", "dev", entry) == (
+        "url: x\n\ndaemons:\n  dev:\n    socket: /run/s.sock\n"
+    )
+    assert set_daemon(
+        set_scalars("url: x\n", {"active_daemon": "dev"}), "dev", entry
+    ) == (
+        "url: x\nactive_daemon: dev\n"
+        "daemons:\n  dev:\n    socket: /run/s.sock\n"
+    )
+    # A last line without its newline, a block at the file's end.
+    assert set_daemon("daemons:\n  lab:\n    url: u", "dev", entry) == (
+        "daemons:\n  lab:\n    url: u\n  dev:\n    socket: /run/s.sock"
+    )
+
+
+def test_set_daemon_removes_an_alias_and_leaves_the_comments() -> None:
+    """``None`` deletes the alias's block — the comment at its own
+    indent before the next alias stays with the file — and is a
+    no-op when neither the alias nor the block stands."""
+    from msks.configio import set_daemon
+
+    text = (
+        "daemons:\n  # the lab\n  lab:\n    url: u\n"
+        "  # the farm\n  farm:\n    url: f\n"
+    )
+    assert set_daemon(text, "lab", None) == (
+        "daemons:\n  # the lab\n  # the farm\n  farm:\n    url: f\n"
+    )
+    assert set_daemon(text, "gone", None) == text
+    assert set_daemon("url: x\n", "lab", None) == "url: x\n"
+
+
+def test_set_daemon_quotes_names_and_values_and_refuses_non_scalars() -> None:
+    """An alias spelled with a colon gets quoted, a value that needs
+    quoting gets it, an empty entry renders as the empty mapping
+    (the loader's "needs a url or a socket" names it), and a
+    non-string value is refused by name before any edit."""
+    from msks.configio import set_daemon
+
+    out = set_daemon(
+        "", "a: b", {"url": "https://x:1", "expected_image": "yes"}
+    )
+    assert out == (
+        "daemons:\n"
+        "  'a: b':\n"
+        "    url: https://x:1\n"
+        "    expected_image: 'yes'\n"
+    )
+    assert set_daemon("", "blank", {}) == "daemons:\n  blank: {}\n"
+    with pytest.raises(
+        ValueError, match="daemon 'lab' key 'url' must be a string"
+    ):
+        set_daemon("", "lab", {"url": ["https://x"]})
+    with pytest.raises(
+        ValueError, match="key 'url' must be a string, got int"
+    ):
+        set_daemon("", "lab", {"url": 1})
+
+
+def test_set_scalars_writes_an_int_bare() -> None:
+    """A whole number (#1226) lands bare — the port's native form —
+    where the digit string lands quoted; a bool is refused."""
+    from msks.configio import set_scalars
+
+    assert (
+        set_scalars("", {"screenshot_port": 8662}) == "screenshot_port: 8662\n"
+    )
+    assert set_scalars("", {"screenshot_port": "8662"}) == (
+        "screenshot_port: '8662'\n"
+    )
+    with pytest.raises(ValueError, match="must be a string, an int, or None"):
+        set_scalars("", {"screenshot_port": True})
+
+
+def test_set_daemon_reads_a_blank_line_and_a_quoted_alias() -> None:
+    """The block's shapes the operator may write (#1226): a blank line
+    right under ``daemons:`` before the first entry, and an alias
+    spelled with quotes — both read, the quotes stripped, the entry
+    replaced under the spelled name."""
+    from msks.configio import set_daemon
+
+    text = "daemons:\n\n  'a b':\n    url: old\n"
+    assert set_daemon(text, "a b", {"socket": "/s"}) == (
+        "daemons:\n\n  a b:\n    socket: /s\n"
+    )
+    # The last entry gone, the bare key goes with it (a null daemons
+    # is a refusal); the blank line under it stays.
+    assert set_daemon(text, "a b", None) == "\n"
+
+
+def test_set_daemon_drops_the_key_with_its_last_entry_and_refuses_inline() -> (
+    None
+):
+    """The block's end shapes (#1226): removing the last alias drops
+    the ``daemons:`` line so the file loads (the comments under it
+    stay), a line with an empty inline value opens up and loses its
+    comment, a bare line with a comment keeps it, and a line
+    carrying its entries inline is refused."""
+    from msks.client.validate import parse_config_doc
+    from msks.configio import set_daemon
+
+    text = (
+        "url: x\n\ndaemons:\n  # the lab\n  lab:\n    url: u\n"
+        "\ncache_dir: /c\n"
+    )
+    out = set_daemon(text, "lab", None)
+    assert out == "url: x\n\n  # the lab\n\ncache_dir: /c\n"
+    assert parse_config_doc(out, "p") == {"url": "x", "cache_dir": "/c"}
+    assert set_daemon(
+        "daemons: {}  # none yet\n", "dev", {"socket": "/s"}
+    ) == ("daemons:\n  dev:\n    socket: /s\n")
+    assert set_daemon("daemons:  # my daemons\n", "dev", {"socket": "/s"}) == (
+        "daemons:  # my daemons\n  dev:\n    socket: /s\n"
+    )
+    with pytest.raises(ValueError, match="carries its entries inline"):
+        set_daemon(
+            "daemons: {lab: {url: https://x}}\n", "dev", {"socket": "/s"}
+        )
+
+
+def test_set_daemon_leaves_an_untouched_block_alone_on_a_removal() -> None:
+    """A removal the block does not carry (#1226 review) is a no-op:
+    a ``daemons: {}`` line stays the valid empty mapping it was —
+    never opened up bare, which the loader would refuse as null —
+    and an inline block is left alone too (a set over it refuses)."""
+    from msks.client.validate import parse_config_doc
+    from msks.configio import set_daemon
+
+    assert set_daemon("url: x\ndaemons: {}\n", "host", None) == (
+        "url: x\ndaemons: {}\n"
+    )
+    assert parse_config_doc("url: x\ndaemons: {}\n", "p") == {
+        "url": "x",
+        "daemons": {},
+    }
+    inline = "daemons: {lab: {url: https://x}}\n"
+    assert set_daemon(inline, "host", None) == inline
+    assert set_daemon("daemons: {}\n", "dev", {"socket": "/s"}) == (
+        "daemons:\n  dev:\n    socket: /s\n"
+    )

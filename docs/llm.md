@@ -26,7 +26,7 @@ llm_models:
     params:
       model: openai/gpt-4o
       api_base: https://api.openai.com/v1
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
   - model_name: claude-sonnet-4
     params:
       model: anthropic/claude-sonnet-4
@@ -50,7 +50,7 @@ the string grammar split with two exceptions, so the common shapes all parse:
 
 - an entry whose key is a `file:` or `cmd:` reference keeps
   everything from the marker (paths and commands carry colons:
-  `openai/gpt-4o::file:/etc/msksd/openai.key`);
+  `openai/gpt-4o::file:/etc/msks/openai.key`);
 - a scheme-bearing base keeps its port and any key after its path
   (`openai/gpt-4o:https://api.openai.com/v1:sk-...`).
 
@@ -65,7 +65,7 @@ llm_models:
   - model_name: "*"
     params:
       api_base: https://api.openai.com/v1
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
 ```
 
 Any other list is _multi-provider mode_: the entries become a
@@ -91,11 +91,11 @@ llm_models:
   - model_name: "*"
     params:
       api_base: https://api.anthropic.com/v1
-      api_key: file:/etc/msksd/anthropic.key
+      api_key: file:/etc/msks/anthropic.key
 ```
 
 The environment form is equivalent:
-`MSKSD_LLM_MODELS='*:https://api.anthropic.com/v1:file:/etc/msksd/anthropic.key'`.
+`MSKSD_LLM_MODELS='*:https://api.anthropic.com/v1:file:/etc/msks/anthropic.key'`.
 
 An Anthropic-compatible gateway works the same way: point
 `api_base` at the gateway's own base.
@@ -110,11 +110,11 @@ llm_models:
   - model_name: claude-sonnet-4-5
     params:
       model: anthropic/claude-sonnet-4-5
-      api_key: file:/etc/msksd/anthropic.key
+      api_key: file:/etc/msks/anthropic.key
   - model_name: gpt-4o
     params:
       model: openai/gpt-4o
-      api_key: file:/etc/msksd/openai.key
+      api_key: file:/etc/msks/openai.key
 ```
 
 With this list, a claude-code request for `claude-sonnet-4-5`
@@ -243,6 +243,32 @@ discovers it. At every pi startup the extension makes one fetch of
 `${MSKSWS_BASE_URL}/models`, aborted at 1.5 seconds, and registers the catalog
 under the `msks` provider, so `/model` always shows the daemon's live model
 list.
+
+Every model registers with image input (#1197). The proxy's model list
+carries no modality data, and a text-only declaration would make pi drop
+an image for every model in the guest. A text-only upstream answers an
+image with an error. The [screenshot extension](screenshot.md#the-guests-pi)
+beside `llm-models.ts` depends on the declaration.
+
+`~/.pi/agent/settings.json` ships in `/etc/skel` and root's home as well. Every
+account the identity seed provisions copies the skeleton, so each login user
+ends up with the file in `~/.pi/agent/`. It starts pi with the model's thinking
+blocks hidden and in regular mode (`tuiMode` set to `"regular"`). Regular mode
+keeps the transcript in the terminal's scrollback and leaves the mouse to the
+terminal. The terminal's own selection, search, and scrolling then work over
+the transcript the terminal keeps. pi's own default is fullscreen mode, which
+draws the transcript in its own viewport and handles the mouse itself. The file
+is copied once, and later edits belong to the user.
+
+Quitting returns to the prompt at once in regular mode. Fullscreen mode writes
+the whole transcript to the terminal on exit, and a GUI shell paints that write
+slowly enough to watch (#1192). A workspace built from an earlier image keeps
+the old file in `/etc/skel` and in every home, so its accounts stay in
+fullscreen mode until `"tuiMode": "regular"` is added to the account's
+`~/.pi/agent/settings.json` by hand. A user who wants fullscreen can instead
+set `fullscreenExitOutput` to `"resume-hint"`, and quitting then prints only
+the resume hint. `pi --continue` resumes the most recent session for the
+current directory in either mode.
 
 ## SIGHUP
 

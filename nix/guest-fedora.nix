@@ -377,9 +377,28 @@ let
           $out/etc/skel/.pi/agent/extensions/llm-models.ts
         install -D -m 0644 ${./guest-pi-extension.ts} \
           $out/root/.pi/agent/extensions/llm-models.ts
-        # The default user settings (#616): pi hides the model's
-        # thinking blocks in the transcript. Copy-once like the
-        # extension — a user's later edits are theirs.
+        # The screenshot extension (#1197): the same two homes, as a
+        # directory — pi discovers index.ts and leaves the capture
+        # module beside it alone (plain node runs that module: the
+        # smoke test's probe). The package.json marks the directory
+        # an ES module and declares no manifest.
+        install -D -m 0644 ${./guest-pi-screenshot/index.ts} \
+          $out/etc/skel/.pi/agent/extensions/msks-screenshot/index.ts
+        install -D -m 0644 ${./guest-pi-screenshot/capture.ts} \
+          $out/etc/skel/.pi/agent/extensions/msks-screenshot/capture.ts
+        install -D -m 0644 ${./guest-pi-screenshot/package.json} \
+          $out/etc/skel/.pi/agent/extensions/msks-screenshot/package.json
+        install -D -m 0644 ${./guest-pi-screenshot/index.ts} \
+          $out/root/.pi/agent/extensions/msks-screenshot/index.ts
+        install -D -m 0644 ${./guest-pi-screenshot/capture.ts} \
+          $out/root/.pi/agent/extensions/msks-screenshot/capture.ts
+        install -D -m 0644 ${./guest-pi-screenshot/package.json} \
+          $out/root/.pi/agent/extensions/msks-screenshot/package.json
+        # The default user settings (#616, #1204): pi hides the
+        # model's thinking blocks in the transcript and runs in
+        # regular mode, which keeps the transcript in the
+        # terminal's scrollback. Copy-once like the extension: a
+        # user's later edits are theirs.
         install -D -m 0644 ${./guest-pi-settings.json} \
           $out/etc/skel/.pi/agent/settings.json
         install -D -m 0644 ${./guest-pi-settings.json} \
@@ -400,6 +419,9 @@ let
           'PasswordAuthentication no' \
           'KbdInteractiveAuthentication no' \
           'PermitRootLogin prohibit-password' \
+          '# #1194: the screenshot pipe asks sshd to bind a loopback' \
+          '# listener; the default says yes, this pins the contract.' \
+          'AllowTcpForwarding yes' \
           > $out/etc/ssh/sshd_config.d/00-msks.conf
 
         # The admin group's sudo (#169, #248): passwordless root for
@@ -1223,6 +1245,18 @@ let
     test -f \
       "$tree"/etc/skel/.pi/agent/extensions/llm-models.ts
     test -f "$tree"/root/.pi/agent/extensions/llm-models.ts
+    test -f \
+      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/index.ts
+    test -f \
+      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/capture.ts
+    test -f \
+      "$tree"/root/.pi/agent/extensions/msks-screenshot/index.ts
+    test -f \
+      "$tree"/root/.pi/agent/extensions/msks-screenshot/capture.ts
+    test -f \
+      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/package.json
+    test -f \
+      "$tree"/root/.pi/agent/extensions/msks-screenshot/package.json
     test -f "$tree"/etc/skel/.pi/agent/settings.json
     test -f "$tree"/root/.pi/agent/settings.json
     # The toolchain linkage guard (#267 review): the same checks

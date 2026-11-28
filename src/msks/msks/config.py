@@ -27,9 +27,13 @@ it came from, with the error naming the ``MSKSD_*`` variable.
 
 The file is located through three ``--config`` modes (klangkd's):
 
-- bare ``msksd`` → ``$MSKSD_CONFIG_DIR/msksd.yaml`` (default
-  ``~/.config/msksd/msksd.yaml``); a missing file is generated as a
-  commented template pointing at the docs.
+- bare ``msksd`` → ``$MSKSD_CONFIG_DIR/msksd.yaml`` when the variable
+  is set, else :data:`DEFAULT_CONFIG_PATH` (``/etc/msks/msksd.yaml``,
+  #1227). There is no per-user or XDG lookup. A missing file is the
+  normal state of a host whose setup wrote none: the daemon runs on
+  environment variables and defaults, and ``msksd`` never writes the
+  file itself. The host setup tools write it
+  (:func:`render_template`) so its location is discoverable.
 - ``msksd --config /path/to/msksd.yaml`` → exactly that file; a
   missing file is a startup error. Explicit paths are never
   auto-generated.
@@ -37,7 +41,7 @@ The file is located through three ``--config`` modes (klangkd's):
   defaults only.
 
 ``MSKSD_CONFIG_DIR`` is deliberately not a config key: the file
-cannot relocate the config tree it lives in, so the tree root must
+cannot relocate the directory it lives in, so the directory must
 be resolvable from the environment before the file is located
 (klangkd's bootstrap rule).
 """
@@ -59,6 +63,11 @@ NO_CONFIG = "none"
 
 # The filename inside the config directory.
 CONFIG_FILENAME = "msksd.yaml"
+
+# The path a bare msksd reads when MSKSD_CONFIG_DIR is unset (#1227):
+# the one documented location, beside the client's /etc/msks/msks.yaml.
+# The host setup tools write it; the daemon never does.
+DEFAULT_CONFIG_PATH = "/etc/msks/msksd.yaml"
 
 # Every settings variable (#46), grouped by the settings class that
 # reads it. The config-key form is derived by the one rule — strip
@@ -151,24 +160,19 @@ CONFIG_ENV_VARS: dict[str, str] = {
 }
 
 
-def config_dir() -> str:
-    """The config-tree root: ``$MSKSD_CONFIG_DIR``, else
-    ``$XDG_CONFIG_HOME/msksd`` (XDG fallback ``~/.config/msksd``).
+def default_config_path() -> str:
+    """The path a bare ``msksd`` reads: ``$MSKSD_CONFIG_DIR/msksd.yaml``
+    when the variable is set, else :data:`DEFAULT_CONFIG_PATH`.
 
-    Resolved purely from the environment — ``msksd.yaml`` cannot
-    relocate the config tree it lives in, so the root must be
-    computable before the file is located (klangkd's bootstrap rule).
+    Resolved purely from the environment (#1227): ``HOME`` and
+    ``XDG_CONFIG_HOME`` play no part, so a unit running under the
+    ``msksd`` account and a hand-run daemon on the same host read the
+    same file.
     """
     override = os.environ.get("MSKSD_CONFIG_DIR")
     if override:
-        return override
-    xdg = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
-    return str(Path(xdg).expanduser() / "msksd")
-
-
-def default_config_path() -> str:
-    """The path a bare ``msksd`` resolves: ``<config_dir>/msksd.yaml``."""
-    return os.path.join(config_dir(), CONFIG_FILENAME)
+        return os.path.join(override, CONFIG_FILENAME)
+    return DEFAULT_CONFIG_PATH
 
 
 def scalar_to_str(key: str, value: object) -> str:
@@ -380,18 +384,18 @@ class LayeredEnv(Mapping):
         return len(self._merged())
 
 
-def load_settings(config: str | None, *, generate: bool = True) -> Settings:
+def load_settings(config: str | None) -> Settings:
     """Settings from the resolved config file + environment (#46).
 
     *config* is the ``--config`` argument: ``None`` resolves the
-    default path (generating the template on first run), ``"none"``
-    reads env vars and defaults only, and a path reads exactly that
-    file. Precedence env > file > defaults holds for every key.
-    *generate* is ``False`` on the SIGHUP reload path: a missing
-    default file is refused there instead of regenerated.
+    default path, ``"none"`` reads env vars and defaults only, and a
+    path reads exactly that file. A missing default-path file reads
+    as env vars and defaults too (#1227): the file is optional at
+    its default location and nothing generates it. Precedence env >
+    file > defaults holds for every key.
     """
-    path = resolve_config_path(config, generate=generate)
-    if path == NO_CONFIG:
+    path = resolve_config_path(config)
+    if path == NO_CONFIG or not os.path.isfile(path):
         return Settings.from_env()
     overrides = file_env_overrides(path)
     if not overrides:
@@ -399,27 +403,22 @@ def load_settings(config: str | None, *, generate: bool = True) -> Settings:
     return Settings.from_env(LayeredEnv(overrides))
 
 
-def resolve_config_path(config: str | None, *, generate: bool = True) -> str:
+def resolve_config_path(config: str | None) -> str:
     """Resolve the ``--config`` value into a path or the "none" sentinel.
 
     Three modes (klangkd's, #46):
 
     - ``None`` (bare ``msksd``, no ``--config``) → the default path
-      at ``$MSKSD_CONFIG_DIR/msksd.yaml`` (default
-      ``~/.config/msksd/msksd.yaml``), **generated as a near-empty
-      template on first run** when missing.
+      (:func:`default_config_path`), whether or not a file is
+      there; the caller reads a missing file as no file (#1227). A
+      directory sitting at the path is refused, as an explicit one
+      is.
     - ``"none"`` → the explicit env-only opt-out (no config file).
     - a path → that path, required to exist; missing raises
       ``ValueError``. Explicit paths are never auto-generated.
-
-    *generate* arms first-run generation for the default path only;
-    the SIGHUP reload passes ``generate=False`` so a deleted default
-    file is refused ("config file not found") instead of silently
-    regenerating the template and reverting every file-set value —
-    a reload is not a first run.
     """
     if config is None:
-        return default_path_or_error(generate)
+        return default_path_or_error()
     if config == NO_CONFIG:
         return NO_CONFIG
     if Path(config).is_dir():
@@ -429,46 +428,37 @@ def resolve_config_path(config: str | None, *, generate: bool = True) -> str:
     return config
 
 
-def default_path_or_error(generate: bool) -> str:
-    """The default path: generated on first run, or required to exist."""
-    if generate:
-        return ensure_default_config()
+def default_path_or_error() -> str:
+    """The default path, refused when a directory sits there: the
+    same error an explicit ``--config`` directory draws, so a
+    stray directory never reads as "no file" in silence."""
     path = default_config_path()
-    if not os.path.isfile(path):
-        raise ValueError(f"config file not found: {path}")
-    return path
-
-
-def ensure_default_config() -> str:
-    """The default config path, generating the template when missing."""
-    path = default_config_path()
-    if os.path.isfile(path):
-        return path
-    try:
-        generate_template(path)
-    except FileExistsError:
-        # A concurrent msksd (e.g. a systemd restart overlap)
-        # generated the file between our isfile check and the open.
-        # Treat it as "the file is there now" and proceed.
-        pass
+    if os.path.isdir(path):
+        raise ValueError(f"config path is a directory: {path}")
     return path
 
 
 def render_template() -> str:
-    """The generated ``msksd.yaml`` body: a commented near-empty file.
+    """The ``msksd.yaml`` template body: a commented near-empty file.
 
-    The template's purpose is discoverability — this is where the
-    daemon's config lives — plus a commented example of every key
+    The template's purpose is discoverability (this is where the
+    daemon's config lives) plus a commented example of every key
     carrying its default. The settings themselves come from the
-    built-in defaults until the operator edits the file.
+    built-in defaults until the operator edits the file. The host
+    setup tools write it at :data:`DEFAULT_CONFIG_PATH` and the dev
+    daemon at ``<repo>/msksd.yaml``; ``msksd`` itself writes nothing
+    (#1227).
     """
     timestamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
     return f"""\
-# msksd configuration — generated on first run ({timestamp}).
+# msksd configuration, written {timestamp} by the setup that landed
+# msksd here (msks-setup-debian-host, msks-setup-fedora-host, or
+# msks-dev on a dev tree).
 #
-# msksd looked here because it was started without a --config
-# argument and found no file at
-# ${{MSKSD_CONFIG_DIR:-$XDG_CONFIG_HOME/msksd}}/msksd.yaml.
+# A bare msksd (no --config argument) reads this file at
+# /etc/msks/msksd.yaml, or at $MSKSD_CONFIG_DIR/msksd.yaml when that
+# variable is set. msksd never writes this file: remove it and the
+# daemon runs on MSKSD_* environment variables and built-in defaults.
 #
 # This file is the durable home for msksd's settings. Every key here
 # also exists as an MSKSD_* environment variable, spelled the same
@@ -522,8 +512,8 @@ def render_template() -> str:
 #                           # (0750/0660), and its members connect
 #                           # with no token. Unset keeps the
 #                           # bind's own group
-# tls_cert: /etc/msksd/tls.crt  # operator-provided TLS material;
-# tls_key: /etc/msksd/tls.key   # both unset -> a self-signed CA is
+# tls_cert: /etc/msks/tls.crt  # operator-provided TLS material;
+# tls_key: /etc/msks/tls.key   # both unset -> a self-signed CA is
 #                           # generated on first run and its
 #                           # fingerprint printed for pinning
 # event_poll_s: 1.0         # seconds between workspace status
@@ -623,15 +613,15 @@ def render_template() -> str:
 
 
 def generate_template(path: str) -> None:
-    """Write the first-run ``msksd.yaml`` template at *path*.
+    """Write the ``msksd.yaml`` template at *path* when nothing is
+    there (the dev daemon's first-start seed, ``scripts/dev-daemon.sh``).
 
     The parent directory is created (0700) when missing, and the
-    file is written 0600 — the template's examples name credentials
-    (``bootstrap_token``), so the file joins the house pattern of
-    secret-bearing artifacts readable only by the daemon's user. An
-    existing file is the operator's config: the exclusive create
-    refuses to overwrite it, failing loudly if the file appeared
-    between the caller's existence check and now (a concurrent
-    ``msksd``).
+    file is written 0600: the dev tree's copy is a personal file,
+    and an existing file is the developer's config, which the
+    exclusive create refuses to overwrite. The template carries no
+    secret (every value is a commented default), so the host setup
+    tools write the same text root-owned and world-readable through
+    their own file seam.
     """
     write_exclusive(path, render_template())

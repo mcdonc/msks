@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .profile import HostProfile
 
+from .configfile import kept_config_note, land_config_file
 from .kernel import (
     CONSENT_MODULES,
     LOADED,
@@ -128,6 +129,8 @@ def summary(
     login_path: str = "",
     client_link: str = "",
     venv: str = "",
+    *,
+    config: str,
     profile: HostProfile = DEBIAN_PROFILE,
 ) -> None:
     say(profile.tool, "done —")
@@ -157,6 +160,7 @@ def summary(
             "               members of the msks group connect token-free "
             "(#1093): /run/msks/msksd.sock"
         )
+    print(f"  config:     {config}")
 
 
 def run_setup(
@@ -194,6 +198,9 @@ def run_setup(
         the_uplink = uplink()
         kvm_note, _kvm_added = ensure_kvm_membership(user, profile)
         path_note = land_user_path(home, uid, gid, profile)
+        # The config file lands before the service starts: the unit's
+        # bare msksd reads it on its first start (#1227).
+        config_note = land_config_file()
         service_note = (
             install_service(the_uplink, profile)
             if service
@@ -210,6 +217,7 @@ def run_setup(
             login_path=path_note,
             client_link=client_link,
             venv=venv_note,
+            config=config_note,
             profile=profile,
         )
         # The VMM lands last and after the summary: it is the one
@@ -241,15 +249,19 @@ def uninstall_summary(
     client_link: str = "",
     state: str = "",
     venv: str = "",
+    *,
+    config: str,
     profile: HostProfile = DEBIAN_PROFILE,
 ) -> None:
     """The uninstall summary: every piece the run removed, in the
     install summary's shape, plus the kept lines — /var/lib/msksd
-    with its size (#1118) and the dependency packages, which
+    with its size (#1118), the daemon's config file, and the
+    dependency packages, which
     stay for the operator to remove himself when nothing else
     uses them."""
     say(profile.tool, "done —")
     print(f"  service:    {service}")
+    print(f"  config:     {config}")
     print(f"  account:    {accounts}")
     print(f"  state:      {state}")
     print(f"  forwarding: {forwarding}")
@@ -291,6 +303,7 @@ def run_uninstall(
         accounts_note = remove_accounts(user, profile)
         forwarding = drop_sysctl(profile)
         modules = drop_modules_file()
+        config_note = kept_config_note()
         wrapper = drop_wrapper()
         kvm = remove_kvm_membership(user, profile)
         login_path = drop_user_path(home, uid, gid, profile)
@@ -310,6 +323,7 @@ def run_uninstall(
             client_link=client_link,
             state=kept_state_note(),
             venv=venv_note,
+            config=config_note,
             profile=profile,
         )
     finally:
@@ -345,8 +359,9 @@ def parse_args(
         "group, the wrapper, the client links, the /opt/msks "
         "venv (#1118), the routing kernel files, the "
         "cloud-hypervisor binary, the kvm membership, and the "
-        "profile block — /var/lib/msksd stays, and the apt "
-        "packages stay, and the summary names them",
+        "profile block — /var/lib/msksd stays, /etc/msks/msksd.yaml "
+        "stays, and the apt packages stay, and the summary names "
+        "them",
     )
     return parser.parse_args(argv)
 

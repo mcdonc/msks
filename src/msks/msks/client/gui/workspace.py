@@ -32,6 +32,7 @@ from .bridge import Bridge
 from .consent import ConsentPresenter
 from .create import CreateDialog
 from .detail import frame_names
+from .dictatepill import seat_pill
 from .egress import EgressTab
 from .events import EventsTab
 from .mounts import MountsTab
@@ -49,7 +50,7 @@ from .statusflash import StatusFlash
 from .tabstyle import mark_active
 from .terminalonly import TerminalOnly
 from .termsession import shell_argv
-from .tints import TintedLabel
+from .tintedlabel import TintedLabel
 from .workspaces import WorkspaceList
 
 #: The row read's key (#945): the page answers only its own
@@ -155,10 +156,15 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
     #: wires it to the top-level strip's bar.
     chrome_hidden = QtCore.Signal(bool)
 
-    def __init__(self, bridge: Bridge, hub: ShellHub) -> None:
+    def __init__(self, bridge: Bridge, hub: ShellHub, dictation=None) -> None:
         super().__init__()
         self.bridge = bridge
         self.hub = hub
+        #: The dictate controller (#1214): with one, the footer row
+        #: carries the pill at its right end; the terminal-only mode
+        #: hides the footer with it, and the window's floating pill
+        #: serves at the tab row's corner instead.
+        self.dictation = dictation
         self.workspace_id = ""
         #: The workspace's label (#1152): the list's stand-in at
         #: the open, the row's own name once its answer lands —
@@ -244,7 +250,7 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
         layout = QtWidgets.QVBoxLayout(self)
         layout.addLayout(self.chrome)  # the arrow's own row
         layout.addWidget(self.stack, stretch=1)
-        layout.addWidget(self.footer)
+        layout.addWidget(seat_pill(self, self.dictation, self.footer))
         self.setLayout(layout)
         # The Back shortcut stands as the mode's own handle
         # (#1152): the terminal-only mode disarms it while the
@@ -646,26 +652,31 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
     and the detail page over one bridge — the list's opened row
     swaps to the page, the page's back returns. The shell hub
     (#954) lives here: the terminals outlive the detail page,
-    and the quit path closes every session."""
+    and the quit path closes every session. ``key_setup_requested``
+    carries the create dialog's **Set up a key…** (#1240) out to the
+    landing, which owns the settings page's opener."""
+
+    key_setup_requested = QtCore.Signal()
 
     def __init__(
         self,
         bridge: Bridge,
         terminal_cmd: list[str] | None = None,
         hub: ShellHub | None = None,
+        dictation=None,
     ) -> None:
         super().__init__()
         self.bridge = bridge
         self.terminal_cmd = terminal_cmd
         self.hub = hub if hub is not None else ShellHub()
-        self.listing = WorkspaceList(bridge)
+        self.listing = WorkspaceList(bridge, dictation)
         self.listing.opened.connect(self.open_detail)
         self.listing.shell_requested.connect(self.open_shell)
         # The listing's Add button (#1011): the create ask lands
         # here — the shell owns the bridge, so the create dialog
         # is the shell's own surface.
         self.listing.create_requested.connect(self.open_create)
-        self.detail = WorkspaceDetail(bridge, self.hub)
+        self.detail = WorkspaceDetail(bridge, self.hub, dictation)
         self.detail.back.connect(self.show_listing)
         self.detail.removed.connect(self.listing_removed)
         self.detail.shell_wanted.connect(self.open_shell)
@@ -684,12 +695,27 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         # The quit path closes every shell (#954): the window's
         # children never see a close event of their own, and a
         # session left open would outlive the loop that reads
-        # its master.
+        # its master. The window's own close reaches the shells
+        # the same way (#1203), through the filter below.
         app = QtWidgets.QApplication.instance()
         if app is not None:
             app.aboutToQuit.connect(self.hub.shutdown)
+            app.installEventFilter(self)
         self.addWidget(self.listing)
         self.addWidget(self.detail)
+
+    def eventFilter(self, obj, event) -> bool:  # noqa: N802
+        """The window's close (#1203): every session ends before
+        the window goes — the quit path's own shutdown run early
+        for a window a torn-off shell would keep from being the
+        last. The filter stands on the application: the shell's
+        top-level window is whoever ends up holding it — the main
+        window's strip here, a bare window in the suite — and it
+        is read at the event, not at a parent change the shell may
+        take before its window exists."""
+        if event.type() == QtCore.QEvent.Type.Close and obj is self.window():
+            self.hub.shutdown()
+        return False
 
     @QtCore.Slot(str)
     def open_shell(self, workspace_id: str) -> None:
@@ -746,9 +772,11 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         create dialog atop the workspaces — the TUI's create
         popup's counterpart (#309) — a landed create refreshing
         the listing behind it; a cancel or a refusal decides
-        nothing."""
+        nothing. The dialog's key notice (#1240) asks for the
+        settings page through the shell's own signal."""
         dialog = CreateDialog(self.bridge, self)
         dialog.accepted.connect(self.listing.refresh)
+        dialog.key_setup_requested.connect(self.key_setup_requested)
         dialog.exec()
 
     @QtCore.Slot(str)
@@ -807,12 +835,19 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         holder died, or a running start left none) goes to the
         policy for its ruling: a weigh is one rows read over the
         bridge, and the give-up line names the remedy the row's
-        cause already carries."""
+        cause already carries. A boot another client makes opens
+        the policy's window first (#1198): the running frame is a
+        signal like any other, and the window holds it until the
+        holder the booting client's start path leaves has had
+        its time to connect."""
         serving = bridge_serving(frame)
         if serving is not None:
             self.note_reheld(serving)
             return
-        lost = holder_lost(frame) or became_running(frame)
+        running = became_running(frame)
+        if running is not None:
+            self.bridge.reholder.note_boot(running)
+        lost = holder_lost(frame) or running
         if lost is not None:
             self.weigh_bridge_signal(lost)
 

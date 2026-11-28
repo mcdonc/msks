@@ -1,10 +1,14 @@
 """The workspace page's terminal-only mode (#1152): the page's
 toggle hides the window's chrome and leaves the shell tabs and
 the terminal in the layout of a tabbed terminal app — the tab
-bar on top, the terminal filling the rest. A corner over the
-shell tabs holds the way back: the workspace's name, painted
-muted, and the restore button. The desktop's own title bar and
-the macOS menu bar stay.
+bar on top, the terminal filling the rest. The tab strip is
+the window's first row (#1189, a waiting consent panel's row
+above it): the mode stands the page's top margin at zero, and
+the band the mode once kept above the tab row is gone. A corner
+over the shell tabs holds the way back: the workspace's name,
+painted muted, and the restore button, whose right edge parks
+at the distance the toggle stood from the window's right edge.
+The desktop's own title bar and the macOS menu bar stay.
 
 The mode belongs to the page. It ends at every hide the page
 takes (the listing and the other top-level tabs must never show
@@ -30,7 +34,9 @@ contract: nothing imports it at CLI parse time.
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .tints import TintedLabel
+from .dictatepill import MARGIN as PILL_MARGIN
+from .dictatepill import pill_in
+from .tintedlabel import TintedLabel
 
 #: The toggle's tooltip (#1152): the words its glyph alone
 #: cannot carry — the maximize glyph stands for the terminal
@@ -287,9 +293,13 @@ class TerminalOnly(QtCore.QObject):
     the status line's seat, the restore button), and the switch
     itself. The page hands in its own controls at construction
     — the chrome row's widgets, the footer, the Escape shortcut
-    — and the mode shows and hides them whole, then pads the
-    page's margins so the restore button takes the toggle's
-    place on the screen."""
+    — and the mode shows and hides them whole, then stands the
+    page's margins at the mode's own: the top margin at zero —
+    the shell tab strip the window's first row, a waiting
+    consent panel's row above it (#1189) — and the right one
+    moved by the distance between the toggle's old place and
+    the corner's natural one, so the restore button's right
+    edge takes the toggle's place."""
 
     #: True while the mode stands (#1152): the window's own
     #: top-level strip hides through it.
@@ -299,15 +309,15 @@ class TerminalOnly(QtCore.QObject):
         super().__init__(page)
         self.page = page
         self.on = False
-        #: The page's layout margins before the mode padded them
-        #: (#1152), put back at the leave.
+        #: The page's layout margins as the page wore them before
+        #: the mode (#1152, #1189), put back at the leave.
         self.margins: QtCore.QMargins | None = None
-        #: Where the toggle stood in its window when the mode
-        #: entered (#1152): its center's height and its right
-        #: edge's distance from the window's right edge — the
-        #: two numbers a resize of the window leaves true. None
-        #: while the mode is off, or entered on a hidden page.
-        self.spot: tuple[int, int] | None = None
+        #: How far the toggle's right edge stood from its window's
+        #: right edge when the mode entered (#1152, #1189): the one
+        #: number a resize of the window leaves true, the distance
+        #: the restore button's right edge parks at. None while
+        #: the mode is off, or entered on a hidden page.
+        self.spot: int | None = None
         #: The chrome row's status label, the one the flash
         #: writes while the mode is off: :attr:`status` stands
         #: in its place while the mode is on.
@@ -335,6 +345,9 @@ class TerminalOnly(QtCore.QObject):
         self.restore.clicked.connect(self.leave)
         corner_row = QtWidgets.QHBoxLayout(self.corner)
         corner_row.setContentsMargins(0, 0, 0, 0)
+        #: The corner row's layout (#1152): the mode parks its
+        #: right margin clear of the dictate pill at the enter.
+        self.corner_row = corner_row
         corner_row.addWidget(self.name)
         # The status takes the row's slack and its squeeze alike
         # (#1152): a stretch of one hands it the spare width
@@ -358,8 +371,8 @@ class TerminalOnly(QtCore.QObject):
         self.toggle.clicked.connect(self.enter)
         # The toggle after the external-terminal button, the
         # row's right end (#1152). The toggle hides with the row
-        # too — the corner's restore button stands in its place —
-        # so the row leaves no gap above the terminals.
+        # too — the corner's restore button keeps its right edge
+        # — so the row leaves no gap above the terminals.
         page.chrome.addWidget(self.toggle)
         #: The chrome row's widgets and the toggle: what the
         #: mode hides and shows, whole.
@@ -396,7 +409,7 @@ class TerminalOnly(QtCore.QObject):
         """The page, the shell strip, or the corner moved or
         resized under the mode (#1152): the strip's bar hide
         lands as both on the page, and a platform may deliver
-        either a pass after the click — so the parked spot is
+        either a pass after the click — so the parked edge is
         checked again on the loop's next pass, from outside the
         event that moved the widget."""
         if self.on and event.type() in (
@@ -424,26 +437,30 @@ class TerminalOnly(QtCore.QObject):
 
     @QtCore.Slot()
     def enter(self) -> None:
-        """The toggle's action (#1152): a rename edit in place
-        cancels, the Shells tab shows — the mode has room for
-        the terminals alone — then the chrome row, the footer,
+        """The toggle's action (#1152, #1189): a rename edit in
+        place cancels, the Shells tab shows — the mode has room
+        for the terminals alone — then the chrome row, the footer,
         and the Back shortcut hide, the corner stands up with
         the status line's seat, the terminal takes the keyboard,
-        the window's strip hears the ask, and the restore button
-        is parked where the toggle stood. A second ask while the
-        mode stands changes nothing."""
+        the window's strip hears the ask, and the page's margins
+        stand at the mode's own: the top margin zero and the
+        restore button's right edge parked where the toggle's
+        stood. A second ask while the mode stands changes
+        nothing."""
         if self.on:
             return
         self.on = True
         page = self.page
         self.spot = self.toggle_spot()
-        if self.spot is not None:
-            self.margins = QtCore.QMargins(page.layout().contentsMargins())
+        self.margins = QtCore.QMargins(page.layout().contentsMargins())
         page.shells.cancel_rename()
         page.bar.setCurrentIndex(page.stack.indexOf(page.shells_tab))
         for widget in self.row:
             widget.hide()
-        page.footer.hide()
+        # The footer row (#1214) carries the facts and the seated
+        # dictate pill: both go, and the window's floating pill
+        # takes the tab row's corner for the mode.
+        page.footer_row.hide()
         page.escape.setEnabled(False)
         # The status line's seat moves (#1152): the standing
         # text — a flash mid-span, an outage — comes along, and
@@ -458,78 +475,97 @@ class TerminalOnly(QtCore.QObject):
         self.park_restore()
         QtCore.QTimer.singleShot(0, self, self.park_restore)
 
-    def toggle_spot(self) -> tuple[int, int] | None:
-        """Where the toggle stands in its window before its row
-        hides (#1152): its center's height and its right edge's
-        distance from the window's right edge, or None while the
-        page does not show — a hidden page's geometry says
-        nothing about the pointer."""
+    def park_corner(self) -> None:
+        """The corner row clear of the dictate pill (#1214): the
+        pill floats at the window's top-right, over the tab row's
+        right end — the corner's own band. The corner's layout
+        takes a right margin of the pill's width and its gap, less
+        the page's own right margin the corner already stands in,
+        so the name, the status seat, and the restore button end
+        left of the pill and the terminal below keeps the window's
+        whole width. No pill stands: no margin."""
+        pill = pill_in(self.page.window())
+        if pill is None or not pill.isVisibleTo(self.page.window()):
+            self.corner_row.setContentsMargins(0, 0, 0, 0)
+            return
+        page_margin = self.page.layout().contentsMargins().right()
+        self.corner_row.setContentsMargins(
+            0, 0, max(0, pill.width() + PILL_MARGIN - page_margin), 0
+        )
+
+    def toggle_spot(self) -> int | None:
+        """How far the toggle's right edge stood from its window's
+        right edge before its row hides (#1152, #1189): the one
+        number a resize of the window leaves true, the distance
+        the restore button's right edge parks at — or None while
+        the page does not show: a hidden page's geometry says
+        nothing about the toggle's place."""
         if not self.toggle.isVisible():
             return None
         window = self.toggle.window()
         rect = QtCore.QRect(
             self.toggle.mapTo(window, QtCore.QPoint(0, 0)), self.toggle.size()
         )
-        return rect.center().y(), window.rect().right() - rect.right()
+        return window.rect().right() - rect.right()
 
     @QtCore.Slot()
     def park_restore(self) -> None:
-        """Pad the page's margins so the restore button takes the
-        toggle's place (#1152): the pointer that clicked the one
-        rests over the other, and the second click needs no
-        move. The hides above unsettled two layouts — the
-        page's own and the strip's, whose bar the ask took
-        away — so they settle first, and the padding is the
-        distance between where the toggle stood and where the
-        restore button landed: down for the rows that left
-        above the tab row, right for the frame the shell strip
-        keeps inside the page. The padding always builds on the
-        margins the page wore before the mode, so a re-park
-        never compounds. The measurement assumes a window that
-        stands still through the settle: a window its own
-        minimum width grows under (a page alone with a very long
-        text in its chrome row) would move the page under the
-        measure, and the strip's composition never does — its
-        minimum ignores the page's."""
-        if self.spot is None or self.margins is None:
+        """Stand the page's margins at the mode's own (#1152,
+        #1189): the top margin at zero — the shell tab strip the
+        window's first row, a waiting consent panel's row above
+        it — and the right one moved so the restore button's
+        right edge stands where the toggle's stood, by the
+        distance between the button's natural place and the
+        toggle's old one: the frame the shell strip keeps inside
+        the page, or any style that parks its corner elsewhere.
+        The move goes either way, trimming the margin or growing
+        it, and one past the page's own right margin stops at
+        zero. The correction consumes no vertical space: the
+        band the mode once kept over the tab row, holding the
+        button under the pointer, is gone (#1189). The hides
+        above unsettled two layouts — the page's own and the
+        strip's, whose bar the ask took away — so they settle
+        first. The move always builds on the margins the page
+        wore before the mode, so a re-park never compounds. The
+        measurement assumes a window that stands still through
+        the settle: a window its own minimum width grows under
+        (a page alone with a very long text in its chrome row)
+        would move the page under the measure, and the strip's
+        composition never does — its minimum ignores the
+        page's."""
+        if self.margins is None:
             return
         page = self.page
-        window = page.window()
         QtWidgets.QApplication.sendPostedEvents(
             None, QtCore.QEvent.Type.LayoutRequest
         )
-        landed = QtCore.QRect(
-            self.restore.mapTo(window, QtCore.QPoint(0, 0)),
-            self.restore.size(),
-        )
-        center_y, from_right = self.spot
-        # The padding stands already on a re-park: the distance
-        # measured is the correction to it, added to what the
-        # page wears now.
-        current = page.layout().contentsMargins()
-        down = (
-            center_y
-            - landed.center().y()
-            + (current.top() - self.margins.top())
-        )
-        right = (
-            window.rect().right()
-            - from_right
-            - landed.right()
-            + (self.margins.right() - current.right())
-        )
         margins = self.margins
+        current = page.layout().contentsMargins()
         target = QtCore.QMargins(
             max(0, margins.left()),
-            max(0, margins.top() + down),
-            max(0, margins.right() - right),
+            0,
+            max(0, margins.right()),
             max(0, margins.bottom()),
         )
+        if self.spot is not None:
+            window = page.window()
+            landed = QtCore.QRect(
+                self.restore.mapTo(window, QtCore.QPoint(0, 0)),
+                self.restore.size(),
+            )
+            right = (
+                window.rect().right()
+                - self.spot
+                - landed.right()
+                + (margins.right() - current.right())
+            )
+            target.setRight(max(0, margins.right() - right))
         # A page already parked writes nothing: an unchanged
         # margin would relayout the row for no move, and the
         # corner's own resize would ask for the check again.
         if target != current:
             page.layout().setContentsMargins(target)
+        self.park_corner()
 
     @QtCore.Slot()
     def leave(self) -> None:
@@ -551,13 +587,13 @@ class TerminalOnly(QtCore.QObject):
         self.chrome_status.setText(self.status.whole)
         self.chrome_status.set_kind(self.status.kind)
         page.status = self.chrome_status
-        if self.margins is not None:
-            page.layout().setContentsMargins(self.margins)
+        page.layout().setContentsMargins(self.margins)
         self.margins = None
         self.spot = None
         self.corner.hide()
+        self.corner_row.setContentsMargins(0, 0, 0, 0)
         for widget in self.row:
             widget.show()
-        page.footer.show()
+        page.footer_row.show()
         page.escape.setEnabled(True)
         self.chrome_hidden.emit(False)

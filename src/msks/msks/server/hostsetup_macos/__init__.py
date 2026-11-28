@@ -46,7 +46,7 @@ the other tools never see:
    routing setting, the pinned cloud-hypervisor static release,
    the wheel installed into /opt/msks
    (the PyPI release matching this tool's version, or ``--wheel``
-   for a build in hand), ``/etc/msksd.yaml`` written (the daemon
+   for a build in hand), ``/etc/msks/msksd.yaml`` written (the daemon
    on the forwarded port, host-share mode ``prefix`` — the
    reserved-prefix geometry the template mounted, the invoking
    user's home the default allowed root), and a systemd unit that
@@ -64,11 +64,15 @@ the other tools never see:
    launchd agent that runs ``limactl start msksd`` at login —
    kickstarted when installed, so the VM starts through the
    agent immediately too — so the daemon answers after a reboot.
-   The printed exports remain
-   as a copy-paste fallback, and an existing config file is kept
-   exactly as it is, whatever wrote it (#730) — the run names
-   the file and prints the alias block to paste or update in
-   it, and the config is written only when the file is missing.
+   The config is written only when the file is missing; an
+   existing file stays exactly as it is, whatever wrote it
+   (#730). When the file on disk reaches this daemon — the one
+   the run wrote, or an existing one whose active alias dials
+   this forward — it is the dial, and the run's last line names
+   it (#1238), listing any connection variable the shell
+   carries, since each outranks the file. The shell exports and
+   the alias block to paste into the file print only when the
+   kept file points elsewhere.
 7. **The client links (#719, #734)** — ``msks`` and
    ``msks-term-popup`` linked into the brew prefix's bin dir
    (``$(brew --prefix)/bin`` — the Homebrew the tool already
@@ -81,17 +85,31 @@ the other tools never see:
    that spawned it passes through (#734). A foreign file at a
    path refuses by name; a dangling link re-points (stale by
    definition); ``--uninstall`` removes both.
+8. **The dictation prerequisites (#1216)** — the GUI's dictate
+   pill calls the PipeWire names a stock Mac does not carry
+   (``pw-record``, ``pw-cat``, ``notify-send``) beside
+   ``whisper-cli``. The phase brews the two real engines the Mac
+   can hold (``whisper.cpp`` for ``whisper-cli``, ``ffmpeg`` for
+   capture) and lands three shims at the brew prefix's bin —
+   ``pw-record`` answering the client's raw-capture contract
+   over ffmpeg's avfoundation, ``pw-cat`` over ``afplay``, and
+   ``notify-send`` over ``osascript``. Each shim carries the
+   tool's sentinel: a re-run refreshes its own, a foreign file
+   at a path refuses by name, and the uninstall arm removes only
+   the tool's; the brew packages stay (shared packages, the
+   Linux tools' own rule).
 
 ``--check`` runs the verify pass alone — the macOS doctor row
 set: Lima, the VM, the nested-virtualization marker, virtiofsd
-inside the VM, the listener, the client config, the login agent
-— and mutates nothing: a missing Lima refuses with the
-run-the-tool remedy, never an install.
+inside the VM, the listener, the client config, the login agent,
+the dictation prerequisites — and mutates nothing: a missing
+Lima refuses with the run-the-tool remedy, never an install.
 ``--uninstall`` stops and deletes the VM, its login agent, the
-brew-prefix client links, and the shared ``/opt/msks`` host
-install (Lima and the client config stay, and the summary names
-them). Every phase is idempotent: re-run any time; a rerun
-preserves the token, the CA, and the daemon's state.
+brew-prefix client links, the dictation shims, and the shared
+``/opt/msks`` host install (Lima and the client config stay, and
+the summary names them). Every phase is idempotent: re-run any
+time; a rerun preserves the token, the CA, and the daemon's
+state.
 """
 
 import os as os
@@ -110,6 +128,7 @@ from . import (
     base,
     bootstrap,
     clientconfig,
+    dictation,
     entry,
     hostcheck,
     hostvenv,
@@ -160,17 +179,31 @@ from .bootstrap import (
     vm_version,
 )
 from .clientconfig import (
+    CONNECTION_ENV_VARS,
     active_daemon_entry,
     alias_entry,
     alias_stanza,
     client_config_body,
     client_config_row,
+    config_is_the_dial,
+    dial_line,
     ensure_client_config,
     entry_points_at,
     existing_config_status,
+    exported_connection_settings,
     identity_examples,
     points_at_this_daemon,
     write_private,
+)
+from .dictation import (
+    DICTATION_FORMULAS,
+    SENTINEL,
+    SHIM_NAMES,
+    dictation_bin_dir,
+    dictation_row,
+    install_dictation,
+    missing_engines,
+    remove_dictation_shims,
 )
 from .entry import (
     main,
@@ -251,6 +284,7 @@ SUBMODULES = (
     agent,
     skew,
     links,
+    dictation,
     entry,
 )
 
@@ -310,9 +344,13 @@ __all__ = [
     "alias_stanza",
     "client_config_body",
     "client_config_row",
+    "config_is_the_dial",
+    "CONNECTION_ENV_VARS",
+    "dial_line",
     "ensure_client_config",
     "entry_points_at",
     "existing_config_status",
+    "exported_connection_settings",
     "identity_examples",
     "points_at_this_daemon",
     "write_private",
@@ -348,6 +386,14 @@ __all__ = [
     "link_one_client",
     "remove_client_link",
     "remove_one_client_link",
+    "DICTATION_FORMULAS",
+    "SENTINEL",
+    "SHIM_NAMES",
+    "dictation_bin_dir",
+    "dictation_row",
+    "install_dictation",
+    "missing_engines",
+    "remove_dictation_shims",
     "main",
     "parse_args",
     "refuse_readonly_shape",

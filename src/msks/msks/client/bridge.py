@@ -28,6 +28,7 @@ surfaces share.
 import asyncio
 import contextlib
 import json
+import signal
 import sys
 import time
 from urllib.parse import quote
@@ -42,6 +43,7 @@ from .forwarding import config_quote
 from .hold import holder_due, spawn_holder  # noqa: F401  (spawn re-export)
 from .identity import cache_key, known_hosts_path
 from .rest import fetch_ssh_key
+from .screenshot import pipe_from_env
 from .ssh import proxy_command, session_identity, workspace_user
 from .wsdial import ws_url
 
@@ -311,11 +313,19 @@ async def hold(
         # and seed epochs rotate the directory the guest's fresh
         # host keys re-pin under (#1158).
         cache_ref, instance = cache_key(key, workspace_id)
-        server = Holder(
-            socket,
+        user = workspace_user(key)
+        hosts = known_hosts_path(cache_ref, instance=instance)
+        server = Holder(socket, workspace_id, user, hosts)
+        # The pipe rides the holder (#1194): the same identity and
+        # the same known_hosts its channels pin under, serving the
+        # guest's capture listener while this websocket lives.
+        pipe = pipe_from_env(
             workspace_id,
-            workspace_user(key),
-            known_hosts_path(cache_ref, instance=instance),
+            holder.server_address,
+            holder.identity_path,
+            user,
+            hosts,
+            key.get("name"),
         )
         try:
             await serve(
@@ -327,12 +337,19 @@ async def hold(
                 raise SystemExit(message) from None
         finally:
             await server.sweep()
+            if pipe is not None:
+                pipe.stop()
 
 
 def run_hold(workspace_id: str, transport=None) -> int:
     """Hold the workspace's bridge from this client: resolve the
     identity exactly as a session would, serve the rows'
-    connections until the websocket ends."""
+    connections until the websocket ends. A stop signal — SIGTERM,
+    or the terminal a manual holder runs in closing — answers
+    through the loop's own teardown: the cancellation runs
+    hold()'s finally blocks, the bridge sweeps its channels, and
+    the screenshot pipe stops with its forward child (#1194),
+    instead of orphaning them on a killed holder."""
     token = env_token()
     url = env_url()
     ssl_ctx = None if is_unix(url) else ssl_context()
@@ -340,8 +357,34 @@ def run_hold(workspace_id: str, transport=None) -> int:
         fetch_ssh_key(url, token, workspace_id, transport=transport)
     )
     with session_identity(key, workspace_id) as resolved:
-        asyncio.run(hold(workspace_id, url, token, ssl_ctx, key, resolved))
+        with holder_sigterm():
+            asyncio.run(hold(workspace_id, url, token, ssl_ctx, key, resolved))
     return 0
+
+
+def terminating_exit(signum, frame) -> None:
+    """The SIGTERM answer inside a holder: SystemExit, so the event
+    loop's teardown unwinds the session instead of killing the
+    process where it stands."""
+    raise SystemExit(128 + signum)
+
+
+@contextlib.contextmanager
+def holder_sigterm():
+    """One holder's stop signals, restored when the session leaves:
+    SIGTERM (a kill, a shell's job control) and SIGHUP (the
+    terminal a manual holder runs in closing) both answer through
+    the loop's teardown, and the shell's own settings are not the
+    holder's to keep."""
+    previous = {
+        signum: signal.signal(signum, terminating_exit)
+        for signum in (signal.SIGTERM, signal.SIGHUP)
+    }
+    try:
+        yield
+    finally:
+        for signum, handler in previous.items():
+            signal.signal(signum, handler)
 
 
 #: The stable opening of the cause a failed forward row carries
@@ -415,7 +458,11 @@ def bridge_serving(frame: dict) -> str | None:
     """The workspace one events frame names as bridge-served
     (#1127): a ``proxy.listening`` transition — the hub's own
     up-publish among the binds' own. The watch reads it as its
-    spawn's outcome alone (:meth:`ReHolder.serving`)."""
+    spawn's outcome alone (:meth:`ReHolder.serving`). The binds'
+    own frames are safe only because the attach publishes them
+    before the ``running`` word: a bind landing after it would
+    resolve a boot's deferred signal (:meth:`ReHolder.note_boot`)
+    the way a holder would."""
     if frame.get("event") != "proxy.listening":
         return None
     return frame_id(frame.get("data") or {})
@@ -436,12 +483,14 @@ class ReHolder:
     command by hand.
 
     One instance per client session; the shared data seam
-    (:class:`~msks.client.data.RestData`) owns it, and the start
-    path marks it (:meth:`note_start`). The surfaces feed it the
-    frames their subscriptions land and the rows their reads
-    serve, and poll :meth:`take_due` on their own cadence; it
-    owns the rest — when to retry, how often, and when to give
-    the workspace up to the row's own cause for the session.
+    (:class:`~msks.client.data.RestData`) owns it, the start
+    path marks it (:meth:`note_start`), and a boot another
+    client makes opens the same window (:meth:`note_boot`). The
+    surfaces feed it the frames their subscriptions land and the
+    rows their reads serve, and poll :meth:`take_due` on their
+    own cadence; it owns the rest — when to retry, how often,
+    and when to give the workspace up to the row's own cause for
+    the session.
     The spawn is the same detached child ``msks start`` leaves
     (:func:`spawn_holder`); no key material moves anywhere
     new.
@@ -505,6 +554,21 @@ class ReHolder:
         listener that follows is that spawn's, and a failure
         under it defers exactly as the watch's own would."""
         self.awaited[workspace_id] = self.clock()
+
+    def note_boot(self, workspace_id: str) -> None:
+        """A boot this client did not make (#1198): the daemon's
+        ``running`` transition opens the backoff window, the one
+        :meth:`note_start` opens before its POST flies. The booting
+        client's start path — a session child's ``hold_if_due``,
+        the CLI start's hook — spawns its holder after that frame,
+        and the holder registers inside the window: its listener
+        resolves the deferred signal (:meth:`serving`), and a
+        signal the window outlives is read at the close
+        (:meth:`take_due`), when a listening row owes nothing. A
+        watch that read the rows at the frame stacked a standby
+        beside the holder on its way. A start that left no holder
+        (a raw API call) is re-held one window late."""
+        self.open_window(workspace_id)
 
     def open_window(self, workspace_id: str) -> None:
         """Start the backoff window now."""

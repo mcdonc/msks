@@ -40,13 +40,38 @@ key: the second is a duplicate, refused with the rule named.
 
 The file is located through three ``--config`` modes (msksd's):
 
-- bare ``msks`` → ``$MSKSC_CONFIG_DIR/msks.yaml`` (default
-  ``~/.config/msks/msks.yaml``); a missing file is generated as a
-  commented template pointing at the docs.
+- bare ``msks`` → two files layered (#1224): the system file
+  ``/etc/msks/msks.yaml`` (relocated by ``MSKSC_SYSTEM_CONFIG``, an
+  empty value meaning none) as the floor, and the user's
+  ``$MSKSC_CONFIG_DIR/msks.yaml`` (default
+  ``~/.config/msks/msks.yaml``) over it, key by key. A missing user
+  file is generated as a commented template pointing at the docs:
+  the template parses to an empty document, which layers as
+  "every key inherited". ``daemons:`` merges by alias, an alias both
+  files define merging key by key.
 - ``msks --config /path/to/msks.yaml`` → exactly that file; a
-  missing file is an error. Explicit paths are never auto-generated.
+  missing file is an error. Explicit paths are never auto-generated
+  and never layered.
 - ``msks --config=none`` → environment variables and built-in
   defaults only.
+
+The precedence, highest first: ``--daemon`` flag > ``MSKSC_*``
+environment > the merged file's daemon aliases > the merged file's
+global keys > built-in defaults. The merged file is one document —
+the user's keys over the system's, alias by alias — and the client
+resolves it exactly as it resolves a single file: the active alias's
+entry (the user's keys over the system's) beats every global, the
+user's global ``url`` included. A user who wants a daemon other than
+the host's ``active_daemon`` sets their own alias and names it, or
+exports ``MSKSC_URL``.
+
+The user's file is also the one file the client writes after the
+first run: :func:`save_keys` merges keys into it in place
+(:func:`msks.configio.set_scalars`), through a symlink and never
+into the system file, for the GUI's settings page (#1224). A save
+of the identity pair then hands it to the running window
+(:func:`rematerialize`), whose readers read the environment the
+launch materialized.
 
 ``MSKSC_CONFIG_DIR`` is deliberately not a config key: the file
 cannot relocate the config tree it lives in (klangkd's bootstrap
@@ -70,11 +95,18 @@ from __future__ import annotations
 
 import os
 import shlex
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ..configio import write_exclusive
-from .config_keys import GLOBAL_ENV_VARS, SSH_OPTIONS_ENV, TERMINAL_ENV_VAR
+from ..configio import set_daemon, set_scalars, write_atomic, write_exclusive
+from .config_keys import (
+    GLOBAL_ENV_VARS,
+    SCREENSHOT_COMMAND_ENV,
+    SCREENSHOT_PORT_ENV,
+    SSH_OPTIONS_ENV,
+    TERMINAL_ENV_VAR,
+)
 from .template import render_template
 from .validate import parse_config_doc, split_words
 
@@ -83,6 +115,16 @@ NO_CONFIG = "none"
 
 # The filename inside the config directory.
 CONFIG_FILENAME = "msks.yaml"
+
+#: The system file's relocation variable (#1224): the path of the
+#: host-wide file a bare ``msks`` layers under the user's, an empty
+#: value meaning there is none. Set for the suite and for a sysadmin
+#: who wants the file elsewhere; the default is where the NixOS
+#: module writes it.
+SYSTEM_CONFIG_ENV = "MSKSC_SYSTEM_CONFIG"
+
+#: The system file's default path (#1224).
+SYSTEM_CONFIG_PATH = "/etc/msks/msks.yaml"
 
 #: The terminal-launch setting's variable (#314): the string form
 
@@ -117,6 +159,18 @@ def config_dir() -> str:
 def default_config_path() -> str:
     """The path a bare ``msks`` resolves: ``<config_dir>/msks.yaml``."""
     return os.path.join(config_dir(), CONFIG_FILENAME)
+
+
+def system_config_path() -> str | None:
+    """The system file a bare ``msks`` layers under the user's
+    (#1224): ``MSKSC_SYSTEM_CONFIG`` when it carries a path, the
+    default ``/etc/msks/msks.yaml`` when the variable is unset, and
+    None when the variable is empty — the explicit "no system
+    file", the suite's form."""
+    raw = os.environ.get(SYSTEM_CONFIG_ENV)
+    if raw == "":
+        return None
+    return raw or SYSTEM_CONFIG_PATH
 
 
 def resolve_config_path(config: str | None) -> str:
@@ -161,6 +215,185 @@ def ensure_default_config() -> str:
     return path
 
 
+def layered_paths(config: str | None) -> list[str]:
+    """The files the ``--config`` mode reads, floor first (#1224).
+
+    The bare mode resolves its user path (the template generated
+    on first run) and puts the system file under it when there is
+    one and it stands there; the explicit modes read what they
+    read today, with no system layer."""
+    if config is not None:
+        return explicit_paths(config)
+    user = ensure_default_config()
+    system = system_config_path()
+    if system and os.path.isfile(system):
+        return [system, user]
+    return [user]
+
+
+def explicit_paths(config: str) -> list[str]:
+    """The explicit modes' files (#1224): the one ``--config``
+    path, validated by :func:`resolve_config_path`; none under
+    ``--config=none``."""
+    path = resolve_config_path(config)
+    return [] if path == NO_CONFIG else [path]
+
+
+def load_layered(config: str | None) -> tuple[list[str], dict]:
+    """The files the mode reads and their merged document (#1224):
+    each file validated on its own — a refusal gives its path — with
+    the files under it as its floor, and the later file layered
+    over the earlier."""
+    paths = layered_paths(config)
+    return paths, load_paths(paths)
+
+
+def load_paths(paths: list[str]) -> dict:
+    """The documents of *paths* merged floor to top (#1224): each
+    file is validated against the aliases of the files under it,
+    so an overlay entry completes a floor alias."""
+    merged: dict = {}
+    for path in paths:
+        merged = merge_over(merged, load_config(path, floor_aliases(merged)))
+    return merged
+
+
+def floor_aliases(merged: dict) -> dict | None:
+    """The aliases of the files under the one being read (#1224):
+    the merged document's ``daemons:``, None when there are none
+    (the first file, or no ``daemons:`` under it)."""
+    return merged.get("daemons") or None
+
+
+def merge_over(floor: dict, over: dict) -> dict:
+    """One document over another (#1224): every key the upper
+    document carries replaces the floor's, ``daemons`` alone merging
+    by alias."""
+    merged = dict(floor)
+    for key, value in over.items():
+        if key == "daemons":
+            merged[key] = merge_aliases(floor.get("daemons") or {}, value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def merge_aliases(floor: dict, over: dict) -> dict:
+    """The ``daemons:`` mapping merged (#1224): an alias both files
+    define merges key by key, the upper file's keys winning; an
+    alias one file defines alone survives as it is."""
+    merged = {alias: dict(entry) for alias, entry in floor.items()}
+    for alias, entry in over.items():
+        merged[alias] = {**merged.get(alias, {}), **entry}
+    return merged
+
+
+def reload_doc(conf: ClientConfig) -> dict:
+    """The merged document read again from the files *conf*
+    resolved (#1224) — the GUI's re-read after a save, through the
+    same files the launch read, those still standing: a system file
+    removed under the window stops layering instead of refusing
+    every later save."""
+    return load_paths(standing_paths(conf.config_paths))
+
+
+def standing_paths(paths: list[str]) -> list[str]:
+    """The paths of *paths* that are files now (#1224): the layer's
+    own rule — a file that is not there is no layer."""
+    return [path for path in paths if os.path.isfile(path)]
+
+
+def save_keys(
+    conf: ClientConfig, values: dict, daemons: dict | None = None
+) -> None:
+    """Merge *values* into the user's file in place (#1224), for
+    the GUI's settings page: the file at ``conf.config_path`` —
+    never the system file under bare ``msks`` — read (the first-run
+    template's text when the file is gone under a bare launch; an
+    explicit path is never generated), edited by
+    :func:`msks.configio.set_scalars`, checked through the loader
+    against the files under it still standing (a result the loader
+    refuses is never written), and written through a symlink by
+    :func:`msks.configio.write_atomic`.
+    ``--config=none`` has no file to write and returns; a file that
+    will not read, a result that will not load, and a tree that will
+    not write surface as ``ValueError`` or ``OSError`` with the path
+    in the message.
+
+    *daemons* (#1226) carries the ``daemons:`` entries the edit
+    lands beside the scalar keys, alias by alias through
+    :func:`msks.configio.set_daemon`: an entry dict replaces or adds
+    the alias, ``None`` removes it. The one-address rule and the
+    rest of the entry vocabulary are the loader's to check, over the
+    entry merged with the floor's, exactly as a hand edit is."""
+    if conf.config_path == NO_CONFIG:
+        return
+    path = conf.config_path
+    try:
+        text = read_for_save(path, bare=conf.config_arg is None)
+    except OSError as exc:
+        raise ValueError(
+            f"cannot read config file {path}: {exc.strerror or exc}"
+        ) from None
+    edited = merge_edits(text, values, daemons)
+    parse_config_doc(edited, path, floor_daemons(conf))
+    write_atomic(path, edited)
+
+
+def floor_daemons(conf: ClientConfig) -> dict:
+    """The ``daemons:`` aliases the files under the user's hold
+    (#1224, #1226): the system file's entries under a bare launch,
+    none under ``--config`` — the floor a save checks an entry
+    against, and the aliases a user file cannot remove. Empty when no
+    floor carries aliases."""
+    return (
+        floor_aliases(load_paths(standing_paths(conf.config_paths[:-1]))) or {}
+    )
+
+
+def own_doc(conf: ClientConfig) -> dict:
+    """The user's own file, validated (#1226): the keys — and the
+    ``daemons:`` entries — the file at ``conf.config_path`` carries
+    alone, each entry's address rule checked against the floor's
+    entry the way the load checked it (a user entry that only
+    completes a system alias is valid, and reads as its own keys).
+    What the settings page may rewrite without touching a value the
+    system file holds. Empty under ``--config=none``, and for a file
+    that is not there (the first-run template reads as no keys)."""
+    if conf.config_path == NO_CONFIG:
+        return {}
+    try:
+        return load_config(conf.config_path, floor_daemons(conf))
+    except OSError, ValueError:
+        return {}  # a file that will not read fails the save itself
+
+
+def merge_edits(text: str, values: dict, daemons: dict | None) -> str:
+    """The file's text with the edits landed (#1224, #1226): the
+    scalar keys through :func:`msks.configio.set_scalars`, then each
+    alias through :func:`msks.configio.set_daemon`, in the order
+    given."""
+    edited = set_scalars(text, values)
+    for alias, entry in (daemons or {}).items():
+        edited = set_daemon(edited, alias, entry)
+    return edited
+
+
+def read_for_save(path: str, *, bare: bool) -> str:
+    """The file's text for a save (#1224): the first-run template's
+    when the file is gone under a bare launch — the launch's own rule
+    for a missing file, so the next write lands the template with the
+    keys merged in. An explicit path is never generated: under
+    ``--config <path>`` a missing file is the read error the launch
+    would give."""
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if bare:
+            return render_template()
+        raise
+
+
 def generate_template(path: str) -> None:
     """Write the first-run ``msks.yaml`` template at *path*.
 
@@ -173,8 +406,10 @@ def generate_template(path: str) -> None:
     write_exclusive(path, render_template())
 
 
-def load_config(path: str) -> dict:
-    """Read and validate the config file at *path* into its keys.
+def load_config(path: str, floor: dict | None = None) -> dict:
+    """Read and validate the config file at *path* into its keys,
+    its ``daemons:`` entries checked against *floor* (the aliases
+    of the file under it, #1224).
 
     An unreadable file is a one-line refusal naming the path —
     the bootstrap contract every other config problem carries.
@@ -185,7 +420,7 @@ def load_config(path: str) -> dict:
         raise ValueError(
             f"cannot read config file {path}: {exc.strerror or exc}"
         ) from None
-    return parse_config_doc(text, path)
+    return parse_config_doc(text, path, floor)
 
 
 @dataclass
@@ -364,6 +599,55 @@ def resolved_ssh_options(doc: dict, layer: dict) -> list[str]:
     return list(options)
 
 
+def resolved_screenshot_command(doc: dict, layer: dict) -> list[str] | None:
+    """The capture command (#1194): the variable's string form, else
+    the file's value, else none. The file's winner is materialized
+    into the environment (shell-joined, the same round trip
+    :func:`resolved_ssh_options` gives ``ssh_options``) because the
+    reader lives in the holder's child — the detached process the
+    start path spawns — and the environment is the one substrate
+    both inherit. The command's presence alone is the pipe's
+    enablement: an unset command leaves the pipe down.
+    """
+    env = os.environ.get(SCREENSHOT_COMMAND_ENV, "")
+    if env.strip():
+        return split_words(env, SCREENSHOT_COMMAND_ENV, "environment")
+    words = doc.get("screenshot_command") or []
+    if words:
+        layer[SCREENSHOT_COMMAND_ENV] = shlex.join(words)
+    return list(words) or None
+
+
+def resolved_screenshot_port(doc: dict, layer: dict) -> int | None:
+    """The pipe's guest-side port (#1194): the variable's digit
+    string, else the file's value, else none (the reader's own
+    default answers). The file's winner is materialized so the
+    holder's child — and the ssh child it spawns — read one form.
+    """
+    env = os.environ.get(SCREENSHOT_PORT_ENV, "")
+    if env.strip():
+        return port_number(env)
+    value = doc.get("screenshot_port")
+    if value is not None:
+        layer[SCREENSHOT_PORT_ENV] = str(value)
+    return value
+
+
+def port_number(raw: str) -> int:
+    """One port value from the environment: a whole number
+    1-65535, else the load-time refusal naming the variable."""
+    if not raw.strip().isdigit():
+        raise ValueError(
+            f"{SCREENSHOT_PORT_ENV} must be a port number, got {raw!r}"
+        )
+    port = int(raw)
+    if not 1 <= port <= 65535:
+        raise ValueError(
+            f"{SCREENSHOT_PORT_ENV} {port} is out of range (1-65535)"
+        )
+    return port
+
+
 @dataclass
 class ClientConfig:
     """One invocation's resolved client settings (#314).
@@ -388,12 +672,33 @@ class ClientConfig:
     image_manifest_url: str
     ssh_options: list[str]
     daemon: str | None
+    screenshot_command: list[str] | None = None
+    screenshot_port: int | None = None
     env_layer: dict[str, str] = field(default_factory=dict)
-    #: The config file the resolution read (#1009): the path
-    #: itself, or the ``none`` opt-out sentinel — the GUI's
-    # connection picker re-reads the same file its launch
-    # resolved, ``--config`` and all.
+    #: The config file the resolution read (#1009): the user's path
+    #: under bare ``msks`` — the file :func:`save_keys` writes —
+    #: the explicit path under ``--config <path>``, or the ``none``
+    #: opt-out sentinel. The GUI's connection picker re-reads the
+    #: same files its launch resolved through :func:`reload_doc`.
     config_path: str = ""
+    #: Every file the resolution read, floor first (#1224): the
+    #: system file when there is one, then the user's — or the one
+    #: explicit path. Empty under ``--config=none``.
+    config_paths: list[str] = field(default_factory=list)
+    #: The ``--config`` argument the resolution ran under (#1224):
+    #: None for the bare mode, the ``none`` sentinel, or the path.
+    #: A reader that re-resolves the way the launch did — the
+    #: GUI's connection picker — passes it back to
+    #: :func:`load_layered` and :func:`resolve`.
+    config_arg: str | None = None
+    #: The validated file keys, merged (#1214, #1224): what the
+    #: files read before the environment and the flag layered over
+    #: them, the user's keys over the system's — for the readers
+    #: whose own precedence stops at the file: the GUI's dictation
+    #: keys. Empty under ``--config=none``. The GUI's settings page
+    #: replaces it after every re-read (#1235), so a re-dial's page
+    #: seeds from the files as they stand.
+    doc: dict = field(default_factory=dict)
 
 
 def resolve(
@@ -407,8 +712,8 @@ def resolve(
     that want the readers to see the result pass the outcome to
     :func:`apply`.
     """
-    path = resolve_config_path(config)
-    doc = {} if path == NO_CONFIG else load_config(path)
+    paths, doc = load_layered(config)
+    path = paths[-1] if paths else NO_CONFIG
     selection = select_daemon(daemon, doc, path)
     entry = selection_entry(doc, selection)
     layer: dict[str, str] = {}
@@ -437,8 +742,13 @@ def resolve(
         ),
         ssh_options=resolved_ssh_options(doc, layer),
         daemon=selection.alias,
+        screenshot_command=resolved_screenshot_command(doc, layer),
+        screenshot_port=resolved_screenshot_port(doc, layer),
         env_layer=layer,
         config_path=path,
+        config_paths=paths,
+        config_arg=config,
+        doc=doc,
     )
 
 
@@ -601,6 +911,47 @@ def apply(conf: ClientConfig) -> None:
     """
     for name, value in conf.env_layer.items():
         os.environ[name] = value
+
+
+#: The keys :func:`rematerialize` writes (#1235): the identity pair,
+#: the file keys whose readers consult the environment at use time
+#: inside a running window — the create's identity read, the shells'
+#: key rungs — so a save lands in the window without a relaunch. The
+#: launch materializes the other file keys the same way, but a
+#: running window holds their readers' values from the launch (the
+#: dictation's cache root, the Images tab's manifest URL) or resolves
+#: them at a re-dial (the connection's), and ``token_file`` names a
+#: token rather than a path: a write to those variables would reach
+#: nothing, or reach it wrong.
+REMATERIALIZABLE_KEYS = frozenset({"identity_file", "pubkey_file"})
+
+
+def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
+    """Write *keys*' values from the merged document *doc* into the
+    environment (#1235), the way a launch materializes them: the
+    running window's readers are environment-driven, and a save
+    that lands in the file alone leaves the launch's own
+    materialization standing over it — a create after the save
+    planted the key the launch read, or refused with no identity
+    when the launch had none. Each key's value in *doc* — the
+    user's over the system's — is written to its variable, and a
+    key the document carries nothing for loses its variable, so
+    the readers see the unset form. The conf's ``env_layer``
+    follows, so the GUI's pin subtraction
+    (:func:`msks.client.gui.connection.launchless`) keeps reading
+    each pair as the launch's own, never as an export. A key
+    outside :data:`REMATERIALIZABLE_KEYS` is passed over."""
+    for key in keys:
+        if key not in REMATERIALIZABLE_KEYS:
+            continue
+        variable = GLOBAL_ENV_VARS[key]
+        value = doc.get(key)
+        if value:
+            os.environ[variable] = str(value)
+            conf.env_layer[variable] = str(value)
+        else:
+            os.environ.pop(variable, None)
+            conf.env_layer.pop(variable, None)
 
 
 def bootstrap(daemon: str | None = None, config: str | None = None):

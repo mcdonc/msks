@@ -6,7 +6,202 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Changed
+
+- **`services.msksd.enable` puts the msks binaries on the system
+  PATH (#796).** Enabling the service adds the daemon package to
+  `environment.systemPackages`, and `msks` and `msks-term-popup` are on
+  the system PATH for every user of the host. Importing the module
+  without enabling still installs nothing. The installation chapter
+  gained a [NixOS hosts](installation.md#nixos-hosts) section
+  documenting the module.
+
+## \[v0.12.0] - 2026-11-28
+
 ### Added
+
+- **The GUI's create dialog guides an unconfigured client to a key (#1240).**
+  With no ssh key configured, the dialog shows a notice above the
+  fields, and its **Set up a key…** button opens the Settings tab on
+  **Identity**. With a key configured, the dialog shows the key's
+  path beside the size summary. **Create new key…** on **Identity**
+  makes an ed25519 key with no passphrase at a free path under
+  `~/.ssh`, fills the two key fields, and never overwrites an
+  existing key. See [docs/gui.md](gui.md#creating-a-workspace).
+
+- **Every client setting in the GUI's Settings tab (#1226).** The
+  Settings tab edits every key `~/.config/msks/msks.yaml` accepts,
+  under six subtabs: Connection (with a `daemons:` aliases editor:
+  add, rename, and remove), Files, Identity (#1234), Terminal and
+  ssh, Screenshot, and Dictation. **Apply** writes only the fields
+  you changed into your file and leaves every other line as you
+  wrote it. A cleared field unsets its key, and a value the system
+  file holds applies again. Left and Right move between the
+  subtabs, and a subtab with an unsaved change wears a marker. See
+  [docs/gui.md](gui.md#the-settings-tab).
+
+- **Dictation in the GUI (#1214).** A small pill at the right end of
+  every page's bottom row is a toggle: one click starts a recording,
+  a second ends it, and the transcript goes to the clipboard and the
+  primary selection with a tone at each end and a desktop
+  notification. A **Settings** tab edits the model, the microphone,
+  and the vocabulary prompt, and downloads the whisper.cpp model with
+  a progress bar. The settings save into `~/.config/msks/msks.yaml`:
+  the Settings tab merges the three keys into the file and leaves the
+  rest as written, and `MSKSC_DICTATE_*` variables pin any of them.
+  The host needs PipeWire's `pw-record` and
+  `pw-cat` and whisper.cpp's `whisper-cli`; see
+  [docs/gui.md](gui.md#dictation).
+
+### Changed
+
+- **`msks-setup-macos-host` prints the shell exports only when
+  the kept config does not reach the daemon (#1238).** The run
+  ends with one line naming the config file a bare `msks` reads,
+  `~/.config/msks/msks.yaml`: the file the run wrote, or one
+  already pointing at this daemon. The
+  `MSKSC_URL`/`MSKSC_TOKEN`/`MSKSC_CAFILE` exports print only when
+  the run kept a config that does not reach this daemon, beside
+  the alias entry to paste into it. A shell that already carries
+  a connection variable hears of it on the same line, since each
+  one overrides the file for every command.
+- **The client config layers a system file (#1224).** A bare `msks`
+  reads `/etc/msks/msks.yaml` as the floor and the user's
+  `~/.config/msks/msks.yaml` over it, key by key. `MSKSC_SYSTEM_CONFIG`
+  relocates the system file, and an empty value means none. `daemons:`
+  merges by alias, and the two files resolve as one. `--config <path>`
+  and `--config=none` read no system file. See
+  [docs/cli.md](cli.md#the-client-config-file).
+
+- **`msks-setup-macos-host` lands the dictation tools (#1216).** The
+  tool now brews `whisper.cpp` and `ffmpeg` and writes `pw-record`,
+  `pw-cat`, and `notify-send` shims at the brew prefix's bin, so the
+  GUI's dictation works on a Mac. `--check` reports the engines and
+  shims, and a Mac without them fails that check until the tool runs
+  again. The shims carry the tool's mark, a re-run refreshes them,
+  and `--uninstall` removes them. See
+  [docs/installation.md](installation.md#macos-on-apple-silicon-hosts).
+- **Guest toolchain pins (#1217).** The Debian, Fedora, and NixOS
+  guests ship pi 1.7.0 (from 1.5.2) and Claude Code 2.1.332 (from
+  2.1.325), with herdr unchanged at 0.9.5. pi 1.7.0 removes install
+  telemetry upstream. `~/.pi/agent/settings.json`, the default the image
+  plants, drops the now-unused `enableInstallTelemetry` key. Workspaces
+  built from new guest assets report the new versions, and existing
+  workspaces keep their baked toolchain until rebuilt.
+
+### Breaking
+
+- **`msksd` reads `/etc/msks/msksd.yaml` (#1227).** A bare `msksd`
+  reads one file at `/etc/msks/msksd.yaml` (or
+  `$MSKSD_CONFIG_DIR/msksd.yaml` when that variable is set) and no
+  longer looks under `~/.config/msksd`. The daemon never writes the
+  file: a missing one runs it on environment variables and
+  defaults, and it logs a warning. `msks-setup-debian-host`
+  and `msks-setup-fedora-host` write the commented template there
+  when nothing is, and `--uninstall` leaves the file. Operators who
+  hand-start `msksd` move `~/.config/msksd/msksd.yaml` to the new
+  path (or pass `--config`), and the system service's old generated
+  file under `/var/lib/msksd/.config/msksd/` is no longer read.
+  See [docs/config.md](config.md#the-config-flag).
+
+- **Key, TLS, and environment files live under `/etc/msks/`
+  (#1227).** The documented paths `/etc/msksd/env`,
+  `/etc/msksd/openai.key`, `/etc/msksd/anthropic.key`,
+  `/etc/msksd/tls.crt`, and `/etc/msksd/tls.key` are now
+  `/etc/msks/env`, `/etc/msks/openai.key`, and so on. Move the files
+  and update the paths in your `msksd.yaml`, the NixOS module's
+  `environmentFile`, and `MSKSD_LLM_MODELS`.
+
+- **A bare `msks` opens the GUI (#1221).** `msks` with no subcommand
+  opens the desktop window, the same window `msks gui` opens. An
+  operator who typed `msks` for the TUI now runs `msks tui`
+  (`msks tui <workspace>` opens that workspace's page). Where no
+  display is reachable (a plain ssh login, a headless host), a bare
+  `msks` prints one line whose last clause is `msks tui opens the
+terminal UI instead`, and exits 1. See [docs/gui.md](gui.md) and
+  [docs/tui.md](tui.md).
+
+### Fixed
+
+- **The GUI's Settings tab hands the identity pair to the running
+  window (#1235).** **Apply** on the **Identity** subtab reaches the
+  running window at once: its next create plants the saved key, and
+  a shell opened after the save resolves through the saved identity
+  file. A cleared field applies the same way, and **Revert** hands
+  the pair after it reads the files again. See
+  [docs/gui.md](gui.md#the-settings-tab).
+
+- **The GUI Settings tab pins only what the shell exported (#1229).**
+  On a stock install the Connection and Files fields for the URL,
+  the token, the CA file, and the two key paths stood read-only with
+  `set by MSKSC_…` beside them. The tab now counts a pin only when
+  the shell exported the variable, and those fields stay editable.
+  On a stock install's file the URL, Token file, and CA file fields
+  on **Connection** stand blank: the `msksd-vm` alias carries them,
+  and a note under the fields says so. See
+  [docs/gui.md](gui.md#the-settings-tab).
+
+- **A stopped holder takes the screenshot pipe's ssh child with
+  it (#1209).** A holder that stopped while its ssh child was
+  starting left that child running, and the guest's screenshot port
+  stayed bound after the holder was gone. The stop now takes that
+  child with it like any other.
+
+## \[v0.11.1] - 2026-11-27
+
+### Added
+
+- **Tearing shell tabs off into windows in the GUI (#1203).** A
+  left-button drag on a shell tab moves it along the strip, and the
+  tab takes its new place on release. Dropped off every tab strip, the
+  tab opens as a window of its own that keeps the session running, with
+  the tab's close button, the rename, the shell keys, and a **+** tab
+  of its own. Dropped on another window's tab strip, it becomes a tab
+  there. The gestures work in terminal-only mode too. See
+  [docs/gui.md](gui.md#tearing-a-shell-off-into-a-window).
+
+### Fixed
+
+- **The GUI's first tab strip keeps one height on a host without
+  fonts (#1211).** The bundled terminal faces now sit in the font
+  database before the first widget builds. The first window's tab
+  bars measure with the same face as every later one. A host with
+  fonts of its own shows no difference.
+
+## \[v0.11.0] - 2026-11-27
+
+### Added
+
+- **The `screenshot` tool and `/screenshot` in the guest's pi
+  (#1197).** pi inside a workspace gains a `screenshot` tool that
+  captures the client's screen through the screenshot pipe and
+  returns it as an image in one call, with the full-resolution file
+  kept for crops. `/screenshot [monitor]` puts a capture in front of
+  the agent, and `/screenshot model` picks a vision model from the
+  model list: a picked model describes each capture in text when it
+  is not the active model, and otherwise the active model sees it.
+  The images ship the extension beside `llm-models.ts`. See
+  [docs/screenshot.md](screenshot.md#the-guests-pi).
+
+- **The screenshot pipe (#1194).** A skill running inside a
+  workspace guest can capture one of the client's screens through a
+  loopback port in the guest (default `127.0.0.1:8662`) that reaches,
+  through the bridge holder's ssh reverse forward, the capture command
+  the client runs. The new `screenshot_command` client setting enables
+  the pipe by its presence and carries that command; `screenshot_port`
+  overrides the port, and `msks screenshot hold` holds the pipe on
+  demand. The client runs at most four captures at once (a fifth request
+  answers `503`), and one JSONL line per capture under the client state
+  root is the audit trail. See
+  [docs/screenshot.md](screenshot.md).
+
+- **Command keys in the GUI terminal on macOS (#1184).** On
+  macOS, `Cmd+C` copies the selection, `Cmd+V` pastes, `Cmd+F`
+  opens and closes the find bar, and `Cmd+Click` opens a link, as
+  Terminal.app and iTerm2 do. The `Ctrl+Shift` keys keep working
+  there, the Control key stays the program's `Ctrl`, and Linux and
+  Windows keep today's keys. The right-click menu shows the keys
+  of the platform. See [docs/gui.md](gui.md#the-shells-tab).
 
 - **The GUI's opening settle (#1177).** The window's content
   appears once it stands in its final shape: the first
@@ -51,7 +246,63 @@ tagged `vX.Y.Z`.
   disabled until one is selected. The right-click menus stay
   beside them. See [docs/gui.md](gui.md#the-images-tab).
 
+- **Synchronized output in the GUI terminal (#1193).** The
+  terminal follows synchronized-output blocks (mode 2026): a
+  program's open block holds presentation until it closes, and
+  the block's whole change paints once at its end. Quitting pi
+  in a GUI shell no longer repaints its whole session
+  transcript chunk by chunk. A block stuck open past half a
+  second presents anyway. The cell painter also runs about
+  twice as fast, with identical pixels. See
+  [docs/gui.md](gui.md#the-shells-tab).
+
 ### Changed
+
+- **pi runs in regular mode in the guest (#1204).** The default
+  `~/.pi/agent/settings.json` now sets `tuiMode` to `"regular"`,
+  so a workspace's pi keeps its transcript in the terminal's
+  scrollback and leaves the mouse to the terminal. pi's own
+  default is fullscreen mode, which draws the transcript in its
+  own viewport and handles selection itself. A workspace built
+  from an earlier image keeps the old file, and its accounts stay
+  in fullscreen mode until the setting is added by hand. See
+  [docs/llm.md](llm.md#integration-with-the-pi-coding-agent).
+
+- **The proxy's model list declares image input (#1197).** The
+  `llm-models.ts` pi extension registers every model the daemon's
+  proxy serves with image input. The proxy's model list carries no
+  modality data, and the text-only declaration made pi drop an
+  image for every model in the guest. A pasted image now reaches a
+  text-only upstream, which answers an error where pi used to put
+  a placeholder.
+
+- **A spinner while a vision model describes a screenshot
+  (#1201).** When the `screenshot` tool or `/screenshot` waits on a
+  picked vision model, the TUI shows a bordered spinner that reads
+  `Describing screenshot…` in place of the editor. Escape or `Ctrl+C`
+  cancels the description at once, the result reports the saved
+  capture's path, and during an agent turn the turn stops as well. A
+  terminal that supports OSC 7501 program status shows pi as blocked
+  with the same message for as long as the description runs. See
+  [docs/screenshot.md](screenshot.md#who-sees-the-capture).
+
+- **The holder writes the pipe's port into the guest (#1197).**
+  The bridge holder runs one ssh command beside the screenshot
+  pipe's reverse forward. The command writes the configured
+  `screenshot_port` to `/tmp/msks-screenshot-port` in the guest,
+  which the guest's tooling reads instead of assuming `8662`. A
+  failed write is reported once on the holder's stderr and
+  retried.
+
+- **Terminal-only mode: the page's top margin stands at zero
+  (#1189).** The blank band the mode kept above the shell tab
+  strip is gone. With no egress hold waiting, the strip is the
+  window's first row, flush under the title bar. The restore
+  button keeps the right edge the terminal-only button stood at
+  and rides the tab row. Leaving the mode by mouse may take one
+  move of the pointer, and `Ctrl+Shift+M` still leaves the mode
+  from anywhere on the page. See
+  [docs/gui.md](gui.md#terminal-only-mode).
 
 - **The workspaces list under a heading, the picker in the
   bottom bar (#1177).** The list's table sits under a
@@ -87,15 +338,36 @@ tagged `vX.Y.Z`.
   sizes in the same spelling (`8G`). See
   [docs/gui.md](gui.md#creating-a-workspace).
 
-- **`services.msksd.enable` puts the msks binaries on the system
-  PATH (#796).** Enabling the service adds the daemon package to
-  `environment.systemPackages`, and `msks` and `msks-term-popup` are on
-  the system PATH for every user of the host. Importing the module
-  without enabling still installs nothing. The installation chapter
-  gained a [NixOS hosts](installation.md#nixos-hosts) section
-  documenting the module.
-
 ### Fixed
+
+- **`/screenshot model` opens on the first Enter
+  (#1207).** In the guest's pi, typing `/screenshot model` and
+  pressing Enter left the command in the editor: the completion
+  popup still showed `model`, and pi gives Enter to a visible
+  completion. The popup now closes once the word is complete, and
+  Enter runs the command. See
+  [docs/screenshot.md](screenshot.md#the-screenshot-command).
+
+- **Quitting pi in a GUI shell returns to the prompt at once
+  (#1192).** With pi in regular mode (#1204), quitting no longer
+  writes the whole transcript to the terminal on the way out. A
+  home that still runs pi in fullscreen mode can add
+  `"tuiMode": "regular"` to its `~/.pi/agent/settings.json`, or
+  set `fullscreenExitOutput` to `"resume-hint"` to keep fullscreen
+  and print only the resume hint. See
+  [docs/llm.md](llm.md#integration-with-the-pi-coding-agent).
+
+- **The TUI and the GUI stack no second bridge holder on a start
+  another client makes (#1198).** The open client read the rows the
+  moment the daemon announced `running` and spawned its own holder
+  beside the one the starting client leaves. The second holder's
+  screenshot pipe could not bind the guest port and retried every 30
+  seconds, and each retry showed in the events tab as a
+  `forward.opened` and `forward.closed` pair on port 22. The watch now
+  gives that holder 30 seconds, and rows that read `listening` spawn
+  nothing. A start over the raw API leaves no holder, and the client
+  re-holds it 30 seconds after the workspace is running. See
+  [docs/proxies.md](proxies.md#the-bridge).
 
 - **The GUI terminal's copy drops the selection (#1182).**
   Ctrl+Shift+C and the right-click menu's Copy action now clear
@@ -125,6 +397,27 @@ tagged `vX.Y.Z`.
   in the thread that spawned the share would have left every
   such share running after a daemon restart. The share now dies
   with the daemon whatever the daemon's signal state.
+
+- **The TUI listing keeps its refresh across the power keys
+  (#1179).** `s` or `S` pressed while a listing refresh was in
+  flight cancelled that refresh, so the listing could keep the
+  old status until the next event and the next key skipped
+  against it. The refresh now runs apart from the power keys'
+  workers. A key pressed while the list rebuilds acts on the row
+  the listing returns to.
+
+- **The TUI's detail strip stays hidden until a row has focus
+  (#1179).** The strip used to show as a blank two-line box under
+  `No workspaces — c creates one.` while the listing was empty or
+  still loading. It now appears when the first row has focus.
+
+- **The TUI listing's power keys read the daemon's answer
+  (#1187).** `s` on a stopped workspace flashes `alpha running`.
+  `S` pressed before the listing re-read landed answered
+  `Stop skipped: workspace is stopped` and sent nothing to the
+  daemon. The row now takes the reply's status before the re-read
+  flies, and the next power key reaches the daemon. The same
+  holds for `s` after `S`.
 
 ## \[v0.10.2] - 2026-11-25
 

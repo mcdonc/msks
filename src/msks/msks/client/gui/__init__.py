@@ -1,7 +1,7 @@
 """Client-side GUI screens (PySide6; the daemon never imports these).
 
-The package presents its parts: the entry the ``msks gui``
-command runs (:mod:`.app`), the screen actions over the
+The package presents its parts: the entry a bare ``msks``
+and the ``msks gui`` command run (:mod:`.app`), the screen actions over the
 transport (:mod:`.data`, PySide6-free), the workspace list's
 presenter (:mod:`.rows`, phase 3 of #924 — plain row models,
 PySide6-free), and the workspace detail view's presenter
@@ -23,7 +23,10 @@ phase 4.5 — #950: pure ctypes over the C ABI, no Qt in it),
 the PTY session behind a terminal tab (:mod:`.termsession`,
 phase 4.5 — #951: a child on a pty, pure stdlib, no Qt in it),
 and the shell tabs that host the terminals inside the detail
-page (:mod:`.shells`, #954: the session hub and the tab strip),
+page (:mod:`.shells`, #954: the session hub and the tab strip —
+#1203 adds the drag gestures over them (:mod:`.shelldrag`), the
+window a tab tears off into (:mod:`.shellwindow`), and the in-place
+title edit the two share (:mod:`.titleedit`)),
 and the terminal widget package (:mod:`.terminal`, phase 4.5
 — #952 and #953: the cell-grid screen over the render state,
 with grid-anchored selection, the clipboard paths, OSC 8 and

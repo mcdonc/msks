@@ -249,6 +249,172 @@ def test_the_image_ships_the_pi_extension() -> None:
     assert 'apiKey: "msks-local-proxy"' in ext
     assert 'pi.registerProvider("msks"' in ext
     assert '"embed"' in ext and '"rerank"' in ext
+    # Every model takes images (#1197): the proxy's model list
+    # carries no modality data, and a text-only declaration would
+    # make pi-ai drop an image for every model in the guest.
+    assert 'input: ["text", "image"]' in ext
+    assert 'input: ["text"]' not in ext
+
+
+def test_the_image_ships_the_screenshot_extension() -> None:
+    """The screenshot extension (#1197) reaches every guest the
+    way the model-discovery extension does: a directory under
+    extensions/ — index.ts for pi, the pi-free capture module and
+    an ES-module package.json beside it — planted for the
+    skeleton and for root in all three images, with the build
+    asserting every file."""
+    root = REPO_ROOT / "nix" / "guest-pi-screenshot"
+    index = (root / "index.ts").read_text()
+    capture = (root / "capture.ts").read_text()
+    package = (root / "package.json").read_text()
+    assert '"type": "module"' in package
+    assert "pi.extensions" not in package  # the index.ts rule applies
+
+    # The pi side: the tool, the command, the picker, the settings
+    # key, and the port file the holder writes (#1197).
+    assert 'name: "screenshot"' in index
+    assert 'pi.registerCommand("screenshot"' in index
+    assert '"msksScreenshotVisionModel"' in index
+    assert "pi.getSettings()" in index
+    # The pick is read from pi's settings on the first use (not at
+    # load: the settings are not readable while an extension loads)
+    # and kept in memory from then on: pi re-reads settings.json only
+    # on /reload, so the picker's write must reach the tool in the
+    # same session (review #1199).
+    assert "seedVisionModel();" in index
+    assert "picked = next;" in index
+    assert "ctx.ui.select(" in index
+    # The popup closes once the argument reads `model`. pi's editor
+    # gives Enter to a visible completion, and applying `model` over
+    # `model` changes nothing while it swallows the Enter that should
+    # run the command: without the guard the picker opened on the
+    # second Enter only.
+    complete_closes = 'if (prefix === "model") {'
+    offers_model = '"model".startsWith(prefix)'
+    assert complete_closes in index
+    assert index.index(complete_closes) < index.index(offers_model)
+    assert "modelRegistry.complete(" in index
+    # The describe step runs behind a spinner in the TUI (#1201):
+    # ctx.ui.custom() hosts pi's BorderedLoader (a CancellableLoader
+    # with the cancel hint), whose Escape ends the wait at once and
+    # stops the agent's turn; the component's blocked option makes
+    # OSC 7501 terminals report pi as blocked with the spinner's
+    # message. Elsewhere the call runs bare, since a custom
+    # component is terminal-only.
+    assert (
+        'import { BorderedLoader } from "@earendil-works/pi-coding-agent"'
+        in index
+    )
+    assert "new BorderedLoader(tui, theme, DESCRIBING)" in index
+    assert "ctx.ui.custom<Described>(" in index
+    assert 'ctx.mode !== "tui"' in index
+    assert 'const DESCRIBING = "Describing screenshot…";' in index
+    assert '{ blocked: { kind: "question", message: DESCRIBING } }' in index
+    assert "AbortSignal.any([signal, loader.signal])" in index
+    # The call starts in a microtask, after pi has queued the show of
+    # the component, so a settle never closes the custom() unseen.
+    assert "queueMicrotask(() => {" in index
+    # A cancel closes the component before the turn is aborted, and
+    # only inside a turn: the run's signal is undefined elsewhere.
+    cancel_done = "done({ cancelled: true });"
+    guarded_abort = "if (signal !== undefined) {"
+    assert cancel_done in index and guarded_abort in index
+    assert "ctx.abort();" in index
+    assert (
+        index.index(cancel_done)
+        < index.index(guarded_abort)
+        < index.index("ctx.abort();")
+    )
+    # The cancelled text ends at the saved path: no pick hint.
+    assert (
+        "`the description was cancelled; the capture is saved at ${shot.path}`"
+        in index
+    )
+    assert 'result.cancelled ? "warning" : "error"' in index
+    assert 'from "./capture.ts"' in index
+    # The capture side: no pi import (plain node runs it), the
+    # port file and the default, the refusal's both remedies, and
+    # the byte sniffing the octet-stream answer needs.
+    sources = re.findall(r'from "([^"]+)"', capture)
+    assert sources, "capture.ts imports nothing but node builtins"
+    assert all(source.startswith("node:") for source in sources), sources
+    assert '"/tmp/msks-screenshot-port"' in capture
+    assert "8662" in capture
+    assert "msks screenshot hold" in capture
+    assert "screenshot_command" in capture
+    assert '"RIFF"' in capture and '"GIF89a"' in capture
+    assert "image/jpeg" in capture
+    # Captures show the operator's screen: this account's directory
+    # alone, files readable by this account alone.
+    assert "0o700" in capture and "0o600" in capture
+    assert "lstatSync" in capture
+
+    debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
+    fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    configuration = (
+        REPO_ROOT / "nix" / "guest-nixos-configuration.nix"
+    ).read_text()
+    build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
+    for name in ("index.ts", "capture.ts", "package.json"):
+        for build_text, tree in ((debian, "$root"), (fedora, "$tree")):
+            assert f"${{./guest-pi-screenshot/{name}}}" in build_text
+            assert (
+                f"$out/etc/skel/.pi/agent/extensions/msks-screenshot/{name}"
+                in build_text
+            )
+            assert (
+                f"$out/root/.pi/agent/extensions/msks-screenshot/{name}"
+                in build_text
+            )
+            assert (
+                f'"{tree}"/etc/skel/.pi/agent/extensions/'
+                f"msks-screenshot/{name}" in build_text
+            )
+            assert (
+                f'"{tree}"/root/.pi/agent/extensions/'
+                f"msks-screenshot/{name}" in build_text
+            )
+        assert f"${{piScreenshot}}/{name}" in configuration
+        assert (
+            f"C /etc/skel/.pi/agent/extensions/msks-screenshot/{name}"
+            in configuration
+        )
+        assert (
+            f"C /root/.pi/agent/extensions/msks-screenshot/{name}"
+            in configuration
+        )
+        assert (
+            f'test -f "$root"/etc/nixos/nix/guest-pi-screenshot/{name}'
+            in build
+        )
+    # NixOS: the directory is staged into /etc/nixos whole, the
+    # tmpfiles rules carry it, and the closure names it.
+    assert "piScreenshotDir = ./guest-pi-screenshot;" in build
+    assert 'cp -r "$piScreenshotDir"' in build
+    assert (
+        "grep -Rq 'msks-screenshot/index.ts' \"$toplevel\"/etc/tmpfiles.d/"
+        in build
+    )
+    assert (
+        "grep -q 'guest-pi-screenshot' \"$closureInfo\"/store-paths" in build
+    )
+    # The CI lanes that build or reuse a guest image key on the
+    # directory too: a follow-up touching only the extension must
+    # rebuild the cached image and re-run the smoke lanes (review
+    # #1199).
+    for lane in (
+        "smoke-debian",
+        "smoke-fedora",
+        "smoke-nixos",
+        "smoke-egress",
+        "guest-assets",
+    ):
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / f"{lane}.yml"
+        ).read_text()
+        assert "- nix/guest-pi-screenshot/**" in workflow, lane
+        if lane != "guest-assets":  # the smoke lanes cache the image by it
+            assert "'nix/guest-pi-screenshot/**'" in workflow, lane
 
 
 def test_the_image_bakes_the_agent_toolchain() -> None:
@@ -269,7 +435,7 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert '"node-v22.23.3-linux-${facts.nodeTar}.tar.gz"' in build
     assert 'nodeTar = "x64"' in build
     assert 'nodeTar = "arm64"' in build
-    assert "pi-coding-agent-1.5.2.tgz" in pins
+    assert "pi-coding-agent-1.7.0.tgz" in pins
     # The install lock (#616): the tarball ships no shrinkwrap, so
     # the offline build's lock is the pi.dev installer's,
     # digest-pinned to the same tag as the tarball.
@@ -284,10 +450,10 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # the same tag.
     assert '"v0.9.5/LICENSE"' in pins
     assert "$out/usr/local/share/doc/herdr/LICENSE" in build
-    assert '"claude-code-2.1.325.tgz"' in pins
+    assert '"claude-code-2.1.332.tgz"' in pins
     assert 'package = "claude-code-linux-x64"' in pins
     assert 'package = "claude-code-linux-arm64"' in pins
-    assert '"${claudePin.package}-2.1.325.tgz"' in pins
+    assert '"${claudePin.package}-2.1.332.tgz"' in pins
     assert "$out/usr/local/bin/claude" in build
     assert "$out/etc/skel/.pi/agent/extensions/llm-models.ts" in build
     assert "$out/root/.pi/agent/extensions/llm-models.ts" in build
@@ -295,12 +461,18 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # thinking blocks hidden, for the skeleton and root alike.
     assert "$out/etc/skel/.pi/agent/settings.json" in build
     assert "$out/root/.pi/agent/settings.json" in build
-    settings = (REPO_ROOT / "nix" / "guest-pi-settings.json").read_text()
-    assert '"hideThinkingBlock": true' in settings
-    # No install telemetry beacon from egress-gated guests
-    # (#617 review): the fresh-install path would otherwise fetch
-    # pi.dev on the first interactive start.
-    assert '"enableInstallTelemetry": false' in settings
+    # Parsed, not substring-matched: a key removal that leaves a
+    # trailing comma still satisfies every `in settings` check
+    # while pi, finding no valid file, falls back to its defaults.
+    settings = json.loads(
+        (REPO_ROOT / "nix" / "guest-pi-settings.json").read_text()
+    )
+    assert settings["hideThinkingBlock"] is True
+    # Regular mode (#1204): pi's default fullscreen mode draws
+    # the transcript in its own viewport and takes the mouse
+    # from the terminal. Regular mode keeps the transcript in
+    # the scrollback, where the operator's terminal selects it.
+    assert settings["tuiMode"] == "regular"
     # pi links at its published bin (dist/bundle/cli.js), and the
     # package builds the tree bin-less — each image links it
     # itself (the Debian overlay's /usr/local symlink, the NixOS

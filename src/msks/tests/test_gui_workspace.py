@@ -861,17 +861,20 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     """The listing's Add button (#1011, the plus badge's action
     until the badge left the tab strip, #962): the click crosses
     to the shell's create dialog — the wiring pin the badge's
-    own test once held — and a landed create refreshes the
-    listing behind it."""
+    own test once held — a landed create refreshes the listing
+    behind it, and the dialog's key notice (#1240) asks for the
+    settings page through the shell's own signal."""
     shell, window, bridge = make_shell(qt)
     opened: list[object] = []
     accepted: list[object] = []
     parents: list[object] = []
+    requested: list[object] = []
 
     class FakeDialog:
         """The dialog's stub: the constructor's bridge, the
-        accepted signal's connect surface, and an exec that
-        returns at once (the stub never enters a loop)."""
+        accepted signal's connect surface, the key notice's
+        request's, and an exec that returns at once (the stub
+        never enters a loop)."""
 
         def __init__(self, bridge: object, parent=None) -> None:
             opened.append(bridge)
@@ -881,7 +884,12 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
         def connect(self, slot: object) -> None:
             accepted.append(slot)
 
+    class FakeRequested:
+        def connect(self, slot: object) -> None:
+            requested.append(slot)
+
     FakeDialog.accepted = FakeAccepted()  # type: ignore[attr-defined]
+    FakeDialog.key_setup_requested = FakeRequested()  # type: ignore[attr-defined]
 
     def fake_exec(self: FakeDialog) -> int:
         return 0
@@ -896,6 +904,15 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     # A landed create refreshes the listing: the connected slot
     # is the list's own refresh.
     assert accepted == [shell.listing.refresh]
+    # The key notice's request crosses to the shell's own signal,
+    # the one the landing wires to the settings page (#1240): a
+    # probe on the shell's signal hears the slot the dialog was
+    # given.
+    heard: list[bool] = []
+    shell.key_setup_requested.connect(lambda: heard.append(True))
+    assert len(requested) == 1
+    requested[0].emit()
+    assert heard == [True]
     shell.listing.opened.emit("ws-a")
     page = shell.detail
     back = next(
@@ -1007,13 +1024,18 @@ def test_events_on_a_wrapper_past_construction_touch_nothing(
     A wrapper without its Back button answers nothing: no
     focus, no refresh, no decider ask, instead of an
     AttributeError tracing to whatever test is running."""
-    page, window, _bridge = make_page(qt)
+    page, window, bridge = make_page(qt)
     window.close()
+    starts, stops = len(bridge.decider_starts), bridge.decider_stops
+    calls = len(bridge.calls)
     # The two teardown shapes leave a wrapper with no instance
     # attributes — the same state the guards answer.
     del page.back_button
-    page.showEvent(qt.QtGui.QShowEvent())
-    page.hideEvent(qt.QtGui.QHideEvent())
+    assert page.showEvent(qt.QtGui.QShowEvent()) is None
+    assert len(bridge.calls) == calls  # no refresh
+    assert len(bridge.decider_starts) == starts  # no decider ask
+    assert page.hideEvent(qt.QtGui.QHideEvent()) is None
+    assert bridge.decider_stops == stops + 1  # the retire alone
 
 
 def test_an_unchanged_answer_keeps_the_mounts_held_row(qt) -> None:
@@ -1464,37 +1486,110 @@ def force_rehold_windows(bridge) -> None:
     bridge.reholder.awaited.clear()
 
 
+def running_frame(ws: str = "ws-a") -> dict:
+    """The watcher's running transition (#1127, #1198)."""
+    return {
+        "event": "workspace.status",
+        "data": {"id": ws, "status": "running"},
+    }
+
+
+def rehold_reads(bridge) -> list[tuple]:
+    """The rows reads the re-hold watch asked of the stub
+    bridge, in order."""
+    return [call for call in bridge.calls if call[0].startswith("rehold:")]
+
+
 def test_the_shell_reholds_a_start_that_left_no_holder(qt) -> None:
-    """#1127: a start over the raw API leaves no holder; the
-    running transition it publishes weighs the rows the same
-    way, a failure over the spawn it made defers to the poll's
-    drain, and a standing holder's listening rows spawn
-    nothing."""
+    """#1127, #1198: a start over the raw API leaves no holder;
+    the running transition it publishes opens the watch's
+    window, the poll's drain weighs the rows once it closes, a
+    failure over the spawn it made defers to the drain again,
+    and a standing holder's listening rows spawn nothing."""
     shell, window, bridge = make_shell(qt)
     bridge.calls.clear()
-    shell.frame_landed(
-        {
-            "event": "workspace.status",
-            "data": {"id": "ws-a", "status": "running"},
-        }
-    )
-    assert ("rehold:ws-a", "workspace_proxies", ("ws-a",)) in bridge.calls
+    shell.frame_landed(running_frame())
+    # The boot's window stands (#1198): no read yet, the holder
+    # a booting client's start path leaves gets its time.
+    assert rehold_reads(bridge) == []
+    force_rehold_windows(bridge)
+    shell.drain_rehold()
+    assert rehold_reads(bridge) == [
+        ("rehold:ws-a", "workspace_proxies", ("ws-a",))
+    ]
     bridge.succeeded.emit("rehold:ws-a", gui_failed_rows())
     assert bridge.holder_spawns == ["ws-a"]
     # A failure over the spawn's outcome window defers: no
     # second read until the poll's drain re-rules it.
     shell.frame_landed(gui_lost_frame())
-    reads = [call for call in bridge.calls if call[0].startswith("rehold:")]
-    assert len(reads) == 1
+    assert len(rehold_reads(bridge)) == 1
     force_rehold_windows(bridge)
     shell.drain_rehold()
-    reads = [call for call in bridge.calls if call[0].startswith("rehold:")]
-    assert len(reads) == 2
+    assert len(rehold_reads(bridge)) == 2
     listening = [
         {**gui_failed_rows()[0], "status": "listening", "reason": None}
     ]
     bridge.succeeded.emit("rehold:ws-a", listening)
     assert bridge.holder_spawns == ["ws-a"]
+
+
+def test_the_shell_stacks_no_holder_on_a_boot_another_client_makes(
+    qt,
+) -> None:
+    """#1198: a shell the GUI opens boots a stopped workspace
+    through a session child, whose own start path leaves the
+    holder. The running frame opens the watch's window and reads
+    nothing on its own; the holder's own listener ends the wait,
+    so the watch reads no rows, spawns nothing, and spends
+    nothing."""
+    shell, window, bridge = make_shell(qt)
+    bridge.calls.clear()
+    # The boot's binds publish their listeners before the running
+    # word: they answer no spawn of this session.
+    shell.frame_landed(
+        {"event": "proxy.listening", "data": {"id": "ws-a", "proxy": 7}}
+    )
+    shell.frame_landed(running_frame())
+    assert rehold_reads(bridge) == []
+    assert bridge.reholder.pending == {"ws-a"}
+    # The booting client's holder registers: the hub's listener
+    # resolves the deferred running signal.
+    shell.frame_landed(
+        {"event": "proxy.listening", "data": {"id": "ws-a", "proxy": 7}}
+    )
+    assert bridge.reholder.pending == set()
+    force_rehold_windows(bridge)
+    shell.drain_rehold()
+    assert rehold_reads(bridge) == []
+    assert bridge.holder_spawns == []
+    assert bridge.reholder.spent == {}
+    # No spawn of this session: the listener says no recovery.
+    assert "bridge" not in shell.listing.status.text()
+
+
+def test_the_shell_reads_the_rows_once_when_the_boots_listener_is_missed(
+    qt,
+) -> None:
+    """#1198: a running frame whose holder's listener never
+    reached this client is read when the window closes, and rows
+    that then read listening spawn nothing and spend nothing."""
+    shell, window, bridge = make_shell(qt)
+    bridge.calls.clear()
+    shell.frame_landed(running_frame())
+    assert rehold_reads(bridge) == []
+    assert bridge.holder_spawns == []
+    force_rehold_windows(bridge)
+    shell.drain_rehold()
+    assert rehold_reads(bridge) == [
+        ("rehold:ws-a", "workspace_proxies", ("ws-a",))
+    ]
+    listening = [
+        {**gui_failed_rows()[0], "status": "listening", "reason": None}
+    ]
+    bridge.succeeded.emit("rehold:ws-a", listening)
+    assert bridge.holder_spawns == []
+    assert bridge.reholder.spent == {}
+    assert "bridge" not in shell.listing.status.text()
 
 
 def test_the_shell_names_the_watchs_give_up(qt) -> None:
