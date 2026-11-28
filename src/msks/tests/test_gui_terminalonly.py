@@ -694,18 +694,36 @@ def test_the_corner_labels_re_elide_under_a_new_font(qt) -> None:
     """The corner's labels elide again when their font changes
     (#1152, the whole-client zoom #976): the cap is in pixels,
     and a name that fit under the default font cuts under a
-    larger one, with the whole name then in the tooltip."""
+    larger one, with the whole name then in the tooltip. The
+    name is sized from the label's own font (#1242): the
+    default font is the host's, and a fixed glyph count crossed
+    the cap on one macOS run after fitting on the two before
+    it."""
     page, _window, _bridge = make_page(qt)
     mode = page.terminal_only
-    name = "m" * 20
-    advance = mode.name.fontMetrics().horizontalAdvance(name)
-    assert advance < mode.name.maximumWidth()
+    cap = mode.name.maximumWidth()
+    metrics = mode.name.fontMetrics()
+    # The longest run of "m" under half the cap: it fits the
+    # default font with room to spare and cuts at three times
+    # the size. The bound turns a zero-width font's endless run
+    # into a failure that reports the font.
+    name = "m"
+    for _ in range(cap):
+        if metrics.horizontalAdvance(name + "m") * 2 > cap:
+            break
+        name += "m"
+    else:
+        family = mode.name.font().family()
+        pytest.fail(f"no run of m reaches half the cap under {family!r}")
+    advance = metrics.horizontalAdvance(name)
+    assert advance <= cap < advance * 3
     mode.set_name(name)
     settle(qt)
     assert mode.name.text() == name
     assert mode.name.toolTip() == ""
     font = qt.QtGui.QFont(mode.name.font())
-    font.setPointSizeF(mode.name.font().pointSizeF() * 3)
+    assert font.pointSizeF() > 0
+    font.setPointSizeF(font.pointSizeF() * 3)
     mode.name.setFont(font)
     assert "\u2026" in mode.name.text()
     assert mode.name.toolTip() == name
