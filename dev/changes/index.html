@@ -2716,6 +2716,16 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong><code>msks-setup-macos-host</code> prints the shell exports only when
+  the kept config does not reach the daemon (#1238).</strong> The run
+  ends with one line naming the config file a bare <code>msks</code> reads,
+  <code>~/.config/msks/msks.yaml</code>: the file the run wrote, or one
+  already pointing at this daemon. The
+  <code>MSKSC_URL</code>/<code>MSKSC_TOKEN</code>/<code>MSKSC_CAFILE</code> exports print only when
+  the run kept a config that does not reach this daemon, beside
+  the alias entry to paste into it. A shell that already carries
+  a connection variable hears of it on the same line, since each
+  one overrides the file for every command.</li>
 <li>
 <p><strong>The client config layers a system file (#1224).</strong> A bare <code>msks</code>
   reads <code>/etc/msks/msks.yaml</code> as the floor and the user's

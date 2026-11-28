@@ -1500,6 +1500,17 @@ and the uv-managed 3.14 beside it. The brew-prefix client links
 point into that venv, so every account's bare <code>msks</code> resolves the
 same shared install. <code>--wheel &lt;path&gt;</code> (a wheel in hand) and
 <code>--uninstall</code> carry the Linux tools' vocabulary.</p>
+<p>The run also writes the client config, <code>~/.config/msks/msks.yaml</code>,
+with a daemon alias that points a bare <code>msks</code> at the VM. The
+run's last line names that file. An existing file stays as it is.
+When the kept file does not reach this daemon, the run prints
+the <code>MSKSC_URL</code>, <code>MSKSC_TOKEN</code>, and <code>MSKSC_CAFILE</code> exports beside
+the alias entry to paste into the file. Each export overrides its
+key in the file for every command but <code>msks --daemon</code>. Paste the
+exports only into a shell that needs them. When the shell already
+carries <code>MSKSC_URL</code>, <code>MSKSC_TOKEN</code>, <code>MSKSC_CAFILE</code>, or
+<code>MSKSC_SOCKET</code>, the last line lists the variables, because each
+one overrides the file in that shell.</p>
 <p>The dictation prerequisites land with the run (#1216). The GUI's
 dictate pill calls <code>pw-record</code>, <code>pw-cat</code>, and <code>notify-send</code>. A stock
 Mac carries none of the three. The tool brews the two engines the Mac
