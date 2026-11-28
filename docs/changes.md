@@ -9,12 +9,11 @@ tagged `vX.Y.Z`.
 ### Changed
 
 - **`services.msksd.enable` puts the msks binaries on the system
-  PATH (#796).** Enabling the service adds the daemon package to
-  `environment.systemPackages`, and `msks` and `msks-term-popup` are on
-  the system PATH for every user of the host. Importing the module
-  without enabling still installs nothing. The installation chapter
-  gained a [NixOS hosts](installation.md#nixos-hosts) section
-  documenting the module.
+  PATH (#796).** Every user of the host gets `msks`, `msksd`,
+  `msks-term-popup` and the `msks-setup-*` tools on PATH. Importing
+  the module without enabling still installs nothing. The
+  installation chapter gained a [NixOS hosts](installation.md#nixos-hosts)
+  section documenting the module.
 
 ## \[v0.12.0] - 2026-11-28
 
