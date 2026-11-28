@@ -26,17 +26,19 @@ from ...config_keys import (
     TERMINAL_ENV_VAR,
 )
 
-#: The subtabs' labels (#1226), in the strip's order.
+#: The subtabs' labels (#1226, #1234), in the strip's order.
 CONNECTION_LABEL = "Connection"
 FILES_LABEL = "Files"
+IDENTITY_LABEL = "Identity"
 SHELL_LABEL = "Terminal and ssh"
 SCREENSHOT_LABEL = "Screenshot"
 DICTATION_LABEL = "Dictation"
 
-#: The subtab labels in strip order (#1226).
+#: The subtab labels in strip order (#1226, #1234).
 SUBTAB_LABELS = (
     CONNECTION_LABEL,
     FILES_LABEL,
+    IDENTITY_LABEL,
     SHELL_LABEL,
     SCREENSHOT_LABEL,
     DICTATION_LABEL,

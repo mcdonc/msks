@@ -16,6 +16,10 @@ import textwrap
 
 import pytest
 from msks.client.gui.settingspage.vocabulary import (
+    FILES_LABEL,
+    IDENTITY_LABEL,
+    SCREENSHOT_LABEL,
+    SHELL_LABEL,
     SUBTAB_LABELS,
     TIPS,
     VARIABLES,
@@ -159,10 +163,10 @@ def field(page, panel: str, key: str):
 
 
 def test_every_key_has_a_field_and_the_strip_partitions_them(qt) -> None:
-    """The partition (#1226): the strip carries the five subtabs in
-    order, every scalar key the file accepts sits on exactly one
-    panel, the groups are the chapter's, and every field and label
-    carries its description."""
+    """The partition (#1226, #1234): the strip carries the six
+    subtabs in order, every scalar key the file accepts sits on
+    exactly one panel, the groups are the chapter's, and every field
+    and label carries its description."""
     from msks.client.config_keys import GLOBAL_ENV_VARS
 
     page, _held = page_over(qt)
@@ -180,9 +184,11 @@ def test_every_key_has_a_field_and_the_strip_partitions_them(qt) -> None:
     assert set(page.files.fields) == {
         "cache_dir",
         "state_dir",
+        "image_manifest_url",
+    }
+    assert set(page.identity.fields) == {
         "identity_file",
         "pubkey_file",
-        "image_manifest_url",
     }
     assert set(page.shell.fields) == {
         "terminal_open_cmd",
@@ -210,6 +216,43 @@ def test_every_key_has_a_field_and_the_strip_partitions_them(qt) -> None:
         "ssh_options",
         "active_daemon",
     }
+
+
+def test_the_key_files_stand_on_their_own_subtab(qt, monkeypatch) -> None:
+    """The Identity subtab (#1234): the strip carries it right after
+    Files, it holds the two key files with their Browse buttons
+    alone, and Files holds the three paths. Down from the strip
+    enters the identity file; a pinned identity file is no tab stop,
+    so Down lands on the public key file, whose Up returns to the
+    strip."""
+    page, _held = page_over(qt)
+    window = window_over(qt, page)
+    spin(qt, 20)
+    files = SUBTAB_LABELS.index(FILES_LABEL)
+    identity = SUBTAB_LABELS.index(IDENTITY_LABEL)
+    assert identity == files + 1
+    assert list(page.identity.fields) == ["identity_file", "pubkey_file"]
+    assert list(page.identity.sides) == ["identity_file", "pubkey_file"]
+    assert list(page.files.fields) == [
+        "cache_dir",
+        "state_dir",
+        "image_manifest_url",
+    ]
+    page.bar.setCurrentIndex(identity)
+    press(qt, page.bar, qt.QtCore.Qt.Key.Key_Down)
+    assert window.focusWidget() is field(page, "identity", "identity_file")
+    monkeypatch.setenv("MSKSC_IDENTITY_FILE", "/env-key")
+    page.load()
+    assert field(page, "identity", "identity_file").isEnabled() is False
+    page.bar.setFocus()
+    press(qt, page.bar, qt.QtCore.Qt.Key.Key_Down)
+    assert window.focusWidget() is field(page, "identity", "pubkey_file")
+    press(qt, window.focusWidget(), qt.QtCore.Qt.Key.Key_Up)
+    assert window.focusWidget() is page.bar
+    assert field(page, "identity", "identity_file").text() == "/env-key"
+    assert page.identity.marks["identity_file"].text() == (
+        "set by MSKSC_IDENTITY_FILE"
+    )
 
 
 def test_the_panels_seed_from_the_document_and_write_the_edits_alone(
@@ -349,7 +392,7 @@ def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
     over the stock file materializes its five keys into the
     environment (the token read from its file), exactly as a stock
     macOS install does with nothing exported, and the Settings tab
-    pins nothing. The Files fields read the two key paths, editable.
+    pins nothing. The Identity fields read the two key paths, editable.
     The Connection globals hold the file's global keys, which the
     stock file leaves absent: they read blank and editable, the
     alias's own entry below carries the dial, and a note under the
@@ -376,12 +419,12 @@ def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
         ("identity_file", "~/.ssh/id_ed25519"),
         ("pubkey_file", "~/.ssh/id_ed25519.pub"),
     ):
-        widget = field(page, "files", key)
+        widget = field(page, "identity", key)
         assert widget.text() == value
         assert widget.isEnabled() is True
         assert widget.toolTip() == TIPS[key]
-        assert page.files.marks[key].isHidden()
-        assert page.files.sides[key].isEnabled() is True
+        assert page.identity.marks[key].isHidden()
+        assert page.identity.sides[key].isEnabled() is True
     # The dial stands in the alias's entry, and the note says so.
     assert page.connection.active.currentData() == "msksd-vm"
     assert page.connection.aliases.item(0).text() == (
@@ -403,7 +446,7 @@ def test_the_launchs_own_materialization_pins_nothing(qt) -> None:
     assert os.environ["MSKSC_TOKEN"] == "devtok"
     # An edit writes the file's key: nothing is left out as pinned,
     # and the alias's entry stays as the file holds it.
-    field(page, "files", "identity_file").setText("~/.ssh/other")
+    field(page, "identity", "identity_file").setText("~/.ssh/other")
     page.apply()
     assert file_doc(qt)["identity_file"] == "~/.ssh/other"
     assert file_doc(qt)["daemons"] == {
@@ -508,12 +551,17 @@ def test_the_dirty_flag_marks_the_edited_subtab(qt) -> None:
     )
     field(page, "shell", "terminal_open_cmd").setText("xterm -e")
     assert page.dirty and page.apply_button.isEnabled()
-    assert page.bar.tabText(2) == "* Terminal and ssh"
+    assert page.bar.tabText(SUBTAB_LABELS.index(SHELL_LABEL)) == (
+        "* Terminal and ssh"
+    )
     assert page.bar.tabText(0) == "Connection"
     field(page, "screenshot", "screenshot_command").setText(
         "import -window root"
     )
-    assert page.bar.tabText(3) == "* Screenshot"
+    assert (
+        page.bar.tabText(SUBTAB_LABELS.index(SCREENSHOT_LABEL))
+        == "* Screenshot"
+    )
     page.revert()
     assert not page.dirty
     assert [page.bar.tabText(i) for i in range(page.bar.count())] == list(
@@ -542,7 +590,7 @@ def test_the_strip_crosses_by_arrows(qt, monkeypatch) -> None:
     page.bar.setCurrentIndex(1)
     press(qt, page.bar, qt.QtCore.Qt.Key.Key_Down)
     assert window.focusWidget() is field(page, "files", "cache_dir")
-    page.bar.setCurrentIndex(4)
+    page.bar.setCurrentIndex(page.panels.index(page.dictate))
     press(qt, page.bar, qt.QtCore.Qt.Key.Key_Down)
     assert window.focusWidget() is page.dictate.model
     assert page.dictate.model.lineEdit().hasFocus()  # the cursor sits there
@@ -584,7 +632,7 @@ def test_browse_buttons_land_the_pick_in_the_field(qt, monkeypatch) -> None:
     from PySide6 import QtWidgets
 
     page.findChild(QtWidgets.QPushButton, "browse-identity_file").click()
-    assert field(page, "files", "identity_file").text() == "/picked/key"
+    assert field(page, "identity", "identity_file").text() == "/picked/key"
     field(page, "files", "cache_dir").setText("/standing")
     page.findChild(QtWidgets.QPushButton, "browse-cache_dir").click()
     assert field(page, "files", "cache_dir").text() == "/standing"
@@ -795,7 +843,7 @@ def test_a_launch_without_a_file_stands_the_file_backed_subtabs_dark(
 ) -> None:
     """A launch under ``--config=none`` (#1224, #1226): no file to
     write, and the file-backed keys were read at launch — so the
-    four file-backed subtabs stand dark under a note, and only the
+    five file-backed subtabs stand dark under a note, and only the
     Dictation subtab's Apply applies for the session and says so.
     Nothing is written."""
     from msks.client import config as client_config
@@ -804,7 +852,13 @@ def test_a_launch_without_a_file_stands_the_file_backed_subtabs_dark(
 
     conf = client_config.resolve(config="none")
     page, _held = page_over(qt, conf)
-    for panel in (page.connection, page.files, page.shell, page.screenshot):
+    for panel in (
+        page.connection,
+        page.files,
+        page.identity,
+        page.shell,
+        page.screenshot,
+    ):
         boxes = panel.findChildren(QtWidgets.QGroupBox)
         assert boxes and all(not box.isEnabled() for box in boxes)
         assert panel.note.text() == NO_FILE_NOTE
@@ -923,8 +977,9 @@ def test_the_no_model_click_opens_the_dictation_subtab(qt) -> None:
 
     gui_app.show_settings_page(Win(), {"settings": page})
     assert shown == [page]
-    assert page.bar.currentIndex() == 4
-    assert page.stack.currentIndex() == 4
+    dictation = page.panels.index(page.dictate)
+    assert page.bar.currentIndex() == dictation
+    assert page.stack.currentIndex() == dictation
     assert page.stack.currentWidget().widget() is page.dictate
 
 
