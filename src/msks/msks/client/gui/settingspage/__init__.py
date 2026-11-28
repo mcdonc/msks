@@ -46,7 +46,9 @@ saved pair's values into the environment through
 :func:`msks.client.config.rematerialize`, the launch's own layer
 following so the page's pins keep reading the pair as the
 launch's materialization. The other file-backed keys apply at the
-next launch.
+next launch. A re-dial's fresh page seeds from the conf's document,
+so the re-read lands there too; **Revert** reads the files again
+and hands the pair the same way, a pinned key left to its export.
 
 The subtab strip follows the spatial-navigation rule the main strip
 carries (#962): Left and Right move between the subtabs, Down
@@ -428,20 +430,25 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             save_keys(self.conf, values, daemons)
 
     def reread(self) -> None:
-        """The merged document read again after a save (#1224); a
+        """The merged document read again (#1224) — after a save, and
+        on a revert — onto the page and onto the conf's own document,
+        the one a re-dial's fresh page seeds from (#1235); a
         session-only save holds its document already."""
         if self.writable():
             self.operator = reload_doc(self.conf)
+            self.conf.doc = self.operator
 
     def write_and_reread(
         self, values: dict, daemons: dict | None = None
     ) -> DictateSettings | None:
         """Apply's and the download's save (#1224): the write, then
-        the re-read, each flashing its own refusal — a write that
-        refuses leaves the file as it was, a re-read that refuses
-        comes after a write that landed and says so — and answering
-        None; else the settings as the layers resolve them after
-        both."""
+        the re-read, then the identity pair's hand-off to the
+        running window (#1235) — the write and the re-read each
+        flashing its own refusal: a write that refuses leaves the
+        file as it was, a re-read that refuses comes after a write
+        that landed, says so, and hands nothing to the window — and
+        answering None; else the settings as the layers resolve
+        them after all three."""
         try:
             self.save(values, daemons)
         except (OSError, ValueError) as exc:
@@ -449,7 +456,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             return None
         try:
             self.reread()
-            self.hand_live_keys(values)
+            self.hand_live_keys([key for key in LIVE_KEYS if key in values])
             return self.resolve_settings()
         except (OSError, ValueError) as exc:
             self.flash(
@@ -458,14 +465,16 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             )
             return None
 
-    def hand_live_keys(self, values: dict) -> None:
-        """The saved keys the running window reads (#1235): the
-        identity pair's edits land in the environment off the
-        re-read document, the way a launch materializes them, so
-        the window's next create plants the saved key. A download's
-        save carries neither key and writes nothing here."""
-        keys = [key for key in LIVE_KEYS if key in values]
-        if keys:
+    def hand_live_keys(self, keys) -> None:
+        """The identity pair into the running window's environment
+        (#1235): *keys* land off the page's document the way a
+        launch materializes them, so the window's next create plants
+        the file's key. Apply hands the keys it saved; Revert hands
+        the pair once the files are read again, a pinned key left to
+        its export. A launch with no file to write hands nothing —
+        its file-backed subtabs stand dark — and a download's save
+        carries neither key."""
+        if keys and self.writable():
             rematerialize(self.conf, keys, self.operator)
 
     def resolve_settings(self) -> DictateSettings:
@@ -508,17 +517,21 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         again — the environment and the files may have moved
         under the page — and the fields reseed; nothing is
         written, and the controller takes the re-resolved
-        settings. A file that will not read flashes the reason
-        and the fields reseed from the standing settings."""
+        settings. The identity pair follows the files into the
+        running window as after a save (#1235). A file that will
+        not read flashes the reason and the fields reseed from the
+        standing settings."""
         try:
-            if self.writable():
-                self.operator = reload_doc(self.conf)
+            self.reread()
             settings = self.resolve_settings()
         except ValueError as exc:
             self.flash(str(exc), error=True)
             self.load(self.dictation.settings)
             return
         self.dictation.reload(settings)
+        self.hand_live_keys(
+            [key for key in LIVE_KEYS if key not in self.pinned]
+        )
         self.load(settings)
 
     def matches_file(self) -> bool:

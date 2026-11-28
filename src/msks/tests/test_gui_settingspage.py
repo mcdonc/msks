@@ -1452,3 +1452,107 @@ def test_a_refused_re_read_hands_nothing_to_the_window(
     assert file_doc(qt)["identity_file"] == "~/.ssh/other"  # the write landed
     assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/id_ed25519"
     assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "~/.ssh/id_ed25519"
+
+
+def test_a_pinned_export_stands_through_a_save_and_a_revert(
+    qt, monkeypatch
+) -> None:
+    """A key the shell exported (#1226, #1235) never reaches the
+    window through the page: the public key file's export pins its
+    field, a save of the identity file leaves the export and its pin
+    alone, and Revert — which hands the pair — skips the pinned key
+    too."""
+    token, text = stock_token(qt)
+    exported = qt.tmp / "exported.pub"
+    monkeypatch.setenv("MSKSC_PUBKEY_FILE", str(exported))
+    conf = bootstrapped(qt, text)
+    page, _held = page_over(qt, conf)
+    assert page.pinned == frozenset({"pubkey_file"})
+    assert "MSKSC_PUBKEY_FILE" not in conf.env_layer  # the launch's rule
+    field(page, "files", "identity_file").setText("~/.ssh/other")
+    page.apply()
+    assert page.status.text() == "saved to msks.yaml"
+    assert os.environ["MSKSC_PUBKEY_FILE"] == str(exported)
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
+    assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
+    assert page.pinned == frozenset({"pubkey_file"})
+    assert field(page, "files", "pubkey_file").isEnabled() is False
+    # A hand edit under the page, then Revert: the pair follows the
+    # file, the export stands.
+    user_file(qt).write_text(text.replace("id_ed25519", "hand-edited"))
+    field(page, "files", "identity_file").setText("~/.ssh/typed")
+    page.revert()
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/hand-edited"
+    assert os.environ["MSKSC_PUBKEY_FILE"] == str(exported)
+    assert conf.doc["identity_file"] == "~/.ssh/hand-edited"
+    assert field(page, "files", "identity_file").text() == "~/.ssh/hand-edited"
+
+
+def test_a_reverts_hand_off_follows_the_files(qt) -> None:
+    """Revert reads the files again and hands the pair the way Apply
+    does (#1235): a file edited by hand under the page moves the
+    running window's pair on Revert, and the conf's document — the
+    one a re-dial's page seeds from — follows."""
+    conf = bootstrapped(qt, "identity_file: ~/.ssh/first\n")
+    page, _held = page_over(qt, conf)
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/first"
+    user_file(qt).write_text("identity_file: ~/.ssh/second\n")
+    field(page, "files", "state_dir").setText("/typed")
+    assert page.dirty
+    page.revert()
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/second"
+    assert conf.env_layer["MSKSC_IDENTITY_FILE"] == "~/.ssh/second"
+    assert conf.doc == {"identity_file": "~/.ssh/second"}
+    assert field(page, "files", "identity_file").text() == "~/.ssh/second"
+    assert field(page, "files", "state_dir").text() == ""
+    assert user_file(qt).read_text() == "identity_file: ~/.ssh/second\n"
+
+
+def test_a_redials_page_seeds_from_the_saved_pair(qt) -> None:
+    """A re-dial builds a fresh page over the same conf (#1009): its
+    Files fields show the saved pair, the one the window now runs
+    on, and its fields match the file — not the launch's document."""
+    from msks.client.gui.settingspage import SettingsPage
+
+    token, text = stock_token(qt)
+    conf = bootstrapped(qt, text)
+    page, held = page_over(qt, conf)
+    field(page, "files", "identity_file").setText("~/.ssh/other")
+    page.apply()
+    fresh = SettingsPage(held, conf)
+    assert field(fresh, "files", "identity_file").text() == "~/.ssh/other"
+    assert field(fresh, "files", "pubkey_file").text() == (
+        "~/.ssh/id_ed25519.pub"
+    )
+    assert field(fresh, "files", "identity_file").isEnabled() is True
+    assert fresh.pinned == frozenset()
+    assert fresh.doc["identity_file"] == "~/.ssh/other"
+    assert os.environ["MSKSC_IDENTITY_FILE"] == "~/.ssh/other"
+
+
+def test_a_launch_without_a_file_hands_nothing_to_the_window(
+    qt, monkeypatch
+) -> None:
+    """A launch with no file to write hands nothing (#1235): the
+    dark Files fields carry no edit, and a value forced into one
+    anyway reaches neither the environment nor the conf — under
+    ``--config=none`` and under no config at all."""
+    from msks.client import config as client_config
+    from msks.client.gui.settingspage import SESSION_ONLY, SettingsPage
+
+    conf = client_config.resolve(config="none")
+    page, held = page_over(qt, conf)
+    field(page, "files", "identity_file").setText("/forced")
+    page.apply()
+    assert page.status.text() == SESSION_ONLY  # the session's apply
+    assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""
+    assert conf.env_layer == {}
+    bare = SettingsPage(held, None)
+    field(bare, "files", "identity_file").setText("/forced")
+    bare.apply()
+    assert bare.status.text() == SESSION_ONLY
+    assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""
+    # Revert reads nothing and hands nothing there either.
+    page.revert()
+    bare.revert()
+    assert os.environ.get("MSKSC_IDENTITY_FILE", "") == ""

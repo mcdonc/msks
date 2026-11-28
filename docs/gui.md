@@ -655,15 +655,18 @@ the loader refuses (a port out of range, an alias with no address)
 shows its message and writes nothing. A connection key you save
 applies at the next launch. The running window keeps the connection
 it opened with. The identity file and the public key file apply
-at once: **Apply** hands the two files to the running window, its
-next create plants the saved key, and its shells resolve through the
-saved identity file. A cleared field applies the same way, and the
-create reads what the files hold after it. The cache directory, the
-state directory, and the image manifest URL apply at the next
-launch. **Apply** and **Revert** stand
+at once. **Apply** hands the two files to the running window. Its
+next create plants the saved key. A shell opened after the save
+resolves through the saved identity file. A workspace created under
+the previous key needs that key for its shells, and a new shell into
+it refuses until your ssh agent holds the key. A cleared field
+applies at once in the same way, and the create reads the pair the
+files hold after the save. The cache directory, the state
+directory, and the image manifest URL apply at the next launch.
+**Apply** and **Revert** stand
 dark while the fields match the saved settings, and light at the
-first change. **Revert** reads the files again and reseeds the
-fields.
+first change. **Revert** reads the files again, reseeds the fields,
+and hands the two key files to the window the same way.
 
 Under `--config=none` the Connection, Files, Identity, Terminal and
 ssh, and Screenshot subtabs stand dark with a note. The client read their

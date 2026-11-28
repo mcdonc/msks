@@ -911,6 +911,24 @@ def apply(conf: ClientConfig) -> None:
         os.environ[name] = value
 
 
+#: The global keys whose variable carries the file's value verbatim
+#: (#1235): the string-form globals a launch materializes as they
+#: are written — the identity pair, the two roots, the manifest URL
+#: — and the ones :func:`rematerialize` may write back. The
+#: connection keys compose their layer otherwise (the address pick
+#: writes the loser empty, ``token_file`` names a token, not a path)
+#: and the command and port keys change form (shell-joined, digits).
+VERBATIM_KEYS = frozenset(
+    {
+        "identity_file",
+        "pubkey_file",
+        "cache_dir",
+        "state_dir",
+        "image_manifest_url",
+    }
+)
+
+
 def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
     """Write *keys*' values from the merged document *doc* into the
     environment (#1235), the way a launch materializes them: the
@@ -924,15 +942,13 @@ def rematerialize(conf: ClientConfig, keys: Iterable[str], doc: dict) -> None:
     the readers see the unset form. The conf's ``env_layer``
     follows, so the GUI's pin subtraction
     (:func:`msks.client.gui.connection.launchless`) keeps reading
-    each pair as the launch's own, never as an export. *keys* are
-    the string-valued globals whose variable carries the file's
-    value verbatim — ``identity_file``, ``pubkey_file``, the
-    state and cache roots; a key no variable names is passed
-    over."""
+    each pair as the launch's own, never as an export. A key
+    outside :data:`VERBATIM_KEYS` is passed over: its variable does
+    not carry the file's value as written."""
     for key in keys:
-        variable = GLOBAL_ENV_VARS.get(key)
-        if variable is None:
+        if key not in VERBATIM_KEYS:
             continue
+        variable = GLOBAL_ENV_VARS[key]
         value = doc.get(key)
         if value:
             os.environ[variable] = str(value)
