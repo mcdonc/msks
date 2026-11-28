@@ -133,8 +133,15 @@ def center_on_parent(dialog) -> None:
     the dialog, sized to its own layout first, moves until its
     center is the parent's window center — the pre-show geometry
     carries no frame margins, so a decorating window manager's
-    frame grows around the placed spot. A parentless dialog
-    stays where it is — nothing names a window to sit on.
+    frame grows around the placed spot. The rect moved is the
+    dialog's own geometry while Qt has not created its native
+    window (#1244): until then ``frameGeometry()`` answers a
+    pixel short on each axis, and a dialog of odd size landed a
+    pixel off the center. On macOS a ``QMessageBox`` keeps that
+    short frame, because its ``setWindowTitle`` call is a no-op
+    there and that call is what makes Qt account the frame. A
+    native window keeps its frame as the rect. A parentless
+    dialog stays where it is — nothing names a window to sit on.
     Plain widget calls throughout: the seam rides whatever
     ``QDialog`` subclass takes it, no binding import at parse
     time."""
@@ -142,7 +149,10 @@ def center_on_parent(dialog) -> None:
     if opener is None:
         return
     dialog.adjustSize()
-    frame = dialog.frameGeometry()
+    if dialog.windowHandle() is None:
+        frame = dialog.geometry()
+    else:
+        frame = dialog.frameGeometry()
     frame.moveCenter(opener.window().geometry().center())
     dialog.move(frame.topLeft())
 
