@@ -2688,6 +2688,16 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The GUI's create dialog guides an unconfigured client to a key (#1240).</strong>
+  With no ssh key configured, the dialog shows a notice above the
+  fields, and its <strong>Set up a key…</strong> button opens the Settings tab on
+  <strong>Identity</strong>. With a key configured, the dialog shows the key's
+  path beside the size summary. <strong>Create new key…</strong> on <strong>Identity</strong>
+  makes an ed25519 key with no passphrase at a free path under
+  <code>~/.ssh</code>, fills the two key fields, and never overwrites an
+  existing key. See <a href="../gui/#creating-a-workspace">docs/gui.md</a>.</p>
+</li>
+<li>
 <p><strong>Every client setting in the GUI's Settings tab (#1226).</strong> The
   Settings tab edits every key <code>~/.config/msks/msks.yaml</code> accepts,
   under six subtabs: Connection (with a <code>daemons:</code> aliases editor:

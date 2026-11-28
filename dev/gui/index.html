@@ -1611,6 +1611,14 @@ shows its resolved size there: <code>0.5G</code> shows <code>512 MiB</code>. A c
 the daemon refuses keeps the dialog standing with the reason on
 its note line. A landed create closes the dialog and refreshes
 the list, which holds the new workspace on its first row.</p>
+<p>The dialog reads your key setup when it opens. A workspace needs
+one of your ssh keys, and the create plants it. When no key is
+configured, a notice stands above the fields and says so. Its
+<strong>Set up a key…</strong> button closes the dialog and opens the Settings
+tab on <a href="#the-settings-tab"><strong>Identity</strong></a>, where you pick a key
+file or make a new one. Create the workspace again afterwards.
+When a key is configured, the dialog shows its path on a muted
+line beside the size summary: <code>Key ~/.ssh/id_ed25519</code>.</p>
 <p>You may need to <a href="../first-run/#importing-a-guest-vm-image">import an
 image</a> before the first
 create.</p>
@@ -2066,7 +2074,8 @@ pair serves the whole page:</p>
   aliases.</li>
 <li><strong>Files</strong>: the cache directory, the state directory, and the image
   manifest URL.</li>
-<li><strong>Identity</strong>: the identity file and the public key file.</li>
+<li><strong>Identity</strong>: the identity file and the public key file, with
+  <strong>Create new key…</strong> beside the identity file.</li>
 <li><strong>Terminal and ssh</strong>: the terminal launcher and the remembered
   ssh options.</li>
 <li><strong>Screenshot</strong>: the capture command and its port.</li>
@@ -2121,12 +2130,29 @@ the image manifest URL apply at the next launch. <strong>Apply</strong> and
 light at the first change. <strong>Revert</strong> reads the files again and
 reseeds the fields. It hands the two key files to the window the
 same way. A pinned key stays with its export.</p>
+<p><strong>Create new key…</strong> makes a key when you have none to point at.
+A save dialog opens on a free path under <code>~/.ssh</code>: <code>id_ed25519</code>
+on a fresh account, <code>id_ed25519_msks</code> once that name is taken,
+then a numbered one. <code>ssh-keygen</code> writes an ed25519 key there with
+no passphrase. The identity file field shows the path and the public
+key file field shows its <code>.pub</code>. <strong>Apply</strong> saves both. The button
+never overwrites a file. A path whose key already stands refuses,
+and <strong>Browse…</strong> picks that key instead. A path whose <code>.pub</code> already
+stands refuses too, and the note asks for another name. The key has
+no passphrase because msks cannot read an encrypted identity file.
+To add one later, run <code>ssh-keygen -p</code> on the file and <code>ssh-add</code> the
+key. The create then plants the public key file, which already
+points at the key's <code>.pub</code>. The page cannot change a pinned setting.
+A pin on the identity file leaves the button dark. A pin on the
+public key file alone refuses with the variable's name.</p>
 <p>Under <code>--config=none</code> the Connection, Files, Identity, Terminal and
 ssh, and Screenshot subtabs stand dark with a note. The client read their
 keys at launch and no file holds an edit. The launch's own values
 show in their fields with the variable's mark, a <code>--daemon</code> value
 included. The Dictation subtab alone applies for the session, and
-<strong>Apply</strong> says so.</p>
+<strong>Apply</strong> says so. The Identity subtab cannot save there either.
+The create dialog's <strong>Set up a key…</strong> puts <code>MSKSC_IDENTITY_FILE</code> on
+the status line instead of opening the subtab.</p>
 <p>The path fields carry a <strong>Browse…</strong> button beside them, which opens
 the platform's file or directory picker. A path types free as well.
 A list-form value (<code>terminal_open_cmd</code>, <code>ssh_options</code>,
