@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.12.0] - 2026-11-28
+
 ### Added
 
 - **The GUI's create dialog guides an unconfigured client to a key (#1240).**
