@@ -30,9 +30,10 @@
 #     services.msksd.settings is typed with, and the one the
 #     host's client config (/etc/msks/msks.yaml, from
 #     programs.msks.settings) is generated through;
-#   - the host-mount pair (#1254): virtiofsd pinned to this
-#     configuration's package, and virtiofsd_as pointing at the
-#     setuid wrapper the module installs through security.wrappers
+#   - the host-mount pair (#1254): virtiofsd from
+#     services.msksd.virtiofsd, the host's package by default
+#     (#1260), and virtiofsd_as pointing at the setuid wrapper the
+#     module installs through security.wrappers
 #     — the two keys a share's start resolves, and the unit's PATH
 #     carries neither;
 #   - the egress prerequisites: the kernel modules the daemon's
@@ -91,7 +92,7 @@ let
     egress_uplink = "set services.msksd.egress.uplink instead.";
     ip_tool = null;
     nft_tool = null;
-    virtiofsd = null;
+    virtiofsd = "set services.msksd.virtiofsd instead.";
     virtiofsd_as = "the module installs the helper through security.wrappers.msks-virtiofsd-as and points this key at the wrapper's path.";
   };
 
@@ -148,24 +149,26 @@ let
   # The owner-exec helper (#1087, #1080 phase 2a), built from the
   # in-repo source against a musl static stdenv (a setuid binary
   # ships best with no interpreter and no libraries at exec), the
-  # host's own virtiofsd pinned as the exec target — the binary
-  # behind security.wrappers.msks-virtiofsd-as below.
+  # services.msksd.virtiofsd package pinned as the exec target
+  # (#1260) — the same package the generated file's virtiofsd key
+  # names, the binary behind security.wrappers.msks-virtiofsd-as
+  # below.
   virtiofsdAs = pkgs.pkgsStatic.callPackage ./virtiofsd-as.nix {
-    virtiofsd = pkgs.virtiofsd;
+    virtiofsd = cfg.virtiofsd;
   };
 
-  # The share daemon's two keys (#1254). virtiofsd is the host's
-  # binary, spelled from the same package the helper compiles in as
-  # its exec target: the daemon compares the helper's target with
+  # The share daemon's two keys (#1254). virtiofsd is the binary
+  # of services.msksd.virtiofsd (#1260, the host's package by
+  # default): the daemon compares the helper's target with
   # its own resolved binary at every cross-owner start and refuses
-  # a pair that differs, and this spelling keeps the pair coherent.
-  # virtiofsd_as is the path security.wrappers installs the wrapper
-  # at (security.wrapperDir, /run/wrappers/bin by default). Both
-  # carry a slash, so the daemon uses each exactly as named: the
-  # unit's PATH has neither the store's bin directory nor the
-  # wrapper directory, and a bare name in either key fails a
-  # share's start.
-  virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
+  # a pair that differs, and one package behind both keys keeps the
+  # pair coherent on any pin. virtiofsd_as is the path
+  # security.wrappers installs the wrapper at (security.wrapperDir,
+  # /run/wrappers/bin by default). Both carry a slash, so the daemon
+  # uses each exactly as named: the unit's PATH has neither the
+  # store's bin directory nor the wrapper directory, and a bare name
+  # in either key fails a share's start.
+  virtiofsdBin = "${cfg.virtiofsd}/bin/virtiofsd";
   virtiofsdAsWrapper = "${config.security.wrapperDir}/msks-virtiofsd-as";
 
   # The generated msksd.yaml (docs/config.md is the key reference):
@@ -394,6 +397,26 @@ in
       type = lib.types.package;
       default = pkgs.cloud-hypervisor;
       description = "The cloud-hypervisor the daemon drives for workspace microvms.";
+    };
+
+    virtiofsd = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.virtiofsd;
+      description = ''
+        The virtiofsd each attached host share runs, the package
+        behind both mount keys (#1260): the generated msksd.yaml's
+        virtiofsd names its bin/virtiofsd, and the setuid helper
+        the module installs through
+        security.wrappers.msks-virtiofsd-as compiles the same path
+        in as the exec target, so the daemon's cross-owner start —
+        which compares the helper's target with its own resolved
+        binary — always finds a coherent pair. Pin a package other
+        than the host's when the host's virtiofsd sits below the
+        mounts' 1.13.0 floor: both keys move in the same switch,
+        while the MSKSD_VIRTIOFSD environment variable reaches only
+        the shares the daemon runs as itself and leaves the
+        helper's compiled target behind.
+      '';
     };
 
     listenAddress = lib.mkOption {

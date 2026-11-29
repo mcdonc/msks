@@ -253,6 +253,17 @@
           package = pkgs.hello;
         };
       };
+      # #1260: the virtiofsd pin — a stand-in package (the eval
+      # itself never builds it) must reach both mount keys: the
+      # generated file's virtiofsd and the helper the wrapper
+      # installs, the one whose compile-time target the daemon's
+      # cross-owner start compares against it. The check's build
+      # builds the helper against the stand-in and runs it.
+      virtiofsdPinned = evalConfig {
+        services.msksd = daemon // {
+          virtiofsd = pkgs.hello;
+        };
+      };
       # A scalar through the settings layer (#801): the file carries
       # the key, the way every scalar the v0.10.x type took still does.
       scalar = evalConfig {
@@ -326,6 +337,20 @@
           };
         }).assertions
       );
+      # #1260: the binary is an option now too — a
+      # services.msksd.settings.virtiofsd is refused, its message
+      # naming the option (the option-naming arm, `refused`'s own
+      # shape; #1254's `helperRefused` beside it covers the
+      # per-key-remedy arm).
+      virtiofsdRefused =
+        pkgs.lib.any (a: !a.assertion && builtins.isString a.message)
+          (
+            (evalConfig {
+              services.msksd = daemon // {
+                settings.virtiofsd = "/usr/libexec/virtiofsd";
+              };
+            }).assertions
+          );
       # A null layer (#801): the yaml type admits null, and the
       # module reads it as an unset layer — the generated keys stay,
       # and the client file still renders. (A null programs.msks
@@ -536,8 +561,19 @@
             virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
             helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
             helperRefused = pkgs.lib.boolToString helperRefused;
+            virtiofsdRefused = pkgs.lib.boolToString virtiofsdRefused;
+            # #1260: the pinned virtiofsd — the stand-in's binary in
+            # the generated file, and the helper build (the wrapper's
+            # source derivation, forced so --print-target runs on
+            # it) answering with the same binary.
+            execVirtiofsd = virtiofsdPinned.systemd.services.msksd.serviceConfig.ExecStart;
+            virtiofsdBinPinned = "${pkgs.hello}/bin/virtiofsd";
+            wrapperSourcePinned = toString virtiofsdPinned.security.wrappers.msks-virtiofsd-as.source;
             # The remaining unit-carrying evals, for the key loop
-            # (execOptedOut above is the seventh).
+            # (execOptedOut above is the seventh; virtiofsdPinned
+            # stays out of the loop by design — its virtiofsd is the
+            # stand-in's, and the loop below asserts the default
+            # branch's binary).
             execBothPrivate = bothPrivate.systemd.services.msksd.serviceConfig.ExecStart;
             execPinned = pinned.systemd.services.msksd.serviceConfig.ExecStart;
             execFwIpt = fwIpt.systemd.services.msksd.serviceConfig.ExecStart;
@@ -1081,11 +1117,14 @@
               exit 1
             }
             # #1254: the share daemon's two keys in the generated
-            # file, on every eval that carries a unit above — the host's virtiofsd
-            # binary (the same package the helper compiles in as its
-            # exec target, so the daemon's coherence probe passes),
-            # and the path security.wrappers installs the wrapper at.
-            # The unit's PATH carries neither directory, so a bare
+            # file, on every eval that carries a unit above except
+            # virtiofsdPinned — the host's virtiofsd binary
+            # (the same package the wrapper's helper compiles in as
+            # its exec target, so the daemon's coherence probe
+            # passes), and the path security.wrappers installs the
+            # wrapper at. virtiofsdPinned's own grep block below
+            # carries the stand-in's binary instead. The unit's
+            # PATH carries neither directory, so a bare
             # name in either key fails a share's start; a module that
             # drops either key fails here. The format wraps a value
             # past its line width onto an indented line under the key
@@ -1122,6 +1161,36 @@
             done
             test "$helperRefused" = "true" || {
               echo "fail: services.msksd.settings.virtiofsd_as was not refused"
+              exit 1
+            }
+            test "$virtiofsdRefused" = "true" || {
+              echo "fail: services.msksd.settings.virtiofsd was not refused"
+              exit 1
+            }
+            # #1260: the virtiofsd pin — a stand-in package set
+            # through the option reaches both mount keys: the
+            # generated file's virtiofsd names the stand-in's
+            # binary, the wrapper's source derivation differs from
+            # the default branch's, and the helper's --print-target
+            # answer — the exact string the daemon's cross-owner
+            # start compares with its own resolved binary — is the
+            # stand-in's binary. virtiofsd_as stays the wrapper's
+            # path, the pair the pin must not disturb.
+            cfg_virtiofsd=''${execVirtiofsd##* --config }
+            test "$(yaml_value virtiofsd "$cfg_virtiofsd")" = "$virtiofsdBinPinned" || {
+              echo "fail: services.msksd.virtiofsd never reached msksd.yaml's virtiofsd"
+              exit 1
+            }
+            test "$(yaml_value virtiofsd_as "$cfg_virtiofsd")" = "$helperPath" || {
+              echo "fail: the pinned virtiofsd branch lost the wrapper path in msksd.yaml"
+              exit 1
+            }
+            test "$wrapperSourcePinned" != "$wrapperSource" || {
+              echo "fail: services.msksd.virtiofsd never reached the helper's build"
+              exit 1
+            }
+            test "$($wrapperSourcePinned --print-target)" = "$virtiofsdBinPinned" || {
+              echo "fail: services.msksd.virtiofsd never reached the helper's compile-time target"
               exit 1
             }
             touch "$out"
