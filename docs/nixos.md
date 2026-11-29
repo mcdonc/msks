@@ -144,14 +144,32 @@ consent mode.
 
 A workspace attaches a host directory through virtiofs, and each
 attached share runs one `virtiofsd`. The module writes the two keys a
-share's start needs into `msksd.yaml`. `virtiofsd` points at the host's
-`virtiofsd` package, `pkgs.virtiofsd`. `virtiofsd_as` points at the
+share's start needs into `msksd.yaml`. `virtiofsd` points at the
+binary of `services.msksd.virtiofsd`, the host's `pkgs.virtiofsd` by
+default. `virtiofsd_as` points at the
 setuid helper the module installs at
 `/run/wrappers/bin/msks-virtiofsd-as`. The helper is built from this
-repository's source, with the same `pkgs.virtiofsd` compiled in as the
-binary it execs. The daemon compares the two paths at every
+repository's source, with the same package's binary compiled in as
+the one it execs. The daemon compares the two paths at every
 cross-owner start and refuses a pair that differs. The module's pair
-always agrees.
+always agrees, on every pin.
+
+A host whose virtiofsd sits below the mounts' 1.13.0 floor, or one
+that wants a newer virtiofsd than its nixpkgs, pins the package:
+
+```nix
+# the host's own package, built from a newer virtiofsd
+services.msksd.virtiofsd = pkgs.callPackage ./virtiofsd.nix { };
+```
+
+Both keys move in the same switch: the generated file carries the
+pin's binary path, and the helper is rebuilt with the pin compiled
+in. The `MSKSD_VIRTIOFSD` environment variable serves the Debian and
+Fedora hosts, whose setup tools install the distro's package. On a
+module host it reaches only the shares the daemon runs as itself,
+because the helper's compiled target stays behind, and every
+cross-owner share refuses at start. The option is the module host's
+route.
 
 Both values are paths, and the daemon uses a path exactly as written.
 The unit's PATH carries neither the store's `bin` directory nor the
@@ -254,7 +272,10 @@ The flake carries `checks.module`, a build that evaluates the module under a
 minimal NixOS configuration and asserts the unit, the generated files, and
 the groups per branch. On every branch it reads `virtiofsd` and
 `virtiofsd_as` from the generated `msksd.yaml` and compares both with the
-module's own values. Run it on a pinned checkout before a switch:
+module's own values. One branch sets `services.msksd.virtiofsd` to a
+stand-in package. The check reads the stand-in's binary from the
+generated file and from the helper's `--print-target` answer, so a pin
+that misses either side fails. Run it on a pinned checkout before a switch:
 
 ```console
 nix build github:mcdonc/msks#checks.x86_64-linux.module
