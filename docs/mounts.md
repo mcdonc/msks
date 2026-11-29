@@ -93,7 +93,9 @@ directly. When the owner is another account, the daemon execs through the
 `virtiofsd-as` setuid helper. The helper's install shape is root:msksd,
 mode 4750. The setuid bit makes every exec privileged, and the `msksd`
 group limits who can exec. The NixOS host installs it through
-`security.wrappers`. The setup tools do not install it yet (#1261).
+`security.wrappers`; the Debian and Fedora setup tools copy the binary the
+venv's platform wheel bundles to `/usr/local/libexec/msks/virtiofsd-as` in
+that shape.
 `MSKSD_VIRTIOFSD_AS` points at another path. Every exec writes
 one journal line under the helper's ident: the uid, the fd, and the
 argv.

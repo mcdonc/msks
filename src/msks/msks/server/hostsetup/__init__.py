@@ -33,14 +33,27 @@ shared ``/opt/msks`` venv. This tool owns the host:
    root:msks 0750, executable by root and the msks group's
    members, and no other account — the 0755 shape this replaces
    handed both caps to every local user.
-3. The routing kernel settings egress verifies or needs
+3. The owner-exec helper (#1087, #1088, #1261): the venv's
+   wheel-bundled ``virtiofsd-as`` copied to
+   ``/usr/local/libexec/msks/virtiofsd-as`` as root:msksd, mode
+   4750 — the setuid binary a cross-owner share's virtiofsd
+   execs through as the workspace's owner. A copy under libexec,
+   not the setuid bit on the site-packages file, because a wheel
+   upgrade replaces that file with a plain copy; a venv whose
+   release carried no binary (the pure wheel) stands down with a
+   summary line. The landed helper answers ``--print-target``
+   with the virtiofsd the daemon resolves on this host, and a
+   helper whose compiled target differs refuses at install time
+   with both paths named. ``--uninstall`` removes the file and
+   its directory.
+4. The routing kernel settings egress verifies or needs
    (docs/networking.md): net.ipv4.ip_forward=1 as a boot-time
    sysctl.d setting — the daemon reads the sysctl at startup and
    refuses every egress workspace with the cause named when it
    reads 0 — and the netfilter/tun modules at boot, mirroring
    nix/module.nix's boot.kernelModules plus the REJECT and NFQUEUE
    pieces the consent chain's rulesets reference.
-4. The system deployment's accounts (#1080): the msksd system
+5. The system deployment's accounts (#1080): the msksd system
    account (nologin, /var/lib/msksd — the unit's User= and
    StateDirectory= pair), the msks access group the shared
    socket's connect permission gates on (#1093), and the
@@ -49,7 +62,7 @@ shared ``/opt/msks`` venv. This tool owns the host:
    The daemon reaches kvm through the unit's SupplementaryGroups,
    so the human's kvm membership is never the daemon's path in
    (the account keeps its own kvm grant for bare runs).
-5. The systemd system service (#560, reshaped by #1080), on a
+6. The systemd system service (#560, reshaped by #1080), on a
    host systemd manages: the tool writes
    ``/etc/systemd/system/msksd.service`` running the daemon under
    the msksd account — the shape the NixOS module already ships:
@@ -66,7 +79,7 @@ shared ``/opt/msks`` venv. This tool owns the host:
    keeps today's behavior: every host piece above, no unit. The
    developer's own daemon runs through devenv (development.md),
    not a landed unit.
-6. The daemon's config file (#1227): a bare ``msksd`` reads
+7. The daemon's config file (#1227): a bare ``msksd`` reads
    ``/etc/msks/msksd.yaml`` (``$MSKSD_CONFIG_DIR/msksd.yaml`` when
    that variable is set), and the daemon never writes the file
    itself — the msksd account cannot write /etc/msks, and a
@@ -119,12 +132,12 @@ executing user's msks grant, the msksd account, the msks group —
 there survive by design, and the summary's state line names the
 directory and its size), the sysctl and modules files leave
 (``sysctl --system`` re-applies every remaining sysctl.d file,
-so a second owner's setting survives), the wrapper, the client
-links, the /opt/msks venv (#1118 — the venv, the provisioned
-Python, and the bootstrap uv leave as one tree; a root that
-holds no venv stays untouched), the kvm membership (the tool
-keeps no state, so any
-member leaves — the line names the restore), the ``~/.profile``
+so a second owner's setting survives), the wrapper, the
+owner-exec helper, the client links, the /opt/msks venv
+(#1118 — the venv, the provisioned Python, and the bootstrap uv
+leave as one tree; a root that holds no venv stays untouched),
+the kvm membership (the tool keeps no state, so any member
+leaves — the line names the restore), the ``~/.profile``
 block, and the cloud-hypervisor binary — while the daemon's
 config file ``/etc/msks/msksd.yaml`` stays (the operator's
 settings, the tool cannot tell its own template from), the apt
@@ -150,6 +163,7 @@ from pathlib import Path as Path
 
 from . import (
     configfile,
+    helper,
     kernel,
     links,
     packages,
@@ -162,6 +176,16 @@ from . import (
     wrapper,
 )
 from .configfile import CONFIG_FILE, kept_config_note, land_config_file
+from .helper import (
+    BUNDLED_PROBE,
+    HELPER_DIR,
+    HELPER_PATH,
+    bundled_helper_path,
+    drop_helper,
+    helper_target_answer,
+    install_helper,
+    verify_helper,
+)
 from .kernel import (
     ABSENT,
     CONSENT_MODULES,
@@ -299,6 +323,7 @@ from .util import (
     replace_file,
     say,
     sh,
+    silent_rmdir,
     silent_unlink,
     tree_size,
     version_tuple,
@@ -349,6 +374,7 @@ from .wrapper import (
 # patch each defining and importing submodule instead.
 SUBMODULES = (
     configfile,
+    helper,
     kernel,
     links,
     packages,
@@ -377,6 +403,7 @@ __all__ = [
     "replace_file",
     "say",
     "sh",
+    "silent_rmdir",
     "silent_unlink",
     "tree_size",
     "version_tuple",
@@ -416,6 +443,14 @@ __all__ = [
     "install_wrapper",
     "verify_wrapper_caps",
     "wrapper_ambient_proof",
+    "BUNDLED_PROBE",
+    "HELPER_DIR",
+    "HELPER_PATH",
+    "bundled_helper_path",
+    "drop_helper",
+    "helper_target_answer",
+    "install_helper",
+    "verify_helper",
     "ABSENT",
     "CONSENT_MODULES",
     "IP_FORWARD_PROC",

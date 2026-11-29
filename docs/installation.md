@@ -473,8 +473,8 @@ two plus `cap_setgid`, `cap_setpcap`, and `cap_setuid`. The daemon
 holds none of the three. The `virtiofsd-as` helper needs the three to
 run a share as the workspace's owner. A setuid-root exec receives the
 bounding set of the process that ran it, and the helper drops the
-three before `virtiofsd` runs. The setup tools do not install the helper
-yet. The bounding set is in place for its install (#1261). The unit
+three before `virtiofsd` runs. The unit's bounding set is in place
+for the helper the setup tools install. The unit
 points the daemon at the shared socket
 (`MSKSD_SOCKET=/run/msks/msksd.sock`, handed to the `msks` group) and
 runs with `MSKSD_EGRESS_ENABLED=true` and the uplink interface the
@@ -499,17 +499,29 @@ not land. A dangling link re-points, stale by definition. `--uninstall`
 removes both.
 
 **The owner-exec helper.** The platform wheel bundles the
-`virtiofsd-as` binary inside the package, so the venv carries it. A
-cross-owner share execs its virtiofsd through the helper as the
-workspace's owner. The helper needs an install as root:msksd, mode
-4750, to serve that. The NixOS host performs the install through
-`security.wrappers`. The setup tools do not install it yet (#1261). The
-[mounts chapter](mounts.md) documents the helper's contract.
+`virtiofsd-as` binary inside the package, so the venv carries it.
+The setup copies that binary to
+`/usr/local/libexec/msks/virtiofsd-as`, owned `root:msksd` with mode
+4750: the setuid bit makes every exec of it privileged, and the
+`msksd` group limits who can exec it. A cross-owner share execs its
+virtiofsd through this helper as the workspace's owner. The copy is
+a fresh one each run, because `pip install --upgrade` replaces the
+site-packages file with a plain copy: the setuid bit belongs on a
+path the package manager does not touch. A venv whose release
+shipped no bundled binary (the pure wheel) leaves the helper
+uninstalled, and the run's summary line says so. Before the run
+calls it landed, the helper answers `--print-target`, and the answer
+must be the virtiofsd the daemon resolves on this host — a helper
+built against a different virtiofsd refuses at install time with
+both paths named. The NixOS host performs the same install through
+`security.wrappers`. `--uninstall` removes the file and its
+directory. The [mounts chapter](mounts.md) documents the helper's
+contract.
 
 The run ends with a summary: the venv, the wrapper and its caps, the
-account line, the sysctl, the modules file, the tools' paths,
-`/dev/kvm`, the login PATH block, the client links, the consent
-verdict, the detected uplink, and the service line.
+owner-exec helper, the account line, the sysctl, the modules file,
+the tools' paths, `/dev/kvm`, the login PATH block, the client links,
+the consent verdict, the detected uplink, and the service line.
 
 ## Setup on a Debian host
 

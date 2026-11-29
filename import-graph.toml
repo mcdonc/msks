@@ -441,8 +441,12 @@ secretstore = 13
 # a config will not load). #643: the host-setup probe resolves
 # virtiofsd through the shared resolver — the package installs
 # the binary off PATH (the statement's two edges: module and
-# name).
-settings = 6
+# name). #1261: the helper phase reads the same resolver beside
+# the VmmSettings default its input comes from — the landing
+# proof compares the helper's compiled target against the
+# virtiofsd the daemon will resolve, one statement over the
+# module and both names.
+settings = 9
 # #514: the mint's named refusal and the lock indicators read
 # the cache leaf's error vocabulary (module + name). #1083: the
 # api secrets split into a package — the routes and the blobs

@@ -161,6 +161,17 @@ def silent_unlink(path: str) -> None:
         pass
 
 
+def silent_rmdir(path: str) -> None:
+    """Best-effort removal of one empty directory — the parent a
+    landed file's own removal can leave behind. A directory that
+    holds anything stays; the phase that calls this never refuses
+    over residue."""
+    try:
+        os.rmdir(path)
+    except OSError:
+        pass
+
+
 def invoked_as() -> str:
     """The entrypoint's own absolute path, for the sudo hint: an
     install root's PATH does not carry (a venv's bin, above all),

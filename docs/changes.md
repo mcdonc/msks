@@ -66,7 +66,25 @@ tagged `vX.Y.Z`.
   socket is shared with the group by default, and its members run
   `msks` on the host with no token.
 
+- **The setup tools install the owner-exec helper (#1261).**
+  `msks-setup-debian-host` and `msks-setup-fedora-host` copy the
+  `virtiofsd-as` binary the venv's platform wheel bundles to
+  `/usr/local/libexec/msks/virtiofsd-as`, owned `root:msksd` with
+  mode 4750, and verify the helper's `--print-target` answer equals
+  the virtiofsd the daemon resolves on the host. A share owned by
+  another account now starts on the hosts the tools set up.
+  `--uninstall` removes the file. See
+  [docs/installation.md](installation.md) and
+  [docs/mounts.md](mounts.md#who-a-shares-virtiofsd-runs-as).
+
 ### Changed
+
+- **A bare `virtiofsd_as` resolves the setuid install before the
+  bundled wheel copy (#1261).** The resolution order is now the
+  PATH names, then `/usr/local/libexec/msks/virtiofsd-as`, then
+  the binary bundled inside the platform wheel: a pip-installed
+  file carries no setuid bit, so it cannot serve the helper lane,
+  and the setup tools' install must not be shadowed by it.
 
 - **`msks-preflight` and `unit-tests` deselect the real-VM tests (#1250).**
   Both deselect the tests marked `real_guest`: the smoke tests that

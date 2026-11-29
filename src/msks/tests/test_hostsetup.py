@@ -102,6 +102,22 @@ class Host:
         # — a client-only wheel ships none, and the service phase
         # stands down over the empty resolution (#1118).
         self.venv_scripts = ("python", "msks", "msksd", "msks-term-popup")
+        # The helper phase's dials (#1261): whether the venv's
+        # wheel carries the bundled virtiofsd-as (the platform
+        # wheel lands it; the pure wheel lands none), the
+        # site-packages path the venv python's probe answers, the
+        # target the landed helper's --print-target probe answers
+        # (the virtiofsd the fake's PATH resolves), and a venv
+        # python whose probe goes silent (the package gone).
+        self.venv_bundles_helper = True
+        self.bundled_helper = (
+            "/opt/msks/venv/lib/python3.14/site-packages/msks/bin/virtiofsd-as"
+        )
+        self.helper_target = "/usr/bin/virtiofsd"
+        # The helper phase's probe dial (#1261): None answers the
+        # site-packages path; a triple overrides the probe itself
+        # (a dead interpreter, a silent one).
+        self.helper_probe: tuple[int, str, str] | None = None
         # The failure dials: a wheel install whose probe never
         # answers (the verify refusal), and a venv interpreter
         # that will not speak its version (the unreadable word).
@@ -166,9 +182,20 @@ class Host:
                 if self.installed_msks is None:
                     return 1, "", f"{head}: no module named msks\n"
                 return 0, f"{self.installed_msks}\n", ""
+            # The helper phase's probe (#1261): the site-packages
+            # path the installed package's bundled binary lives
+            # at — the file's presence is the phase's own dial.
+            if "find_spec" in cmd[-1]:
+                if self.helper_probe is not None:
+                    return self.helper_probe
+                return 0, f"{self.bundled_helper}\n", ""
             if not self.venv_python_answers:
                 return 1, "", f"{head}: bad interpreter\n"
             return 0, "Python 3.14.10\n", ""
+        if Path(head).name == "virtiofsd-as":
+            # The landed helper's target probe (#1261): one line,
+            # the virtiofsd path compiled into the binary.
+            return 0, f"{self.helper_target}\n", ""
         if Path(head).name == "uv":
             # The uv calls' effects (PATH's own or the bootstrap
             # one): the venv skeleton, then the console scripts
@@ -182,6 +209,11 @@ class Host:
                 bindir.mkdir(parents=True, exist_ok=True)
                 for name in self.venv_scripts:
                     (bindir / name).write_text("#!/bin/sh\n")
+                if self.venv_bundles_helper:
+                    bundled = Path(self.bundled_helper)
+                    bundled.parent.mkdir(parents=True, exist_ok=True)
+                    bundled.write_text("#!/bin/sh\n")
+                    self.files.add(self.bundled_helper)
                 if self.venv_install_lands:
                     self.installed_msks = hostsetup.tool_version()
         if head == self.uv_python:
@@ -239,6 +271,20 @@ class Host:
         return None
 
 
+def patch_helper_paths(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Relocate the helper phase's paths under tmp_path (#1261):
+    the phase's directory creation and the uninstall's best-effort
+    rmdir never touch the host's real /usr/local."""
+    patch_phase(monkeypatch, "HELPER_DIR", str(tmp_path / "libexec" / "msks"))
+    patch_phase(
+        monkeypatch,
+        "HELPER_PATH",
+        str(tmp_path / "libexec" / "msks" / "virtiofsd-as"),
+    )
+
+
 def patch_venv_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: Host
 ) -> None:
@@ -262,6 +308,9 @@ def patch_venv_paths(
     host.uv_python = str(root / "uv" / "bin" / "python")
     host.uv_bin = str(root / "uv" / "bin" / "uv")
     host.venv_dir = root / "venv"
+    host.bundled_helper = str(
+        root / "venv/lib/python3.14/site-packages/msks/bin/virtiofsd-as"
+    )
 
 
 @pytest.fixture()
@@ -339,6 +388,10 @@ def debian_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     # links', so the phase's uv calls and the uninstall's rmtree
     # never reach the host's real /opt/msks.
     patch_venv_paths(monkeypatch, tmp_path, host)
+    # The helper phase's paths (#1261): under tmp_path the same
+    # way — the phase's directory creation and the uninstall's
+    # best-effort rmdir never reach the host's /usr/local.
+    patch_helper_paths(monkeypatch, tmp_path)
     patch_phase(monkeypatch, "OS_RELEASE", str(release))
     monkeypatch.setattr(hostsetup.os, "geteuid", lambda: 0)
     patch_phase(monkeypatch, "which", lambda tool: f"/usr/bin/{tool}")
@@ -479,7 +532,8 @@ def test_happy_path_lands_every_piece(
         ["adduser", "chrism", "kvm"],
     ]
     # The wrapper: fresh copy, root:msks 0750, caps set, read
-    # back, ambient proof.
+    # back, ambient proof. The helper lands after it (#1261):
+    # fresh copy, root:msksd 4750, target probed.
     install = debian_host.ran("install")
     assert install == [
         [
@@ -492,7 +546,21 @@ def test_happy_path_lands_every_piece(
             "0750",
             "/usr/bin/setpriv",
             WRAPPER,
-        ]
+        ],
+        [
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "msksd",
+            "-m",
+            "4750",
+            debian_host.bundled_helper,
+            hostsetup.HELPER_PATH,
+        ],
+    ]
+    assert debian_host.ran(hostsetup.HELPER_PATH) == [
+        [hostsetup.HELPER_PATH, "--print-target"]
     ]
     assert debian_host.ran("setcap") == [["setcap", f"{CAPS}+ep", WRAPPER]]
     proof = debian_host.ran(WRAPPER)
@@ -525,6 +593,8 @@ def test_happy_path_lands_every_piece(
     assert "consent:    interactive egress consent available" in out
     assert "wrapper:    /usr/local/bin/msks-caps" in out
     assert "dev-daemon use: DEV_CAPS=/usr/local/bin/msks-caps msks-dev" in out
+    assert f"helper:     {hostsetup.HELPER_PATH} (setuid" in out
+    assert f"root:msksd 4750, execs {debian_host.helper_target})" in out
     assert "the msksd system account created" in out
     assert "chrism added to msks" in out
     assert (
@@ -1679,6 +1749,200 @@ def test_wrapper_proof_command_failure_refuses(
     assert "no ambient capabilities" in capsys.readouterr().err
 
 
+def test_helper_install_failure_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The copy under libexec is the phase's one privileged
+    command: its failure is a named refusal, and nothing later
+    (the kernel settings, the service) lands."""
+
+    def failing(cmd, timeout=10.0, env=None):
+        debian_host.commands.append(cmd)
+        debian_host.command_envs.append(env)
+        if cmd[0] == "install" and cmd[-1] == hostsetup.HELPER_PATH:
+            return 1, "", "install: invalid group 'msksd'\n"
+        return debian_host.sh(cmd, timeout)
+
+    patch_phase(monkeypatch, "sh", failing)
+    assert main() == 1
+    assert f"installing {hostsetup.HELPER_PATH} failed" in (
+        capsys.readouterr().err
+    )
+    assert SYSCTL_FILE not in debian_host.writes
+    assert debian_host.ran(hostsetup.HELPER_PATH) == []
+
+
+def test_helper_directory_failure_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The directory the helper lands in is the phase's one
+    real-filesystem touch: a creation failure (a read-only
+    /usr/local) is a named refusal, and no install command
+    runs."""
+
+    class RefusedDir:
+        def __init__(self, _path: str) -> None:
+            pass
+
+        def mkdir(self, *args, **kwargs) -> None:
+            raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr("msks.server.hostsetup.helper.Path", RefusedDir)
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"cannot create {hostsetup.HELPER_DIR}" in err
+    assert "Permission denied" in err
+    install = debian_host.ran("install")
+    assert install == [
+        [
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "msks",
+            "-m",
+            "0750",
+            "/usr/bin/setpriv",
+            WRAPPER,
+        ]
+    ]
+    assert SYSCTL_FILE not in debian_host.writes
+
+
+def test_helper_stands_down_over_a_pure_wheel(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """A venv whose wheel shipped no bundled helper (the pure
+    wheel, every dev build) is a release the operator chose: the
+    phase stands down with the summary's line — the shortcut
+    lane needs no helper — and no setuid copy lands."""
+    debian_host.venv_bundles_helper = False
+    assert main() == 0
+    install = debian_host.ran("install")
+    assert install == [
+        [
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "msks",
+            "-m",
+            "0750",
+            "/usr/bin/setpriv",
+            WRAPPER,
+        ]
+    ]
+    assert debian_host.ran(hostsetup.HELPER_PATH) == []
+    assert hostsetup.HELPER_PATH not in debian_host.files
+    out = capsys.readouterr().out
+    assert "helper:     not installed" in out
+    assert "the venv's msks release ships no bundled virtiofsd-as" in out
+
+
+def test_helper_target_mismatch_refuses(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """The landing proof is the daemon's own coherence check at
+    install time (#1261): a helper compiled against a virtiofsd
+    the daemon does not resolve refuses the run with both paths
+    named, before any kernel setting or service lands."""
+    debian_host.helper_target = "/usr/lib/qemu/virtiofsd"
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert "the helper's virtiofsd target is /usr/lib/qemu/virtiofsd" in err
+    assert "but the daemon resolves /usr/bin/virtiofsd on this host" in err
+    assert "MSKSD_VIRTIOFSD" in err
+    assert SYSCTL_FILE not in debian_host.writes
+    assert hostsetup.UNIT_PATH not in debian_host.writes
+
+
+@pytest.mark.parametrize(
+    "probe",
+    [
+        (1, "", "python: dead interpreter\n"),
+        (0, "\n", ""),
+    ],
+)
+def test_helper_probe_silence_stands_down(
+    debian_host: Host,
+    capsys: pytest.CaptureFixture,
+    probe: tuple[int, str, str],
+) -> None:
+    """A venv python whose probe fails or answers nothing (the
+    package gone between the phases) reads as no bundled binary
+    (#1261): the phase stands down, and no install runs."""
+    debian_host.helper_probe = probe
+    assert main() == 0
+    install = debian_host.ran("install")
+    assert install == [
+        [
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "msks",
+            "-m",
+            "0750",
+            "/usr/bin/setpriv",
+            WRAPPER,
+        ]
+    ]
+    assert "helper:     not installed" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        (1, "", "virtiofsd-as: refused\n"),
+        (0, "garbled\nanswer\n", ""),
+    ],
+)
+def test_helper_target_probe_failure_names_the_detail(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+    answer: tuple[int, str, str],
+) -> None:
+    """The landing proof's own refusal carries the probe's
+    evidence — the stderr tail first, then the stdout it answered
+    instead of one line — so a broken helper names its own
+    failure at install time."""
+
+    def failing(cmd, timeout=10.0, env=None):
+        debian_host.commands.append(cmd)
+        debian_host.command_envs.append(env)
+        if cmd[0] == hostsetup.HELPER_PATH:
+            return answer
+        return debian_host.sh(cmd, timeout)
+
+    patch_phase(monkeypatch, "sh", failing)
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"{hostsetup.HELPER_PATH} --print-target did not answer" in err
+    detail = answer[2].strip() or answer[1].strip()
+    assert detail in err
+    assert "the landed copy is not the helper" in err
+
+
+def test_helper_target_probe_silence_refuses(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """A landed copy that answers no target is not the helper
+    (#1261): the refusal names the probe, and the run stops
+    there — the daemon would otherwise refuse each cross-owner
+    share at start."""
+    debian_host.helper_target = ""
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"{hostsetup.HELPER_PATH} --print-target did not answer" in err
+    assert "the landed copy is not the helper" in err
+    assert SYSCTL_FILE not in debian_host.writes
+
+
 def test_kvm_absent_hint(
     debian_host: Host,
     monkeypatch: pytest.MonkeyPatch,
@@ -2174,7 +2438,10 @@ def test_service_skips_when_no_msksd_beside_the_tool(
     own bin dir ships none beside it, the skip names the cause,
     no unit is written, systemctl never runs."""
     Path(hostsetup.sys.argv[0]).parent.joinpath("msksd").unlink()
+    # A client-only wheel is a pure wheel: no console msksd, no
+    # bundled helper either.
     debian_host.venv_scripts = ("python", "msks", "msks-term-popup")
+    debian_host.venv_bundles_helper = False
     assert main() == 0
     assert not (Path(hostsetup.VENV_BIN) / "msksd").exists()
     assert unit_writes(debian_host) == {}
@@ -2472,6 +2739,7 @@ def landed_host(debian_host: Host, monkeypatch: pytest.MonkeyPatch) -> Host:
             hostsetup.MODULES_FILE,
             hostsetup.CONFIG_FILE,
             WRAPPER,
+            hostsetup.HELPER_PATH,
             hostsetup.CLOUD_HYPERVISOR_BIN,
         }
     )
@@ -2536,7 +2804,8 @@ def test_uninstall_removes_every_piece(
     assert host.ran("groupdel") == [["groupdel", "msks"]]
     assert host.ran("sysctl") == [["sysctl", "--system"]]
     # Every landed file, in the run's teardown order — the unit
-    # and its enablement symlink, then the host pieces. The
+    # and its enablement symlink, then the host pieces (the
+    # owner-exec helper with the wrapper, #1261). The
     # daemon's config file is not among them (#1227): it stays.
     assert host.removals == [
         hostsetup.UNIT_PATH,
@@ -2544,6 +2813,7 @@ def test_uninstall_removes_every_piece(
         SYSCTL_FILE,
         hostsetup.MODULES_FILE,
         WRAPPER,
+        hostsetup.HELPER_PATH,
         hostsetup.CLOUD_HYPERVISOR_BIN,
     ]
     assert hostsetup.CONFIG_FILE in host.files
@@ -2571,6 +2841,7 @@ def test_uninstall_removes_every_piece(
     assert f"venv:       {hostsetup.VENV_ROOT} removed" in out
     assert "(the venv, the provisioned Python, uv)" in out
     assert f"wrapper:    {WRAPPER} removed" in out
+    assert f"helper:     {hostsetup.HELPER_PATH} removed" in out
     assert f"VMM:        {hostsetup.CLOUD_HYPERVISOR_BIN} removed" in out
     assert "removed chrism from kvm (adduser chrism kvm restores it)" in out
     assert f"{hostsetup.MODULES_FILE} removed (loaded modules stay" in out
@@ -2619,6 +2890,7 @@ def test_uninstall_without_anything_landed_is_all_lines(
     assert f"{hostsetup.MODULES_FILE} already absent" in out
     assert f"config:     {hostsetup.CONFIG_FILE} already absent" in out
     assert f"{WRAPPER} already absent" in out
+    assert f"helper:     {hostsetup.HELPER_PATH} already absent" in out
     assert f"{hostsetup.CLOUD_HYPERVISOR_BIN} already absent" in out
     assert "chrism is not a member of kvm" in out
     assert f"no msks block in {home}/.profile" in out
