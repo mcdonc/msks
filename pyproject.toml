@@ -176,7 +176,7 @@ testpaths = ["src/msks/tests"]
 # the smoke workflows and guest-assets.yml run them by path. The
 # marker lives here so pytest never warns it is unknown.
 markers = [
-  "real_guest: boots a real VM or imports a real built guest image; the smoke lanes and guest-assets.yml run it, the gated local runs skip it",
+  "real_guest: boots a real VM or imports a real built guest image; the smoke lanes and guest-assets.yml run it, the gated local runs deselect it",
 ]
 
 [tool.coverage.run]

@@ -209,8 +209,9 @@ The run deselects the tests marked `real_guest` (#1250): the smoke
 tests that boot real VMs and the three real-image imports. CI's unit
 job carries no built guest assets and never runs them. On a host with
 the assets built they are the slowest tests in the suite. The smoke
-workflows and `guest-assets.yml` run them by path. `unit-tests -m
-real_guest` runs the lane by hand, after `msks-build-guest`.
+workflows and `guest-assets.yml` run them by path. To run the lane by
+hand after `msks-build-guest`, use CI's command:
+`pytest src/msks/tests/test_smoke/core --no-cov`.
 
 Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):

@@ -8,14 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
-- **`msks-preflight` and `unit-tests` skip the real-VM tests (#1250).**
+- **`msks-preflight` and `unit-tests` deselect the real-VM tests (#1250).**
   Both deselect the tests marked `real_guest`: the smoke tests that
   boot real VMs and the three real-image imports. CI's unit job never
   runs them, and on a host with guest assets built they were the
   slowest tests in a local run. The smoke workflows and
   `guest-assets.yml` still run them. `msks-preflight` also runs its
-  nine lint and complexity sections concurrently, which cuts about
-  25 seconds from the phase before the suite.
+  nine lint and complexity sections concurrently, with the collect-only
+  pass beside them. On the host that measured it, the phase before
+  the suite dropped from about 30 seconds to about 9 seconds.
 
 ## \[v0.12.1] - 2026-11-28
 

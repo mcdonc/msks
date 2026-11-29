@@ -546,7 +546,12 @@ in
   # makes a dev host with the assets built match CI (there they are
   # the slowest tests in the run, under xdist against the smoke lanes'
   # serial design). The smoke workflows and guest-assets.yml run them
-  # by path. A later -m wins: `unit-tests -m real_guest` runs the lane.
+  # by path. A later -m wins, so `unit-tests -m real_guest` collects
+  # the lane; that run keeps addopts' coverage gate (fail_under 100
+  # fails a 40-test run) and runs the boots under xdist. The lane's
+  # own command is CI's, after msks-build-guest:
+  # `pytest src/msks/tests/test_smoke/core --no-cov`. A path under
+  # test_smoke given to unit-tests collects nothing.
   scripts.unit-tests.exec = ''
     cd $DEVENV_ROOT
     exec python -m pytest src/msks/tests -v -n auto -m "not real_guest" "$@"

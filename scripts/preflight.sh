@@ -63,7 +63,7 @@ gaps_out=""
 # The cheap sections' job files (#1250): one output, one exit status,
 # and one duration per job, under a directory the EXIT trap removes
 # with the suite's own temp files.
-section_jobs=()
+section_names=()
 section_dir=$(mktemp -d)
 trap 'rm -rf "$section_dir"; [ -z "$gaps_out" ] || rm -f "$gaps_out"' EXIT
 
@@ -100,11 +100,12 @@ record() {
 # section's output in start order, so the reading order and the
 # summary table keep the shape the sequential run had. On the host
 # that measured it the nine sections summed to about 21s one after
-# another; concurrent, the phase takes the slowest (about 7s).
+# another; concurrent, the phase takes the slowest (under 10s). A
+# job that dies before writing its status reads as FAIL.
 start_section() {
   name=$1
   shift
-  local n=${#section_jobs[@]}
+  local n=${#section_names[@]}
   local out=$section_dir/$n.out rc=$section_dir/$n.rc secs=$section_dir/$n.secs
   (
     s=$SECONDS
@@ -115,22 +116,23 @@ start_section() {
     fi
     echo $((SECONDS - s)) >"$secs"
   ) &
-  section_jobs+=("$name|$out|$rc|$secs")
+  section_names+=("$name")
 }
 
 wait_sections() {
-  local job name out rc secs status
+  local i name out rc secs status
   wait
-  for job in "${section_jobs[@]}"; do
-    IFS='|' read -r name out rc secs <<<"$job"
+  for i in "${!section_names[@]}"; do
+    name=${section_names[$i]}
+    out=$section_dir/$i.out rc=$section_dir/$i.rc secs=$section_dir/$i.secs
     note "$name"
     cat "$out"
-    if [ "$(cat "$rc")" -eq 0 ]; then
+    if [ "$(cat "$rc" 2>/dev/null || echo 1)" -eq 0 ]; then
       status=PASS
     else
       status=FAIL
     fi
-    record "$name" "$status" "$(cat "$secs")"
+    record "$name" "$status" "$(cat "$secs" 2>/dev/null || echo 0)"
   done
 }
 
