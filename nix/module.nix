@@ -442,9 +442,9 @@ in
           default is msks, the access group enabling the daemon
           creates, and services.msksd.operators fills it. The group
           applies while socket.enable is set. Null keeps the
-          daemon's own group, so the msksd user alone connects,
-          and the host's client config points at the TCP listener
-          when one is on.
+          daemon's own group: the msksd user alone connects. The
+          host's client config points at the TCP listener when one
+          is on.
         '';
       };
     };
@@ -522,8 +522,8 @@ in
         msks, the access group enabling the daemon creates — the
         group msks-setup-debian and msks-setup-fedora create and add
         the invoking user to. The socket is shared with the group by
-        default (services.msksd.socket.group), and its members
-        connect with no token, and the daemon attributes each member's
+        default (services.msksd.socket.group). Its members connect
+        with no token, and the daemon attributes each member's
         workspaces to that member. The membership is a line in /etc/group
         alone, so an account the host seeded outside its NixOS config
         (users.mutableUsers) joins with its shell and password

@@ -73,14 +73,14 @@ tagged `vX.Y.Z`.
   resolves no TLS material. The accounts in `services.msksd.operators`
   run `msks` on the host with no token, and each member's workspaces
   are their own. A host that serves remote clients sets
-  `services.msksd.tcp.enable = true` and wires the token as before.
-  A host moving from the TCP default adds that line (`openFirewall`
-  requires it), adds every same-host account that authenticated by
-  token to `services.msksd.operators`, and either removes
-  `tls_cert`/`tls_key` from `services.msksd.settings` or turns TCP on
-  (the module refuses the pair otherwise), and drops `token_file`
-  from `programs.msks.settings` or keeps it readable by every `msks`
-  user. See [docs/nixos.md](nixos.md#the-listener).
+  `services.msksd.tcp.enable = true` and wires the token as before:
+  `openFirewall` needs that line, and a `tls_cert`/`tls_key` pair
+  under `services.msksd.settings` is refused without it. A host moving
+  from the TCP default also moves its token-authenticated same-host
+  accounts into `services.msksd.operators`, and drops `token_file`
+  from `programs.msks.settings` or keeps the file readable by every
+  `msks` user (the client reads it on every path). See
+  [docs/nixos.md](nixos.md#the-listener).
 
 ### Fixed
 

@@ -169,9 +169,10 @@ Secrets stay out of the module's settings. A host that serves TCP
 points `services.msksd.environmentFile` at a plain file path such as
 `/etc/msks/env`. The TCP listener's clients need
 `MSKSD_BOOTSTRAP_TOKEN` in that file, which seeds the first API
-credential. A socket-only host needs no environment file. The unit
-keeps restarting until a file the option names exists. A store path
-here would copy the secret into the world-readable store.
+credential. A socket-only host with the default settings needs no
+environment file. The unit keeps restarting until the file exists.
+A store path here would copy the secret into the world-readable
+store.
 
 ### The package the module runs
 

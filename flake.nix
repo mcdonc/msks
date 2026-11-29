@@ -151,10 +151,12 @@
       };
       # #1255: TCP opted in beside the default socket — the host
       # that serves remote clients. The yaml carries both listeners
-      # and socket_group, and the client file keeps the socket (the
-      # shared socket is the listener a same-host user needs no
-      # token for). Its client file is the default branch's own
-      # store path, so the default branch's client greps cover it.
+      # and socket_group (the default group keeps sharing the socket
+      # with TCP on), the unit keeps msks beside kvm, and the client
+      # file keeps the socket (the shared socket is the listener a
+      # same-host user needs no token for; its file is the default
+      # branch's own store path, so the default branch's client greps
+      # cover it).
       tcpOptIn = evalConfig {
         services.msksd = daemon // {
           tcp.enable = true;
@@ -271,12 +273,36 @@
         }).assertions
       );
       # #1255: a TLS pair in the settings layer with the socket
-      # alone (tcp.enable off) is refused at eval — the daemon
-      # would refuse the pair at startup, a restart loop instead.
-      tlsRefused = pkgs.lib.any (a: !a.assertion && builtins.isString a.message) (
+      # alone (tcp.enable off) is refused at eval, naming the option —
+      # the daemon would refuse the pair at startup, a restart loop
+      # instead. The message match keeps the eval exact (an unrelated
+      # failed assertion in the same config would otherwise pass it),
+      # and tlsAllowed is the positive case: the same pair passes with
+      # TCP on.
+      tlsRefused =
+        pkgs.lib.any
+          (
+            a:
+            !a.assertion
+            &&
+              builtins.match ".*tls_cert and tls_key need services.msksd.tcp.enable.*" a.message
+              != null
+          )
+          (
+            (evalConfig {
+              services.msksd = daemon // {
+                settings.tls_cert = "/etc/msks/tls/cert.pem";
+              };
+            }).assertions
+          );
+      tlsAllowed = pkgs.lib.all (a: a.assertion) (
         (evalConfig {
           services.msksd = daemon // {
-            settings.tls_cert = "/etc/msks/tls/cert.pem";
+            tcp.enable = true;
+            settings = {
+              tls_cert = "/etc/msks/tls/cert.pem";
+              tls_key = "/etc/msks/tls/key.pem";
+            };
           };
         }).assertions
       );
@@ -479,7 +505,11 @@
               tcpAlone.systemd.services.msksd.serviceConfig.SupplementaryGroups;
             runtimeDirTcpAlone =
               tcpAlone.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+            execTcpOptIn = tcpOptIn.systemd.services.msksd.serviceConfig.ExecStart;
+            suppGroupsTcpOptIn =
+              tcpOptIn.systemd.services.msksd.serviceConfig.SupplementaryGroups;
             tlsRefused = pkgs.lib.boolToString tlsRefused;
+            tlsAllowed = pkgs.lib.boolToString tlsAllowed;
             clientCfgAuto = toString auto.environment.etc."msks/msks.yaml".source;
             socketRuntimeDir =
               socketed.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
@@ -631,6 +661,27 @@
             cfg_tcp_alone=''${execTcpAlone##* --config }
             grep -qxF 'host: 127.0.0.1' "$cfg_tcp_alone" || {
               echo "fail: tcp.enable never reached msksd.yaml as the listen address"
+              exit 1
+            }
+            # TCP opted in beside the default socket: the default
+            # group keeps sharing it (socket_group in the yaml, msks
+            # beside kvm in the unit) — the one shape a remote-serving
+            # host's same-host users depend on.
+            cfg_tcpoptin=''${execTcpOptIn##* --config }
+            grep -qxF 'host: 127.0.0.1' "$cfg_tcpoptin" || {
+              echo "fail: tcp.enable beside the socket lost the listen address in msksd.yaml"
+              exit 1
+            }
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_tcpoptin" || {
+              echo "fail: tcp.enable beside the socket dropped the socket path from msksd.yaml"
+              exit 1
+            }
+            grep -qxF 'socket_group: msks' "$cfg_tcpoptin" || {
+              echo "fail: tcp.enable beside the socket dropped socket_group: msks from msksd.yaml"
+              exit 1
+            }
+            test "$suppGroupsTcpOptIn" = "kvm msks" || {
+              echo "fail: tcp.enable beside the socket dropped the msks group from SupplementaryGroups (got: $suppGroupsTcpOptIn)"
               exit 1
             }
             grep -qxF "socket: '''" "$cfg_tcp_alone" || {
@@ -929,7 +980,7 @@
             esac
             # #801: the access group. Enable alone creates msks, the
             # inert branch contributes none, the operators named join
-            # it, and a socket shared with it rides the unit's
+            # it, and a socket shared with it joins the unit's
             # SupplementaryGroups and the yaml's socket_group.
             test "$accessGroupOn" = "true" || {
               echo "fail: services.msksd.enable creates no msks group"
@@ -998,6 +1049,10 @@
             }
             test "$tlsRefused" = "true" || {
               echo "fail: a TLS pair under services.msksd.settings with the socket alone was not refused"
+              exit 1
+            }
+            test "$tlsAllowed" = "true" || {
+              echo "fail: a TLS pair under services.msksd.settings with TCP on was refused"
               exit 1
             }
             test "$pathRefused" = "true" || {
