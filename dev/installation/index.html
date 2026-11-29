@@ -1471,7 +1471,10 @@ nothing. The daemon's host configuration applies when
   bearer tokens.</li>
 <li><strong>The settings files, and the client.</strong> The module generates
   <code>msksd.yaml</code> into the nix store at build time, with every tool path
-  pointing into the store. It also turns <code>programs.msks</code> on: the
+  pointing into the store. The one exception is <code>virtiofsd_as</code>, the
+  host-share helper, which points at the setuid wrapper the module
+  installs under <code>/run/wrappers/bin</code> (see <a href="../nixos/#host-shares">Host
+  shares</a>). It also turns <code>programs.msks</code> on: the
   host's client config at <code>/etc/msks/msks.yaml</code>, the system file every
   <code>msks</code> on the host reads under the user's own
   <code>~/.config/msks/msks.yaml</code>. Both files
@@ -1603,7 +1606,8 @@ the two egress keys, and the tool paths. For a key with a first-class
 option, the error gives the option to set instead: <code>port</code> is
 <code>services.msksd.port</code>, <code>host</code> is <code>services.msksd.listenAddress</code>, and so
 on. The tool paths have no option: the module pins them to the host's
-packages. The generated file is world-readable in the store. Pass
+packages, and <code>virtiofsd_as</code> to the wrapper it installs. The generated
+file is world-readable in the store. Pass
 secrets through <code>services.msksd.environmentFile</code>, and spell file paths
 as strings: a Nix path value such as <code>./cert.pem</code> copies the file into
 the store.</p>

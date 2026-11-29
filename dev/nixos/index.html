@@ -777,6 +777,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#host-shares" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host shares
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#seed-images-and-storage" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1021,6 +1032,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#host-shares" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host shares
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#seed-images-and-storage" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1176,6 +1198,47 @@ firewall's accept: the ingress chain admits only the services a workspace
 is meant to reach (DHCP, the resolver, and the interceptor, proxy, and LLM
 ports when they are armed), and the egress chain enforces the workspace's
 consent mode.</p>
+<h2 id="host-shares">Host shares<a class="headerlink" href="#host-shares" title="Permanent link">&para;</a></h2>
+<p>A workspace attaches a host directory through virtiofs, and each
+attached share runs one <code>virtiofsd</code>. The module writes the two keys a
+share's start needs into <code>msksd.yaml</code>. <code>virtiofsd</code> points at the host's
+<code>virtiofsd</code> package, <code>pkgs.virtiofsd</code>. <code>virtiofsd_as</code> points at the
+setuid helper the module installs at
+<code>/run/wrappers/bin/msks-virtiofsd-as</code>. The helper is built from this
+repository's source, with the same <code>pkgs.virtiofsd</code> compiled in as the
+binary it execs. The daemon compares the two paths at every
+cross-owner start and refuses a pair that differs. The module's pair
+always agrees.</p>
+<p>Both values are paths, and the daemon uses a path exactly as written.
+The unit's PATH carries neither the store's <code>bin</code> directory nor the
+wrapper directory. A bare name in either key fails the share's start.</p>
+<p>The unit's capability bounding set carries three capabilities beyond
+the daemon's own ambient set on a host with
+<code>services.msksd.socket.enable</code>: <code>CAP_SETGID</code>, <code>CAP_SETPCAP</code>, and
+<code>CAP_SETUID</code>. The daemon holds none of them. A setuid-root exec
+receives the exec'ing process's bounding set, and the helper needs the
+three to drop to the share's owner before it execs <code>virtiofsd</code>. The
+helper drops them again before <code>virtiofsd</code> runs. A host without the
+socket keeps the bounding set at the ambient set, because a share
+owned by another account exists only over the socket.</p>
+<p>The account that runs a share's <code>virtiofsd</code> is the workspace's owner
+(see <a href="../mounts/#who-a-shares-virtiofsd-runs-as">Who a share's virtiofsd runs
+as</a>). A workspace created over
+the TCP listener belongs to the daemon's own account, and <code>virtiofsd</code>
+runs directly as <code>msksd</code>. A workspace created over the socket belongs
+to the account that created it, and the daemon execs its <code>virtiofsd</code>
+through the helper as that account. Share the socket through
+<code>services.msksd.socket.group</code> to let the host's users take that path.
+<code>ps</code> shows that <code>virtiofsd</code> under the owner's name.</p>
+<p><code>msksd doctor</code> reports the first key when it reads the same file.
+Pass <code>--config</code> with the store path in the unit's <code>ExecStart</code>
+(<code>systemctl cat msksd</code> shows it). The <code>virtiofsd</code> row prints the
+version and the path the file carries, for example
+<code>virtiofsd 1.14.0 ok (/nix/store/&lt;hash&gt;-virtiofsd-1.14.0/bin/virtiofsd)</code>.
+Without <code>--config</code>, doctor reads <code>/etc/msks/msksd.yaml</code>, which the
+module does not write, and the row warns about the bare <code>virtiofsd</code>
+name instead. The helper has no row. A cross-owner start checks the
+helper instead, and a refusal prints the path it could not use.</p>
 <h2 id="seed-images-and-storage">Seed images and storage<a class="headerlink" href="#seed-images-and-storage" title="Permanent link">&para;</a></h2>
 <p><code>seed_images</code> is the list of container-image tars the daemon imports into
 its catalog at every start, and <code>default_image</code> is the tar it imports and
@@ -1220,7 +1283,9 @@ derivation as the daemon, so the client upgrades in the same switch.</p>
 <h2 id="the-modules-own-checks">The module's own checks<a class="headerlink" href="#the-modules-own-checks" title="Permanent link">&para;</a></h2>
 <p>The flake carries <code>checks.module</code>, a build that evaluates the module under a
 minimal NixOS configuration and asserts the unit, the generated files, and
-the groups per branch. Run it on a pinned checkout before a switch:</p>
+the groups per branch. On every branch it reads <code>virtiofsd</code> and
+<code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and compares both with the
+module's own values. Run it on a pinned checkout before a switch:</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
 </span></code></pre></div>
 

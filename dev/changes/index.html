@@ -2936,13 +2936,29 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong><code>msks ssh</code> and every other client re-invocation work under a
+<li>
+<p><strong>Host shares start on a NixOS module host (#1254).</strong> The
+  generated <code>msksd.yaml</code> now pins <code>virtiofsd</code> to the host's
+  <code>virtiofsd</code> package and <code>virtiofsd_as</code> to the setuid helper the
+  module installs at <code>/run/wrappers/bin/msks-virtiofsd-as</code>. Before,
+  both keys kept bare defaults that the unit's PATH cannot resolve,
+  and a workspace with a share refused to start. With
+  <code>services.msksd.socket.enable</code>, the unit's capability bounding set
+  also carries <code>CAP_SETGID</code>, <code>CAP_SETPCAP</code>, and <code>CAP_SETUID</code>, which
+  the setuid helper needs to run a share as its owner. The daemon's
+  own ambient capabilities stay the same, and the flake's
+  <code>checks.module</code> asserts both keys on every evaluated branch. See
+  <a href="../nixos/#host-shares">docs/nixos.md</a>.</p>
+</li>
+<li>
+<p><strong><code>msks ssh</code> and every other client re-invocation work under a
   nixpkgs install (#1252).</strong> On the NixOS module's <code>programs.msks</code>, the
   flake's <code>server</code> output, and <code>nix profile install</code>, <code>msks ssh</code>, the
   GUI's and TUI's shell sessions, <code>msks rsync</code>, the proxy holder, the
   term popup, the screenshot helper, and <code>msks image check</code> failed
   with <code>ModuleNotFoundError: No module named 'msks'</code>. The client now
-  starts its children in a form those installs can run.</li>
+  starts its children in a form those installs can run.</p>
+</li>
 </ul>
 <h2 id="v0121-2026-11-28">[v0.12.1] - 2026-11-28<a class="headerlink" href="#v0121-2026-11-28" title="Permanent link">&para;</a></h2>
 <h3 id="fixed_1">Fixed<a class="headerlink" href="#fixed_1" title="Permanent link">&para;</a></h3>
