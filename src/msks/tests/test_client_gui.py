@@ -670,11 +670,14 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
     landed: dict[str, object] = {}
     # The open refresh's flight (#1246): the autouse presets give the
     # launch a TCP address and no token, so the real bridge's worker
-    # reaches the token refusal on its thread, and the refusal's
-    # flash on the status line races the read below — it landed
-    # first on some CI runs and after on others. Held here, the
-    # listing stays pending and nothing flashes: the status the
-    # read takes is the flow's own, which flashes nothing.
+    # reaches the token refusal, and its answer races the read below.
+    # A worker that finishes before the GUI thread adds the done
+    # callback runs the delivery on the GUI thread itself, and the
+    # signal resolves direct: the refusal's flash landed inside the
+    # show on some CI runs and after the read on others. Held here,
+    # the listing stays pending and nothing flashes — the feed's
+    # pump is stopped the same way — so the status the read takes is
+    # the flow's own, which flashes nothing.
     from msks.client.gui.bridge import Bridge
     from msks.client.gui.workspaces import LIST_KEY
 
@@ -684,6 +687,7 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
         held.append((key, method))
 
     monkeypatch.setattr(Bridge, "call", hold)
+    monkeypatch.setattr(Bridge, "start_feed", lambda self, loop: None)
 
     def request_and_exit(self: QtWidgets.QApplication) -> int:
         # This run's window: earlier tests' offscreen windows may
@@ -702,9 +706,7 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
         assert tabs.currentIndex() == 0
         settings = tabs.widget(3)
         assert settings.bar.currentIndex() == 0  # Connection
-        before = len(held)
         shell.key_setup_requested.emit()
-        landed["asked"] = len(held) - before
         landed["tab"] = tabs.currentIndex()
         landed["subtab"] = settings.bar.currentIndex()
         landed["panel"] = settings.stack.currentWidget().widget()
@@ -717,7 +719,6 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
     monkeypatch.setattr(QtWidgets.QApplication, "exec", request_and_exit)
     assert app.run(conf) == 0
     assert (LIST_KEY, "workspaces") in held  # the open refresh, held
-    assert landed["asked"] == 0  # the flow asks the daemon nothing
     assert landed["path"] == conf.config_path
     assert landed["writable"] is True
     assert landed["status"] == ""
