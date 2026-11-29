@@ -2066,7 +2066,7 @@ def test_helper_group_absent_refuses(
     assert main() == 1
     err = capsys.readouterr().err
     assert "the msksd group is absent" in err
-    assert "useradd -r msksd" in err
+    assert "groupadd -r msksd" in err
     installs = [
         c for c in debian_host.ran("install") if c[-1] == hostsetup.HELPER_PATH
     ]
@@ -2089,7 +2089,7 @@ def test_helper_coherence_reads_the_daemons_config(
     err = capsys.readouterr().err
     assert "the helper's virtiofsd target is /usr/bin/virtiofsd" in err
     assert "but the daemon resolves /opt/self-built/virtiofsd" in err
-    assert f"the MSKSD_VIRTIOFSD key in {hostsetup.CONFIG_FILE}" in err
+    assert f"the virtiofsd key in {hostsetup.CONFIG_FILE}" in err
 
 
 def test_helper_coherence_passes_against_the_daemons_config(
@@ -2160,10 +2160,11 @@ def test_the_mount_walk_reads_the_table(
 ) -> None:
     """The nosuid probe's walk (#1261): the longest mountpoint
     holding the path wins its options; a malformed line and a
-    foreign mountpoint answer nothing; and a table nothing
-    matches — or one that cannot be read — answers setuid
-    honored, because the shape readback already proved the
-    install by then."""
+    foreign mountpoint answer nothing; a duplicated mountpoint
+    (an overmount — the table lists the topmost last) takes the
+    later line; and a table nothing matches — or one that cannot
+    be read — answers setuid honored, because the shape readback
+    already proved the install by then."""
     # A literal path: the walk is a pure prefix comparison, and
     # the fixture's tmp-relocated HELPER_PATH lives under /tmp.
     path = "/usr/local/libexec/msks/virtiofsd-as"
@@ -2177,6 +2178,14 @@ def test_the_mount_walk_reads_the_table(
     assert hostsetup.mount_line_for(path, lines[1]) is None
     assert hostsetup.longest_mount_options(path, lines) == "rw,relatime"
     assert hostsetup.longest_mount_options(path, []) is None
+    # The overmount tie: the same mountpoint twice, the topmost
+    # (last) line wins — a nosuid overmount is the hardening shape
+    # this check exists for.
+    overmounted = [
+        "/dev/sda3 /usr/local ext4 rw,relatime 0 0",
+        "/dev/sda4 /usr/local ext4 rw,nosuid 0 0",
+    ]
+    assert hostsetup.longest_mount_options(path, overmounted) == "rw,nosuid"
     table = tmp_path / "mounts"
     table.write_text("\n".join(lines[-2:]) + "\n")
     patch_phase(monkeypatch, "MOUNTS_FILE", str(table))
@@ -2187,6 +2196,50 @@ def test_the_mount_walk_reads_the_table(
     assert hostsetup.mount_honors_setuid(path) is True
     patch_phase(monkeypatch, "MOUNTS_FILE", str(tmp_path / "absent"))
     assert hostsetup.mount_honors_setuid(path) is True
+
+
+def test_helper_shape_readback_of_a_vanished_file_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """A file that vanished between the install and the readback
+    (a lying install, a race) refuses by name — not a traceback
+    out of main — and the cleanup arm still runs."""
+
+    def vanished(path: str):
+        raise FileNotFoundError(path)
+
+    Path(hostsetup.HELPER_DIR).mkdir(parents=True, exist_ok=True)
+    Path(hostsetup.HELPER_PATH).write_bytes(b"X")
+    patch_phase(monkeypatch, "file_stat", vanished)
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"cannot read {hostsetup.HELPER_PATH} back" in err
+    assert not Path(hostsetup.HELPER_PATH).exists()
+
+
+def test_helper_probe_answer_through_a_symlink_out_of_the_venv_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The containment check's realpath reason (#1261 review): a
+    probe answer that names a symlink inside the venv but pointing
+    out of it is a foreign answer — the refusal holds at the
+    resolved path, not the spelled one."""
+    outside = tmp_path / "outside" / "virtiofsd-as"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_bytes(b"X")
+    link = Path(hostsetup.VENV_ROOT) / "site" / "helper"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(outside)
+    debian_host.helper_probe = (0, f"{link}\n", "")
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"the venv's probe answered {link}, outside" in err
+    assert "refusing to install a setuid copy from it" in err
 
 
 def test_kvm_absent_hint(

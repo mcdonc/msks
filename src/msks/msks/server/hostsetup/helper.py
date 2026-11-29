@@ -156,8 +156,8 @@ def ensure_group() -> None:
     if group_gid(DAEMON_USER) is None:
         raise HostSetupError(
             f"the {DAEMON_USER} group is absent — the helper's 4750 "
-            "install execs by it; re-run after the account phase "
-            f"(useradd -r {DAEMON_USER})"
+            "install execs by it; create it (groupadd -r "
+            f"{DAEMON_USER}), then re-run"
         )
 
 
@@ -175,17 +175,27 @@ def mount_line_for(path: str, line: str) -> tuple[int, str] | None:
     return len(mountpoint), parts[3]
 
 
+def better_mount(entry: tuple[int, str], best: tuple[int, str] | None) -> bool:
+    """Whether *entry* takes over *best*: a longer mountpoint wins,
+    and an equal length takes the later line (an overmount —
+    /proc/self/mounts lists the topmost mount last, and the
+    topmost is the one the path resolves through)."""
+    if best is None:
+        return True
+    return entry[0] >= best[0]
+
+
 def longest_mount_options(path: str, lines: list[str]) -> str | None:
     """The options of the mount with the longest mountpoint holding
     *path*, or None when no line's mountpoint holds it."""
-    entries = [
-        entry
-        for entry in (mount_line_for(path, line) for line in lines)
-        if entry is not None
-    ]
-    if not entries:
+    best: tuple[int, str] | None = None
+    for line in lines:
+        found = mount_line_for(path, line)
+        if found is not None and better_mount(found, best):
+            best = found
+    if best is None:
         return None
-    return max(entries)[1]
+    return best[1]
 
 
 def mount_honors_setuid(path: str) -> bool:
@@ -234,7 +244,14 @@ def verify_install_shape() -> None:
     nosuid mount ignores the bit at exec), and a green summary
     line over either leaves a lane that refuses at every start.
     The refusal names which half failed."""
-    refusal = shape_refusal(file_stat(HELPER_PATH))
+    try:
+        stat = file_stat(HELPER_PATH)
+    except OSError as exc:
+        raise HostSetupError(
+            f"cannot read {HELPER_PATH} back ({exc}) — the install "
+            "did not land"
+        ) from exc
+    refusal = shape_refusal(stat)
     if refusal is not None:
         raise HostSetupError(refusal)
     if not mount_honors_setuid(HELPER_PATH):
@@ -290,10 +307,9 @@ def verify_helper() -> str:
         raise HostSetupError(
             f"the helper's virtiofsd target is {target}, but the daemon "
             f"resolves {resolved} on this host — point the daemon's "
-            "virtiofsd (the MSKSD_VIRTIOFSD key in "
-            f"{CONFIG_FILE}, or the unit's MSKSD_VIRTIOFSD line) at "
-            "the helper's target, or install a helper built with the "
-            "same virtiofsd"
+            f"virtiofsd (the virtiofsd key in {CONFIG_FILE}, or the "
+            "unit's MSKSD_VIRTIOFSD line) at the helper's target, or "
+            "install a helper built with the same virtiofsd"
         )
     return target
 
@@ -344,6 +360,10 @@ def install_helper(profile: HostProfile = DEBIAN_PROFILE) -> str:
         ]
     )
     if rc != 0:
+        # The copy can half-land (copied, then the chown refused):
+        # the residue leaves now, and the next re-run's fresh copy
+        # is the heal either way.
+        silent_unlink(HELPER_PATH)
         raise HostSetupError(f"installing {HELPER_PATH} failed: {err}")
     try:
         verify_install_shape()

@@ -512,12 +512,12 @@ shipped no bundled binary (the pure wheel) leaves the helper
 uninstalled, and the run's summary line says so.
 
 The setup verifies the landed helper before it calls the install
-done. It reads the file's mode and owner back, and it walks the
-mount table for a `nosuid` entry under the path: a nosuid mount
+done. It reads the file's mode and owner back. It walks the mount
+table for a `nosuid` entry under the path, because a nosuid mount
 makes the setuid bit dead text while the file still reads 4750. It
 runs the helper's `--print-target`, and the answer must equal the
-virtiofsd the daemon's settings resolve — the value the
-`virtiofsd` key in `msksd.yaml` carries over the default. A helper
+virtiofsd the daemon's settings resolve. That value is the
+`virtiofsd` key in `msksd.yaml` over the default, and a helper
 built against a different virtiofsd refuses at install time with
 both paths named.
 
