@@ -3,10 +3,10 @@
 ``/etc/systemd/system/msksd.service`` running the daemon under
 the dedicated msksd account (#1080): the shape the NixOS module
 already ships — ``User=``/``Group=``, kvm through the unit's own
-``SupplementaryGroups``, the two capabilities ambient and
-bounded natively — with the shared socket's path and group
-(#1093) through its Environment lines, and the teardown mirror
-(#604).
+``SupplementaryGroups``, the two capabilities ambient, and a
+bounding set wider by the helper's three (#1259) — with the
+shared socket's path and group (#1093) through its Environment
+lines, and the teardown mirror (#604).
 """
 
 from __future__ import annotations
@@ -48,6 +48,33 @@ UNIT_NAME = "msksd.service"
 #: space-separated spelling.
 UNIT_CAPS = " ".join(CAPS.split(","))
 
+#: The bounding set's extra three (#1259), the module's
+#: ``helperCaps``. The owner-exec helper ``virtiofsd-as`` runs
+#: setuid-root, and a setuid-root exec hands the child the
+#: exec'ing process's bounding set and nothing above it. The
+#: helper needs CAP_SETGID to clear the supplementary groups,
+#: CAP_SETPCAP to drop its own bounding set, and CAP_SETUID to
+#: become the workspace's owner before it execs virtiofsd — with
+#: the bounding set pinned to the pair, the helper's first call
+#: fails and every cross-owner share exits at start. Bounding,
+#: never ambient: the daemon's own capabilities stay the pair, and
+#: a non-setuid exec (every other tool the daemon runs) inherits
+#: the ambient set alone, so the wider bounding set reaches a
+#: child only through a setuid-root binary — and the helper is the
+#: only one the daemon execs. That is why NoNewPrivileges= must
+#: stay unset on this unit: a no-new-privileges exec ignores the
+#: setuid bit, and the helper lane dies at start. The module gates
+#: its three on ``socket.enable``; here they are unconditional: the
+#: unit always serves the shared socket, and every workspace a person
+#: creates over it has a human owner and takes the helper lane. The
+#: helper's install is #1261's; the bounding set is in place for it.
+#: The helper drops the three, and its whole bounding set, before
+#: virtiofsd runs.
+HELPER_CAPS = "cap_setgid cap_setpcap cap_setuid"
+
+#: What the unit bounds: the ambient pair plus the helper's three.
+UNIT_BOUNDING_SET = f"{UNIT_CAPS} {HELPER_CAPS}"
+
 # The directory whose presence says systemd is the manager (the
 # same probe systemctl itself gates on; a container or another
 # init leaves it absent).
@@ -66,13 +93,14 @@ def unit_text(
     """The msksd.service system unit: the NixOS module's shape
     (#1080) — the daemon under its dedicated account, kvm
     through the unit's own supplementary groups, the two
-    capabilities ambient and bounded natively (the wrapper is the
-    dev daemon's path, not the service's) — with the shared
-    socket's path and group (#1093) through its Environment
-    lines and egress enabled against the uplink the tool
-    detected. ExecStart resolves the shared venv's msksd
-    (#1118 — ``msksd_sibling()`` reads ``/opt/msks/venv/bin``
-    first, the deployment's bin sibling as the fallback)."""
+    capabilities ambient and a bounding set wider by the
+    helper's three (#1259; the wrapper is the dev daemon's path,
+    not the service's) — with the shared socket's path and group
+    (#1093) through its Environment lines and egress enabled
+    against the uplink the tool detected. ExecStart resolves the
+    shared venv's msksd (#1118 — ``msksd_sibling()`` reads
+    ``/opt/msks/venv/bin`` first, the deployment's bin sibling
+    as the fallback)."""
     lines = [
         profile.unit_header,
         "[Unit]",
@@ -87,7 +115,7 @@ def unit_text(
         f"Group={DAEMON_USER}",
         f"SupplementaryGroups={ACCESS_GROUP} kvm",
         f"AmbientCapabilities={UNIT_CAPS}",
-        f"CapabilityBoundingSet={UNIT_CAPS}",
+        f"CapabilityBoundingSet={UNIT_BOUNDING_SET}",
         f'ExecStart="{msksd}"',
         "Environment=MSKSD_EGRESS_ENABLED=true",
     ]

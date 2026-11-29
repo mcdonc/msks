@@ -466,10 +466,16 @@ The [Configuration](config.md) chapter has the key-by-key reference.
 writes `/etc/systemd/system/msksd.service` and enables it. The unit
 runs the daemon under the `msksd` account with
 `SupplementaryGroups=msks kvm`, and its `ExecStart` is the venv's
-`msksd` (`/opt/msks/venv/bin/msksd`). `AmbientCapabilities` and
-`CapabilityBoundingSet` carry `cap_net_admin` and
-`cap_net_bind_service` natively, so no wrapper and no setuid path is
-involved. The unit points the daemon at the shared socket
+`msksd` (`/opt/msks/venv/bin/msksd`). `AmbientCapabilities` carries
+`cap_net_admin` and `cap_net_bind_service` natively, so the daemon
+runs without the wrapper. `CapabilityBoundingSet` carries the same
+two plus `cap_setgid`, `cap_setpcap`, and `cap_setuid`. The daemon
+holds none of the three. The `virtiofsd-as` helper needs the three to
+run a share as the workspace's owner. A setuid-root exec receives the
+bounding set of the process that ran it, and the helper drops the
+three before `virtiofsd` runs. The setup tools do not install the helper
+yet. The bounding set is in place for its install (#1261). The unit
+points the daemon at the shared socket
 (`MSKSD_SOCKET=/run/msks/msksd.sock`, handed to the `msks` group) and
 runs with `MSKSD_EGRESS_ENABLED=true` and the uplink interface the
 setup detected. It restarts the daemon on failure, and it starts at
@@ -497,9 +503,8 @@ removes both.
 cross-owner share execs its virtiofsd through the helper as the
 workspace's owner. The helper needs an install as root:msksd, mode
 4750, to serve that. The NixOS host performs the install through
-`security.wrappers`. The setup tools' install is
-part of #1080's remaining work. The [mounts chapter](mounts.md)
-documents the helper's contract.
+`security.wrappers`. The setup tools do not install it yet (#1261). The
+[mounts chapter](mounts.md) documents the helper's contract.
 
 The run ends with a summary: the venv, the wrapper and its caps, the
 account line, the sysctl, the modules file, the tools' paths,
