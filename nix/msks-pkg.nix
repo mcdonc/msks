@@ -58,7 +58,7 @@ let
 in
 buildPythonPackage {
   pname = "msks";
-  version = "0.12.0";
+  version = "0.12.1";
   pyproject = true;
   inherit src;
 
