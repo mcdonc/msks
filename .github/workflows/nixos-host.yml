@@ -11,10 +11,12 @@
 # setuid bit), the same share-refusing symptom one level down.
 #
 # KVM: the workspace's microvm runs first-level inside the test
-# VM, over nested KVM. The framework's QEMU passes the host CPU
-# through (-cpu max, KVM acceleration), and the runner's
-# /dev/kvm nests (the smoke lanes already rely on that posture),
-# so the guest CPU carries VMX and its own /dev/kvm answers.
+# VM, over nested KVM. The framework's QEMU runs with -cpu max
+# under KVM acceleration and falls back to TCG without it, so the
+# guest's vCPU carries VMX on a runner whose /dev/kvm nests —
+# one level more than the smoke lanes need (their microvms are
+# first-level guests of the runner), and the test's KVM subtest
+# asserts it by name when it is missing.
 #
 # Path-filtered like nix.yml, widened by the surfaces this lane
 # reads: the module and the flake, the wheel's sources (the unit
@@ -61,9 +63,12 @@ jobs:
   host-module:
     runs-on: ubuntu-latest
     # The test VM boots (~30s), the guest archive imports (~30s),
-    # and the workspace boots with its share (~60s); the ceiling
-    # holds the flake build and any archive build beside them.
-    timeout-minutes: 30
+    # and the workspace boots with its share (~60s); a cold build
+    # of the guest archive (the first run after a guest input
+    # changes) is the same derivation guest-assets.yml builds, so
+    # the ceiling holds that build beside the run — guest-assets
+    # gives all three archives 60 minutes and this lane builds one.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 

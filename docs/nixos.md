@@ -196,6 +196,12 @@ through the helper as that account. The socket is shared with the
 host's users who take that path.
 `ps` shows that `virtiofsd` under the owner's name.
 
+The daemon account must be able to traverse a share's host path: the
+daemon checks the path itself before the share starts, and a home
+created `0700` (NixOS's default `homeMode`) makes the create refuse
+with the path named as nonexistent. A home used as a share root needs
+mode `0711` on the module's hosts — `users.users.<name>.homeMode`.
+
 `msksd doctor` reports the first key when it reads the same file.
 Pass `--config` with the store path in the unit's `ExecStart`
 (`systemctl cat msksd` shows it). The `virtiofsd` row prints the
@@ -278,11 +284,11 @@ stand-in's binary from the generated file and from the helper's
 `--print-target` answer, so a pin that misses either side fails.
 `checks.host` boots a NixOS VM, starts the module's unit, imports the
 Debian guest archive, and boots a workspace with a host share over
-the shared socket: the unit active, the socket shared with the `msks`
-group, a member connecting with no token, a non-member refused, the
-share's `virtiofsd` running as the workspace's owner, and the share
-readable from the guest. Run them on a pinned checkout before a
-switch:
+the shared socket. The unit must be active, the socket shared with
+the `msks` group, a member connecting with no token, a non-member
+refused, the share's `virtiofsd` running as the workspace's owner,
+and the share readable from the guest. Run them on a pinned checkout
+before a switch:
 
 ```console
 nix build github:mcdonc/msks#checks.x86_64-linux.module

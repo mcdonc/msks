@@ -18,7 +18,7 @@
 #     QEMU passes the host CPU through (-cpu max, KVM acceleration
 #     on a host that has /dev/kvm), and the kernel's kvm_intel
 #     nests by default, so the guest's CPU carries VMX. A host
-#     without nested KVM fails the script's first assertion by
+#     without nested KVM fails the KVM subtest's assertion by
 #     name — the runner's /dev/kvm posture, not the module's.
 #
 # The guest archive rides the test VM's closure (environment.etc),
@@ -33,7 +33,7 @@ pkgs.testers.runNixOSTest {
 
   meta = {
     maintainers = [ ];
-    timeout = 3600;
+    timeout = 1800;
   };
   nodes.machine =
     { ... }:
@@ -208,5 +208,18 @@ pkgs.testers.runNixOSTest {
             "msks ssh module-ws cat /mnt/share/who.txt'"
         )
         assert "module-host-share" in out, f"guest read {out!r}"
+
+    with subtest("the workspace stops clean"):
+        # The stop path on the module host: the row reads stopped,
+        # and the share's virtiofsd leaves with the workspace (the
+        # helper's parent-death signal).
+        machine.succeed("su - alice -c 'msks stop module-ws'")
+        machine.wait_until_succeeds(
+            "su - alice -c 'msks ls' | grep -w stopped"
+        )
+        ps = machine.succeed("ps -eo user:32,comm=")
+        rows = [line.split() for line in ps.splitlines() if line.strip()]
+        owners = {row[0] for row in rows if row[-1] == "virtiofsd"}
+        assert "alice" not in owners, f"a virtiofsd survived the stop:\n{ps}"
   '';
 }
