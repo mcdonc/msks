@@ -176,13 +176,22 @@ let
   # layer merges over it: the format admits null (an unset layer),
   # and `//` takes a set alone.
   serverSettings = if cfg.settings == null then { } else cfg.settings;
+
+  # The shared socket (#1255): the socket listener on and a group
+  # named for it. The group's three effects hang off this — the
+  # yaml's socket_group, the group's existence, and its place in the
+  # unit's SupplementaryGroups — so a socket turned off drops them
+  # all, and socket.group = "msks" (the default) with the socket off
+  # is a quiet no-op rather than a refused evaluation.
+  sharedSocket = cfg.socket.enable && cfg.socket.group != null;
   settingsFile = yamlFormat.generate "msksd.yaml" (
     {
       state_dir = cfg.stateDir;
-      # #799: TCP is the module's default listener; the socket
-      # joins when socket.enable names it (and tcp.enable off
-      # leaves it alone — an empty host keeps TCP off, the
-      # daemon's mirror of the socket setting's empty string).
+      # #1255: the socket is the module's default listener (the one
+      # #1080 gave the Debian and Fedora hosts), and TCP joins when
+      # tcp.enable is set — an empty host keeps TCP off, the
+      # daemon's mirror of the socket setting's empty string
+      # (#799).
       host = lib.optionalString cfg.tcp.enable cfg.listenAddress;
       port = cfg.port;
       socket = lib.optionalString cfg.socket.enable "/run/msks/msksd.sock";
@@ -202,7 +211,7 @@ let
     // (lib.optionalAttrs (cfg.egress.uplink != null) {
       egress_uplink = cfg.egress.uplink;
     })
-    // (lib.optionalAttrs (cfg.socket.group != null) {
+    // (lib.optionalAttrs sharedSocket {
       socket_group = cfg.socket.group;
     })
     // serverSettings
@@ -224,10 +233,11 @@ let
   # The listener a daemon host hands its own client, the sshd shape
   # (services.openssh feeding programs.ssh): the socket when it is
   # the listener a same-host user can actually connect to — shared
-  # through a socket.group, or the only listener — else the TCP
-  # address with the daemon's CA, the shape a token_file completes
-  # (a private socket beside TCP serves the daemon user alone, and
-  # every other user would face Permission denied at connect). The
+  # through a socket.group (the default), or the only listener —
+  # else the TCP address with the daemon's CA, the shape a
+  # token_file completes (a private socket beside TCP serves the
+  # daemon user alone, and every other user would face Permission
+  # denied at connect). The
   # url is the listener's own address, the one name the daemon's
   # certificate covers (an IPv6 literal takes its brackets; a
   # wildcard address connects on the host itself, and a remote
@@ -236,7 +246,7 @@ let
   # Merged as defaults: the operator's programs.msks.settings wins
   # key by key.
   clientListenerDefaults =
-    if cfg.socket.enable && (cfg.socket.group != null || !cfg.tcp.enable) then
+    if cfg.socket.enable && (sharedSocket || !cfg.tcp.enable) then
       { socket = "/run/msks/msksd.sock"; }
     else
       {
@@ -348,8 +358,9 @@ in
         the host: a cache_dir or state_dir in it gives every user
         one state root unless their own file sets another. Under
         services.msksd.enable the module fills the listener in as
-        defaults — socket when the socket serves, url and cafile
-        when TCP serves — and the keys set here win over them. The
+        defaults — socket, the default listener, or url and cafile
+        on a host that turns TCP on and shares no socket — and the
+        keys set here win over them. The
         file holds paths and addresses, never a secret: token_file
         and identity_file name the files that hold them. Write file
         paths as plain strings: a Nix path value, or a string
@@ -389,11 +400,12 @@ in
       type = lib.types.str;
       default = "127.0.0.1";
       description = ''
-        The address the TCP listener binds while tcp.enable is
-        set (the default). The TLS certificate's name covers
-        exactly this address, and the daemon serves it on every
-        interface when set to a wildcard — pair a wildcard with
-        openFirewall and a bootstrap token.
+        The address the TCP listener binds when tcp.enable is set
+        (the socket is the module's default listener; a host that
+        serves remote clients turns TCP on). The TLS certificate's
+        name covers exactly this address, and the daemon serves it
+        on every interface when set to a wildcard — pair a wildcard
+        with openFirewall and a bootstrap token.
       '';
     };
 
@@ -406,28 +418,33 @@ in
     socket = {
       enable = lib.mkOption {
         type = lib.types.bool;
-        default = false;
+        default = true;
         description = ''
-          The local listener (#799): the daemon serves
-          /run/msks/msksd.sock with peer-credential
-          authentication — no TLS, no token — beside the TCP
-          listener. Same-host clients in its group run the
-          client with no configuration; turning tcp.enable off
-          makes the socket the only listener.
+          The local listener, the module's default (#1255, the
+          listener #1080 gave the Debian and Fedora hosts): the
+          daemon serves /run/msks/msksd.sock with peer-credential
+          authentication, and the members of its group run the
+          client with no configuration. While it is the only
+          listener the daemon resolves no TLS material. tcp.enable
+          adds the TCP listener beside it for remote clients, and
+          socket.enable = false leaves TCP alone.
         '';
       };
 
       group = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
-        default = null;
+        default = "msks";
         description = ''
-          The group the socket moves into at bind: its members
+          The group the socket moves into at bind. Its members
           connect with no token. The module creates the group and
-          adds it to the unit's SupplementaryGroups (the daemon
-          may only chgrp to a group it belongs to). msks, the access
-          group enabling the daemon creates, is the natural value;
-          services.msksd.operators fills it. Null keeps the daemon's
-          own group — the msksd user alone connects.
+          adds it to the unit's SupplementaryGroups, because the
+          daemon may only chgrp to a group it belongs to. The
+          default is msks, the access group enabling the daemon
+          creates, and services.msksd.operators fills it. The group
+          applies while socket.enable is set. Null keeps the
+          daemon's own group: the msksd user alone connects. The
+          host's client config points at the TCP listener when one
+          is on.
         '';
       };
     };
@@ -435,13 +452,14 @@ in
     tcp = {
       enable = lib.mkOption {
         type = lib.types.bool;
-        default = true;
+        default = false;
         description = ''
           The TCP listener: HTTPS + WSS with TLS and bearer
-          tokens, the shape a remote client needs. The default
-          listener; listenAddress, port, and openFirewall apply
-          while it serves, and turning it off (with the socket
-          on) leaves the socket alone (#799).
+          tokens, the shape a remote client needs. Off by default,
+          since the socket is the module's listener. Setting it
+          serves TCP beside the socket, and listenAddress, port,
+          and openFirewall apply while it serves. Its clients
+          connect with a token (#799, #1255).
         '';
       };
     };
@@ -503,9 +521,10 @@ in
         The accounts that run msks against this daemon. Each joins
         msks, the access group enabling the daemon creates — the
         group msks-setup-debian and msks-setup-fedora create and add
-        the invoking user to. Share the socket with the group
-        (services.msksd.socket.group = "msks") and its members
-        connect with no token. The membership is a line in /etc/group
+        the invoking user to. The socket is shared with the group by
+        default (services.msksd.socket.group). Its members connect
+        with no token, and the daemon attributes each member's
+        workspaces to that member. The membership is a line in /etc/group
         alone, so an account the host seeded outside its NixOS config
         (users.mutableUsers) joins with its shell and password
         untouched; users.users.<name>.extraGroups is the same grant
@@ -607,15 +626,16 @@ in
         }
         {
           assertion = cfg.socket.enable || cfg.tcp.enable;
-          message = "services.msksd serves nothing — enable the socket listener (services.msksd.socket.enable) or the TCP listener (services.msksd.tcp.enable, the module's default).";
+          message = "services.msksd serves nothing — enable the socket listener (services.msksd.socket.enable, the module's default) or the TCP listener (services.msksd.tcp.enable).";
         }
         {
           assertion = cfg.openFirewall -> cfg.tcp.enable;
-          message = "services.msksd.openFirewall needs services.msksd.tcp.enable — the module's default listener is TCP, and the firewall rule belongs to it.";
+          message = "services.msksd.openFirewall needs services.msksd.tcp.enable — the firewall rule belongs to the TCP listener.";
         }
         {
-          assertion = (cfg.socket.group != null) -> cfg.socket.enable;
-          message = "services.msksd.socket.group needs services.msksd.socket.enable — the share rides the socket listener.";
+          assertion =
+            (serverSettings ? tls_cert || serverSettings ? tls_key) -> cfg.tcp.enable;
+          message = "services.msksd.settings.tls_cert and tls_key need services.msksd.tcp.enable: the socket alone serves no TLS, and the daemon refuses the pair at startup.";
         }
         {
           assertion = cfg.socket.group != "msksd";
@@ -641,21 +661,23 @@ in
       # The service identity (#101, verbatim from the appliance): a
       # dedicated system user; /dev/kvm arrives through the kvm
       # supplementary group (NixOS's udev rule assigns the node to the
-      # group). #799: the socket's shared group, when one is named,
-      # exists and rides the unit's SupplementaryGroups too — the
+      # group). The socket's shared group (msks by default, #1255;
+      # another when socket.group names one) exists while the socket
+      # serves and joins the unit's SupplementaryGroups too — the
       # daemon may only chgrp its socket to a group it belongs to.
       users.groups = lib.mkMerge [
         {
           msksd = { };
           # The access group (#1080's shape on the Debian and Fedora
           # hosts): the named operators join it, and the socket's
-          # gate reads the membership when socket.group names it. It
-          # exists from enable alone. mkMerge, not //: a socket
-          # group named msks is a second definition of this group,
-          # and // would replace the entry carrying the members.
+          # gate reads the membership (socket.group names it by
+          # default). It exists from enable alone. mkMerge, not //:
+          # the socket group named msks is a second definition of
+          # this group, and // would replace the entry carrying the
+          # members.
           msks.members = cfg.operators;
         }
-        (lib.optionalAttrs (cfg.socket.group != null) {
+        (lib.optionalAttrs sharedSocket {
           ${cfg.socket.group} = { };
         })
       ];
@@ -757,7 +779,7 @@ in
           User = "msksd";
           Group = "msksd";
           SupplementaryGroups = lib.concatStringsSep " " (
-            [ "kvm" ] ++ lib.optional (cfg.socket.group != null) cfg.socket.group
+            [ "kvm" ] ++ lib.optional sharedSocket cfg.socket.group
           );
           AmbientCapabilities = lib.concatStringsSep " " capabilities;
           CapabilityBoundingSet = lib.concatStringsSep " " (capabilities ++ helperCaps);
