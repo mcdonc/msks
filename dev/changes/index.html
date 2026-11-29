@@ -694,6 +694,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../nixos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The NixOS module
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../images/" class="md-nav__link">
         
   
@@ -2861,6 +2887,30 @@ tagged <code>vX.Y.Z</code>.</p>
   serves the unix socket alone: no TLS material resolves, no CA
   is generated, and both listeners off refuses at startup.</p>
 </li>
+<li>
+<p><strong>The NixOS module's settings layers (#801).</strong>
+  <code>services.msksd.settings</code> holds every <code>msksd.yaml</code> key the
+  module does not generate, in the file's own spelling, and lists and
+  mappings pass: <code>seed_images</code> and <code>llm_models</code> are expressible in Nix
+  now. The client has its own half, <code>programs.msks</code>:
+  <code>programs.msks.enable</code> puts the client on the host with
+  <code>/etc/msks/msks.yaml</code> generated from <code>programs.msks.settings</code>, the
+  system file every <code>msks</code> on the host reads under the user's own
+  <code>~/.config/msks/msks.yaml</code> (#1224), and a daemon host turns it on
+  by default with its listener filled in. A host that runs the
+  client alone sets <code>programs.msks.enable</code> without the daemon. The
+  <a href="../nixos/">NixOS module</a> chapter configures the LLM proxy, egress, seed
+  images, and secrets through the two layers. See
+  <a href="../installation/#every-daemon-key-and-the-hosts-client-config">docs/installation.md</a>.</p>
+</li>
+<li>
+<p><strong>The <code>msks</code> access group, and <code>services.msksd.operators</code> (#801).</strong>
+  Enabling the daemon creates the <code>msks</code> group, the access group the
+  Debian and Fedora setup tools create too, and
+  <code>services.msksd.operators</code> adds the named accounts to it. Share the
+  socket with the group (<code>services.msksd.socket.group = "msks"</code>) and
+  its members run <code>msks</code> on the host with no token.</p>
+</li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
@@ -2897,12 +2947,37 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="v0121-2026-11-28">[v0.12.1] - 2026-11-28<a class="headerlink" href="#v0121-2026-11-28" title="Permanent link">&para;</a></h2>
 <h3 id="fixed_1">Fixed<a class="headerlink" href="#fixed_1" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong><code>msks-setup-macos-host --uninstall</code> (#1248).</strong> The command
+<li>
+<p><strong><code>msks-setup-macos-host --uninstall</code> (#1248).</strong> The command
   now removes <code>/opt/msks</code> completely and sweeps the dictation
   shims. The root directory is an entry on the root-owned
   <code>/opt</code>, so the uninstall takes the emptied root out through
   one <code>sudo rmdir</code>. An empty <code>/opt/msks</code> left behind by an
-  earlier run goes on a re-run.</li>
+  earlier run goes on a re-run.</p>
+</li>
+<li>
+<p><strong><code>services.msksd.settings</code> takes lists and mappings (#801).</strong> The
+  option is typed with the yaml format now, so <code>seed_images</code> and
+  <code>llm_models</code> are expressible in Nix; the scalar values it took before
+  read the same, and the name is unchanged.</p>
+</li>
+<li>
+<p><strong><code>services.msksd.egress.uplink</code> is optional (#801).</strong> With egress
+  on and no uplink set, the unit reads the host's default-route
+  interface at each start and hands it to the daemon, so a bare
+  <code>services.msksd.enable = true</code> needs no interface name. Set the
+  option to pin a name when the default route is not the interface to
+  NAT behind.</p>
+</li>
+<li>
+<p><strong>The NixOS module passes the workspace taps through the host
+  firewall (#801).</strong> With egress on, NixOS's firewall, on by default,
+  dropped every guest's DHCP, DNS, and proxy traffic on its tap, so a
+  workspace on a stock host never got an address. The module now trusts
+  the <code>msks-</code> tap prefix under the <code>iptables</code> backend and adds the tap
+  rules under <code>nftables</code>; the daemon's own chains still decide what a
+  workspace reaches.</p>
+</li>
 </ul>
 <h2 id="v0120-2026-11-28">[v0.12.0] - 2026-11-28<a class="headerlink" href="#v0120-2026-11-28" title="Permanent link">&para;</a></h2>
 <h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>
