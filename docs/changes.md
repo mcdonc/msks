@@ -24,6 +24,28 @@ tagged `vX.Y.Z`.
   serves the unix socket alone: no TLS material resolves, no CA
   is generated, and both listeners off refuses at startup.
 
+- **The NixOS module's settings layers (#801).**
+  `services.msksd.settings` holds every `msksd.yaml` key the
+  module does not generate, in the file's own spelling, and lists and
+  mappings pass: `seed_images` and `llm_models` are expressible in Nix
+  now. The client has its own half, `programs.msks`:
+  `programs.msks.enable` puts the client on the host with
+  `/etc/msks/msks.yaml` generated from `programs.msks.settings`, the
+  system file every `msks` on the host reads under the user's own
+  `~/.config/msks/msks.yaml` (#1224), and a daemon host turns it on
+  by default with its listener filled in. A host that runs the
+  client alone sets `programs.msks.enable` without the daemon. The
+  [NixOS module](nixos.md) chapter configures the LLM proxy, egress, seed
+  images, and secrets through the two layers. See
+  [docs/installation.md](installation.md#every-daemon-key-and-the-hosts-client-config).
+
+- **The `msks` access group, and `services.msksd.operators` (#801).**
+  Enabling the daemon creates the `msks` group, the access group the
+  Debian and Fedora setup tools create too, and
+  `services.msksd.operators` adds the named accounts to it. Share the
+  socket with the group (`services.msksd.socket.group = "msks"`) and
+  its members run `msks` on the host with no token.
+
 ### Changed
 
 - **`msks-preflight` and `unit-tests` deselect the real-VM tests (#1250).**
@@ -63,6 +85,26 @@ tagged `vX.Y.Z`.
   `/opt`, so the uninstall takes the emptied root out through
   one `sudo rmdir`. An empty `/opt/msks` left behind by an
   earlier run goes on a re-run.
+
+- **`services.msksd.settings` takes lists and mappings (#801).** The
+  option is typed with the yaml format now, so `seed_images` and
+  `llm_models` are expressible in Nix; the scalar values it took before
+  read the same, and the name is unchanged.
+
+- **`services.msksd.egress.uplink` is optional (#801).** With egress
+  on and no uplink set, the unit reads the host's default-route
+  interface at each start and hands it to the daemon, so a bare
+  `services.msksd.enable = true` needs no interface name. Set the
+  option to pin a name when the default route is not the interface to
+  NAT behind.
+
+- **The NixOS module passes the workspace taps through the host
+  firewall (#801).** With egress on, NixOS's firewall, on by default,
+  dropped every guest's DHCP, DNS, and proxy traffic on its tap, so a
+  workspace on a stock host never got an address. The module now trusts
+  the `msks-` tap prefix under the `iptables` backend and adds the tap
+  rules under `nftables`; the daemon's own chains still decide what a
+  workspace reaches.
 
 ## \[v0.12.0] - 2026-11-28
 
