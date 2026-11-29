@@ -167,9 +167,9 @@ pin's binary path, and the helper is rebuilt with the pin compiled
 in. The `MSKSD_VIRTIOFSD` environment variable serves the Debian and
 Fedora hosts, whose setup tools install the distro's package. On a
 module host it reaches only the shares the daemon runs as itself,
-because the helper's compiled target stays behind, and every
-cross-owner share refuses at start. The option is the module host's
-route.
+because the helper's compiled target stays behind. Every
+cross-owner share then refuses at start. The option is the module
+host's route.
 
 Both values are paths, and the daemon uses a path exactly as written.
 The unit's PATH carries neither the store's `bin` directory nor the
