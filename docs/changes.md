@@ -18,6 +18,13 @@ tagged `vX.Y.Z`.
   pass beside them. On the host that measured it, the phase before
   the suite dropped from about 30 seconds to about 9 seconds.
 
+- **`services.msksd.enable` puts the msks binaries on the system
+  PATH (#796).** Every user of the host gets `msks`, `msksd`,
+  `msks-term-popup` and the `msks-setup-*` tools on PATH. Importing
+  the module without enabling still installs nothing. The
+  installation chapter gained a [NixOS hosts](installation.md#nixos-hosts)
+  section documenting the module.
+
 ### Fixed
 
 - **`msks ssh` and every other client re-invocation work under a
