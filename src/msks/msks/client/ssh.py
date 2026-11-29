@@ -340,8 +340,7 @@ def proxy_command(workspace_id: str) -> str:
     every install (#1252). The command runs under a shell, so the
     workspace id takes shell quoting."""
     words = [
-        config_quote(word)
-        for word in module_argv("msks.client.cli", "forward")
+        shlex.quote(word) for word in module_argv("msks.client.cli", "forward")
     ]
     return "ProxyCommand=" + " ".join(
         [*words, shlex.quote(workspace_id), str(SSH_PORT)]

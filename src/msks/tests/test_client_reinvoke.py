@@ -11,13 +11,16 @@ with the module form and this process's import path in front.
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from msks.client import reinvoke, ssh
-from msks.client.forwarding import config_quote
+
+#: What a ``python -m msks.client.cli`` launch reports as argv[0].
+MODULE_FILE = "/venv/lib/msks/client/cli/__main__.py"
 
 
 def script_at(
@@ -31,54 +34,50 @@ def script_at(
     return path
 
 
+def launched_as(monkeypatch: pytest.MonkeyPatch, argv0: str) -> None:
+    """The process as if launched through *argv0*: the resolved
+    launch path the module read at import."""
+    monkeypatch.setattr(reinvoke, "ARGV0", argv0)
+
+
+def test_the_launch_argv0_is_resolved_once(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # No argv[0], or an empty one, resolves to nothing.
+    assert reinvoke.resolve_launch([]) == ""
+    assert reinvoke.resolve_launch([""]) == ""
+    # A relative path is absolute against the start directory.
+    monkeypatch.chdir(tmp_path)
+    script = script_at(tmp_path)
+    assert reinvoke.resolve_launch(["./msks"]) == str(script)
+    # A bare word goes through PATH; a word PATH never held stays
+    # unresolved rather than resolving against a later cwd.
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert reinvoke.resolve_launch(["msks"]) == str(script)
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert reinvoke.resolve_launch(["msks-term-popup"]) == ""
+    # A path is taken as given, there or not: existence is the
+    # entry point's question, asked at call time.
+    assert reinvoke.resolve_launch(["/no/such/msks"]) == "/no/such/msks"
+
+
 def test_the_running_console_script_is_the_shape(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    script = script_at(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script), "ls"])
-    assert reinvoke.entry_point("msks.client.cli") == str(script)
+    launched_as(monkeypatch, str(script_at(tmp_path)))
+    assert reinvoke.entry_point("msks.client.cli") == str(tmp_path / "msks")
     assert reinvoke.module_argv("msks.client.cli", "forward", "ws", "22") == [
-        str(script),
+        str(tmp_path / "msks"),
         "forward",
         "ws",
         "22",
     ]
 
 
-def test_a_bare_script_name_resolves_on_path(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    # A shell that ran ``msks`` passes the bare word as argv[0].
-    script = script_at(tmp_path)
-    monkeypatch.setattr(sys, "argv", ["msks", "ssh", "ws"])
-    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    assert reinvoke.module_argv("msks.client.cli", "ssh", "ws") == [
-        str(script),
-        "ssh",
-        "ws",
-    ]
-
-
-def test_a_bare_script_name_off_path_falls_back(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setattr(sys, "argv", ["msks", "ls"])
-    monkeypatch.setenv("PATH", str(tmp_path))
-    assert reinvoke.launcher_path("msks") is None
-    assert reinvoke.entry_point("msks.client.cli") is None
-    assert reinvoke.module_argv("msks.client.cli", "ls")[-3:] == [
-        "-m",
-        "msks.client.cli",
-        "ls",
-    ]
-
-
 def test_a_python_m_launch_takes_the_interpreter_form(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(
-        sys, "argv", ["/venv/lib/msks/client/cli/__main__.py", "ssh", "ws"]
-    )
+    launched_as(monkeypatch, MODULE_FILE)
     monkeypatch.setattr(sys, "path", ["", str(tmp_path), "/no/such/dir"])
     assert reinvoke.entry_point("msks.client.cli") is None
     assert reinvoke.import_path() == str(tmp_path)
@@ -98,10 +97,10 @@ def test_another_launcher_is_not_the_script(
 ) -> None:
     # The test runner's own launcher, and the term popup's script for
     # the client's module: neither is the client's console script.
-    monkeypatch.setattr(sys, "argv", [str(script_at(tmp_path, "pytest"))])
+    launched_as(monkeypatch, str(script_at(tmp_path, "pytest")))
     assert reinvoke.entry_point("msks.client.cli") is None
     popup = script_at(tmp_path, "msks-term-popup")
-    monkeypatch.setattr(sys, "argv", [str(popup), "pane"])
+    launched_as(monkeypatch, str(popup))
     assert reinvoke.entry_point("msks.client.cli") is None
     assert reinvoke.module_argv("msks.client.term_popup", "pane") == [
         str(popup),
@@ -112,7 +111,7 @@ def test_another_launcher_is_not_the_script(
 def test_a_module_without_a_console_script_takes_the_interpreter_form(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [str(script_at(tmp_path))])
+    launched_as(monkeypatch, str(script_at(tmp_path)))
     monkeypatch.setattr(sys, "path", [str(tmp_path)])
     command = reinvoke.module_argv("msks.client.tui.decide_app", "-w", "ws")
     assert command == [
@@ -127,10 +126,14 @@ def test_a_module_without_a_console_script_takes_the_interpreter_form(
     assert reinvoke.entry_point("msks.client.tui.decide_app") is None
 
 
-def test_a_missing_or_unexecutable_script_falls_back(
+def test_an_unresolved_or_unexecutable_launch_falls_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [str(tmp_path / "msks"), "ls"])
+    launched_as(monkeypatch, "")
+    assert reinvoke.entry_point("msks.client.cli") is None
+    # A launch path that names nothing now, or names a file without
+    # the execute bit, is no script to re-invoke.
+    launched_as(monkeypatch, str(tmp_path / "msks"))
     assert reinvoke.entry_point("msks.client.cli") is None
     plain = script_at(tmp_path, executable=False)
     assert reinvoke.entry_point("msks.client.cli") is None
@@ -138,9 +141,9 @@ def test_a_missing_or_unexecutable_script_falls_back(
 
 
 def test_no_import_path_means_no_prefix(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(sys, "argv", [str(script_at(tmp_path, "pytest"))])
+    launched_as(monkeypatch, "/usr/bin/pytest")
     monkeypatch.setattr(sys, "path", ["", "/no/such/dir"])
     assert reinvoke.import_path() == ""
     assert reinvoke.module_argv("msks.client.cli", "ssh", "ws") == [
@@ -155,21 +158,20 @@ def test_no_import_path_means_no_prefix(
 def test_the_proxy_command_names_the_running_script(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    script = script_at(tmp_path)
-    monkeypatch.setattr(sys, "argv", [str(script), "ssh", "ws"])
+    launched_as(monkeypatch, str(script_at(tmp_path)))
     assert ssh.proxy_command("03c31bd241") == (
-        f"ProxyCommand={script} forward 03c31bd241 22"
+        f"ProxyCommand={tmp_path}/msks forward 03c31bd241 22"
     )
 
 
 def test_the_proxy_command_carries_the_import_path_in_the_fallback(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["/venv/lib/msks/client/cli/__main__.py"])
+    launched_as(monkeypatch, MODULE_FILE)
     monkeypatch.setattr(sys, "path", ["", str(tmp_path)])
     assert ssh.proxy_command("03c31bd241") == (
         f"ProxyCommand=env PYTHONPATH={tmp_path} "
-        f"{config_quote(sys.executable)} -m msks.client.cli"
+        f"{shlex.quote(sys.executable)} -m msks.client.cli"
         " forward 03c31bd241 22"
     )
 
@@ -187,3 +189,37 @@ def test_the_interpreter_form_runs_a_module_without_a_console_script() -> None:
     )
     assert completed.returncode == 0, completed.stderr
     assert "usage:" in completed.stdout
+
+
+def test_the_carried_import_path_is_enough_on_its_own() -> None:
+    """Under nixpkgs the carried path is the only way in: the child
+    is the bare interpreter, which finds nothing on its own. ``-S``
+    stands in for that here — it skips the site processing that makes
+    the venv importable — so the child finds ``msks`` through the
+    carried ``PYTHONPATH`` alone, and the same child without the
+    prefix cannot."""
+    argv = reinvoke.module_argv("msks.conformance", "--help")
+    at = argv.index(sys.executable)
+    carried = subprocess.run(
+        [*argv[: at + 1], "-S", *argv[at + 1 :]],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert carried.returncode == 0, carried.stderr
+    assert "usage:" in carried.stdout
+    bare = subprocess.run(
+        [sys.executable, "-S", "-m", "msks.conformance", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert bare.returncode != 0
+    assert "No module named" in bare.stderr
+
+
+def test_import_path_keeps_directories_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "path", ["/no/such/dir", "", os.getcwd()])
+    assert reinvoke.import_path() == os.getcwd()

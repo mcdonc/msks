@@ -27,7 +27,11 @@ what the parent imports whatever the interpreter finds on its own.
 through it. A ``python -m`` launch reports the module's file, and a
 test runner its own launcher, so the script shape is taken only when
 ``argv[0]``'s basename is the module's entry point and the path is an
-executable regular file.
+executable regular file. The launch's ``argv[0]`` is resolved once, at
+import (:data:`ARGV0`): a bare word through the PATH the process
+started with, a path against the directory it started in. Every later
+call reads that, so a cwd or PATH change between launch and the call
+cannot point the child at another file.
 """
 
 from __future__ import annotations
@@ -45,25 +49,26 @@ SCRIPTS = {
 }
 
 
-def entry_point(module: str) -> str | None:
-    """The absolute path of *module*'s console script when that
-    script is what runs this process, else None."""
-    name = SCRIPTS.get(module)
-    argv0 = sys.argv[0]
-    if name is None or os.path.basename(argv0) != name:
-        return None
-    path = launcher_path(argv0)
-    if path is not None and is_executable_file(path):
-        return path
-    return None
-
-
 def launcher_path(argv0: str) -> str | None:
     """The path ``argv[0]`` names: a bare word is looked up on
     PATH, a path is taken absolute."""
     if os.sep not in argv0:
         return shutil.which(argv0)
     return os.path.abspath(argv0)
+
+
+def resolve_launch(argv: list[str]) -> str:
+    """The launch's ``argv[0]`` as an absolute path, or the empty
+    string when there is none or it names nothing — a word the PATH
+    never held stays unresolved rather than resolving against a later
+    cwd."""
+    if not argv or not argv[0]:
+        return ""
+    return launcher_path(argv[0]) or ""
+
+
+#: The launch's ``argv[0]``, resolved once at import (see the module).
+ARGV0 = resolve_launch(sys.argv)
 
 
 def is_executable_file(path: str) -> bool:
@@ -74,6 +79,17 @@ def is_executable_file(path: str) -> bool:
     except OSError:
         return False
     return bool(stat.S_ISREG(mode) and os.access(path, os.X_OK))
+
+
+def entry_point(module: str) -> str | None:
+    """The absolute path of *module*'s console script when that
+    script is what runs this process, else None."""
+    name = SCRIPTS.get(module)
+    if name is None or os.path.basename(ARGV0) != name:
+        return None
+    if is_executable_file(ARGV0):
+        return ARGV0
+    return None
 
 
 def import_path() -> str:

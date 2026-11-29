@@ -6,12 +6,13 @@ tab (a later issue) drives :meth:`PtySession.drain` from a
 ``QSocketNotifier`` and writes through :meth:`PtySession.write`;
 nothing here knows the GUI exists.
 
-Production spawns the ssh argv the TUI builds today — the
-client's own interpreter and module running ``msks ssh`` on the
-workspace, which composes the real ssh command through
+Production spawns the ssh argv the TUI builds — this client again
+(:func:`msks.client.reinvoke.module_argv`, #1252) running ``msks
+ssh`` on the workspace, which composes the real ssh command through
 :mod:`msks.client.ssh` inside the child — on the PTY instead of
-replacing the GUI process with it. :func:`shell_argv` builds that
-argv; the suite pins it against the TUI's own builder.
+replacing the GUI process with it. The tab integration builds that
+argv (:func:`msks.client.gui.shells.shell_argv`), and its suite pins
+it against the TUI's own builder.
 """
 
 from __future__ import annotations
