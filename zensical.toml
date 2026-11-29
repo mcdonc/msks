@@ -36,6 +36,7 @@ nav = [
   { "The CLI Client" = "cli.md" },
   { "Agent Reference Card" = "agents.md" },
   { "Daemon Configuration" = "config.md" },
+  { "The NixOS module" = "nixos.md" },
   { "Workspace Images" = "images.md" },
   { "Storage" = "storage.md" },
   { "The HTTP API" = "api.md" },
