@@ -337,6 +337,23 @@ to your user (add yourself to the `kvm` group,
 `users.users.<name>.extraGroups = [ "kvm" ];` on NixOS, then
 re-login), the smoke tests skip themselves.
 
+### The NixOS host module test
+
+The module's VM lane (#1256), the twin of `checks.module`'s
+evaluation: a NixOS VM boots under the test framework's QEMU, the
+module's unit starts inside it, and a workspace with a host share
+boots over the shared socket:
+
+```bash
+devenv --quiet -O dotenv.enable:bool false shell -- nix build -L .#checks.x86_64-linux.host
+```
+
+The workspace's microvm runs first-level inside the test VM, over
+nested KVM: the host you build on needs `/dev/kvm` whose guest can
+nest (Intel hosts need `kvm_intel nested=Y`, the kernel default; the
+CI runners' /dev/kvm nests). The lane builds the Debian guest archive
+as an input, so a first run after a guest input changes builds it.
+
 ### Running the daemon (msksd)
 
 ```bash

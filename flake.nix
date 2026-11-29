@@ -401,799 +401,822 @@
       nixosModules.msks = import ./nix/module.nix;
       nixosModules.default = self.nixosModules.msks;
 
-      checks.${system}.module =
-        pkgs.runCommand "msks-module-eval-check"
-          {
-            execOn = on.systemd.services.msksd.serviceConfig.ExecStart;
-            execOff = off.systemd.services.msksd.serviceConfig.ExecStart;
-            capsOn = on.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            capsOff = off.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            # #1254, #1255: the bounding set is the ambient set plus
-            # the three the setuid owner-exec helper needs to become
-            # the share's owner (CAP_SETGID, CAP_SETPCAP, CAP_SETUID)
-            # on every socket host (the default; on, off, socketed,
-            # both), and the ambient set alone on a TCP-only host
-            # (tcpAlone); the ambient set alone is the daemon's own
-            # capabilities on every branch.
-            capsSocketed =
-              socketed.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            capsBoth = both.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            capsTcpAlone =
-              tcpAlone.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            bsetOn = on.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
-            bsetOff = off.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
-            bsetSocketed =
-              socketed.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
-            bsetBoth = both.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
-            bsetTcpAlone =
-              tcpAlone.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
-            tunOn = pkgs.lib.boolToString (hasTun on);
-            tunOff = pkgs.lib.boolToString (hasTun off);
-            fwdOn = on.boot.kernel.sysctl."net.ipv4.ip_forward" or null;
-            # #799: the generated settings file, read from the
-            # store — the yaml the ExecStart names — pins the
-            # listener wiring per branch.
-            execSocketed = socketed.systemd.services.msksd.serviceConfig.ExecStart;
-            execBoth = both.systemd.services.msksd.serviceConfig.ExecStart;
-            execLayered = layered.systemd.services.msksd.serviceConfig.ExecStart;
-            # #801: the bare enable — egress on by default, no
-            # egress.uplink — execs the resolver; execOn (the
-            # operator's name) and execOff (egress off) exec the
-            # daemon directly.
-            execAuto = auto.systemd.services.msksd.serviceConfig.ExecStart;
-            # #801: the access group — enable alone creates msks (on),
-            # the inert branch contributes none, the operators named
-            # join it, and the socket shared with it joins the unit's
-            # SupplementaryGroups and the yaml's socket_group.
-            accessGroupOn = pkgs.lib.boolToString (on.users.groups ? msks);
-            accessGroupInert = pkgs.lib.boolToString (inert.users.groups ? msks);
-            operatorsShared = pkgs.lib.concatStringsSep " " shared.users.groups.msks.members;
-            suppGroupsShared =
-              shared.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            execShared = shared.systemd.services.msksd.serviceConfig.ExecStart;
-            # #801: the host firewall — the trusted tap prefix under
-            # iptables, the input and forward rules under nftables, and
-            # nothing with egress off.
-            tapsTrustedIpt = pkgs.lib.boolToString (
-              builtins.elem "msks-+" fwIpt.networking.firewall.trustedInterfaces
-            );
-            tapsRulesIpt =
-              fwIpt.networking.firewall.extraInputRules
-              + fwIpt.networking.firewall.extraForwardRules;
-            tapsTrustedNft = pkgs.lib.boolToString (
-              builtins.elem "msks-+" fwNft.networking.firewall.trustedInterfaces
-            );
-            tapsInputNft = fwNft.networking.firewall.extraInputRules;
-            tapsForwardNft = fwNft.networking.firewall.extraForwardRules;
-            tapsTrustedOff = pkgs.lib.boolToString (
-              builtins.elem "msks-+" off.networking.firewall.trustedInterfaces
-            );
-            tapsRulesOffNft =
-              offNft.networking.firewall.extraInputRules
-              + offNft.networking.firewall.extraForwardRules;
-            # #801: the host's client config — the enabled branch's
-            # file (empty settings, the listener defaults alone), the
-            # layered branch's,
-            # both read from the store through environment.etc. The
-            # cfgDir reads guard the variable the module must leave
-            # alone (#1224): MSKSC_CONFIG_DIR would hide every user's
-            # own file over the system file.
-            clientCfgOn = toString on.environment.etc."msks/msks.yaml".source;
-            clientCfgBoth = toString both.environment.etc."msks/msks.yaml".source;
-            clientCfgBothPrivate =
-              toString
-                bothPrivate.environment.etc."msks/msks.yaml".source;
-            clientPkgPinned = pinned.programs.msks.package.name;
-            pinnedPkg = pkgs.hello.name;
-            clientCfgLayered = toString layered.environment.etc."msks/msks.yaml".source;
-            clientCfgNulled = toString nulled.environment.etc."msks/msks.yaml".source;
-            cfgDir = on.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
-            # The inert branch contributes no file and no variable
-            # (both `or ""`: an absent entry must stay empty).
-            clientCfgInert = toString (inert.environment.etc."msks/msks.yaml".source or "");
-            cfgDirInert = inert.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
-            execScalar = scalar.systemd.services.msksd.serviceConfig.ExecStart;
-            execNulled = nulled.systemd.services.msksd.serviceConfig.ExecStart;
-            generatedRefused = pkgs.lib.boolToString refused;
-            pathRefused = pkgs.lib.boolToString pathRefused;
-            # #801: the listener a daemon host feeds its client, per
-            # branch; the client-only branch (its own file, the
-            # package on PATH, no unit); and the opt-out under a
-            # daemon (no file, no PATH entry).
-            clientCfgSocketed = toString socketed.environment.etc."msks/msks.yaml".source;
-            clientCfgClientOnly =
-              toString
-                clientOnly.environment.etc."msks/msks.yaml".source;
-            clientCfgClientNulled =
-              toString
-                clientNulled.environment.etc."msks/msks.yaml".source;
-            cfgDirClientOnly =
-              clientOnly.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
-            execClientOnly =
-              clientOnly.systemd.services.msksd.serviceConfig.ExecStart or "";
-            pathClientOnly = pkgs.lib.concatStringsSep " " (
-              map (p: p.name) clientOnly.environment.systemPackages
-            );
-            execOptedOut = optedOut.systemd.services.msksd.serviceConfig.ExecStart;
-            clientCfgOptedOut = toString (
-              optedOut.environment.etc."msks/msks.yaml".source or ""
-            );
-            cfgDirOptedOut = optedOut.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
-            pathOptedOut = pkgs.lib.concatStringsSep " " (
-              map (p: p.name) optedOut.environment.systemPackages
-            );
-            # #1255: the default branch's socket wiring, read off
-            # the bare enable (auto): the msks group beside kvm in
-            # the unit, /run/msks claimed. tcpAlone is the socket
-            # turned off.
-            runtimeDir = auto.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
-            suppGroupsDefault =
-              auto.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            execTcpAlone = tcpAlone.systemd.services.msksd.serviceConfig.ExecStart;
-            clientCfgTcpAlone = toString tcpAlone.environment.etc."msks/msks.yaml".source;
-            suppGroupsTcpAlone =
-              tcpAlone.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            runtimeDirTcpAlone =
-              tcpAlone.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
-            execTcpOptIn = tcpOptIn.systemd.services.msksd.serviceConfig.ExecStart;
-            suppGroupsTcpOptIn =
-              tcpOptIn.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            tlsRefused = pkgs.lib.boolToString tlsRefused;
-            tlsAllowed = pkgs.lib.boolToString tlsAllowed;
-            clientCfgAuto = toString auto.environment.etc."msks/msks.yaml".source;
-            socketRuntimeDir =
-              socketed.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
-            groupExists = pkgs.lib.boolToString (socketed.users.groups ? msksops);
-            suppGroups = socketed.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            clientPkgOn = on.programs.msks.package.name;
-            inherit pkgOn pathOn pathInert;
-            # The owner-exec wrapper (#1087): setuid-root and
-            # root:msksd, the exact privilege contract the daemon's
-            # owner-tracked shares exec through.
-            wrapperSetuid = pkgs.lib.boolToString on.security.wrappers.msks-virtiofsd-as.setuid;
-            wrapperGroup = on.security.wrappers.msks-virtiofsd-as.group;
-            wrapperSource = toString on.security.wrappers.msks-virtiofsd-as.source;
-            # #1254: the share daemon's two keys as the generated
-            # file must spell them — the host's virtiofsd binary
-            # (the package the wrapper's helper compiles in as its
-            # exec target) and the wrapper's install path — and the
-            # refusal of a settings-layer virtiofsd_as.
-            virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
-            helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
-            helperRefused = pkgs.lib.boolToString helperRefused;
-            virtiofsdRefused = pkgs.lib.boolToString virtiofsdRefused;
-            # #1260: the pinned virtiofsd — the stand-in's binary in
-            # the generated file, and the helper build (the wrapper's
-            # source derivation, forced so --print-target runs on
-            # it) answering with the same binary.
-            execVirtiofsd = virtiofsdPinned.systemd.services.msksd.serviceConfig.ExecStart;
-            virtiofsdBinPinned = "${pkgs.hello}/bin/virtiofsd";
-            wrapperSourcePinned = toString virtiofsdPinned.security.wrappers.msks-virtiofsd-as.source;
-            # The remaining unit-carrying evals, for the key loop
-            # (execOptedOut above is the seventh; virtiofsdPinned
-            # stays out of the loop by design — its virtiofsd is the
-            # stand-in's, and the loop below asserts the default
-            # branch's binary).
-            execBothPrivate = bothPrivate.systemd.services.msksd.serviceConfig.ExecStart;
-            execPinned = pinned.systemd.services.msksd.serviceConfig.ExecStart;
-            execFwIpt = fwIpt.systemd.services.msksd.serviceConfig.ExecStart;
-            execFwNft = fwNft.systemd.services.msksd.serviceConfig.ExecStart;
-            execOffNft = offNft.systemd.services.msksd.serviceConfig.ExecStart;
-          }
-          ''
-            test -n "$execOn" && test -n "$execOff" || {
-              echo "fail: msksd unit missing in an egress branch";
-              exit 1;
+      # The module's NixOS-host test (#1256): the VM lane beside
+      # the eval check — boots a NixOS VM, starts the module's
+      # unit, imports the guest archive, and boots a workspace with
+      # a host share over the shared socket. nix/tests/host.nix owns
+      # the shapes; the nixos-host workflow runs it in CI, and
+      # `nix build .#checks.x86_64-linux.host` runs it on any Linux
+      # host whose /dev/kvm nests.
+      checks.${system} = {
+        host = import ./nix/tests/host.nix {
+          inherit pkgs;
+          guestArchive = guestImages.image-archive-debian;
+        };
+
+        module =
+          pkgs.runCommand "msks-module-eval-check"
+            {
+              execOn = on.systemd.services.msksd.serviceConfig.ExecStart;
+              execOff = off.systemd.services.msksd.serviceConfig.ExecStart;
+              capsOn = on.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+              capsOff = off.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+              # #1254, #1255: the bounding set is the ambient set plus
+              # the three the setuid owner-exec helper needs to become
+              # the share's owner (CAP_SETGID, CAP_SETPCAP, CAP_SETUID)
+              # on every socket host (the default; on, off, socketed,
+              # both), and the ambient set alone on a TCP-only host
+              # (tcpAlone); the ambient set alone is the daemon's own
+              # capabilities on every branch.
+              capsSocketed =
+                socketed.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+              capsBoth = both.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+              capsTcpAlone =
+                tcpAlone.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+              bsetOn = on.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+              bsetOff = off.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+              bsetSocketed =
+                socketed.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+              bsetBoth = both.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+              bsetTcpAlone =
+                tcpAlone.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+              tunOn = pkgs.lib.boolToString (hasTun on);
+              tunOff = pkgs.lib.boolToString (hasTun off);
+              fwdOn = on.boot.kernel.sysctl."net.ipv4.ip_forward" or null;
+              # #799: the generated settings file, read from the
+              # store — the yaml the ExecStart names — pins the
+              # listener wiring per branch.
+              execSocketed = socketed.systemd.services.msksd.serviceConfig.ExecStart;
+              execBoth = both.systemd.services.msksd.serviceConfig.ExecStart;
+              execLayered = layered.systemd.services.msksd.serviceConfig.ExecStart;
+              # #801: the bare enable — egress on by default, no
+              # egress.uplink — execs the resolver; execOn (the
+              # operator's name) and execOff (egress off) exec the
+              # daemon directly.
+              execAuto = auto.systemd.services.msksd.serviceConfig.ExecStart;
+              # #801: the access group — enable alone creates msks (on),
+              # the inert branch contributes none, the operators named
+              # join it, and the socket shared with it joins the unit's
+              # SupplementaryGroups and the yaml's socket_group.
+              accessGroupOn = pkgs.lib.boolToString (on.users.groups ? msks);
+              accessGroupInert = pkgs.lib.boolToString (inert.users.groups ? msks);
+              operatorsShared = pkgs.lib.concatStringsSep " " shared.users.groups.msks.members;
+              suppGroupsShared =
+                shared.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+              execShared = shared.systemd.services.msksd.serviceConfig.ExecStart;
+              # #801: the host firewall — the trusted tap prefix under
+              # iptables, the input and forward rules under nftables, and
+              # nothing with egress off.
+              tapsTrustedIpt = pkgs.lib.boolToString (
+                builtins.elem "msks-+" fwIpt.networking.firewall.trustedInterfaces
+              );
+              tapsRulesIpt =
+                fwIpt.networking.firewall.extraInputRules
+                + fwIpt.networking.firewall.extraForwardRules;
+              tapsTrustedNft = pkgs.lib.boolToString (
+                builtins.elem "msks-+" fwNft.networking.firewall.trustedInterfaces
+              );
+              tapsInputNft = fwNft.networking.firewall.extraInputRules;
+              tapsForwardNft = fwNft.networking.firewall.extraForwardRules;
+              tapsTrustedOff = pkgs.lib.boolToString (
+                builtins.elem "msks-+" off.networking.firewall.trustedInterfaces
+              );
+              tapsRulesOffNft =
+                offNft.networking.firewall.extraInputRules
+                + offNft.networking.firewall.extraForwardRules;
+              # #801: the host's client config — the enabled branch's
+              # file (empty settings, the listener defaults alone), the
+              # layered branch's,
+              # both read from the store through environment.etc. The
+              # cfgDir reads guard the variable the module must leave
+              # alone (#1224): MSKSC_CONFIG_DIR would hide every user's
+              # own file over the system file.
+              clientCfgOn = toString on.environment.etc."msks/msks.yaml".source;
+              clientCfgBoth = toString both.environment.etc."msks/msks.yaml".source;
+              clientCfgBothPrivate =
+                toString
+                  bothPrivate.environment.etc."msks/msks.yaml".source;
+              clientPkgPinned = pinned.programs.msks.package.name;
+              pinnedPkg = pkgs.hello.name;
+              clientCfgLayered = toString layered.environment.etc."msks/msks.yaml".source;
+              clientCfgNulled = toString nulled.environment.etc."msks/msks.yaml".source;
+              cfgDir = on.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
+              # The inert branch contributes no file and no variable
+              # (both `or ""`: an absent entry must stay empty).
+              clientCfgInert = toString (inert.environment.etc."msks/msks.yaml".source or "");
+              cfgDirInert = inert.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
+              execScalar = scalar.systemd.services.msksd.serviceConfig.ExecStart;
+              execNulled = nulled.systemd.services.msksd.serviceConfig.ExecStart;
+              generatedRefused = pkgs.lib.boolToString refused;
+              pathRefused = pkgs.lib.boolToString pathRefused;
+              # #801: the listener a daemon host feeds its client, per
+              # branch; the client-only branch (its own file, the
+              # package on PATH, no unit); and the opt-out under a
+              # daemon (no file, no PATH entry).
+              clientCfgSocketed = toString socketed.environment.etc."msks/msks.yaml".source;
+              clientCfgClientOnly =
+                toString
+                  clientOnly.environment.etc."msks/msks.yaml".source;
+              clientCfgClientNulled =
+                toString
+                  clientNulled.environment.etc."msks/msks.yaml".source;
+              cfgDirClientOnly =
+                clientOnly.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
+              execClientOnly =
+                clientOnly.systemd.services.msksd.serviceConfig.ExecStart or "";
+              pathClientOnly = pkgs.lib.concatStringsSep " " (
+                map (p: p.name) clientOnly.environment.systemPackages
+              );
+              execOptedOut = optedOut.systemd.services.msksd.serviceConfig.ExecStart;
+              clientCfgOptedOut = toString (
+                optedOut.environment.etc."msks/msks.yaml".source or ""
+              );
+              cfgDirOptedOut = optedOut.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
+              pathOptedOut = pkgs.lib.concatStringsSep " " (
+                map (p: p.name) optedOut.environment.systemPackages
+              );
+              # #1255: the default branch's socket wiring, read off
+              # the bare enable (auto): the msks group beside kvm in
+              # the unit, /run/msks claimed. tcpAlone is the socket
+              # turned off.
+              runtimeDir = auto.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+              suppGroupsDefault =
+                auto.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+              execTcpAlone = tcpAlone.systemd.services.msksd.serviceConfig.ExecStart;
+              clientCfgTcpAlone = toString tcpAlone.environment.etc."msks/msks.yaml".source;
+              suppGroupsTcpAlone =
+                tcpAlone.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+              runtimeDirTcpAlone =
+                tcpAlone.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+              execTcpOptIn = tcpOptIn.systemd.services.msksd.serviceConfig.ExecStart;
+              suppGroupsTcpOptIn =
+                tcpOptIn.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+              tlsRefused = pkgs.lib.boolToString tlsRefused;
+              tlsAllowed = pkgs.lib.boolToString tlsAllowed;
+              clientCfgAuto = toString auto.environment.etc."msks/msks.yaml".source;
+              socketRuntimeDir =
+                socketed.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+              groupExists = pkgs.lib.boolToString (socketed.users.groups ? msksops);
+              suppGroups = socketed.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+              clientPkgOn = on.programs.msks.package.name;
+              inherit pkgOn pathOn pathInert;
+              # The owner-exec wrapper (#1087): setuid-root and
+              # root:msksd, the exact privilege contract the daemon's
+              # owner-tracked shares exec through.
+              wrapperSetuid = pkgs.lib.boolToString on.security.wrappers.msks-virtiofsd-as.setuid;
+              wrapperGroup = on.security.wrappers.msks-virtiofsd-as.group;
+              wrapperSource = toString on.security.wrappers.msks-virtiofsd-as.source;
+              # #1256: the wrapper service composes one chmod string
+              # (u+s,g-s,<permissions>), and a `u=` clause in the
+              # permissions clears the setuid bit the u+s sets — the
+              # landed mode, not the option, is what the daemon's
+              # helper exec needs, so the spelling is pinned here
+              # and the VM check (checks.host) pins the landed file.
+              wrapperPerms = on.security.wrappers.msks-virtiofsd-as.permissions;
+              # #1254: the share daemon's two keys as the generated
+              # file must spell them — the host's virtiofsd binary
+              # (the package the wrapper's helper compiles in as its
+              # exec target) and the wrapper's install path — and the
+              # refusal of a settings-layer virtiofsd_as.
+              virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
+              helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
+              helperRefused = pkgs.lib.boolToString helperRefused;
+              virtiofsdRefused = pkgs.lib.boolToString virtiofsdRefused;
+              # #1260: the pinned virtiofsd — the stand-in's binary in
+              # the generated file, and the helper build (the wrapper's
+              # source derivation, forced so --print-target runs on
+              # it) answering with the same binary.
+              execVirtiofsd = virtiofsdPinned.systemd.services.msksd.serviceConfig.ExecStart;
+              virtiofsdBinPinned = "${pkgs.hello}/bin/virtiofsd";
+              wrapperSourcePinned = toString virtiofsdPinned.security.wrappers.msks-virtiofsd-as.source;
+              # The remaining unit-carrying evals, for the key loop
+              # (execOptedOut above is the seventh; virtiofsdPinned
+              # stays out of the loop by design — its virtiofsd is the
+              # stand-in's, and the loop below asserts the default
+              # branch's binary).
+              execBothPrivate = bothPrivate.systemd.services.msksd.serviceConfig.ExecStart;
+              execPinned = pinned.systemd.services.msksd.serviceConfig.ExecStart;
+              execFwIpt = fwIpt.systemd.services.msksd.serviceConfig.ExecStart;
+              execFwNft = fwNft.systemd.services.msksd.serviceConfig.ExecStart;
+              execOffNft = offNft.systemd.services.msksd.serviceConfig.ExecStart;
             }
-            case "$capsOn" in
-              *CAP_NET_ADMIN*) ;;
-              *) echo "fail: egress branch lost CAP_NET_ADMIN"; exit 1 ;;
-            esac
-            case "$capsOn" in
-              *CAP_NET_BIND_SERVICE*) ;;
-              *)
-                echo "fail: egress branch lost CAP_NET_BIND_SERVICE (the stack binds DHCP 67 and DNS 53)"
-                exit 1
-                ;;
-            esac
-            case "$capsOff" in
-              *CAP_NET_ADMIN*|*CAP_NET_BIND_SERVICE*)
-                echo "fail: vsock-only branch kept an egress capability"; exit 1 ;;
-              *) ;;
-            esac
-            # #1254, #1255: the setuid owner-exec helper receives the
-            # daemon's bounding set at its exec and needs CAP_SETGID,
-            # CAP_SETPCAP, and CAP_SETUID to drop to the share's owner.
-            # The bounding set is exactly the ambient set plus the
-            # three on every socket host (the module's default, with
-            # egress on or off), and exactly the ambient set on a
-            # TCP-only host (the helper lane exists only over the
-            # socket). The ambient set never carries one of the three.
-            helper_three="CAP_SETGID CAP_SETPCAP CAP_SETUID"
-            test "$bsetOn" = "$capsOn $helper_three" || {
-              echo "fail: the default socket host's bounding set is not the ambient set plus the helper's three"
-              exit 1
-            }
-            test "$bsetOff" = "$helper_three" || {
-              echo "fail: the egress-off socket host's bounding set is not the helper's three alone"
-              exit 1
-            }
-            test "$bsetTcpAlone" = "$capsTcpAlone" || {
-              echo "fail: a TCP-only host's bounding set is not its ambient set"
-              exit 1
-            }
-            test "$bsetSocketed" = "''${capsSocketed:+$capsSocketed }$helper_three" || {
-              echo "fail: the socketed bounding set is not the ambient set plus CAP_SETGID CAP_SETPCAP CAP_SETUID — the owner-exec helper cannot become the share's owner"
-              exit 1
-            }
-            test "$bsetBoth" = "$capsBoth $helper_three" || {
-              echo "fail: the both branch's bounding set is not the ambient set plus the helper's three"
-              exit 1
-            }
-            for ambient in "$capsOn" "$capsOff" "$capsSocketed" "$capsBoth" "$capsTcpAlone"; do
-              case " $ambient " in
-                *CAP_SETGID*|*CAP_SETPCAP*|*CAP_SETUID*)
-                  echo "fail: the daemon holds a helper capability ambient"; exit 1 ;;
+            ''
+              test -n "$execOn" && test -n "$execOff" || {
+                echo "fail: msksd unit missing in an egress branch";
+                exit 1;
+              }
+              case "$capsOn" in
+                *CAP_NET_ADMIN*) ;;
+                *) echo "fail: egress branch lost CAP_NET_ADMIN"; exit 1 ;;
+              esac
+              case "$capsOn" in
+                *CAP_NET_BIND_SERVICE*) ;;
+                *)
+                  echo "fail: egress branch lost CAP_NET_BIND_SERVICE (the stack binds DHCP 67 and DNS 53)"
+                  exit 1
+                  ;;
+              esac
+              case "$capsOff" in
+                *CAP_NET_ADMIN*|*CAP_NET_BIND_SERVICE*)
+                  echo "fail: vsock-only branch kept an egress capability"; exit 1 ;;
                 *) ;;
               esac
-            done
-            test "$tunOn" = "true" || { echo "fail: egress branch missing the tun module"; exit 1; }
-            test "$tunOff" = "false" || { echo "fail: vsock-only branch loads the egress modules"; exit 1; }
-            test "$fwdOn" = "1" || { echo "fail: egress branch lost ip_forward"; exit 1; }
-            test "$wrapperSetuid" = "true" || {
-              echo "fail: msks-virtiofsd-as wrapper is not setuid"; exit 1; }
-            test "$wrapperGroup" = "msksd" || {
-              echo "fail: msks-virtiofsd-as wrapper is not group msksd"; exit 1; }
-            test -n "$wrapperSource" || {
-              echo "fail: msks-virtiofsd-as wrapper has no source"; exit 1; }
-            case " $pathOn " in
-              *" $pkgOn "*) ;;
-              *) echo "fail: enabled branch lost the msksd package on the system PATH"; exit 1 ;;
-            esac
-            case " $pathInert " in
-              *-msks-*)
-                echo "fail: inert branch put the msks package on the system PATH"
-                exit 1
-                ;;
-            esac
-            # #1255: the default branch — the bare enable (auto) —
-            # serves the socket alone, shared with the msks access
-            # group (#1080's shape on the Debian and Fedora hosts):
-            # the yaml carries the socket path and socket_group and
-            # TCP's empty disable spelling, the unit claims /run/msks
-            # and the msks group beside kvm, and the client file
-            # carries the socket alone. Forcing tcp.enable on the
-            # default is the flipped default's mutation test: the
-            # `host` check fails. The socketed branch renames the
-            # group (the empty host, the share, and /run/msks), the
-            # both branch carries the two listeners together, and
-            # tcpAlone is the socket turned off — the pre-#1255
-            # default, TCP alone with url and cafile in the client
-            # file. The file is pkgs.formats.yaml's block style
-            # (#801): one `key: value` line per key (a long value
-            # continues on an indented line), an empty string as two
-            # single quotes — spelled ''' here, the escape a Nix
-            # indented string needs for them.
-            cfg_default=''${execAuto##* --config }
-            grep -qxF "host: '''" "$cfg_default" || {
-              echo "fail: default branch serves TCP — host must be empty in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_default" || {
-              echo "fail: default branch lost the socket path in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket_group: msks' "$cfg_default" || {
-              echo "fail: default branch lost socket_group: msks in msksd.yaml"
-              exit 1
-            }
-            test "$runtimeDir" = "msks" || {
-              echo "fail: default branch lost RuntimeDirectory=msks for the socket"
-              exit 1
-            }
-            test "$suppGroupsDefault" = "kvm msks" || {
-              echo "fail: default branch lost the msks group in SupplementaryGroups (got: $suppGroupsDefault)"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgAuto" || {
-              echo "fail: the bare enable's client file lost the socket path"
-              exit 1
-            }
-            # The socket turned off, TCP alone: the address is
-            # back, the socket key is the empty disable spelling,
-            # the default group leaves no trace (no socket_group,
-            # kvm alone in SupplementaryGroups, no /run/msks), and
-            # the client file points at TCP.
-            cfg_tcp_alone=''${execTcpAlone##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_tcp_alone" || {
-              echo "fail: tcp.enable never reached msksd.yaml as the listen address"
-              exit 1
-            }
-            # TCP opted in beside the default socket: the default
-            # group keeps sharing it (socket_group in the yaml, msks
-            # beside kvm in the unit) — the one shape a remote-serving
-            # host's same-host users depend on.
-            cfg_tcpoptin=''${execTcpOptIn##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_tcpoptin" || {
-              echo "fail: tcp.enable beside the socket lost the listen address in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_tcpoptin" || {
-              echo "fail: tcp.enable beside the socket dropped the socket path from msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket_group: msks' "$cfg_tcpoptin" || {
-              echo "fail: tcp.enable beside the socket dropped socket_group: msks from msksd.yaml"
-              exit 1
-            }
-            test "$suppGroupsTcpOptIn" = "kvm msks" || {
-              echo "fail: tcp.enable beside the socket dropped the msks group from SupplementaryGroups (got: $suppGroupsTcpOptIn)"
-              exit 1
-            }
-            grep -qxF "socket: '''" "$cfg_tcp_alone" || {
-              echo "fail: socket.enable = false left the socket bound in msksd.yaml"
-              exit 1
-            }
-            if grep -qxE 'socket_group: .*' "$cfg_tcp_alone"; then
-              echo "fail: the default socket.group wrote socket_group with the socket off"
-              exit 1
-            fi
-            test "$suppGroupsTcpAlone" = "kvm" || {
-              echo "fail: the default socket.group joined SupplementaryGroups with the socket off (got: $suppGroupsTcpAlone)"
-              exit 1
-            }
-            test -z "$runtimeDirTcpAlone" || {
-              echo "fail: socket.enable = false still claimed RuntimeDirectory"
-              exit 1
-            }
-            grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgTcpAlone" || {
-              echo "fail: the TCP-alone branch's client file lost the url default"
-              exit 1
-            }
-            grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgTcpAlone" || {
-              echo "fail: the TCP-alone branch's client file lost the cafile default"
-              exit 1
-            }
-            if grep -qxE 'socket: .*' "$clientCfgTcpAlone"; then
-              echo "fail: the TCP-alone branch's client file points at the socket"
-              exit 1
-            fi
-            cfg_socketed=''${execSocketed##* --config }
-            grep -qxF "host: '''" "$cfg_socketed" || {
-              echo "fail: socketed branch serves TCP — host must be empty in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_socketed" || {
-              echo "fail: socketed branch lost the socket path in msksd.yaml"
-              exit 1
-            }
-            test "$socketRuntimeDir" = "msks" || {
-              echo "fail: socketed branch lost RuntimeDirectory=msks for the socket"
-              exit 1
-            }
-            test "$groupExists" = "true" || {
-              echo "fail: socket.group never created its group"
-              exit 1
-            }
-            case " $suppGroups " in
-              *" msksops "*) ;;
-              *) echo "fail: the unit lost the socket group in SupplementaryGroups"; exit 1 ;;
-            esac
-            grep -qxF 'socket_group: msksops' "$cfg_socketed" || {
-              echo "fail: socketed branch lost socket_group in msksd.yaml"
-              exit 1
-            }
-            cfg_both=''${execBoth##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_both" || {
-              echo "fail: both branch lost the listen address in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_both" || {
-              echo "fail: both branch lost the socket path in msksd.yaml"
-              exit 1
-            }
-            # #801: the yaml-typed layers. The server file carries
-            # the list, the list of mappings, the int, the float,
-            # and the bool, under the yaml's own spellings, beside
-            # the module's generated keys. The client file carries
-            # its keys through environment.etc in both the empty and
-            # the layered branch, and the session variable points at
-            # /etc/msks.
-            cfg_layered=''${execLayered##* --config }
-            grep -qxF 'seed_images:' "$cfg_layered" || {
-              echo "fail: settings.seed_images never reached msksd.yaml"
-              exit 1
-            }
-            grep -qxF -- '- /var/lib/msksd/seeds/debian-trixie.tar' "$cfg_layered" || {
-              echo "fail: seed_images lost its list entry in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'llm_models:' "$cfg_layered" || {
-              echo "fail: settings.llm_models never reached msksd.yaml"
-              exit 1
-            }
-            grep -qxF -- '- litellm_params:' "$cfg_layered" || {
-              echo "fail: llm_models lost its mapping entries in msksd.yaml"
-              exit 1
-            }
-            grep -qxF '    model: openai/gpt-4o' "$cfg_layered" || {
-              echo "fail: llm_models lost its nested mapping in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'storage_warn_pct: 85' "$cfg_layered" || {
-              echo "fail: settings int never reached msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'egress_dns_timeout_s: 2.5' "$cfg_layered" || {
-              echo "fail: settings float never reached msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'nested: true' "$cfg_layered" || {
-              echo "fail: settings bool never reached msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_layered" || {
-              echo "fail: settings dropped the socket path, a module-generated key, from msksd.yaml"
-              exit 1
-            }
-            # #801, #1255: the client layer under the daemon — the
-            # listener fed in as defaults (the socket alone under
-            # the default branch; url and cafile where TCP serves
-            # and no socket is shared), the operator's keys merging
-            # over them (the layered branch keeps the default socket
-            # beside its own token_file and alias), and no
-            # MSKSC_CONFIG_DIR: the client layers /etc/msks/msks.yaml
-            # under the user's own file (#1224).
-            test -s "$clientCfgOn" || {
-              echo "fail: the enabled branch renders no /etc/msks/msks.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgOn" || {
-              echo "fail: the daemon's socket never reached /etc/msks/msks.yaml as the default"
-              exit 1
-            }
-            if grep -qxE 'url: .*|cafile: .*' "$clientCfgOn"; then
-              echo "fail: the default branch's client file points at TCP"
-              exit 1
-            fi
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgSocketed" || {
-              echo "fail: the socketed branch's client file lost the socket path"
-              exit 1
-            }
-            # A shared socket beside TCP carries the socket alone: it is
-            # the listener a same-host client needs no token for, and
-            # the client's own tie-break otherwise sends every user to
-            # the url and its token. A private socket beside TCP — the
-            # group alone shares it, and without one it serves the
-            # daemon user alone — leaves the TCP keys as the defaults.
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgBoth" || {
-              echo "fail: the both branch's client file lost the socket path"
-              exit 1
-            }
-            if grep -qxE 'url: .*|cafile: .*' "$clientCfgBoth"; then
-              echo "fail: the shared-socket both branch's client file points at TCP"
-              exit 1
-            fi
-            grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgBothPrivate" || {
-              echo "fail: the private-socket both branch's client file lost the url default"
-              exit 1
-            }
-            grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgBothPrivate" || {
-              echo "fail: the private-socket both branch's client file lost the cafile default"
-              exit 1
-            }
-            if grep -qxE 'socket: .*' "$clientCfgBothPrivate"; then
-              echo "fail: the private-socket both branch's client file points at the socket"
-              exit 1
-            fi
-            if grep -qxE 'url: .*' "$clientCfgSocketed"; then
-              echo "fail: the socketed branch's client file connects over TCP"
-              exit 1
-            fi
-            test -s "$clientCfgLayered" || {
-              echo "fail: programs.msks.settings rendered no /etc/msks/msks.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgLayered" || {
-              echo "fail: the operator's programs.msks.settings dropped the listener's socket default"
-              exit 1
-            }
-            grep -qxF 'token_file: /etc/msks/token' "$clientCfgLayered" || {
-              echo "fail: programs.msks.settings.token_file never reached /etc/msks/msks.yaml"
-              exit 1
-            }
-            grep -qxF '    url: https://hv-1.lab.example.com:8660' "$clientCfgLayered" || {
-              echo "fail: programs.msks.settings.daemons never reached /etc/msks/msks.yaml"
-              exit 1
-            }
-            test -z "$cfgDir" || {
-              echo "fail: the module sets MSKSC_CONFIG_DIR, which hides every user's own ~/.config/msks/msks.yaml over the system file (#1224)"
-              exit 1
-            }
-            test "$clientPkgOn" = "$pkgOn" || {
-              echo "fail: the daemon's client layer lost the daemon's package default"
-              exit 1
-            }
-            test "$clientPkgPinned" = "$pinnedPkg" || {
-              echo "fail: a pinned daemon package never reached the client layer's default"
-              exit 1
-            }
-            test -s "$clientCfgClientNulled" || {
-              echo "fail: a null programs.msks.settings rendered no /etc/msks/msks.yaml"
-              exit 1
-            }
-            # A host that runs the client alone: the package on
-            # PATH, its own keys in the file, and no daemon unit.
-            test -z "$execClientOnly" || {
-              echo "fail: the client-only branch grew an msksd unit"
-              exit 1
-            }
-            case " $pathClientOnly " in
-              *" $pkgOn "*) ;;
-              *)
-                echo "fail: the client-only branch lost the msks package on the system PATH"
-                exit 1
-                ;;
-            esac
-            grep -qxF 'url: https://hv-1.lab.example.com:8660' "$clientCfgClientOnly" || {
-              echo "fail: the client-only branch's url never reached /etc/msks/msks.yaml"
-              exit 1
-            }
-            grep -qxF 'token_file: /etc/msks/token' "$clientCfgClientOnly" || {
-              echo "fail: the client-only branch's token_file never reached /etc/msks/msks.yaml"
-              exit 1
-            }
-            test -z "$cfgDirClientOnly" || {
-              echo "fail: the client-only branch sets MSKSC_CONFIG_DIR, which hides every user's own ~/.config/msks/msks.yaml over the system file (#1224)"
-              exit 1
-            }
-            # programs.msks.enable = false under a daemon: the unit
-            # serves, and the client file and the PATH entry are gone.
-            test -n "$execOptedOut" || {
-              echo "fail: the opted-out branch lost the msksd unit"
-              exit 1
-            }
-            test -z "$clientCfgOptedOut" || {
-              echo "fail: the opted-out branch contributed /etc/msks/msks.yaml"
-              exit 1
-            }
-            test -z "$cfgDirOptedOut" || {
-              echo "fail: the opted-out branch contributed MSKSC_CONFIG_DIR"
-              exit 1
-            }
-            case " $pathOptedOut " in
-              *-msks-*)
-                echo "fail: the opted-out branch put the msks package on the system PATH"
-                exit 1
-                ;;
-            esac
-            # The inert branch (nothing enabled) contributes no
-            # file and no variable.
-            test -z "$clientCfgInert" || {
-              echo "fail: the inert branch contributed /etc/msks/msks.yaml"
-              exit 1
-            }
-            test -z "$cfgDirInert" || {
-              echo "fail: the inert branch contributed MSKSC_CONFIG_DIR"
-              exit 1
-            }
-            # #801: the uplink left to the unit. The bare enable runs
-            # the resolver: the ExecStart's first word is the script,
-            # and its command line is the daemon against the generated
-            # file — which carries no egress_uplink key (the layer's
-            # own fallback is the appliance's eth0). The script
-            # exports MSKSD_EGRESS_UPLINK and execs its command line.
-            # The operator's name keeps the direct ExecStart and the
-            # file carries it; egress off keeps the direct ExecStart.
-            script_auto=''${execAuto%% *}
-            case "$script_auto" in
-              *-msksd-uplink-exec) ;;
-              *) echo "fail: egress.uplink null execs the daemon directly, not the resolver"; exit 1 ;;
-            esac
-            grep -qxF 'export MSKSD_EGRESS_UPLINK="$dev"' "$script_auto" || {
-              echo "fail: the resolver does not export MSKSD_EGRESS_UPLINK"
-              exit 1
-            }
-            grep -qxF 'exec "$@"' "$script_auto" || {
-              echo "fail: the resolver does not exec its command line"
-              exit 1
-            }
-            cfg_auto=''${execAuto##* --config }
-            grep -qxF 'egress_enabled: true' "$cfg_auto" || {
-              echo "fail: the bare enable lost egress_enabled in msksd.yaml"
-              exit 1
-            }
-            if grep -qxE 'egress_uplink: .*' "$cfg_auto"; then
-              echo "fail: egress.uplink null wrote egress_uplink into msksd.yaml"
-              exit 1
-            fi
-            cfg_on=''${execOn##* --config }
-            grep -qxF 'egress_uplink: eno4' "$cfg_on" || {
-              echo "fail: the operator's egress.uplink never reached msksd.yaml"
-              exit 1
-            }
-            case "$execOn" in
-              *-msksd-uplink-exec\ *)
-                echo "fail: an explicit egress.uplink still runs the resolver"
-                exit 1
-                ;;
-            esac
-            case "$execOff" in
-              *-msksd-uplink-exec\ *)
-                echo "fail: egress off runs the resolver"
-                exit 1
-                ;;
-            esac
-            # #801: the access group. Enable alone creates msks, the
-            # inert branch contributes none, the operators named join
-            # it, and a socket shared with it joins the unit's
-            # SupplementaryGroups and the yaml's socket_group.
-            test "$accessGroupOn" = "true" || {
-              echo "fail: services.msksd.enable creates no msks group"
-              exit 1
-            }
-            test "$accessGroupInert" = "false" || {
-              echo "fail: the inert branch contributed an msks group"
-              exit 1
-            }
-            case " $operatorsShared " in
-              *" alice "*) ;;
-              *) echo "fail: services.msksd.operators never reached the msks group's members"; exit 1 ;;
-            esac
-            case " $suppGroupsShared " in
-              *" msks "*) ;;
-              *) echo "fail: socket.group = msks never reached the unit's SupplementaryGroups"; exit 1 ;;
-            esac
-            cfg_shared=''${execShared##* --config }
-            grep -qxF 'socket_group: msks' "$cfg_shared" || {
-              echo "fail: socket.group = msks never reached msksd.yaml"
-              exit 1
-            }
-            # #801: the host firewall passes the taps (msks- plus ten hex
-            # characters) under both backends, and nothing with egress off:
-            # the iptables backend trusts the prefix, the nftables backend
-            # takes the input and forward rules.
-            test "$tapsTrustedIpt" = "true" || {
-              echo "fail: the iptables backend trusts no msks-+ tap prefix"
-              exit 1
-            }
-            test -z "$tapsRulesIpt" || {
-              echo "fail: the iptables backend carries nftables rules"
-              exit 1
-            }
-            test "$tapsTrustedNft" = "false" || {
-              echo "fail: the nftables backend trusts the wildcard as a name"
-              exit 1
-            }
-            test "$tapsInputNft" = 'iifname "msks-*" accept' || {
-              echo "fail: the nftables backend passes no msks-* tap input"
-              exit 1
-            }
-            test "$tapsForwardNft" = 'iifname "msks-*" accept' || {
-              echo "fail: the nftables backend passes no msks-* tap forward"
-              exit 1
-            }
-            test "$tapsTrustedOff" = "false" || {
-              echo "fail: egress off trusts the tap prefix under iptables"
-              exit 1
-            }
-            test -z "$tapsRulesOffNft" || {
-              echo "fail: egress off passes the taps under nftables"
-              exit 1
-            }
-            # A scalar through settings reaches the server file, and
-            # a module-generated key under it is refused; a path value
-            # in the client layer refuses.
-            cfg_scalar=''${execScalar##* --config }
-            grep -qxF 'storage_warn_pct: 90' "$cfg_scalar" || {
-              echo "fail: a scalar through services.msksd.settings never reached msksd.yaml"
-              exit 1
-            }
-            test "$generatedRefused" = "true" || {
-              echo "fail: a module-generated key under services.msksd.settings was not refused"
-              exit 1
-            }
-            test "$tlsRefused" = "true" || {
-              echo "fail: a TLS pair under services.msksd.settings with the socket alone was not refused"
-              exit 1
-            }
-            test "$tlsAllowed" = "true" || {
-              echo "fail: a TLS pair under services.msksd.settings with TCP on was refused"
-              exit 1
-            }
-            test "$pathRefused" = "true" || {
-              echo "fail: a Nix path value in programs.msks.settings was not refused"
-              exit 1
-            }
-            # A null layer leaves the generated keys and the client
-            # file in place.
-            cfg_nulled=''${execNulled##* --config }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_nulled" || {
-              echo "fail: a null settings layer dropped a generated key from msksd.yaml"
-              exit 1
-            }
-            test -s "$clientCfgNulled" || {
-              echo "fail: a null settings layer dropped the client file"
-              exit 1
-            }
-            # #1254: the share daemon's two keys in the generated
-            # file, on every eval that carries a unit above except
-            # virtiofsdPinned — the host's virtiofsd binary
-            # (the same package the wrapper's helper compiles in as
-            # its exec target, so the daemon's coherence probe
-            # passes), and the path security.wrappers installs the
-            # wrapper at. virtiofsdPinned's own grep block below
-            # carries the stand-in's binary instead. The unit's
-            # PATH carries neither directory, so a bare
-            # name in either key fails a share's start; a module that
-            # drops either key fails here. The format wraps a value
-            # past its line width onto an indented line under the key
-            # (`virtiofsd: ` alone, then `  /nix/store/...`), which
-            # the one-line greps above cannot read: yaml_value prints
-            # a key's value from either shape. A settings-layer
-            # virtiofsd_as is refused, like every generated key.
-            yaml_value() {
-              awk -v key="$1" '
-                $0 == key ": " { getline; sub(/^[ ]+/, ""); print; exit }
-                index($0, key ": ") == 1 { print substr($0, length(key) + 3); exit }
-              ' "$2"
-            }
-            cfg_off=''${execOff##* --config }
-            cfg_both_private=''${execBothPrivate##* --config }
-            cfg_opted_out=''${execOptedOut##* --config }
-            cfg_pinned=''${execPinned##* --config }
-            cfg_fw_ipt=''${execFwIpt##* --config }
-            cfg_fw_nft=''${execFwNft##* --config }
-            cfg_off_nft=''${execOffNft##* --config }
-            for cfg in "$cfg_on" "$cfg_off" "$cfg_socketed" "$cfg_both" "$cfg_auto" \
-              "$cfg_tcp_alone" "$cfg_tcpoptin" \
-              "$cfg_shared" "$cfg_layered" "$cfg_scalar" "$cfg_nulled" \
-              "$cfg_both_private" "$cfg_opted_out" "$cfg_pinned" \
-              "$cfg_fw_ipt" "$cfg_fw_nft" "$cfg_off_nft"; do
-              test "$(yaml_value virtiofsd "$cfg")" = "$virtiofsdBin" || {
-                echo "fail: $cfg does not pin the host's virtiofsd in msksd.yaml"
+              # #1254, #1255: the setuid owner-exec helper receives the
+              # daemon's bounding set at its exec and needs CAP_SETGID,
+              # CAP_SETPCAP, and CAP_SETUID to drop to the share's owner.
+              # The bounding set is exactly the ambient set plus the
+              # three on every socket host (the module's default, with
+              # egress on or off), and exactly the ambient set on a
+              # TCP-only host (the helper lane exists only over the
+              # socket). The ambient set never carries one of the three.
+              helper_three="CAP_SETGID CAP_SETPCAP CAP_SETUID"
+              test "$bsetOn" = "$capsOn $helper_three" || {
+                echo "fail: the default socket host's bounding set is not the ambient set plus the helper's three"
                 exit 1
               }
-              test "$(yaml_value virtiofsd_as "$cfg")" = "$helperPath" || {
-                echo "fail: $cfg does not name the msks-virtiofsd-as wrapper in msksd.yaml"
+              test "$bsetOff" = "$helper_three" || {
+                echo "fail: the egress-off socket host's bounding set is not the helper's three alone"
                 exit 1
               }
-            done
-            test "$helperRefused" = "true" || {
-              echo "fail: services.msksd.settings.virtiofsd_as was not refused"
-              exit 1
-            }
-            test "$virtiofsdRefused" = "true" || {
-              echo "fail: services.msksd.settings.virtiofsd was not refused"
-              exit 1
-            }
-            # #1260: the virtiofsd pin — a stand-in package set
-            # through the option reaches both mount keys: the
-            # generated file's virtiofsd names the stand-in's
-            # binary, the wrapper's source derivation differs from
-            # the default branch's, and the helper's --print-target
-            # answer — the exact string the daemon's cross-owner
-            # start compares with its own resolved binary — is the
-            # stand-in's binary. virtiofsd_as stays the wrapper's
-            # path, the pair the pin must not disturb.
-            cfg_virtiofsd=''${execVirtiofsd##* --config }
-            test "$(yaml_value virtiofsd "$cfg_virtiofsd")" = "$virtiofsdBinPinned" || {
-              echo "fail: services.msksd.virtiofsd never reached msksd.yaml's virtiofsd"
-              exit 1
-            }
-            test "$(yaml_value virtiofsd_as "$cfg_virtiofsd")" = "$helperPath" || {
-              echo "fail: the pinned virtiofsd branch lost the wrapper path in msksd.yaml"
-              exit 1
-            }
-            test "$wrapperSourcePinned" != "$wrapperSource" || {
-              echo "fail: services.msksd.virtiofsd never reached the helper's build"
-              exit 1
-            }
-            test "$($wrapperSourcePinned --print-target)" = "$virtiofsdBinPinned" || {
-              echo "fail: services.msksd.virtiofsd never reached the helper's compile-time target"
-              exit 1
-            }
-            touch "$out"
-          '';
+              test "$bsetTcpAlone" = "$capsTcpAlone" || {
+                echo "fail: a TCP-only host's bounding set is not its ambient set"
+                exit 1
+              }
+              test "$bsetSocketed" = "''${capsSocketed:+$capsSocketed }$helper_three" || {
+                echo "fail: the socketed bounding set is not the ambient set plus CAP_SETGID CAP_SETPCAP CAP_SETUID — the owner-exec helper cannot become the share's owner"
+                exit 1
+              }
+              test "$bsetBoth" = "$capsBoth $helper_three" || {
+                echo "fail: the both branch's bounding set is not the ambient set plus the helper's three"
+                exit 1
+              }
+              for ambient in "$capsOn" "$capsOff" "$capsSocketed" "$capsBoth" "$capsTcpAlone"; do
+                case " $ambient " in
+                  *CAP_SETGID*|*CAP_SETPCAP*|*CAP_SETUID*)
+                    echo "fail: the daemon holds a helper capability ambient"; exit 1 ;;
+                  *) ;;
+                esac
+              done
+              test "$tunOn" = "true" || { echo "fail: egress branch missing the tun module"; exit 1; }
+              test "$tunOff" = "false" || { echo "fail: vsock-only branch loads the egress modules"; exit 1; }
+              test "$fwdOn" = "1" || { echo "fail: egress branch lost ip_forward"; exit 1; }
+              test "$wrapperSetuid" = "true" || {
+                echo "fail: msks-virtiofsd-as wrapper is not setuid"; exit 1; }
+              test "$wrapperGroup" = "msksd" || {
+                echo "fail: msks-virtiofsd-as wrapper is not group msksd"; exit 1; }
+              test "$wrapperPerms" = "u+rwx,g+rx" || {
+                echo "fail: msks-virtiofsd-as wrapper permissions use a u= clause, which clears the setuid bit at install (land 4750 with u+rwx,g+rx)"; exit 1; }
+              test -n "$wrapperSource" || {
+                echo "fail: msks-virtiofsd-as wrapper has no source"; exit 1; }
+              case " $pathOn " in
+                *" $pkgOn "*) ;;
+                *) echo "fail: enabled branch lost the msksd package on the system PATH"; exit 1 ;;
+              esac
+              case " $pathInert " in
+                *-msks-*)
+                  echo "fail: inert branch put the msks package on the system PATH"
+                  exit 1
+                  ;;
+              esac
+              # #1255: the default branch — the bare enable (auto) —
+              # serves the socket alone, shared with the msks access
+              # group (#1080's shape on the Debian and Fedora hosts):
+              # the yaml carries the socket path and socket_group and
+              # TCP's empty disable spelling, the unit claims /run/msks
+              # and the msks group beside kvm, and the client file
+              # carries the socket alone. Forcing tcp.enable on the
+              # default is the flipped default's mutation test: the
+              # `host` check fails. The socketed branch renames the
+              # group (the empty host, the share, and /run/msks), the
+              # both branch carries the two listeners together, and
+              # tcpAlone is the socket turned off — the pre-#1255
+              # default, TCP alone with url and cafile in the client
+              # file. The file is pkgs.formats.yaml's block style
+              # (#801): one `key: value` line per key (a long value
+              # continues on an indented line), an empty string as two
+              # single quotes — spelled ''' here, the escape a Nix
+              # indented string needs for them.
+              cfg_default=''${execAuto##* --config }
+              grep -qxF "host: '''" "$cfg_default" || {
+                echo "fail: default branch serves TCP — host must be empty in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_default" || {
+                echo "fail: default branch lost the socket path in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket_group: msks' "$cfg_default" || {
+                echo "fail: default branch lost socket_group: msks in msksd.yaml"
+                exit 1
+              }
+              test "$runtimeDir" = "msks" || {
+                echo "fail: default branch lost RuntimeDirectory=msks for the socket"
+                exit 1
+              }
+              test "$suppGroupsDefault" = "kvm msks" || {
+                echo "fail: default branch lost the msks group in SupplementaryGroups (got: $suppGroupsDefault)"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgAuto" || {
+                echo "fail: the bare enable's client file lost the socket path"
+                exit 1
+              }
+              # The socket turned off, TCP alone: the address is
+              # back, the socket key is the empty disable spelling,
+              # the default group leaves no trace (no socket_group,
+              # kvm alone in SupplementaryGroups, no /run/msks), and
+              # the client file points at TCP.
+              cfg_tcp_alone=''${execTcpAlone##* --config }
+              grep -qxF 'host: 127.0.0.1' "$cfg_tcp_alone" || {
+                echo "fail: tcp.enable never reached msksd.yaml as the listen address"
+                exit 1
+              }
+              # TCP opted in beside the default socket: the default
+              # group keeps sharing it (socket_group in the yaml, msks
+              # beside kvm in the unit) — the one shape a remote-serving
+              # host's same-host users depend on.
+              cfg_tcpoptin=''${execTcpOptIn##* --config }
+              grep -qxF 'host: 127.0.0.1' "$cfg_tcpoptin" || {
+                echo "fail: tcp.enable beside the socket lost the listen address in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_tcpoptin" || {
+                echo "fail: tcp.enable beside the socket dropped the socket path from msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket_group: msks' "$cfg_tcpoptin" || {
+                echo "fail: tcp.enable beside the socket dropped socket_group: msks from msksd.yaml"
+                exit 1
+              }
+              test "$suppGroupsTcpOptIn" = "kvm msks" || {
+                echo "fail: tcp.enable beside the socket dropped the msks group from SupplementaryGroups (got: $suppGroupsTcpOptIn)"
+                exit 1
+              }
+              grep -qxF "socket: '''" "$cfg_tcp_alone" || {
+                echo "fail: socket.enable = false left the socket bound in msksd.yaml"
+                exit 1
+              }
+              if grep -qxE 'socket_group: .*' "$cfg_tcp_alone"; then
+                echo "fail: the default socket.group wrote socket_group with the socket off"
+                exit 1
+              fi
+              test "$suppGroupsTcpAlone" = "kvm" || {
+                echo "fail: the default socket.group joined SupplementaryGroups with the socket off (got: $suppGroupsTcpAlone)"
+                exit 1
+              }
+              test -z "$runtimeDirTcpAlone" || {
+                echo "fail: socket.enable = false still claimed RuntimeDirectory"
+                exit 1
+              }
+              grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgTcpAlone" || {
+                echo "fail: the TCP-alone branch's client file lost the url default"
+                exit 1
+              }
+              grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgTcpAlone" || {
+                echo "fail: the TCP-alone branch's client file lost the cafile default"
+                exit 1
+              }
+              if grep -qxE 'socket: .*' "$clientCfgTcpAlone"; then
+                echo "fail: the TCP-alone branch's client file points at the socket"
+                exit 1
+              fi
+              cfg_socketed=''${execSocketed##* --config }
+              grep -qxF "host: '''" "$cfg_socketed" || {
+                echo "fail: socketed branch serves TCP — host must be empty in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_socketed" || {
+                echo "fail: socketed branch lost the socket path in msksd.yaml"
+                exit 1
+              }
+              test "$socketRuntimeDir" = "msks" || {
+                echo "fail: socketed branch lost RuntimeDirectory=msks for the socket"
+                exit 1
+              }
+              test "$groupExists" = "true" || {
+                echo "fail: socket.group never created its group"
+                exit 1
+              }
+              case " $suppGroups " in
+                *" msksops "*) ;;
+                *) echo "fail: the unit lost the socket group in SupplementaryGroups"; exit 1 ;;
+              esac
+              grep -qxF 'socket_group: msksops' "$cfg_socketed" || {
+                echo "fail: socketed branch lost socket_group in msksd.yaml"
+                exit 1
+              }
+              cfg_both=''${execBoth##* --config }
+              grep -qxF 'host: 127.0.0.1' "$cfg_both" || {
+                echo "fail: both branch lost the listen address in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_both" || {
+                echo "fail: both branch lost the socket path in msksd.yaml"
+                exit 1
+              }
+              # #801: the yaml-typed layers. The server file carries
+              # the list, the list of mappings, the int, the float,
+              # and the bool, under the yaml's own spellings, beside
+              # the module's generated keys. The client file carries
+              # its keys through environment.etc in both the empty and
+              # the layered branch, and the session variable points at
+              # /etc/msks.
+              cfg_layered=''${execLayered##* --config }
+              grep -qxF 'seed_images:' "$cfg_layered" || {
+                echo "fail: settings.seed_images never reached msksd.yaml"
+                exit 1
+              }
+              grep -qxF -- '- /var/lib/msksd/seeds/debian-trixie.tar' "$cfg_layered" || {
+                echo "fail: seed_images lost its list entry in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'llm_models:' "$cfg_layered" || {
+                echo "fail: settings.llm_models never reached msksd.yaml"
+                exit 1
+              }
+              grep -qxF -- '- litellm_params:' "$cfg_layered" || {
+                echo "fail: llm_models lost its mapping entries in msksd.yaml"
+                exit 1
+              }
+              grep -qxF '    model: openai/gpt-4o' "$cfg_layered" || {
+                echo "fail: llm_models lost its nested mapping in msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'storage_warn_pct: 85' "$cfg_layered" || {
+                echo "fail: settings int never reached msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'egress_dns_timeout_s: 2.5' "$cfg_layered" || {
+                echo "fail: settings float never reached msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'nested: true' "$cfg_layered" || {
+                echo "fail: settings bool never reached msksd.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_layered" || {
+                echo "fail: settings dropped the socket path, a module-generated key, from msksd.yaml"
+                exit 1
+              }
+              # #801, #1255: the client layer under the daemon — the
+              # listener fed in as defaults (the socket alone under
+              # the default branch; url and cafile where TCP serves
+              # and no socket is shared), the operator's keys merging
+              # over them (the layered branch keeps the default socket
+              # beside its own token_file and alias), and no
+              # MSKSC_CONFIG_DIR: the client layers /etc/msks/msks.yaml
+              # under the user's own file (#1224).
+              test -s "$clientCfgOn" || {
+                echo "fail: the enabled branch renders no /etc/msks/msks.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgOn" || {
+                echo "fail: the daemon's socket never reached /etc/msks/msks.yaml as the default"
+                exit 1
+              }
+              if grep -qxE 'url: .*|cafile: .*' "$clientCfgOn"; then
+                echo "fail: the default branch's client file points at TCP"
+                exit 1
+              fi
+              grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgSocketed" || {
+                echo "fail: the socketed branch's client file lost the socket path"
+                exit 1
+              }
+              # A shared socket beside TCP carries the socket alone: it is
+              # the listener a same-host client needs no token for, and
+              # the client's own tie-break otherwise sends every user to
+              # the url and its token. A private socket beside TCP — the
+              # group alone shares it, and without one it serves the
+              # daemon user alone — leaves the TCP keys as the defaults.
+              grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgBoth" || {
+                echo "fail: the both branch's client file lost the socket path"
+                exit 1
+              }
+              if grep -qxE 'url: .*|cafile: .*' "$clientCfgBoth"; then
+                echo "fail: the shared-socket both branch's client file points at TCP"
+                exit 1
+              fi
+              grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgBothPrivate" || {
+                echo "fail: the private-socket both branch's client file lost the url default"
+                exit 1
+              }
+              grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgBothPrivate" || {
+                echo "fail: the private-socket both branch's client file lost the cafile default"
+                exit 1
+              }
+              if grep -qxE 'socket: .*' "$clientCfgBothPrivate"; then
+                echo "fail: the private-socket both branch's client file points at the socket"
+                exit 1
+              fi
+              if grep -qxE 'url: .*' "$clientCfgSocketed"; then
+                echo "fail: the socketed branch's client file connects over TCP"
+                exit 1
+              fi
+              test -s "$clientCfgLayered" || {
+                echo "fail: programs.msks.settings rendered no /etc/msks/msks.yaml"
+                exit 1
+              }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgLayered" || {
+                echo "fail: the operator's programs.msks.settings dropped the listener's socket default"
+                exit 1
+              }
+              grep -qxF 'token_file: /etc/msks/token' "$clientCfgLayered" || {
+                echo "fail: programs.msks.settings.token_file never reached /etc/msks/msks.yaml"
+                exit 1
+              }
+              grep -qxF '    url: https://hv-1.lab.example.com:8660' "$clientCfgLayered" || {
+                echo "fail: programs.msks.settings.daemons never reached /etc/msks/msks.yaml"
+                exit 1
+              }
+              test -z "$cfgDir" || {
+                echo "fail: the module sets MSKSC_CONFIG_DIR, which hides every user's own ~/.config/msks/msks.yaml over the system file (#1224)"
+                exit 1
+              }
+              test "$clientPkgOn" = "$pkgOn" || {
+                echo "fail: the daemon's client layer lost the daemon's package default"
+                exit 1
+              }
+              test "$clientPkgPinned" = "$pinnedPkg" || {
+                echo "fail: a pinned daemon package never reached the client layer's default"
+                exit 1
+              }
+              test -s "$clientCfgClientNulled" || {
+                echo "fail: a null programs.msks.settings rendered no /etc/msks/msks.yaml"
+                exit 1
+              }
+              # A host that runs the client alone: the package on
+              # PATH, its own keys in the file, and no daemon unit.
+              test -z "$execClientOnly" || {
+                echo "fail: the client-only branch grew an msksd unit"
+                exit 1
+              }
+              case " $pathClientOnly " in
+                *" $pkgOn "*) ;;
+                *)
+                  echo "fail: the client-only branch lost the msks package on the system PATH"
+                  exit 1
+                  ;;
+              esac
+              grep -qxF 'url: https://hv-1.lab.example.com:8660' "$clientCfgClientOnly" || {
+                echo "fail: the client-only branch's url never reached /etc/msks/msks.yaml"
+                exit 1
+              }
+              grep -qxF 'token_file: /etc/msks/token' "$clientCfgClientOnly" || {
+                echo "fail: the client-only branch's token_file never reached /etc/msks/msks.yaml"
+                exit 1
+              }
+              test -z "$cfgDirClientOnly" || {
+                echo "fail: the client-only branch sets MSKSC_CONFIG_DIR, which hides every user's own ~/.config/msks/msks.yaml over the system file (#1224)"
+                exit 1
+              }
+              # programs.msks.enable = false under a daemon: the unit
+              # serves, and the client file and the PATH entry are gone.
+              test -n "$execOptedOut" || {
+                echo "fail: the opted-out branch lost the msksd unit"
+                exit 1
+              }
+              test -z "$clientCfgOptedOut" || {
+                echo "fail: the opted-out branch contributed /etc/msks/msks.yaml"
+                exit 1
+              }
+              test -z "$cfgDirOptedOut" || {
+                echo "fail: the opted-out branch contributed MSKSC_CONFIG_DIR"
+                exit 1
+              }
+              case " $pathOptedOut " in
+                *-msks-*)
+                  echo "fail: the opted-out branch put the msks package on the system PATH"
+                  exit 1
+                  ;;
+              esac
+              # The inert branch (nothing enabled) contributes no
+              # file and no variable.
+              test -z "$clientCfgInert" || {
+                echo "fail: the inert branch contributed /etc/msks/msks.yaml"
+                exit 1
+              }
+              test -z "$cfgDirInert" || {
+                echo "fail: the inert branch contributed MSKSC_CONFIG_DIR"
+                exit 1
+              }
+              # #801: the uplink left to the unit. The bare enable runs
+              # the resolver: the ExecStart's first word is the script,
+              # and its command line is the daemon against the generated
+              # file — which carries no egress_uplink key (the layer's
+              # own fallback is the appliance's eth0). The script
+              # exports MSKSD_EGRESS_UPLINK and execs its command line.
+              # The operator's name keeps the direct ExecStart and the
+              # file carries it; egress off keeps the direct ExecStart.
+              script_auto=''${execAuto%% *}
+              case "$script_auto" in
+                *-msksd-uplink-exec) ;;
+                *) echo "fail: egress.uplink null execs the daemon directly, not the resolver"; exit 1 ;;
+              esac
+              grep -qxF 'export MSKSD_EGRESS_UPLINK="$dev"' "$script_auto" || {
+                echo "fail: the resolver does not export MSKSD_EGRESS_UPLINK"
+                exit 1
+              }
+              grep -qxF 'exec "$@"' "$script_auto" || {
+                echo "fail: the resolver does not exec its command line"
+                exit 1
+              }
+              cfg_auto=''${execAuto##* --config }
+              grep -qxF 'egress_enabled: true' "$cfg_auto" || {
+                echo "fail: the bare enable lost egress_enabled in msksd.yaml"
+                exit 1
+              }
+              if grep -qxE 'egress_uplink: .*' "$cfg_auto"; then
+                echo "fail: egress.uplink null wrote egress_uplink into msksd.yaml"
+                exit 1
+              fi
+              cfg_on=''${execOn##* --config }
+              grep -qxF 'egress_uplink: eno4' "$cfg_on" || {
+                echo "fail: the operator's egress.uplink never reached msksd.yaml"
+                exit 1
+              }
+              case "$execOn" in
+                *-msksd-uplink-exec\ *)
+                  echo "fail: an explicit egress.uplink still runs the resolver"
+                  exit 1
+                  ;;
+              esac
+              case "$execOff" in
+                *-msksd-uplink-exec\ *)
+                  echo "fail: egress off runs the resolver"
+                  exit 1
+                  ;;
+              esac
+              # #801: the access group. Enable alone creates msks, the
+              # inert branch contributes none, the operators named join
+              # it, and a socket shared with it joins the unit's
+              # SupplementaryGroups and the yaml's socket_group.
+              test "$accessGroupOn" = "true" || {
+                echo "fail: services.msksd.enable creates no msks group"
+                exit 1
+              }
+              test "$accessGroupInert" = "false" || {
+                echo "fail: the inert branch contributed an msks group"
+                exit 1
+              }
+              case " $operatorsShared " in
+                *" alice "*) ;;
+                *) echo "fail: services.msksd.operators never reached the msks group's members"; exit 1 ;;
+              esac
+              case " $suppGroupsShared " in
+                *" msks "*) ;;
+                *) echo "fail: socket.group = msks never reached the unit's SupplementaryGroups"; exit 1 ;;
+              esac
+              cfg_shared=''${execShared##* --config }
+              grep -qxF 'socket_group: msks' "$cfg_shared" || {
+                echo "fail: socket.group = msks never reached msksd.yaml"
+                exit 1
+              }
+              # #801: the host firewall passes the taps (msks- plus ten hex
+              # characters) under both backends, and nothing with egress off:
+              # the iptables backend trusts the prefix, the nftables backend
+              # takes the input and forward rules.
+              test "$tapsTrustedIpt" = "true" || {
+                echo "fail: the iptables backend trusts no msks-+ tap prefix"
+                exit 1
+              }
+              test -z "$tapsRulesIpt" || {
+                echo "fail: the iptables backend carries nftables rules"
+                exit 1
+              }
+              test "$tapsTrustedNft" = "false" || {
+                echo "fail: the nftables backend trusts the wildcard as a name"
+                exit 1
+              }
+              test "$tapsInputNft" = 'iifname "msks-*" accept' || {
+                echo "fail: the nftables backend passes no msks-* tap input"
+                exit 1
+              }
+              test "$tapsForwardNft" = 'iifname "msks-*" accept' || {
+                echo "fail: the nftables backend passes no msks-* tap forward"
+                exit 1
+              }
+              test "$tapsTrustedOff" = "false" || {
+                echo "fail: egress off trusts the tap prefix under iptables"
+                exit 1
+              }
+              test -z "$tapsRulesOffNft" || {
+                echo "fail: egress off passes the taps under nftables"
+                exit 1
+              }
+              # A scalar through settings reaches the server file, and
+              # a module-generated key under it is refused; a path value
+              # in the client layer refuses.
+              cfg_scalar=''${execScalar##* --config }
+              grep -qxF 'storage_warn_pct: 90' "$cfg_scalar" || {
+                echo "fail: a scalar through services.msksd.settings never reached msksd.yaml"
+                exit 1
+              }
+              test "$generatedRefused" = "true" || {
+                echo "fail: a module-generated key under services.msksd.settings was not refused"
+                exit 1
+              }
+              test "$tlsRefused" = "true" || {
+                echo "fail: a TLS pair under services.msksd.settings with the socket alone was not refused"
+                exit 1
+              }
+              test "$tlsAllowed" = "true" || {
+                echo "fail: a TLS pair under services.msksd.settings with TCP on was refused"
+                exit 1
+              }
+              test "$pathRefused" = "true" || {
+                echo "fail: a Nix path value in programs.msks.settings was not refused"
+                exit 1
+              }
+              # A null layer leaves the generated keys and the client
+              # file in place.
+              cfg_nulled=''${execNulled##* --config }
+              grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_nulled" || {
+                echo "fail: a null settings layer dropped a generated key from msksd.yaml"
+                exit 1
+              }
+              test -s "$clientCfgNulled" || {
+                echo "fail: a null settings layer dropped the client file"
+                exit 1
+              }
+              # #1254: the share daemon's two keys in the generated
+              # file, on every eval that carries a unit above except
+              # virtiofsdPinned — the host's virtiofsd binary
+              # (the same package the wrapper's helper compiles in as
+              # its exec target, so the daemon's coherence probe
+              # passes), and the path security.wrappers installs the
+              # wrapper at. virtiofsdPinned's own grep block below
+              # carries the stand-in's binary instead. The unit's
+              # PATH carries neither directory, so a bare
+              # name in either key fails a share's start; a module that
+              # drops either key fails here. The format wraps a value
+              # past its line width onto an indented line under the key
+              # (`virtiofsd: ` alone, then `  /nix/store/...`), which
+              # the one-line greps above cannot read: yaml_value prints
+              # a key's value from either shape. A settings-layer
+              # virtiofsd_as is refused, like every generated key.
+              yaml_value() {
+                awk -v key="$1" '
+                  $0 == key ": " { getline; sub(/^[ ]+/, ""); print; exit }
+                  index($0, key ": ") == 1 { print substr($0, length(key) + 3); exit }
+                ' "$2"
+              }
+              cfg_off=''${execOff##* --config }
+              cfg_both_private=''${execBothPrivate##* --config }
+              cfg_opted_out=''${execOptedOut##* --config }
+              cfg_pinned=''${execPinned##* --config }
+              cfg_fw_ipt=''${execFwIpt##* --config }
+              cfg_fw_nft=''${execFwNft##* --config }
+              cfg_off_nft=''${execOffNft##* --config }
+              for cfg in "$cfg_on" "$cfg_off" "$cfg_socketed" "$cfg_both" "$cfg_auto" \
+                "$cfg_tcp_alone" "$cfg_tcpoptin" \
+                "$cfg_shared" "$cfg_layered" "$cfg_scalar" "$cfg_nulled" \
+                "$cfg_both_private" "$cfg_opted_out" "$cfg_pinned" \
+                "$cfg_fw_ipt" "$cfg_fw_nft" "$cfg_off_nft"; do
+                test "$(yaml_value virtiofsd "$cfg")" = "$virtiofsdBin" || {
+                  echo "fail: $cfg does not pin the host's virtiofsd in msksd.yaml"
+                  exit 1
+                }
+                test "$(yaml_value virtiofsd_as "$cfg")" = "$helperPath" || {
+                  echo "fail: $cfg does not name the msks-virtiofsd-as wrapper in msksd.yaml"
+                  exit 1
+                }
+              done
+              test "$helperRefused" = "true" || {
+                echo "fail: services.msksd.settings.virtiofsd_as was not refused"
+                exit 1
+              }
+              test "$virtiofsdRefused" = "true" || {
+                echo "fail: services.msksd.settings.virtiofsd was not refused"
+                exit 1
+              }
+              # #1260: the virtiofsd pin — a stand-in package set
+              # through the option reaches both mount keys: the
+              # generated file's virtiofsd names the stand-in's
+              # binary, the wrapper's source derivation differs from
+              # the default branch's, and the helper's --print-target
+              # answer — the exact string the daemon's cross-owner
+              # start compares with its own resolved binary — is the
+              # stand-in's binary. virtiofsd_as stays the wrapper's
+              # path, the pair the pin must not disturb.
+              cfg_virtiofsd=''${execVirtiofsd##* --config }
+              test "$(yaml_value virtiofsd "$cfg_virtiofsd")" = "$virtiofsdBinPinned" || {
+                echo "fail: services.msksd.virtiofsd never reached msksd.yaml's virtiofsd"
+                exit 1
+              }
+              test "$(yaml_value virtiofsd_as "$cfg_virtiofsd")" = "$helperPath" || {
+                echo "fail: the pinned virtiofsd branch lost the wrapper path in msksd.yaml"
+                exit 1
+              }
+              test "$wrapperSourcePinned" != "$wrapperSource" || {
+                echo "fail: services.msksd.virtiofsd never reached the helper's build"
+                exit 1
+              }
+              test "$($wrapperSourcePinned --print-target)" = "$virtiofsdBinPinned" || {
+                echo "fail: services.msksd.virtiofsd never reached the helper's compile-time target"
+                exit 1
+              }
+                touch "$out"
+            '';
+      };
     };
 }
