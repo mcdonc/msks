@@ -84,6 +84,17 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The setup tools' `msksd.service` bounding set (#1259).** The
+  unit `msks-setup-debian` and `msks-setup-fedora` write carries
+  `cap_setgid`, `cap_setpcap`, and `cap_setuid` in
+  `CapabilityBoundingSet`, beside the two capabilities it already
+  carried. The setuid `virtiofsd-as` helper needs the three to run a
+  share as the workspace's owner, and the daemon's own
+  `AmbientCapabilities` stay the pair. Before, a helper installed by
+  hand on one of these hosts refused every share owned by another
+  account at `setgroups`. See
+  [docs/installation.md](installation.md#what-the-setup-lands).
+
 - **Host shares start on a NixOS module host (#1254).** The
   generated `msksd.yaml` now pins `virtiofsd` to the host's
   `virtiofsd` package and `virtiofsd_as` to the setuid helper the
