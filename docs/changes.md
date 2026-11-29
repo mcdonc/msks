@@ -70,11 +70,11 @@ tagged `vX.Y.Z`.
   `msks-setup-debian-host` and `msks-setup-fedora-host` copy the
   `virtiofsd-as` binary the venv's platform wheel bundles to
   `/usr/local/libexec/msks/virtiofsd-as`, owned `root:msksd` with
-  mode 4750, and verify the helper's `--print-target` answer equals
-  the virtiofsd the daemon resolves on the host. A share owned by
-  another account now starts on the hosts the tools set up.
-  `--uninstall` removes the file. See
-  [docs/installation.md](installation.md) and
+  mode 4750, so a share owned by another account starts on the
+  hosts the tools set up. The run verifies the landed file's mode
+  and owner and that its `--print-target` answer matches the
+  virtiofsd the daemon resolves; `--uninstall` removes the file.
+  See [docs/installation.md](installation.md) and
   [docs/mounts.md](mounts.md#who-a-shares-virtiofsd-runs-as).
 
 ### Changed

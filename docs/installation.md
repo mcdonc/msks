@@ -509,14 +509,22 @@ a fresh one each run, because `pip install --upgrade` replaces the
 site-packages file with a plain copy: the setuid bit belongs on a
 path the package manager does not touch. A venv whose release
 shipped no bundled binary (the pure wheel) leaves the helper
-uninstalled, and the run's summary line says so. Before the run
-calls it landed, the helper answers `--print-target`, and the answer
-must be the virtiofsd the daemon resolves on this host — a helper
+uninstalled, and the run's summary line says so.
+
+The setup verifies the landed helper before it calls the install
+done. It reads the file's mode and owner back, and it walks the
+mount table for a `nosuid` entry under the path: a nosuid mount
+makes the setuid bit dead text while the file still reads 4750. It
+runs the helper's `--print-target`, and the answer must equal the
+virtiofsd the daemon's settings resolve — the value the
+`virtiofsd` key in `msksd.yaml` carries over the default. A helper
 built against a different virtiofsd refuses at install time with
-both paths named. The NixOS host performs the same install through
-`security.wrappers`. `--uninstall` removes the file and its
-directory. The [mounts chapter](mounts.md) documents the helper's
-contract.
+both paths named.
+
+The NixOS host performs the same install through
+`security.wrappers`. `--uninstall` removes the file, and the
+directory leaves with it when nothing else holds it. The
+[mounts chapter](mounts.md) documents the helper's contract.
 
 The run ends with a summary: the venv, the wrapper and its caps, the
 owner-exec helper, the account line, the sysctl, the modules file,

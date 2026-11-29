@@ -41,11 +41,15 @@ shared ``/opt/msks`` venv. This tool owns the host:
    not the setuid bit on the site-packages file, because a wheel
    upgrade replaces that file with a plain copy; a venv whose
    release carried no binary (the pure wheel) stands down with a
-   summary line. The landed helper answers ``--print-target``
-   with the virtiofsd the daemon resolves on this host, and a
-   helper whose compiled target differs refuses at install time
-   with both paths named. ``--uninstall`` removes the file and
-   its directory.
+   summary line. The copy's source comes from the venv
+   interpreter in isolated mode and must name a path inside the
+   venv — the answer feeds a setuid-root install. The landed
+   file is proven privileged (mode and owner read back, the
+   mount not nosuid) and coherent (``--print-target`` equals the
+   virtiofsd the daemon's own settings resolve — the value its
+   config file carries over the default); a refusal removes what
+   it landed. ``--uninstall`` removes the file, and the directory
+   leaves best-effort with it.
 4. The routing kernel settings egress verifies or needs
    (docs/networking.md): net.ipv4.ip_forward=1 as a boot-time
    sysctl.d setting — the daemon reads the sysctl at startup and
@@ -180,11 +184,19 @@ from .helper import (
     BUNDLED_PROBE,
     HELPER_DIR,
     HELPER_PATH,
+    MOUNTS_FILE,
     bundled_helper_path,
+    check_probe_answer,
+    config_overrides,
+    configured_virtiofsd,
     drop_helper,
     helper_target_answer,
     install_helper,
+    longest_mount_options,
+    mount_honors_setuid,
+    mount_line_for,
     verify_helper,
+    verify_install_shape,
 )
 from .kernel import (
     ABSENT,
@@ -297,6 +309,7 @@ from .users import (
     ensure_accounts,
     ensure_kvm_membership,
     executing_user,
+    group_gid,
     group_present,
     in_group,
     kept_state_note,
@@ -446,11 +459,19 @@ __all__ = [
     "BUNDLED_PROBE",
     "HELPER_DIR",
     "HELPER_PATH",
+    "MOUNTS_FILE",
     "bundled_helper_path",
+    "check_probe_answer",
+    "config_overrides",
+    "configured_virtiofsd",
     "drop_helper",
     "helper_target_answer",
     "install_helper",
+    "longest_mount_options",
+    "mount_honors_setuid",
+    "mount_line_for",
     "verify_helper",
+    "verify_install_shape",
     "ABSENT",
     "CONSENT_MODULES",
     "IP_FORWARD_PROC",
@@ -479,6 +500,7 @@ __all__ = [
     "NOLOGIN",
     "ensure_accounts",
     "executing_user",
+    "group_gid",
     "group_present",
     "in_group",
     "kept_state_note",

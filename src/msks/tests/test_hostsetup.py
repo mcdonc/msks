@@ -116,8 +116,13 @@ class Host:
         self.helper_target = "/usr/bin/virtiofsd"
         # The helper phase's probe dial (#1261): None answers the
         # site-packages path; a triple overrides the probe itself
-        # (a dead interpreter, a silent one).
+        # (a dead interpreter, a silent one, a foreign answer).
         self.helper_probe: tuple[int, str, str] | None = None
+        # The shape readback's dials (#1261): the mode, uid, and
+        # gid the stat seam answers for the landed helper.
+        self.helper_mode = 0o104750
+        self.helper_uid = 0
+        self.helper_gid = 138
         # The failure dials: a wheel install whose probe never
         # answers (the verify refusal), and a venv interpreter
         # that will not speak its version (the unreadable word).
@@ -271,6 +276,36 @@ class Host:
         return None
 
 
+def patch_helper_proofs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: Host
+) -> None:
+    """The shape and target proofs' seams (#1261): the stat the
+    landed helper reads back (the host's mode/owner dials), the
+    msksd group's gid, the mount table the nosuid probe walks (a
+    real tmp file the nosuid tests rewrite), and the daemon's
+    config file — a real tmp path the config-layer tests write,
+    so the proofs' real reads never touch the host's /etc."""
+    patch_phase(
+        monkeypatch,
+        "file_stat",
+        lambda path: SimpleNamespace(
+            st_mode=host.helper_mode,
+            st_uid=host.helper_uid,
+            st_gid=host.helper_gid,
+        ),
+    )
+    patch_phase(
+        monkeypatch, "group_gid", lambda name: 138 if name == "msksd" else None
+    )
+    mounts = tmp_path / "mounts"
+    mounts.write_text("/dev/sda1 / ext4 rw,relatime 0 0\n")
+    patch_phase(monkeypatch, "MOUNTS_FILE", str(mounts))
+    host.mounts_file = mounts
+    patch_phase(
+        monkeypatch, "CONFIG_FILE", str(tmp_path / "etc" / "msksd.yaml")
+    )
+
+
 def patch_helper_paths(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -390,8 +425,10 @@ def debian_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     patch_venv_paths(monkeypatch, tmp_path, host)
     # The helper phase's paths (#1261): under tmp_path the same
     # way — the phase's directory creation and the uninstall's
-    # best-effort rmdir never reach the host's /usr/local.
+    # best-effort rmdir never reach the host's /usr/local — and
+    # the shape and target proofs' seams with them.
     patch_helper_paths(monkeypatch, tmp_path)
+    patch_helper_proofs(monkeypatch, tmp_path, host)
     patch_phase(monkeypatch, "OS_RELEASE", str(release))
     monkeypatch.setattr(hostsetup.os, "geteuid", lambda: 0)
     patch_phase(monkeypatch, "which", lambda tool: f"/usr/bin/{tool}")
@@ -1943,6 +1980,215 @@ def test_helper_target_probe_silence_refuses(
     assert SYSCTL_FILE not in debian_host.writes
 
 
+def test_helper_probe_answer_outside_the_venv_refuses(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """The probe's answer feeds a setuid-root install, so a
+    foreign answer is a refusal (#1261 review): even though -I
+    keeps the working directory and PYTHON* out of the probe,
+    an answer naming a path outside the venv root never becomes
+    a copy source."""
+    debian_host.helper_probe = (0, "/elsewhere/msks/bin/virtiofsd-as\n", "")
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert (
+        "the venv's probe answered /elsewhere/msks/bin/virtiofsd-as, "
+        f"outside {hostsetup.VENV_ROOT}" in err
+    )
+    assert "refusing to install a setuid copy from it" in err
+    installs = [
+        c for c in debian_host.ran("install") if c[-1] == hostsetup.HELPER_PATH
+    ]
+    assert installs == []
+    assert not Path(hostsetup.HELPER_PATH).exists()
+
+
+def test_helper_shape_readback_refuses_and_removes_the_landed_file(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """install(1) can land a file whose privilege is missing
+    (#1261 review): the shape readback refuses over a mode other
+    than 4750 — or a wrong owner — and the refusal removes what
+    it landed, so no dead-privilege binary keeps the setuid path."""
+    Path(hostsetup.HELPER_DIR).mkdir(parents=True, exist_ok=True)
+    Path(hostsetup.HELPER_PATH).write_bytes(b"X")
+    debian_host.helper_mode = 0o750
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"{hostsetup.HELPER_PATH} landed mode 0750, not 4750" in err
+    assert "the setuid bit is the lane" in err
+    assert not Path(hostsetup.HELPER_PATH).exists()
+
+
+def test_helper_shape_readback_refuses_a_wrong_owner(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """The owner readback: a file that landed under another
+    account (or another group) refuses, and the landed file
+    leaves with the refusal."""
+    Path(hostsetup.HELPER_DIR).mkdir(parents=True, exist_ok=True)
+    Path(hostsetup.HELPER_PATH).write_bytes(b"X")
+    debian_host.helper_uid = 1000
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"{hostsetup.HELPER_PATH} did not land root:msksd" in err
+    assert not Path(hostsetup.HELPER_PATH).exists()
+
+
+def test_helper_nosuid_mount_refuses(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """A nosuid mount makes the setuid bit dead text while the
+    file still reads 4750 (#1261 review): the proof walks the
+    mount table, names the mount, and removes the landed file."""
+    Path(hostsetup.HELPER_DIR).mkdir(parents=True, exist_ok=True)
+    Path(hostsetup.HELPER_PATH).write_bytes(b"X")
+    debian_host.mounts_file.write_text(
+        "/dev/sda1 / ext4 rw,nosuid,relatime 0 0\n"
+    )
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert f"the filesystem holding {hostsetup.HELPER_PATH} is mounted" in err
+    assert "nosuid" in err
+    assert not Path(hostsetup.HELPER_PATH).exists()
+
+
+def test_helper_group_absent_refuses(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """A hand-provisioned msksd account can hold no matching
+    group: the install needs it (the 4750 mode execs by it), and
+    the refusal names the fix instead of the installer's raw
+    stderr."""
+    patch_phase(monkeypatch, "group_gid", lambda name: None)
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert "the msksd group is absent" in err
+    assert "useradd -r msksd" in err
+    installs = [
+        c for c in debian_host.ran("install") if c[-1] == hostsetup.HELPER_PATH
+    ]
+    assert installs == []
+
+
+def test_helper_coherence_reads_the_daemons_config(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """The target proof compares against what the daemon's own
+    settings will hold (#1261 review): the value its config file
+    carries over the default — not the bare class default. A
+    host whose operator configured virtiofsd refuses with that
+    value named and the config file's key as the remedy."""
+    config = Path(hostsetup.CONFIG_FILE)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("virtiofsd: /opt/self-built/virtiofsd\n")
+    debian_host.files.add(str(config))
+    assert main() == 1
+    err = capsys.readouterr().err
+    assert "the helper's virtiofsd target is /usr/bin/virtiofsd" in err
+    assert "but the daemon resolves /opt/self-built/virtiofsd" in err
+    assert f"the MSKSD_VIRTIOFSD key in {hostsetup.CONFIG_FILE}" in err
+
+
+def test_helper_coherence_passes_against_the_daemons_config(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """The green arm of the same shape: a helper whose target is
+    the configured virtiofsd lands, and the summary's line names
+    that target."""
+    config = Path(hostsetup.CONFIG_FILE)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("virtiofsd: /opt/self-built/virtiofsd\n")
+    debian_host.files.add(str(config))
+    debian_host.helper_target = "/opt/self-built/virtiofsd"
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert (
+        f"helper:     {hostsetup.HELPER_PATH} (setuid, root:msksd 4750, "
+        "execs /opt/self-built/virtiofsd)" in out
+    )
+
+
+def test_helper_config_parse_failure_degrades_to_the_default(
+    debian_host: Host, capsys: pytest.CaptureFixture
+) -> None:
+    """A config file that will not parse answers as no overrides
+    (#1261 review): the daemon refuses it at its own startup, and
+    this phase is not the file's validator — the proof falls back
+    to the default resolution and the run finishes."""
+    config = Path(hostsetup.CONFIG_FILE)
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text("not: [a: list\n")
+    debian_host.files.add(str(config))
+    assert main() == 0
+    assert "helper:     " in capsys.readouterr().out
+
+
+def test_a_rerun_installs_a_fresh_helper_copy(
+    debian_host: Host,
+) -> None:
+    """The copy is fresh each run (#1261): a re-run over an
+    already-landed helper installs again — an upgrade's plain
+    site-packages copy never lingers at the setuid path."""
+    assert main() == 0
+    debian_host.commands.clear()
+    assert main() == 0
+    installs = [
+        c for c in debian_host.ran("install") if c[-1] == hostsetup.HELPER_PATH
+    ]
+    assert installs == [
+        [
+            "install",
+            "-o",
+            "root",
+            "-g",
+            "msksd",
+            "-m",
+            "4750",
+            debian_host.bundled_helper,
+            hostsetup.HELPER_PATH,
+        ]
+    ]
+
+
+def test_the_mount_walk_reads_the_table(
+    debian_host: Host,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """The nosuid probe's walk (#1261): the longest mountpoint
+    holding the path wins its options; a malformed line and a
+    foreign mountpoint answer nothing; and a table nothing
+    matches — or one that cannot be read — answers setuid
+    honored, because the shape readback already proved the
+    install by then."""
+    # A literal path: the walk is a pure prefix comparison, and
+    # the fixture's tmp-relocated HELPER_PATH lives under /tmp.
+    path = "/usr/local/libexec/msks/virtiofsd-as"
+    lines = [
+        "garbage",
+        "/dev/sda1 /not/here ext4 rw,relatime 0 0",
+        "/dev/sda2 /usr ext4 rw,relatime 0 0",
+        "/dev/sda3 /usr/local ext4 rw,relatime 0 0",
+    ]
+    assert hostsetup.mount_line_for(path, lines[0]) is None
+    assert hostsetup.mount_line_for(path, lines[1]) is None
+    assert hostsetup.longest_mount_options(path, lines) == "rw,relatime"
+    assert hostsetup.longest_mount_options(path, []) is None
+    table = tmp_path / "mounts"
+    table.write_text("\n".join(lines[-2:]) + "\n")
+    patch_phase(monkeypatch, "MOUNTS_FILE", str(table))
+    assert hostsetup.mount_honors_setuid(path) is True
+    table.write_text("/dev/sda3 /usr/local ext4 rw,nosuid,relatime 0 0\n")
+    assert hostsetup.mount_honors_setuid(path) is False
+    table.write_text("/dev/sda1 /not/here ext4 rw 0 0\n")
+    assert hostsetup.mount_honors_setuid(path) is True
+    patch_phase(monkeypatch, "MOUNTS_FILE", str(tmp_path / "absent"))
+    assert hostsetup.mount_honors_setuid(path) is True
+
+
 def test_kvm_absent_hint(
     debian_host: Host,
     monkeypatch: pytest.MonkeyPatch,
@@ -2561,6 +2807,7 @@ class FakeEntry:
 class FakeGroup:
     def __init__(self, name: str) -> None:
         self.gr_name = name
+        self.gr_gid = 138
 
 
 def test_executing_user_prefers_sudo_user(
