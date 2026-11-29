@@ -351,7 +351,11 @@ devenv --quiet -O dotenv.enable:bool false shell -- nix build -L .#checks.x86_64
 The workspace's microvm runs first-level inside the test VM, over
 nested KVM. The host you build on needs `/dev/kvm` whose guest can
 nest. Intel hosts need `kvm_intel nested=Y`, which is the kernel
-default. The CI runners' `/dev/kvm` nests. The lane builds the Debian
+default. The CI runners' `/dev/kvm` nests. The standard Linux
+runner pool draws Intel and AMD CPUs at random. The AMD draws run
+the workspace's microvm far below the lane's budget. The workflow
+refuses an AMD draw before the build and asks for a rerun
+(#1266). The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.
 
