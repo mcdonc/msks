@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The NixOS module's `services.msksd.virtiofsd` option (#1260).**
+  The option pins the virtiofsd package behind both mount keys:
+  the generated `msksd.yaml`'s `virtiofsd` carries the pin's
+  binary, and the setuid helper is rebuilt with the same binary
+  compiled in, so the daemon's cross-owner start finds a coherent
+  pair on any pin. A host below the mounts' 1.13.0 virtiofsd floor
+  pins a newer package in one switch. See
+  [docs/nixos.md](nixos.md#host-shares).
+
 - **The NixOS module's socket listener (#799, #1255).**
   The module's daemon serves a unix socket at
   `/run/msks/msksd.sock`, and `services.msksd.socket.group` is the
