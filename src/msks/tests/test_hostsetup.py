@@ -2125,8 +2125,8 @@ def test_unit_bounding_set_carries_the_helper_caps_ambient_does_not(
     the pair, so the daemon itself holds none of the three: a
     non-setuid exec inherits the ambient set alone. Both lines are
     pinned whole on the Debian and the Fedora unit, so a stray
-    capability on either line fails here; and NoNewPrivileges=
-    stays off the unit, because a no-new-privileges exec ignores
+    capability on either line fails here; and NoNewPrivileges= stays
+    off (absent or false), because a no-new-privileges exec ignores
     the setuid bit and the helper lane dies at start."""
     text = hostsetup.unit_text(
         "/opt/msks/msksd", uplink_name="", profile=profile

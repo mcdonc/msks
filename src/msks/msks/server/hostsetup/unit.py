@@ -64,12 +64,12 @@ UNIT_CAPS = " ".join(CAPS.split(","))
 #: only one the daemon execs. That is why NoNewPrivileges= must
 #: stay unset on this unit: a no-new-privileges exec ignores the
 #: setuid bit, and the helper lane dies at start. The module gates
-#: its three on ``socket.enable``; here they are unconditional,
-#: because the unit always serves the shared socket, so every
-#: workspace a person creates over it has a human owner and takes
-#: the helper lane. The helper's install is #1261's; the bounding
-#: set is in place for it. The helper drops the three, and its
-#: whole bounding set, before virtiofsd runs.
+#: its three on ``socket.enable``; here they are unconditional: the
+#: unit always serves the shared socket, and every workspace a person
+#: creates over it has a human owner and takes the helper lane. The
+#: helper's install is #1261's; the bounding set is in place for it.
+#: The helper drops the three, and its whole bounding set, before
+#: virtiofsd runs.
 HELPER_CAPS = "cap_setgid cap_setpcap cap_setuid"
 
 #: What the unit bounds: the ambient pair plus the helper's three.
