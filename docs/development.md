@@ -352,10 +352,14 @@ The workspace's microvm runs first-level inside the test VM, over
 nested KVM. The host you build on needs `/dev/kvm` whose guest can
 nest. Intel hosts need `kvm_intel nested=Y`, which is the kernel
 default. The CI runners' `/dev/kvm` nests. The standard Linux
-runner pool draws Intel and AMD CPUs at random. The AMD draws run
-the workspace's microvm far below the lane's budget. The workflow
-refuses an AMD draw before the build and asks for a rerun
-(#1266). The lane builds the Debian
+runner pool draws Intel and AMD CPUs at random. On an AMD draw the
+workspace's microvm runs at a small fraction of its Intel speed,
+and the check cannot finish inside the job's time limit. The
+workflow refuses an AMD draw before the build and asks for a rerun
+(#1266). The runner is itself a cloud VM, so this lane's microvm
+runs one level deeper on CI than on a local build, and the smoke
+lanes' workspaces do not. An AMD draw the smoke lanes carry is
+fatal for this lane. The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.
 
