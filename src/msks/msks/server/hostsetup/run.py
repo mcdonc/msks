@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from .profile import HostProfile
 
 from .configfile import kept_config_note, land_config_file
+from .helper import drop_helper, install_helper
 from .kernel import (
     CONSENT_MODULES,
     LOADED,
@@ -129,6 +130,7 @@ def summary(
     login_path: str = "",
     client_link: str = "",
     venv: str = "",
+    helper: str = "",
     *,
     config: str,
     profile: HostProfile = DEBIAN_PROFILE,
@@ -137,6 +139,7 @@ def summary(
     grant = f"0750 root:{ACCESS_GROUP}"
     print(f"  wrapper:    {WRAPPER} (setpriv, {CAPS}+ep, {grant})")
     print(f"               dev-daemon use: DEV_CAPS={WRAPPER} msks-dev")
+    print(f"  helper:     {helper}")
     print(f"  account:    {accounts}")
     print(f"  venv:       {venv}")
     print(f"  forwarding: net.ipv4.ip_forward=1 ({SYSCTL_FILE}, active now)")
@@ -193,6 +196,12 @@ def run_setup(
             profile.tool,
             f"wrapper {WRAPPER} carries {CAPS}+ep (CapAmb {ambient})",
         )
+        # The helper phase lands after the accounts (its msksd
+        # group) and the packages (the virtiofsd its proof
+        # compares against), and before the service starts: a
+        # daemon the unit brings up finds the install in place
+        # (#1261).
+        helper_note = install_helper(profile)
         land_sysctl()
         states = land_modules(profile)
         the_uplink = uplink()
@@ -217,6 +226,7 @@ def run_setup(
             login_path=path_note,
             client_link=client_link,
             venv=venv_note,
+            helper=helper_note,
             config=config_note,
             profile=profile,
         )
@@ -249,6 +259,7 @@ def uninstall_summary(
     client_link: str = "",
     state: str = "",
     venv: str = "",
+    helper: str = "",
     *,
     config: str,
     profile: HostProfile = DEBIAN_PROFILE,
@@ -267,6 +278,7 @@ def uninstall_summary(
     print(f"  forwarding: {forwarding}")
     print(f"  modules:    {modules}")
     print(f"  wrapper:    {wrapper}")
+    print(f"  helper:     {helper}")
     print(f"  /dev/kvm:   {kvm}")
     print(f"  login PATH: {login_path}")
     print(f"  client:     {client_link}")
@@ -305,6 +317,7 @@ def run_uninstall(
         modules = drop_modules_file()
         config_note = kept_config_note()
         wrapper = drop_wrapper()
+        helper_note = drop_helper()
         kvm = remove_kvm_membership(user, profile)
         login_path = drop_user_path(home, uid, gid, profile)
         client_link = drop_client_link()
@@ -323,6 +336,7 @@ def run_uninstall(
             client_link=client_link,
             state=kept_state_note(),
             venv=venv_note,
+            helper=helper_note,
             config=config_note,
             profile=profile,
         )
@@ -356,12 +370,12 @@ def parse_args(
         action="store_true",
         help="undo the setup (#604): stop and remove the msksd "
         "system service, remove the msksd account and the msks "
-        "group, the wrapper, the client links, the /opt/msks "
-        "venv (#1118), the routing kernel files, the "
-        "cloud-hypervisor binary, the kvm membership, and the "
-        "profile block — /var/lib/msksd stays, /etc/msks/msksd.yaml "
-        "stays, and the apt packages stay, and the summary names "
-        "them",
+        "group, the wrapper, the owner-exec helper, the client "
+        "links, the /opt/msks venv (#1118), the routing kernel "
+        "files, the cloud-hypervisor binary, the kvm membership, "
+        "and the profile block — /var/lib/msksd stays, "
+        "/etc/msks/msksd.yaml stays, and the apt packages stay, "
+        "and the summary names them",
     )
     return parser.parse_args(argv)
 

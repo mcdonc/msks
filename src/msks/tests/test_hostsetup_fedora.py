@@ -9,7 +9,13 @@ import msks.server.hostsetup as hostsetup
 import pytest
 from msks.server.hostsetup import CAPS, WRAPPER
 from msks.server.hostsetup_fedora import FEDORA_PROFILE, main
-from test_hostsetup import Host, patch_phase, patch_venv_paths
+from test_hostsetup import (
+    Host,
+    patch_helper_paths,
+    patch_helper_proofs,
+    patch_phase,
+    patch_venv_paths,
+)
 
 
 class FedoraHost(Host):
@@ -88,6 +94,12 @@ def fedora_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     )
     (tmp_path / "client").mkdir()
     patch_venv_paths(monkeypatch, tmp_path, host)
+    # The helper phase's paths and proofs (#1261), as the Debian
+    # rig patches them: under tmp_path, so the phase's directory
+    # creation and real reads never write the host's /usr/local
+    # or /etc.
+    patch_helper_paths(monkeypatch, tmp_path)
+    patch_helper_proofs(monkeypatch, tmp_path, host)
     patch_phase(monkeypatch, "OS_RELEASE", str(release))
     monkeypatch.setattr(hostsetup.os, "geteuid", lambda: 0)
     patch_phase(monkeypatch, "which", lambda tool: f"/usr/bin/{tool}")
@@ -169,6 +181,12 @@ def test_happy_path_lands_every_piece(
     assert f"config:     {hostsetup.CONFIG_FILE} written" in out
     assert "consent:    interactive egress consent available" in out
     assert "dev-daemon use: DEV_CAPS=/usr/local/bin/msks-caps msks-dev" in out
+    # The helper phase (#1261) is the same shared machinery over
+    # the Fedora profile: the summary's line names the install.
+    assert (
+        f"helper:     {hostsetup.HELPER_PATH} (setuid, root:msksd 4750, "
+        f"execs {fedora_host.helper_target})" in out
+    )
 
 
 def home_path(tmp_path: Path) -> Path:

@@ -291,8 +291,10 @@ def test_resolve_virtiofsd_as_tries_both_names_then_locations(
 ) -> None:
     """A bare name resolves on PATH under either install name
     (#1088) — the stock virtiofsd-as first, then the NixOS
-    wrapper's msks-virtiofsd-as — then the wheel's bundled
-    binary, then the setup tools' install location."""
+    wrapper's msks-virtiofsd-as — then the setup tools' setuid
+    install location, then the wheel's bundled binary (#1261:
+    the setuid install outranks the bundled copy, which a pip
+    install can never make setuid)."""
     monkeypatch.setattr(fsdaemons_module, "BUNDLED_VIRTIOFSD_AS", Path("/no"))
     assert (
         resolve_virtiofsd_as(
@@ -331,16 +333,38 @@ def test_resolve_virtiofsd_as_tries_both_names_then_locations(
 def test_resolve_virtiofsd_as_finds_the_bundled_binary(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The platform wheel's bundled helper (#1087, #1088): the
-    binary inside the package answers before the install
-    locations, and nothing on PATH needs to carry it."""
+    """The platform wheel's bundled helper (#1087, #1088, #1261):
+    the binary inside the package answers when no PATH name and
+    no setuid install carries one, and nothing on PATH needs to
+    carry it."""
     bundled = tmp_path / "bundled-virtiofsd-as"
     bundled.write_bytes(b"#!bin\n")
     bundled.chmod(0o755)
     monkeypatch.setattr(fsdaemons_module, "BUNDLED_VIRTIOFSD_AS", bundled)
     assert resolve_virtiofsd_as(
-        "virtiofsd-as", lambda n: None, lambda p: True
+        "virtiofsd-as", lambda n: None, lambda p: str(bundled) == p
     ) == str(bundled)
+
+
+def test_resolve_virtiofsd_as_ranks_the_setuid_install_over_the_bundled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The order between the two file candidates (#1261): when
+    both the setup tools' setuid install and the wheel's bundled
+    copy are there, the setuid install wins — a pip-installed
+    file carries no setuid bit, so the bundled copy cannot serve
+    the lane and would shadow the install that can."""
+    bundled = tmp_path / "bundled-virtiofsd-as"
+    bundled.write_bytes(b"#!bin\n")
+    monkeypatch.setattr(fsdaemons_module, "BUNDLED_VIRTIOFSD_AS", bundled)
+    assert (
+        resolve_virtiofsd_as(
+            "virtiofsd-as",
+            lambda n: None,
+            lambda p: p == VIRTIOFSD_AS_LOCATIONS[0] or str(bundled) == p,
+        )
+        == VIRTIOFSD_AS_LOCATIONS[0]
+    )
 
 
 def test_xattrmap_denies_security_capability() -> None:

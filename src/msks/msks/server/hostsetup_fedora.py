@@ -24,7 +24,8 @@ surface:
 Everything else — the venv phase (#1118: the ``/opt/msks`` venv
 with uv's managed 3.14 beside it, the ``--wheel`` flag, the
 refresh-on-rerun upgrade, the uninstall mirror), the wrapper's
-caps and ambient proof, the sysctl and module files, the unit,
+caps and ambient proof, the owner-exec helper (#1261), the
+sysctl and module files, the unit,
 the profile PATH block, the VMM download — is the shared
 machinery reading this profile.
 """
