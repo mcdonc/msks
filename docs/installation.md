@@ -135,7 +135,10 @@ Setting `services.msksd.enable = true` does five things:
   bearer tokens.
 - **The settings files, and the client.** The module generates
   `msksd.yaml` into the nix store at build time, with every tool path
-  pointing into the store. It also turns `programs.msks` on: the
+  pointing into the store. The one exception is `virtiofsd_as`, the
+  host-share helper, which points at the setuid wrapper the module
+  installs under `/run/wrappers/bin` (see [Host
+  shares](nixos.md#host-shares)). It also turns `programs.msks` on: the
   host's client config at `/etc/msks/msks.yaml`, the system file every
   `msks` on the host reads under the user's own
   `~/.config/msks/msks.yaml`. Both files
@@ -298,7 +301,8 @@ the two egress keys, and the tool paths. For a key with a first-class
 option, the error gives the option to set instead: `port` is
 `services.msksd.port`, `host` is `services.msksd.listenAddress`, and so
 on. The tool paths have no option: the module pins them to the host's
-packages. The generated file is world-readable in the store. Pass
+packages, and `virtiofsd_as` to the wrapper it installs. The generated
+file is world-readable in the store. Pass
 secrets through `services.msksd.environmentFile`, and spell file paths
 as strings: a Nix path value such as `./cert.pem` copies the file into
 the store.

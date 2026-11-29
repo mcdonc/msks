@@ -30,6 +30,11 @@
 #     services.msksd.settings is typed with, and the one the
 #     host's client config (/etc/msks/msks.yaml, from
 #     programs.msks.settings) is generated through;
+#   - the host-mount pair (#1254): virtiofsd pinned to this
+#     configuration's package, and virtiofsd_as pointing at the
+#     setuid wrapper the module installs through security.wrappers
+#     — the two keys a share's start resolves, and the unit's PATH
+#     carries neither;
 #   - the egress prerequisites: the kernel modules the daemon's
 #     rulesets and taps need, and host IP forwarding; the uplink
 #     the NAT masquerades behind, read off the default route at
@@ -86,6 +91,8 @@ let
     egress_uplink = "set services.msksd.egress.uplink instead.";
     ip_tool = null;
     nft_tool = null;
+    virtiofsd = null;
+    virtiofsd_as = "the module installs the helper through security.wrappers.msks-virtiofsd-as and points this key at the wrapper's path.";
   };
 
   # A Nix path anywhere in the client layer (#801): the yaml type
@@ -147,6 +154,20 @@ let
     virtiofsd = pkgs.virtiofsd;
   };
 
+  # The share daemon's two keys (#1254). virtiofsd is the host's
+  # binary, spelled from the same package the helper compiles in as
+  # its exec target: the daemon compares the helper's target with
+  # its own resolved binary at every cross-owner start and refuses
+  # a pair that differs, and this spelling keeps the pair coherent.
+  # virtiofsd_as is the path security.wrappers installs the wrapper
+  # at (security.wrapperDir, /run/wrappers/bin by default). Both
+  # carry a slash, so the daemon uses each exactly as named: the
+  # unit's PATH has neither the store's bin directory nor the
+  # wrapper directory, and a bare name in either key fails a
+  # share's start.
+  virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
+  virtiofsdAsWrapper = "${config.security.wrapperDir}/msks-virtiofsd-as";
+
   # The generated msksd.yaml (docs/config.md is the key reference):
   # the appliance's msks-boot file, minus the appliance paths, plus
   # the tools that file's PATH carried (the #184 resize pair, the
@@ -175,6 +196,8 @@ let
       egress_enabled = cfg.egress.enable;
       ip_tool = "${pkgs.iproute2}/sbin/ip";
       nft_tool = "${pkgs.nftables}/sbin/nft";
+      virtiofsd = virtiofsdBin;
+      virtiofsd_as = virtiofsdAsWrapper;
     }
     // (lib.optionalAttrs (cfg.egress.uplink != null) {
       egress_uplink = cfg.egress.uplink;
@@ -239,6 +262,31 @@ let
       "CAP_NET_BIND_SERVICE"
     ]
     ++ lib.optional (cfg.tcp.enable && cfg.port < 1024) "CAP_NET_BIND_SERVICE";
+
+  # The bounding set's extra three (#1254). The owner-exec helper
+  # runs setuid-root, and a setuid-root exec hands the child the
+  # exec'ing process's bounding set and nothing above it. The
+  # helper needs CAP_SETGID to clear the supplementary groups,
+  # CAP_SETPCAP to drop its own bounding set, and CAP_SETUID to
+  # become the workspace's owner before it execs virtiofsd — with
+  # the bounding set pinned to the ambient pair, the helper's
+  # first call fails and every cross-owner share exits at start.
+  # Bounding, never ambient: the daemon's own capabilities stay the
+  # ambient list, and a non-setuid exec (every other tool the
+  # daemon runs) inherits the ambient set alone, so the wider
+  # bounding set reaches a child only through a setuid-root binary
+  # — and the helper is the only one the daemon execs. That is why
+  # NoNewPrivileges= must stay unset on the unit: a no-new-privileges
+  # exec ignores the setuid bit, and the helper lane dies at start.
+  # The helper drops the three, and its whole bounding set, before
+  # virtiofsd runs. Only a socket host carries them: the TCP surface
+  # maps every workspace to the daemon's own uid, so a share owned
+  # by another account exists only over the socket.
+  helperCaps = lib.optionals cfg.socket.enable [
+    "CAP_SETGID"
+    "CAP_SETPCAP"
+    "CAP_SETUID"
+  ];
 
   # The uplink resolved at each start (#801): with egress on and no
   # egress.uplink, the unit runs the daemon through this script. It
@@ -573,6 +621,10 @@ in
           assertion = cfg.socket.group != "msksd";
           message = "services.msksd.socket.group must differ from the daemon's own group — share a group of operators instead (the daemon user always connects).";
         }
+        {
+          assertion = cfg.socket.enable -> config.security.enableWrappers;
+          message = "services.msksd.socket.enable needs security.enableWrappers — the msks-virtiofsd-as wrapper the generated virtiofsd_as points at is never installed, and a share owned by another account cannot start.";
+        }
       ]
       ++ lib.mapAttrsToList (key: remedy: {
         assertion = !builtins.hasAttr key serverSettings;
@@ -619,7 +671,10 @@ in
       # privilege boundary the daemon execs a share's virtiofsd
       # through as the workspace's owner uid (the daemon-side wiring
       # is #1088). Built from the in-repo source, so no generation
-      # ships a helper that drifted from the source.
+      # ships a helper that drifted from the source. The generated
+      # file's virtiofsd_as names the wrapper's install path
+      # (#1254): a path with a slash, so the unit needs no PATH
+      # entry for it.
       security.wrappers.msks-virtiofsd-as = {
         source = "${virtiofsdAs}/bin/virtiofsd-as";
         owner = "root";
@@ -675,7 +730,8 @@ in
       # appliance): unprivileged user, kvm access through the group,
       # the capabilities of the enabled paths (see `capabilities`), a
       # crash-looping daemon restarting forever is the contract the
-      # appliance shipped.
+      # appliance shipped. The bounding set is wider than the ambient
+      # set by the helper's three on a socket host (see `helperCaps`).
       systemd.services.msksd = {
         description = "msksd daemon (workspaces as cloud-hypervisor microvms)";
         documentation = [ "https://github.com/mcdonc/msks" ];
@@ -704,7 +760,7 @@ in
             [ "kvm" ] ++ lib.optional (cfg.socket.group != null) cfg.socket.group
           );
           AmbientCapabilities = lib.concatStringsSep " " capabilities;
-          CapabilityBoundingSet = lib.concatStringsSep " " capabilities;
+          CapabilityBoundingSet = lib.concatStringsSep " " (capabilities ++ helperCaps);
           StateDirectory = "msksd";
           # The socket's home (#799): the unit's runtime directory,
           # /run/msks, owned by the daemon user — the socket binds

@@ -258,6 +258,18 @@
           };
         }).assertions
       );
+      # #1254: the helper's path is generated too — a
+      # services.msksd.settings.virtiofsd_as is refused, its message
+      # naming the wrapper the module installs (the per-key remedy
+      # arm of the generated-keys message, beside the option-naming
+      # arm `refused` covers).
+      helperRefused = pkgs.lib.any (a: !a.assertion && builtins.isString a.message) (
+        (evalConfig {
+          services.msksd = daemon // {
+            settings.virtiofsd_as = "/usr/local/libexec/msks/virtiofsd-as";
+          };
+        }).assertions
+      );
       # A null layer (#801): the yaml type admits null, and the
       # module reads it as an unset layer — the generated keys stay,
       # and the client file still renders. (A null programs.msks
@@ -315,6 +327,20 @@
             execOff = off.systemd.services.msksd.serviceConfig.ExecStart;
             capsOn = on.systemd.services.msksd.serviceConfig.AmbientCapabilities;
             capsOff = off.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+            # #1254: the bounding set is the ambient set alone on a
+            # TCP-only host, and the ambient set plus the three the
+            # setuid owner-exec helper needs to become the share's
+            # owner (CAP_SETGID, CAP_SETPCAP, CAP_SETUID) on a socket
+            # host; the ambient set alone is the daemon's own
+            # capabilities on every branch.
+            capsSocketed =
+              socketed.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+            capsBoth = both.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+            bsetOn = on.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+            bsetOff = off.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+            bsetSocketed =
+              socketed.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+            bsetBoth = both.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
             tunOn = pkgs.lib.boolToString (hasTun on);
             tunOff = pkgs.lib.boolToString (hasTun off);
             fwdOn = on.boot.kernel.sysctl."net.ipv4.ip_forward" or null;
@@ -423,6 +449,21 @@
             wrapperSetuid = pkgs.lib.boolToString on.security.wrappers.msks-virtiofsd-as.setuid;
             wrapperGroup = on.security.wrappers.msks-virtiofsd-as.group;
             wrapperSource = toString on.security.wrappers.msks-virtiofsd-as.source;
+            # #1254: the share daemon's two keys as the generated
+            # file must spell them — the host's virtiofsd binary
+            # (the package the wrapper's helper compiles in as its
+            # exec target) and the wrapper's install path — and the
+            # refusal of a settings-layer virtiofsd_as.
+            virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
+            helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
+            helperRefused = pkgs.lib.boolToString helperRefused;
+            # The remaining unit-carrying evals, for the key loop
+            # (execOptedOut above is the seventh).
+            execBothPrivate = bothPrivate.systemd.services.msksd.serviceConfig.ExecStart;
+            execPinned = pinned.systemd.services.msksd.serviceConfig.ExecStart;
+            execFwIpt = fwIpt.systemd.services.msksd.serviceConfig.ExecStart;
+            execFwNft = fwNft.systemd.services.msksd.serviceConfig.ExecStart;
+            execOffNft = offNft.systemd.services.msksd.serviceConfig.ExecStart;
           }
           ''
             test -n "$execOn" && test -n "$execOff" || {
@@ -445,6 +486,37 @@
                 echo "fail: vsock-only branch kept an egress capability"; exit 1 ;;
               *) ;;
             esac
+            # #1254: the setuid owner-exec helper receives the daemon's
+            # bounding set at its exec and needs CAP_SETGID, CAP_SETPCAP,
+            # and CAP_SETUID to drop to the share's owner. The bounding
+            # set is exactly the ambient set on a TCP-only host (the
+            # helper lane exists only over the socket), and exactly the
+            # ambient set plus the three on a socket host. The ambient
+            # set never carries one of the three.
+            helper_three="CAP_SETGID CAP_SETPCAP CAP_SETUID"
+            test "$bsetOn" = "$capsOn" || {
+              echo "fail: a TCP-only host's bounding set is not its ambient set"
+              exit 1
+            }
+            test "$bsetOff" = "$capsOff" || {
+              echo "fail: the egress-off TCP-only bounding set is not its ambient set"
+              exit 1
+            }
+            test "$bsetSocketed" = "''${capsSocketed:+$capsSocketed }$helper_three" || {
+              echo "fail: the socketed bounding set is not the ambient set plus CAP_SETGID CAP_SETPCAP CAP_SETUID — the owner-exec helper cannot become the share's owner"
+              exit 1
+            }
+            test "$bsetBoth" = "$capsBoth $helper_three" || {
+              echo "fail: the both branch's bounding set is not the ambient set plus the helper's three"
+              exit 1
+            }
+            for ambient in "$capsOn" "$capsOff" "$capsSocketed" "$capsBoth"; do
+              case " $ambient " in
+                *CAP_SETGID*|*CAP_SETPCAP*|*CAP_SETUID*)
+                  echo "fail: the daemon holds a helper capability ambient"; exit 1 ;;
+                *) ;;
+              esac
+            done
             test "$tunOn" = "true" || { echo "fail: egress branch missing the tun module"; exit 1; }
             test "$tunOff" = "false" || { echo "fail: vsock-only branch loads the egress modules"; exit 1; }
             test "$fwdOn" = "1" || { echo "fail: egress branch lost ip_forward"; exit 1; }
@@ -838,6 +910,49 @@
             }
             test -s "$clientCfgNulled" || {
               echo "fail: a null settings layer dropped the client file"
+              exit 1
+            }
+            # #1254: the share daemon's two keys in the generated
+            # file, on every eval that carries a unit above — the host's virtiofsd
+            # binary (the same package the helper compiles in as its
+            # exec target, so the daemon's coherence probe passes),
+            # and the path security.wrappers installs the wrapper at.
+            # The unit's PATH carries neither directory, so a bare
+            # name in either key fails a share's start; a module that
+            # drops either key fails here. The format wraps a value
+            # past its line width onto an indented line under the key
+            # (`virtiofsd: ` alone, then `  /nix/store/...`), which
+            # the one-line greps above cannot read: yaml_value prints
+            # a key's value from either shape. A settings-layer
+            # virtiofsd_as is refused, like every generated key.
+            yaml_value() {
+              awk -v key="$1" '
+                $0 == key ": " { getline; sub(/^[ ]+/, ""); print; exit }
+                index($0, key ": ") == 1 { print substr($0, length(key) + 3); exit }
+              ' "$2"
+            }
+            cfg_off=''${execOff##* --config }
+            cfg_both_private=''${execBothPrivate##* --config }
+            cfg_opted_out=''${execOptedOut##* --config }
+            cfg_pinned=''${execPinned##* --config }
+            cfg_fw_ipt=''${execFwIpt##* --config }
+            cfg_fw_nft=''${execFwNft##* --config }
+            cfg_off_nft=''${execOffNft##* --config }
+            for cfg in "$cfg_on" "$cfg_off" "$cfg_socketed" "$cfg_both" "$cfg_auto" \
+              "$cfg_shared" "$cfg_layered" "$cfg_scalar" "$cfg_nulled" \
+              "$cfg_both_private" "$cfg_opted_out" "$cfg_pinned" \
+              "$cfg_fw_ipt" "$cfg_fw_nft" "$cfg_off_nft"; do
+              test "$(yaml_value virtiofsd "$cfg")" = "$virtiofsdBin" || {
+                echo "fail: $cfg does not pin the host's virtiofsd in msksd.yaml"
+                exit 1
+              }
+              test "$(yaml_value virtiofsd_as "$cfg")" = "$helperPath" || {
+                echo "fail: $cfg does not name the msks-virtiofsd-as wrapper in msksd.yaml"
+                exit 1
+              }
+            done
+            test "$helperRefused" = "true" || {
+              echo "fail: services.msksd.settings.virtiofsd_as was not refused"
               exit 1
             }
             touch "$out"
