@@ -2821,7 +2821,8 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong><code>msks-preflight</code> and <code>unit-tests</code> deselect the real-VM tests (#1250).</strong>
+<li>
+<p><strong><code>msks-preflight</code> and <code>unit-tests</code> deselect the real-VM tests (#1250).</strong>
   Both deselect the tests marked <code>real_guest</code>: the smoke tests that
   boot real VMs and the three real-image imports. CI's unit job never
   runs them, and on a host with guest assets built they were the
@@ -2829,7 +2830,16 @@ tagged <code>vX.Y.Z</code>.</p>
   <code>guest-assets.yml</code> still run them. <code>msks-preflight</code> also runs its
   nine lint and complexity sections concurrently, with the collect-only
   pass beside them. On the host that measured it, the phase before
-  the suite dropped from about 30 seconds to about 9 seconds.</li>
+  the suite dropped from about 30 seconds to about 9 seconds.</p>
+</li>
+<li>
+<p><strong><code>services.msksd.enable</code> puts the msks binaries on the system
+  PATH (#796).</strong> Every user of the host gets <code>msks</code>, <code>msksd</code>,
+  <code>msks-term-popup</code> and the <code>msks-setup-*</code> tools on PATH. Importing
+  the module without enabling still installs nothing. The
+  installation chapter gained a <a href="../installation/#nixos-hosts">NixOS hosts</a>
+  section documenting the module.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
