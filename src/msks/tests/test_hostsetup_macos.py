@@ -2565,8 +2565,10 @@ def test_the_uninstall_removes_the_host_venv(
     privileged step comes back as its mirror, ``sudo rmdir`` on
     the emptied root. The sweep's three entry arms each pin: a
     directory through rmtree, a file by unlink, a symlink by
-    unlink (never rmtree, which refuses a link). The closing
-    note keeps the summary's word."""
+    unlink (never rmtree, which refuses a link — its target
+    stands outside the swept root, so the link is live when the
+    sweep reaches it). The closing note keeps the summary's
+    word."""
     root = Path(host_venv.VENV_ROOT)
     marker = Path(host_venv.VENV_MARKER)
     marker.parent.mkdir(parents=True)
@@ -2574,7 +2576,9 @@ def test_the_uninstall_removes_the_host_venv(
     (root / "python").mkdir()
     (root / "uv").mkdir()
     (root / "note.txt").write_text("the sweep's file arm\n")
-    (root / "linked").symlink_to(root / "python")
+    outside = venv_tree / "outside-the-sweep"
+    outside.mkdir()
+    (root / "linked").symlink_to(outside)
     assert mac.remove_host_venv() == (
         f"{host_venv.VENV_ROOT} removed (the venv, the provisioned Python, uv)"
     )
