@@ -1292,6 +1292,11 @@ through the helper as that account. The socket is shared with the
 <code>msks</code> group by default, and <code>services.msksd.operators</code> lists the
 host's users who take that path.
 <code>ps</code> shows that <code>virtiofsd</code> under the owner's name.</p>
+<p>The daemon account must be able to traverse a share's host path. The
+daemon checks the path itself before the share starts. A home created
+<code>0700</code> (NixOS's default <code>homeMode</code>) makes <code>msks create</code> refuse and
+report the path as missing. A home used as a share root needs mode
+<code>0711</code> (<code>users.users.&lt;name&gt;.homeMode</code>).</p>
 <p><code>msksd doctor</code> reports the first key when it reads the same file.
 Pass <code>--config</code> with the store path in the unit's <code>ExecStart</code>
 (<code>systemctl cat msksd</code> shows it). The <code>virtiofsd</code> row prints the
@@ -1345,16 +1350,29 @@ restarts the daemon on the new version. Workspaces stop on the way down and
 stay stopped, as for any restart. The <code>msks</code> on the host's PATH is the same
 derivation as the daemon, so the client upgrades in the same switch.</p>
 <h2 id="the-modules-own-checks">The module's own checks<a class="headerlink" href="#the-modules-own-checks" title="Permanent link">&para;</a></h2>
-<p>The flake carries <code>checks.module</code>, a build that evaluates the module under a
-minimal NixOS configuration and asserts the unit, the generated files, and
-the groups per branch. On every branch it reads <code>virtiofsd</code> and
-<code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and compares both with the
-module's own values. One branch sets <code>services.msksd.virtiofsd</code> to a
-stand-in package. The check reads the stand-in's binary from the
-generated file and from the helper's <code>--print-target</code> answer, so a pin
-that misses either side fails. Run it on a pinned checkout before a switch:</p>
+<p>The flake carries two checks. <code>checks.module</code> evaluates the module
+under a minimal NixOS configuration and asserts the unit, the
+generated files, and the groups per branch. On every branch it reads
+<code>virtiofsd</code> and <code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and
+compares both with the module's own values. One branch sets
+<code>services.msksd.virtiofsd</code> to a stand-in package. The check reads the
+stand-in's binary from the generated file and from the helper's
+<code>--print-target</code> answer, so a pin that misses either side fails.
+<code>checks.host</code> boots a NixOS VM, starts the module's unit, imports the
+Debian guest archive, and boots a workspace with a host share over
+the shared socket. The unit must be active, the socket shared with
+the <code>msks</code> group, a member connecting with no token, a non-member
+refused, the share's <code>virtiofsd</code> running as the workspace's owner,
+and the share readable from the guest. Run them on a pinned checkout
+before a switch:</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
 </span></code></pre></div>
+<p>The host check needs <code>/dev/kvm</code> on the machine that builds it: the
+workspace's microvm runs first-level inside the test VM, over nested
+KVM. CI runs it in the <code>NixOS host module</code> workflow on every change
+that touches the module, the wheel's sources, the guest archive, or
+the test.</p>
 
 
 
