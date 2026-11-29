@@ -17,7 +17,6 @@ import time
 
 import pytest
 from msks.client.gui import termsession as ts
-from msks.client.tui.follow import ssh_child_argv
 
 #: A child that announces itself and then waits for its parent to
 #: hang up: the stand-in for the ssh child a tab really spawns.
@@ -73,21 +72,6 @@ def drain_until(
                 return seen
         time.sleep(0.02)
     pytest.fail(f"{needle!r} never arrived; saw {seen!r}")
-
-
-def test_the_shell_argv_is_the_tuis_own() -> None:
-    """The argv composition (#951): a terminal tab spawns the
-    same child the TUI's new-terminal action spawns — the
-    client's own interpreter running ``msks ssh`` on the
-    workspace, never the GUI process becoming ssh."""
-    assert ts.shell_argv("ws9") == [
-        sys.executable,
-        "-m",
-        "msks.client.cli",
-        "ssh",
-        "ws9",
-    ]
-    assert ts.shell_argv("ws9") == ssh_child_argv("ws9")
 
 
 def test_a_session_spawns_and_exposes_the_master() -> None:

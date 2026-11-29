@@ -117,3 +117,44 @@ def test_the_mixin_centers_on_exec(qt, monkeypatch) -> None:
     monkeypatch.setattr(qt.QtWidgets.QDialog, "exec", fake_exec)
     assert dialog.exec() == 7
     assert seen == [window.geometry().center()]
+
+
+def test_an_untouched_dialog_of_odd_size_centers_exactly(qt) -> None:
+    """The pre-show rect (#1244): a window Qt has not yet touched
+    answers ``frameGeometry()`` a pixel short on each axis, and the
+    placement that centered that rect put a dialog of odd size a
+    pixel off the window's center, by the parity of each dimension.
+    The dialog's own geometry is the rect centered until the
+    native window exists — the question box's path on macOS, where
+    its title call is a no-op and nothing else touches the window
+    first."""
+    window = make_window(qt)
+    dialog = qt.QtWidgets.QDialog(window)
+    dialog.setFixedSize(277, 119)
+    qt.keep.append(dialog)
+    center_on_parent(dialog)
+    assert dialog.windowHandle() is None
+    assert (dialog.width(), dialog.height()) == (277, 119)
+    assert dialog.geometry().center() == window.geometry().center()
+    box = qt.QtWidgets.QMessageBox(window)
+    box.setText("Stop beta?")
+    box.setFixedSize(277, 119)
+    qt.keep.append(box)
+    center_on_parent(box)
+    assert box.windowHandle() is None
+    assert box.geometry().center() == window.geometry().center()
+
+
+def test_a_dialog_with_a_native_window_centers_its_frame(qt) -> None:
+    """The frame path (#1244): a dialog whose native window exists
+    is centered by its frame, the rect the platform's margins live
+    in — offscreen adds a two-pixel margin on each side, and the
+    frame's center lands exactly."""
+    window = make_window(qt)
+    dialog = qt.QtWidgets.QDialog(window)
+    dialog.setFixedSize(277, 119)
+    qt.keep.append(dialog)
+    dialog.winId()
+    assert dialog.windowHandle() is not None
+    center_on_parent(dialog)
+    assert dialog.geometry().center() == window.geometry().center()

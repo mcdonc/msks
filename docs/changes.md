@@ -8,12 +8,43 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- **`msks-preflight` and `unit-tests` deselect the real-VM tests (#1250).**
+  Both deselect the tests marked `real_guest`: the smoke tests that
+  boot real VMs and the three real-image imports. CI's unit job never
+  runs them, and on a host with guest assets built they were the
+  slowest tests in a local run. The smoke workflows and
+  `guest-assets.yml` still run them. `msks-preflight` also runs its
+  nine lint and complexity sections concurrently, with the collect-only
+  pass beside them. On the host that measured it, the phase before
+  the suite dropped from about 30 seconds to about 9 seconds.
+
 - **`services.msksd.enable` puts the msks binaries on the system
   PATH (#796).** Every user of the host gets `msks`, `msksd`,
   `msks-term-popup` and the `msks-setup-*` tools on PATH. Importing
   the module without enabling still installs nothing. The
   installation chapter gained a [NixOS hosts](installation.md#nixos-hosts)
   section documenting the module.
+
+### Fixed
+
+- **`msks ssh` and every other client re-invocation work under a
+  nixpkgs install (#1252).** On the NixOS module's `programs.msks`, the
+  flake's `server` output, and `nix profile install`, `msks ssh`, the
+  GUI's and TUI's shell sessions, `msks rsync`, the proxy holder, the
+  term popup, the screenshot helper, and `msks image check` failed
+  with `ModuleNotFoundError: No module named 'msks'`. The client now
+  starts its children in a form those installs can run.
+
+## \[v0.12.1] - 2026-11-28
+
+### Fixed
+
+- **`msks-setup-macos-host --uninstall` (#1248).** The command
+  now removes `/opt/msks` completely and sweeps the dictation
+  shims. The root directory is an entry on the root-owned
+  `/opt`, so the uninstall takes the emptied root out through
+  one `sudo rmdir`. An empty `/opt/msks` left behind by an
+  earlier run goes on a re-run.
 
 ## \[v0.12.0] - 2026-11-28
 

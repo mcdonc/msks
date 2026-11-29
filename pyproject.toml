@@ -1,6 +1,6 @@
 [project]
 name = "msks"
-version = "0.12.0"
+version = "0.12.1"
 description = "Microvm workspace daemon (klangkd analogue on cloud-hypervisor)"
 readme = "README.md"
 license = "MIT"
@@ -167,6 +167,17 @@ filterwarnings = [
 addopts = "--cov=msks --cov-branch --cov-report=term-missing -ra --timeout=60 --durations=10 --dist loadgroup"
 asyncio_mode = "auto"
 testpaths = ["src/msks/tests"]
+# real_guest (#1250): a test that boots a real VM or imports a real
+# built guest image. CI's unit job carries no built guest assets, so
+# these skip there; a dev host with them built turns them on through
+# conftest's TEST_* defaults, and they are the slowest tests in a
+# local run (one of them alone ran past 100s). The gated local runs
+# (msks-preflight, unit-tests, testmon) pass -m "not real_guest";
+# the smoke workflows and guest-assets.yml run them by path. The
+# marker lives here so pytest never warns it is unknown.
+markers = [
+  "real_guest: boots a real VM or imports a real built guest image; the smoke lanes and guest-assets.yml run it, the gated local runs deselect it",
+]
 
 [tool.coverage.run]
 branch = true

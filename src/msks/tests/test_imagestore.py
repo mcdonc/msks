@@ -377,6 +377,7 @@ def test_gzip_layer_supported(tmp_path: Path) -> None:
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.real_guest
 def test_import_of_the_real_built_image(tmp_path: Path) -> None:
     """The msks-build-guest containerDisk, when present, imports as-is.
 
@@ -431,6 +432,7 @@ def fedora_guest_dir() -> Path:
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.real_guest
 def test_import_of_the_real_built_nixos_image(tmp_path: Path) -> None:
     """The `msks-build-guest nixos` containerDisk (#250), when
     present, imports through the same schema — and the capabilities
@@ -454,6 +456,7 @@ def test_import_of_the_real_built_nixos_image(tmp_path: Path) -> None:
 
 
 @pytest.mark.timeout(300)
+@pytest.mark.real_guest
 def test_import_of_the_real_built_fedora_image(tmp_path: Path) -> None:
     """The `msks-build-guest fedora` containerDisk (#651), when
     present, imports through the same schema and declares the same

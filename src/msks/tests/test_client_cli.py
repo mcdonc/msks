@@ -4920,9 +4920,8 @@ def test_cmd_image_check_routes_to_the_conformance_pass(
 
     monkeypatch.setattr(images.subprocess, "Popen", FakeProc)
     assert cli.cmd_image_check(CheckOptions(archive="x.tar")) == 7
-    assert seen[0][1:] == [
-        "-m",
-        "msks.conformance",
+    assert seen[0] == [
+        *images.module_argv("msks.conformance"),
         "x.tar",
         "--boot-timeout-s",
         "120.0",
@@ -4958,9 +4957,8 @@ def test_cmd_image_check_passes_the_full_surface(
             keep=True,
         )
     )
-    assert seen[0][1:] == [
-        "-m",
-        "msks.conformance",
+    assert seen[0] == [
+        *images.module_argv("msks.conformance"),
         "a.tar",
         "--egress",
         "--uplink",
@@ -7098,7 +7096,9 @@ def test_spawn_holder_launches_the_detached_child(
     monkeypatch.setattr(hold_mod.subprocess, "Popen", FakePopen)
     assert hold_mod.spawn_holder("ws1") is True
     argv = spawned["argv"]
-    assert argv[1:] == ["-m", "msks.client.cli", "proxy", "hold", "ws1"]
+    assert argv == hold_mod.module_argv(
+        "msks.client.cli", "proxy", "hold", "ws1"
+    )
     kwargs = spawned["kwargs"]
     assert kwargs["start_new_session"] is True
     assert kwargs["stdin"] is subprocess_mod.DEVNULL
