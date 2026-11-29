@@ -1615,7 +1615,15 @@ xenon):</p>
 see AGENTS.md for the coverage story):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>unit-tests
 </span></code></pre></div>
-<p>Scoped iteration picks only tests whose coverage touches changed lines:</p>
+<p>The run deselects the tests marked <code>real_guest</code> (#1250): the smoke
+tests that boot real VMs and the three real-image imports. CI's unit
+job carries no built guest assets and never runs them. On a host with
+the assets built they are the slowest tests in the suite. The smoke
+workflows and <code>guest-assets.yml</code> run them by path. To run the core lane
+by hand after <code>msks-build-guest</code>, use the smoke lanes' path with
+<code>--no-cov</code>: <code>pytest src/msks/tests/test_smoke/core --no-cov</code>.</p>
+<p>Scoped iteration picks only tests whose coverage touches changed lines
+(the same deselection applies):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>testmon
 </span></code></pre></div>
 <p>Complexity gate (also runs as a pre-commit hook):</p>
@@ -1625,7 +1633,9 @@ see AGENTS.md for the coverage story):</p>
 all ruff and deferred-import findings, every xenon offender, and
 the jscpd report, plus (when sources under <code>src/msks/</code> changed)
 every missing coverage line and branch arc for the changed files
-after one gated suite run:</p>
+after one gated suite run. The nine lint and complexity sections run
+concurrently, so the pass takes the slowest of them before the suite
+starts:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks-preflight
 </span></code></pre></div>
 <h3 id="build-outputs">Build outputs<a class="headerlink" href="#build-outputs" title="Permanent link">&para;</a></h3>
