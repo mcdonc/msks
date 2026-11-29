@@ -444,10 +444,14 @@ The [Configuration](config.md) chapter has the key-by-key reference.
 writes `/etc/systemd/system/msksd.service` and enables it. The unit
 runs the daemon under the `msksd` account with
 `SupplementaryGroups=msks kvm`, and its `ExecStart` is the venv's
-`msksd` (`/opt/msks/venv/bin/msksd`). `AmbientCapabilities` and
-`CapabilityBoundingSet` carry `cap_net_admin` and
-`cap_net_bind_service` natively, so no wrapper and no setuid path is
-involved. The unit points the daemon at the shared socket
+`msksd` (`/opt/msks/venv/bin/msksd`). `AmbientCapabilities` carries
+`cap_net_admin` and `cap_net_bind_service` natively, so the daemon
+runs without the wrapper. `CapabilityBoundingSet` carries the same
+two plus `cap_setgid`, `cap_setpcap`, and `cap_setuid`. The daemon
+holds none of the three. A setuid-root exec receives the bounding set
+of the process that ran it. The `virtiofsd-as` helper needs the three
+to run a share as the workspace's owner, and drops them before
+`virtiofsd` runs. The unit points the daemon at the shared socket
 (`MSKSD_SOCKET=/run/msks/msksd.sock`, handed to the `msks` group) and
 runs with `MSKSD_EGRESS_ENABLED=true` and the uplink interface the
 setup detected. It restarts the daemon on failure, and it starts at

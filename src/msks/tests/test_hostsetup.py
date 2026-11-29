@@ -22,6 +22,7 @@ from msks.server.hostsetup import (
     WRAPPER,
     main,
 )
+from msks.server.hostsetup_fedora import FEDORA_PROFILE
 
 
 def patch_phase(
@@ -2024,8 +2025,9 @@ def test_service_lands_the_system_unit(
     unit at /etc/systemd/system under the dedicated msksd
     account — the shape the NixOS module ships — with kvm
     through the unit's own supplementary groups, the two caps
-    ambient and bounded natively, and the shared socket's path
-    and group (#1093) through its Environment lines. The binary
+    ambient and a bounding set wider by the helper's three
+    (#1259), and the shared socket's path and group (#1093)
+    through its Environment lines. The binary
     is proven readable and executable by the msksd account
     before the unit lands; no runuser, no linger, no bus-race
     retry. First landing starts the service and does not
@@ -2049,7 +2051,10 @@ def test_service_lands_the_system_unit(
     assert "Group=msksd" in text
     assert "SupplementaryGroups=msks kvm" in text
     assert "AmbientCapabilities=cap_net_admin cap_net_bind_service" in text
-    assert "CapabilityBoundingSet=cap_net_admin cap_net_bind_service" in text
+    assert (
+        "CapabilityBoundingSet=cap_net_admin cap_net_bind_service "
+        "cap_setgid cap_setpcap cap_setuid" in text
+    )
     assert f'ExecStart="{msksd}"' in text
     assert "Environment=MSKSD_EGRESS_ENABLED=true" in text
     assert "Environment=MSKSD_EGRESS_UPLINK=eno4" in text
@@ -2100,6 +2105,41 @@ def test_unit_text_omits_the_uplink_when_none_was_found(
     assert "MSKSD_EGRESS_UPLINK" not in text
     assert "RuntimeDirectory=msks" in text
     assert 'ExecStart="/opt/my msks/msksd"' in text
+
+
+def unit_lines(text: str, key: str) -> list[str]:
+    """The unit's whole lines for one key, pinned as written."""
+    return [line for line in text.splitlines() if line.startswith(f"{key}=")]
+
+
+@pytest.mark.parametrize("profile", [hostsetup.DEBIAN_PROFILE, FEDORA_PROFILE])
+def test_unit_bounding_set_carries_the_helper_caps_ambient_does_not(
+    profile: hostsetup.HostProfile,
+) -> None:
+    """The bounding set is the ambient pair plus the helper's three
+    (#1259): the setuid virtiofsd-as helper receives the exec'ing
+    process's bounding set at its exec and needs CAP_SETGID,
+    CAP_SETPCAP, and CAP_SETUID to become the share's owner — with
+    the bounding set at the pair alone, its setgroups fails and
+    every cross-owner share exits at start. The ambient line stays
+    the pair, so the daemon itself holds none of the three: a
+    non-setuid exec inherits the ambient set alone. Both lines are
+    pinned whole on the Debian and the Fedora unit, so a stray
+    capability on either line fails here; and NoNewPrivileges=
+    stays off the unit, because a no-new-privileges exec ignores
+    the setuid bit and the helper lane dies at start."""
+    text = hostsetup.unit_text(
+        "/opt/msks/msksd", uplink_name="", profile=profile
+    )
+    assert unit_lines(text, "AmbientCapabilities") == [
+        "AmbientCapabilities=cap_net_admin cap_net_bind_service"
+    ]
+    assert unit_lines(text, "CapabilityBoundingSet") == [
+        "CapabilityBoundingSet=cap_net_admin cap_net_bind_service "
+        f"{hostsetup.HELPER_CAPS}"
+    ]
+    assert hostsetup.HELPER_CAPS == "cap_setgid cap_setpcap cap_setuid"
+    assert "NoNewPrivileges" not in text
 
 
 def test_the_binary_the_msksd_account_cannot_exec_refuses(

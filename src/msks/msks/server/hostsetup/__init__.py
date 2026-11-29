@@ -54,9 +54,10 @@ shared ``/opt/msks`` venv. This tool owns the host:
    ``/etc/systemd/system/msksd.service`` running the daemon under
    the msksd account — the shape the NixOS module already ships:
    User=/Group= msksd, kvm through SupplementaryGroups, the two
-   capabilities ambient and bounded natively, the shared socket's
-   path and group through its Environment lines (#1093), egress
-   enabled against the detected uplink. The binary the unit
+   capabilities ambient, a bounding set wider by the helper's
+   three (#1259), the shared socket's path and group through its
+   Environment lines (#1093), egress enabled against the detected
+   uplink. The binary the unit
    execs is proven readable and executable by the msksd account
    before anything lands (a venv behind a 0700 home refuses by
    name; the /opt/msks venv is the durable answer). A host
@@ -240,8 +241,10 @@ from .run import (
     uninstall_summary,
 )
 from .unit import (
+    HELPER_CAPS,
     SYSTEM_WANTS_PATH,
     SYSTEMD_MANAGER,
+    UNIT_BOUNDING_SET,
     UNIT_CAPS,
     UNIT_NAME,
     UNIT_PATH,
@@ -461,8 +464,10 @@ __all__ = [
     "msksd_sibling",
     "place_link",
     "relink_or_refuse",
+    "HELPER_CAPS",
     "SYSTEMD_MANAGER",
     "SYSTEM_WANTS_PATH",
+    "UNIT_BOUNDING_SET",
     "UNIT_CAPS",
     "UNIT_NAME",
     "UNIT_PATH",
