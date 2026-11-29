@@ -158,8 +158,8 @@ The unit's PATH carries neither the store's `bin` directory nor the
 wrapper directory. A bare name in either key fails the share's start.
 
 The unit's capability bounding set carries three capabilities beyond
-the daemon's own ambient set on a host with
-`services.msksd.socket.enable`: `CAP_SETGID`, `CAP_SETPCAP`, and
+the daemon's own ambient set on a socket host (the module's default):
+`CAP_SETGID`, `CAP_SETPCAP`, and
 `CAP_SETUID`. The daemon holds none of them. A setuid-root exec
 receives the exec'ing process's bounding set, and the helper needs the
 three to drop to the share's owner before it execs `virtiofsd`. The
@@ -173,8 +173,9 @@ as](mounts.md#who-a-shares-virtiofsd-runs-as)). A workspace created over
 the TCP listener belongs to the daemon's own account, and `virtiofsd`
 runs directly as `msksd`. A workspace created over the socket belongs
 to the account that created it, and the daemon execs its `virtiofsd`
-through the helper as that account. Share the socket through
-`services.msksd.socket.group` to let the host's users take that path.
+through the helper as that account. The socket is shared with the
+`msks` group by default, and `services.msksd.operators` lists the
+host's users who take that path.
 `ps` shows that `virtiofsd` under the owner's name.
 
 `msksd doctor` reports the first key when it reads the same file.

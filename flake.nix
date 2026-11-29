@@ -383,20 +383,25 @@
             execOff = off.systemd.services.msksd.serviceConfig.ExecStart;
             capsOn = on.systemd.services.msksd.serviceConfig.AmbientCapabilities;
             capsOff = off.systemd.services.msksd.serviceConfig.AmbientCapabilities;
-            # #1254: the bounding set is the ambient set alone on a
-            # TCP-only host, and the ambient set plus the three the
-            # setuid owner-exec helper needs to become the share's
-            # owner (CAP_SETGID, CAP_SETPCAP, CAP_SETUID) on a socket
-            # host; the ambient set alone is the daemon's own
+            # #1254, #1255: the bounding set is the ambient set plus
+            # the three the setuid owner-exec helper needs to become
+            # the share's owner (CAP_SETGID, CAP_SETPCAP, CAP_SETUID)
+            # on every socket host (the default; on, off, socketed,
+            # both), and the ambient set alone on a TCP-only host
+            # (tcpAlone); the ambient set alone is the daemon's own
             # capabilities on every branch.
             capsSocketed =
               socketed.systemd.services.msksd.serviceConfig.AmbientCapabilities;
             capsBoth = both.systemd.services.msksd.serviceConfig.AmbientCapabilities;
+            capsTcpAlone =
+              tcpAlone.systemd.services.msksd.serviceConfig.AmbientCapabilities;
             bsetOn = on.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
             bsetOff = off.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
             bsetSocketed =
               socketed.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
             bsetBoth = both.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
+            bsetTcpAlone =
+              tcpAlone.systemd.services.msksd.serviceConfig.CapabilityBoundingSet;
             tunOn = pkgs.lib.boolToString (hasTun on);
             tunOff = pkgs.lib.boolToString (hasTun off);
             fwdOn = on.boot.kernel.sysctl."net.ipv4.ip_forward" or null;
@@ -560,20 +565,25 @@
                 echo "fail: vsock-only branch kept an egress capability"; exit 1 ;;
               *) ;;
             esac
-            # #1254: the setuid owner-exec helper receives the daemon's
-            # bounding set at its exec and needs CAP_SETGID, CAP_SETPCAP,
-            # and CAP_SETUID to drop to the share's owner. The bounding
-            # set is exactly the ambient set on a TCP-only host (the
-            # helper lane exists only over the socket), and exactly the
-            # ambient set plus the three on a socket host. The ambient
-            # set never carries one of the three.
+            # #1254, #1255: the setuid owner-exec helper receives the
+            # daemon's bounding set at its exec and needs CAP_SETGID,
+            # CAP_SETPCAP, and CAP_SETUID to drop to the share's owner.
+            # The bounding set is exactly the ambient set plus the
+            # three on every socket host (the module's default, with
+            # egress on or off), and exactly the ambient set on a
+            # TCP-only host (the helper lane exists only over the
+            # socket). The ambient set never carries one of the three.
             helper_three="CAP_SETGID CAP_SETPCAP CAP_SETUID"
-            test "$bsetOn" = "$capsOn" || {
-              echo "fail: a TCP-only host's bounding set is not its ambient set"
+            test "$bsetOn" = "$capsOn $helper_three" || {
+              echo "fail: the default socket host's bounding set is not the ambient set plus the helper's three"
               exit 1
             }
-            test "$bsetOff" = "$capsOff" || {
-              echo "fail: the egress-off TCP-only bounding set is not its ambient set"
+            test "$bsetOff" = "$helper_three" || {
+              echo "fail: the egress-off socket host's bounding set is not the helper's three alone"
+              exit 1
+            }
+            test "$bsetTcpAlone" = "$capsTcpAlone" || {
+              echo "fail: a TCP-only host's bounding set is not its ambient set"
               exit 1
             }
             test "$bsetSocketed" = "''${capsSocketed:+$capsSocketed }$helper_three" || {
@@ -584,7 +594,7 @@
               echo "fail: the both branch's bounding set is not the ambient set plus the helper's three"
               exit 1
             }
-            for ambient in "$capsOn" "$capsOff" "$capsSocketed" "$capsBoth"; do
+            for ambient in "$capsOn" "$capsOff" "$capsSocketed" "$capsBoth" "$capsTcpAlone"; do
               case " $ambient " in
                 *CAP_SETGID*|*CAP_SETPCAP*|*CAP_SETUID*)
                   echo "fail: the daemon holds a helper capability ambient"; exit 1 ;;
@@ -1097,6 +1107,7 @@
             cfg_fw_nft=''${execFwNft##* --config }
             cfg_off_nft=''${execOffNft##* --config }
             for cfg in "$cfg_on" "$cfg_off" "$cfg_socketed" "$cfg_both" "$cfg_auto" \
+              "$cfg_tcp_alone" "$cfg_tcpoptin" \
               "$cfg_shared" "$cfg_layered" "$cfg_scalar" "$cfg_nulled" \
               "$cfg_both_private" "$cfg_opted_out" "$cfg_pinned" \
               "$cfg_fw_ipt" "$cfg_fw_nft" "$cfg_off_nft"; do

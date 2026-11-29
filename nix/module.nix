@@ -187,8 +187,8 @@ let
   settingsFile = yamlFormat.generate "msksd.yaml" (
     {
       state_dir = cfg.stateDir;
-      # #1255: the socket is the module's default listener (#1080's
-      # shape on the Debian and Fedora hosts), and TCP joins when
+      # #1255: the socket is the module's default listener (the one
+      # #1080 gave the Debian and Fedora hosts), and TCP joins when
       # tcp.enable is set — an empty host keeps TCP off, the
       # daemon's mirror of the socket setting's empty string
       # (#799).
