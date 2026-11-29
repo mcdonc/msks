@@ -89,7 +89,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--uninstall",
         action="store_true",
         help="stop and delete the msksd VM, its login agent, the "
-        "brew-prefix client links and dictation shims, and the "
+        "brew-prefix client links, the dictation shims, and the "
         "shared /opt/msks host install (Lima and the client "
         "config stay, and the summary names them)",
     )

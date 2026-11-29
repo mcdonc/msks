@@ -1732,8 +1732,8 @@ def test_the_uninstall_mirror(
     """The arm through ``main``: the sweeps run in teardown
     order — agent, VM, links, the shared host install, the
     dictation shims — and the closing line carries each one's
-    departure, the shims' included (#1248: a venv-arm refusal
-    used to stop the run before the shim sweep ran)."""
+    departure. #1248's reported run died at the venv arm's rmdir
+    and never reached the shims; this run reaches them all."""
     patch_phase(monkeypatch, "say", lambda _message: None)
     mac.AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
     mac.AGENT_PLIST.write_bytes(b"stale plist")
@@ -2563,8 +2563,10 @@ def test_the_uninstall_removes_the_host_venv(
     directory itself is an entry on /opt, root-owned ground, and
     an entry's removal needs write on its parent: the install's
     privileged step comes back as its mirror, ``sudo rmdir`` on
-    the emptied root. The closing note keeps the summary's
-    word."""
+    the emptied root. The sweep's three entry arms each pin: a
+    directory through rmtree, a file by unlink, a symlink by
+    unlink (never rmtree, which refuses a link). The closing
+    note keeps the summary's word."""
     root = Path(host_venv.VENV_ROOT)
     marker = Path(host_venv.VENV_MARKER)
     marker.parent.mkdir(parents=True)
@@ -2572,6 +2574,7 @@ def test_the_uninstall_removes_the_host_venv(
     (root / "python").mkdir()
     (root / "uv").mkdir()
     (root / "note.txt").write_text("the sweep's file arm\n")
+    (root / "linked").symlink_to(root / "python")
     assert mac.remove_host_venv() == (
         f"{host_venv.VENV_ROOT} removed (the venv, the provisioned Python, uv)"
     )
@@ -2641,6 +2644,30 @@ def test_the_uninstall_leaves_a_strangers_root_alone(
         f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
     )
     assert stranger.is_file()
+    assert procs.calls == []
+
+
+def test_the_uninstall_reads_an_unreadable_root_as_a_strangers(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """The probe's own law (#1248 review): a root the user
+    cannot read answers foreign — named, left as-is — never a
+    raw traceback past main's catch. The pre-#1248 arm answered
+    the same state gracefully; the mirror keeps that answer."""
+    root = Path(host_venv.VENV_ROOT)
+    root.mkdir(parents=True)
+    (root / "mine.txt").write_text("not yours\n")
+    root.chmod(0o000)
+    if os.getuid() == 0:  # root reads a mode-000 directory
+        root.chmod(0o755)
+        pytest.skip("root reads a mode-000 directory")
+    try:
+        assert mac.remove_host_venv() == (
+            f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
+        )
+    finally:
+        root.chmod(0o755)
+    assert (root / "mine.txt").is_file()
     assert procs.calls == []
 
 

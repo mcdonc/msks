@@ -100,11 +100,18 @@ def is_strangers_root(root: Path, held: bool) -> bool:
     """Whether the root is a stranger's: a path that is not this
     tool's directory shape (a file where the root stands), or a
     directory holding no venv and something of the operator's.
-    An empty directory is not a stranger's — it is the state a
-    pre-#1248 uninstall left behind, and it goes."""
+    Ground the probe cannot read answers foreign the same way —
+    dictation's ``is_ours`` law, never a claim on unreadable
+    ground. An empty directory is not a stranger's: it is the
+    state a pre-#1248 uninstall left behind, and it goes."""
     if not root.is_dir():
         return True
-    return not held and any(root.iterdir())
+    if held:
+        return False
+    try:
+        return any(root.iterdir())
+    except OSError:
+        return True
 
 
 def remove_host_venv() -> str:
