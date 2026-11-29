@@ -205,7 +205,15 @@ see AGENTS.md for the coverage story):
 devenv --quiet -O dotenv.enable:bool false shell -- unit-tests
 ```
 
-Scoped iteration picks only tests whose coverage touches changed lines:
+The run deselects the tests marked `real_guest` (#1250): the smoke
+tests that boot real VMs and the three real-image imports. CI's unit
+job carries no built guest assets and never runs them. On a host with
+the assets built they are the slowest tests in the suite. The smoke
+workflows and `guest-assets.yml` run them by path. `unit-tests -m
+real_guest` runs the lane by hand, after `msks-build-guest`.
+
+Scoped iteration picks only tests whose coverage touches changed lines
+(the same deselection applies):
 
 ```bash
 devenv --quiet -O dotenv.enable:bool false shell -- testmon
@@ -221,7 +229,9 @@ The Python-side pre-commit gates' full offender list in one pass:
 all ruff and deferred-import findings, every xenon offender, and
 the jscpd report, plus (when sources under `src/msks/` changed)
 every missing coverage line and branch arc for the changed files
-after one gated suite run:
+after one gated suite run. The nine lint and complexity sections run
+concurrently, so the pass takes the slowest of them before the suite
+starts:
 
 ```bash
 devenv --quiet -O dotenv.enable:bool false shell -- msks-preflight

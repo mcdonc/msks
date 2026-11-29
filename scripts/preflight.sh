@@ -21,18 +21,23 @@
 #   - the jscpd clone report (scripts/jscpd-gate.sh)
 #   - every module-length offender (scripts/lines-gate.sh: the
 #     2000-line ceiling and the shrinking exemption list)
+#     The nine sections above run concurrently (#1250): the phase
+#     takes the slowest section, not the sum of them.
 #   - a --collect-only pass before the suite (#690): a module that
 #     cannot import is named in seconds instead of a long suite run
-#     that fails the same way at the end
+#     that fails the same way at the end. The pass runs beside the
+#     nine sections and is read before the suite starts.
 #   - when anything under src/msks/ differs from the fork point on
 #     origin/main (committed or working tree): the gated suite run —
-#     `unit-tests` under the same coverage gate, -q output — then
-#     every missing coverage line and branch arc for the changed
-#     backend sources (scripts/covgaps.py)
+#     `unit-tests` under the same coverage gate, -q output, with the
+#     real_guest tests deselected (the marker the unit-tests script
+#     carries too) — then every missing coverage line and branch arc
+#     for the changed backend sources (scripts/covgaps.py)
 #
 # Every section is timed (#690) and the summary carries a duration
 # column plus a total, so the slow phase of a run is visible without
-# reaching for a stopwatch.
+# reaching for a stopwatch. The nine cheap sections overlap, so the
+# total is less than the column's sum.
 #
 # Usage: preflight.sh [--fast]
 #   --fast skips the suite run: an instant lint/complexity pass.
@@ -55,7 +60,12 @@ fi
 fail=0
 summary=()
 gaps_out=""
-trap '[ -z "$gaps_out" ] || rm -f "$gaps_out"' EXIT
+# The cheap sections' job files (#1250): one output, one exit status,
+# and one duration per job, under a directory the EXIT trap removes
+# with the suite's own temp files.
+section_jobs=()
+section_dir=$(mktemp -d)
+trap 'rm -rf "$section_dir"; [ -z "$gaps_out" ] || rm -f "$gaps_out"' EXIT
 
 note() { printf '\n== %s ==\n' "$1"; }
 
@@ -83,17 +93,45 @@ record() {
   fi
 }
 
-run_section() {
+# The cheap sections run concurrently (#1250): start_section spawns
+# each command as its own job, writing output, exit status, and
+# duration to files under section_dir; wait_sections waits for every
+# job (the collect-only pass included) and then prints each
+# section's output in start order, so the reading order and the
+# summary table keep the shape the sequential run had. On the host
+# that measured it the nine sections summed to about 21s one after
+# another; concurrent, the phase takes the slowest (about 7s).
+start_section() {
   name=$1
   shift
-  note "$name"
-  section_start=$SECONDS
-  if "$@"; then
-    status=PASS
-  else
-    status=FAIL
-  fi
-  record "$name" "$status" "$((SECONDS - section_start))"
+  local n=${#section_jobs[@]}
+  local out=$section_dir/$n.out rc=$section_dir/$n.rc secs=$section_dir/$n.secs
+  (
+    s=$SECONDS
+    if "$@" >"$out" 2>&1; then
+      echo 0 >"$rc"
+    else
+      echo 1 >"$rc"
+    fi
+    echo $((SECONDS - s)) >"$secs"
+  ) &
+  section_jobs+=("$name|$out|$rc|$secs")
+}
+
+wait_sections() {
+  local job name out rc secs status
+  wait
+  for job in "${section_jobs[@]}"; do
+    IFS='|' read -r name out rc secs <<<"$job"
+    note "$name"
+    cat "$out"
+    if [ "$(cat "$rc")" -eq 0 ]; then
+      status=PASS
+    else
+      status=FAIL
+    fi
+    record "$name" "$status" "$(cat "$secs")"
+  done
 }
 
 # Tracked-or-untracked Python files: the set the ruff and
@@ -114,16 +152,6 @@ venv_python=.devenv/state/venv/bin/python
 if [ ! -x "$venv_python" ]; then
   venv_python=python
 fi
-
-run_section "ruff check" ruff check ${pyfiles[@]+"${pyfiles[@]}"}
-run_section "ruff format" ruff format --check ${pyfiles[@]+"${pyfiles[@]}"}
-run_section "deferred-imports" "$venv_python" scripts/check_deferred_imports.py ${pyfiles[@]+"${pyfiles[@]}"}
-run_section "import-cycles" "$venv_python" scripts/check_import_cycles.py
-run_section "import-graph" "$venv_python" scripts/check_import_graph.py
-run_section "test-assertions" "$venv_python" scripts/check_test_assertions.py
-run_section "xenon" bash scripts/xenon-gate.sh
-run_section "jscpd" bash scripts/jscpd-gate.sh
-run_section "lines" bash scripts/lines-gate.sh
 
 # Everything under src/msks/ that differs from the fork point on
 # origin/main, plus staged, unstaged, and untracked files (new files
@@ -165,6 +193,40 @@ done < <(
     grep -v '^src/msks/msks/migrations/' || true
 )
 
+# Collection gate (#690): a module that cannot import — a
+# Linux-only .so on a Mac, a syntax error — fails the suite run
+# minutes in and under xdist the error surfaces only in the final
+# report. A --collect-only pass costs seconds and names the
+# offender up front; the suite result is unchanged (a collection
+# error fails the run either way), only the wait to learn it. The
+# pass runs beside the cheap sections (#1250) when a suite run will
+# follow it, and its verdict is read before the suite starts.
+collect_out=""
+collect_rc=""
+if [ "$fast" -eq 0 ] && [ -n "$changed_all" ]; then
+  collect_out=$section_dir/collect.out
+  collect_rc=$section_dir/collect.rc
+  {
+    if "$venv_python" -m pytest src/msks/tests --collect-only -q >"$collect_out" 2>&1; then
+      echo 0 >"$collect_rc"
+    else
+      echo 1 >"$collect_rc"
+    fi
+  } &
+fi
+
+start_section "ruff check" ruff check ${pyfiles[@]+"${pyfiles[@]}"}
+start_section "ruff format" ruff format --check ${pyfiles[@]+"${pyfiles[@]}"}
+start_section "deferred-imports" "$venv_python" scripts/check_deferred_imports.py ${pyfiles[@]+"${pyfiles[@]}"}
+start_section "import-cycles" "$venv_python" scripts/check_import_cycles.py
+start_section "import-graph" "$venv_python" scripts/check_import_graph.py
+start_section "test-assertions" "$venv_python" scripts/check_test_assertions.py
+start_section "xenon" bash scripts/xenon-gate.sh
+start_section "jscpd" bash scripts/jscpd-gate.sh
+start_section "lines" bash scripts/lines-gate.sh
+echo "preflight: running the nine lint and complexity sections concurrently; their output follows in order" >&2
+wait_sections
+
 note "coverage"
 coverage_start=$SECONDS
 if [ "$fast" -eq 1 ]; then
@@ -178,21 +240,12 @@ else
   while IFS= read -r f; do
     echo "  $f"
   done < <(printf '%s\n' "$changed_all")
-  # Collection gate (#690): a module that cannot import — a
-  # Linux-only .so on a Mac, a syntax error — fails the suite run
-  # minutes in and under xdist the error surfaces only in the final
-  # report. A --collect-only pass costs seconds and names the
-  # offender up front; the suite result is unchanged (a collection
-  # error fails the run either way), only the wait to learn it.
-  collect_out=$(mktemp)
-  if ! "$venv_python" -m pytest src/msks/tests --collect-only -q >"$collect_out" 2>&1; then
+  if [ "$(cat "$collect_rc")" -ne 0 ]; then
     echo
     echo "collection failed — the suite cannot start; the error names the module:"
     tail -25 "$collect_out"
-    rm -f "$collect_out"
     record "coverage" FAIL "$((SECONDS - coverage_start))"
   else
-    rm -f "$collect_out"
     # The suite writes .coverage fresh: a stale file from an earlier run
     # would let covgaps report gaps that no longer exist (or hide new
     # ones) — delete first so the gap list describes THIS run.
@@ -220,8 +273,16 @@ else
     if [ "$(uname -s)" != "Linux" ]; then
       cov_floor=(--cov-fail-under=90)
     fi
+    # The real_guest tests stay out (#1250): CI's unit job carries
+    # no built guest assets, so the real boots and the real-image
+    # imports skip there and the coverage gate passes at 100 without
+    # them. On a dev host with the assets built, conftest's TEST_*
+    # defaults turn the same tests on, and they are the slowest tests
+    # in the run. The smoke workflows and guest-assets.yml run them by
+    # path; the unit-tests script carries the same -m.
     timeout -k 30 "$suite_budget" \
-      "$venv_python" -m pytest src/msks/tests -q -n auto "${cov_floor[@]}"
+      "$venv_python" -m pytest src/msks/tests -q -n auto \
+      -m "not real_guest" "${cov_floor[@]}"
     suite_rc=$?
     if [ "$suite_rc" -eq 124 ]; then
       echo

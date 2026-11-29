@@ -170,6 +170,17 @@ host, and CI's Linux run keeps the 100% bar. Off Linux, use
 `msks-preflight`, not bare `unit-tests`: a bare run there exits
 nonzero on the coverage total alone, green tests notwithstanding.
 
+`unit-tests`, `testmon`, and `msks-preflight` deselect the tests
+marked `real_guest` (#1250): the real-VM smoke tests under
+`src/msks/tests/test_smoke/` and the three real-image imports in
+`test_imagestore.py`. CI's unit job carries no built guest assets and
+never runs them, so the deselection is what makes the gate match CI
+on a dev host with the assets built. There they are the slowest tests
+in the run, and one of them fails on a stale guest whatever the tree
+holds. The smoke workflows and `guest-assets.yml` run them by path.
+To run the lane by hand, use CI's command after `msks-build-guest`:
+`pytest src/msks/tests/test_smoke/core --no-cov`.
+
 ## Tests assert an outcome
 
 Every test under `src/msks/tests/` checks an outcome (#1219). A test
@@ -219,10 +230,13 @@ gate violation (`scripts/check_import_graph.py` over
 ceiling, reachability, facades), every test without an assertion
 signal (`scripts/check_test_assertions.py`), every xenon
 block above rank A, and the jscpd clone report over the full tree.
-When anything under `src/msks/` differs from the fork point on
+The nine sections run concurrently, and the collect-only pass runs
+beside them, so the phase takes the slowest section. When anything
+under `src/msks/` differs from the fork point on
 `origin/main` (committed or working tree), it then runs the gated
 suite — the `unit-tests` suite under the same coverage gate, with
-quiet output — so a green coverage section satisfies the rule above
+quiet output and the `real_guest` tests deselected — so a green
+coverage section satisfies the rule above
 — and prints every missing line and
 branch arc for the changed sources (`scripts/covgaps.py` reads the
 `.coverage` the suite leaves; `bash scripts/preflight.sh --fast`
