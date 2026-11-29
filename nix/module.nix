@@ -4,6 +4,14 @@
 # the same trust model the appliance's egress machinery always had
 # inside its own kernel, now the host's.
 #
+# Two namespaces, NixOS's own client/server split (programs.ssh and
+# services.openssh, programs.git and the git servers): the daemon
+# under services.msksd, the host's client under programs.msks (#801).
+# They cross-reference instead of nesting — the daemon's enable turns
+# the client on by default and fills the client's settings with the
+# listener it serves — so a host that runs the client alone, against
+# a daemon on another host, sets programs.msks and no service.
+#
 # Source map: the retired nix/appliance-config.nix — the appliance's NixOS
 # configuration. What survives the hoist, carried verbatim unless
 # named below:
@@ -18,9 +26,14 @@
 #     configuration's pkgs, and every tool the daemon execs by
 #     settings default — the resize pair, the conntrack revocation
 #     tool, the volume formatter), generated here at build time into
-#     the store;
+#     the store through pkgs.formats.yaml (#801) — the format
+#     services.msksd.settings is typed with, and the one the
+#     host's client config (/etc/msks/msks.yaml, from
+#     programs.msks.settings) is generated through;
 #   - the egress prerequisites: the kernel modules the daemon's
-#     rulesets and taps need, and host IP forwarding.
+#     rulesets and taps need, and host IP forwarding; the uplink
+#     the NAT masquerades behind, read off the default route at
+#     each service start when the operator names none (#801).
 #
 # What deliberately does not survive (this module's
 # inventory, #232): the state-disk machinery, the store shapes and
@@ -39,30 +52,65 @@
 
 let
   cfg = config.services.msksd;
+  pcfg = config.programs.msks;
 
-  # The keys this module generates: every settings key with a
-  # first-class option. Rejected in services.msksd.settings — the
-  # option owns them, and a settings-layer override would desync the
-  # unit contract (state_dir from StateDirectory, port from the
-  # firewall rule).
-  generatedKeys = [
-    "state_dir"
-    "host"
-    "port"
-    "socket"
-    "socket_group"
-    "cloud_hypervisor"
-    "qemu_img"
-    "mkfs_ext4"
-    "resize2fs"
-    "e2fsck"
-    "mkisofs"
-    "conntrack_tool"
-    "egress_enabled"
-    "egress_uplink"
-    "ip_tool"
-    "nft_tool"
-  ];
+  # The yaml format both generated files are written through
+  # (#801): the type of services.msksd.settings and
+  # programs.msks.settings, so a list, a mapping, a float, and every
+  # scalar pass from Nix into the file under the yaml's own key
+  # spelling.
+  yamlFormat = pkgs.formats.yaml { };
+
+  # The keys this module generates, each with the remedy its
+  # refusal gives: the sentence that follows the dash. A key with a
+  # first-class option takes the user there (the option owns it, and
+  # a settings-layer override would desync the unit contract — port
+  # from the firewall rule); state_dir is the unit's through
+  # StateDirectory; a tool path is the module's own, pinned to the
+  # host's packages, and null says so. Rejected in
+  # services.msksd.settings.
+  generatedKeys = {
+    state_dir = "the unit owns it through StateDirectory, fixed at /var/lib/msksd.";
+    host = "set services.msksd.listenAddress, with services.msksd.tcp.enable, instead.";
+    port = "set services.msksd.port instead.";
+    socket = "set services.msksd.socket.enable instead.";
+    socket_group = "set services.msksd.socket.group instead.";
+    cloud_hypervisor = "set services.msksd.cloudHypervisor instead.";
+    qemu_img = null;
+    mkfs_ext4 = null;
+    resize2fs = null;
+    e2fsck = null;
+    mkisofs = null;
+    conntrack_tool = null;
+    egress_enabled = "set services.msksd.egress.enable instead.";
+    egress_uplink = "set services.msksd.egress.uplink instead.";
+    ip_tool = null;
+    nft_tool = null;
+  };
+
+  # A Nix path anywhere in the client layer (#801): the yaml type
+  # admits paths, and a path copies its file into the store —
+  # world-readable, and the client file's paths (token_file,
+  # identity_file) point at secrets. The layer has no legitimate
+  # store-path content, so two spellings refuse: a path value
+  # (./token), and a string built from one ("${./token}") — a
+  # string's context carries the copied source path under `path`,
+  # while a derivation-output string ("${pkgs.cacert}/...") carries
+  # drvPath entries alone and passes. toString on a path drops the
+  # context, so it is no copy either (it names a path that will not
+  # exist on the deployed host — the client's own refusal).
+  hasPathValue =
+    v:
+    if builtins.isPath v then
+      true
+    else if builtins.isString v then
+      builtins.any (c: c ? path) (builtins.attrValues (builtins.getContext v))
+    else if builtins.isAttrs v then
+      builtins.any hasPathValue (builtins.attrValues v)
+    else if builtins.isList v then
+      builtins.any hasPathValue v
+    else
+      false;
 
   # The daemon closure, built against the consuming host's nixpkgs
   # (the same wiring the appliance used): python 3.14 and the
@@ -88,6 +136,7 @@ let
     textual = msksdPkgs.python314.pkgs.callPackage ./textual-pkg.nix { };
     litellm = msksdPkgs.python314.pkgs.callPackage ./litellm-pkg.nix { };
   };
+  packageDefaultText = lib.literalExpression "let p = import ./nix/certifi-gate.nix (if (import ./nix/certifi-floor.nix).metBy pkgs then pkgs else pkgs.extend (import ./nix/certifi-overlay.nix)); in p.python314.pkgs.callPackage ./nix/msks-pkg.nix { ... }";
 
   # The owner-exec helper (#1087, #1080 phase 2a), built from the
   # in-repo source against a musl static stdenv (a setuid binary
@@ -102,38 +151,80 @@ let
   # the appliance's msks-boot file, minus the appliance paths, plus
   # the tools that file's PATH carried (the #184 resize pair, the
   # consent-revocation conntrack tool) — pinned to store paths so no
-  # host package set is assumed.
-  settingsFile = pkgs.writeText "msksd.yaml" (
-    lib.generators.toYAML { } (
-      {
-        state_dir = cfg.stateDir;
-        # #799: TCP is the module's default listener; the socket
-        # joins when socket.enable names it (and tcp.enable off
-        # leaves it alone — an empty host keeps TCP off, the
-        # daemon's mirror of the socket setting's empty string).
-        host = lib.optionalString cfg.tcp.enable cfg.listenAddress;
-        port = cfg.port;
-        socket = lib.optionalString cfg.socket.enable "/run/msks/msksd.sock";
-        cloud_hypervisor = "${cfg.cloudHypervisor}/bin/cloud-hypervisor";
-        qemu_img = "${pkgs.qemu-utils}/bin/qemu-img";
-        mkfs_ext4 = "${pkgs.e2fsprogs}/sbin/mkfs.ext4";
-        resize2fs = "${pkgs.e2fsprogs}/sbin/resize2fs";
-        e2fsck = "${pkgs.e2fsprogs}/sbin/e2fsck";
-        mkisofs = "${pkgs.cdrtools}/bin/mkisofs";
-        conntrack_tool = "${pkgs.conntrack-tools}/bin/conntrack";
-        egress_enabled = cfg.egress.enable;
-        ip_tool = "${pkgs.iproute2}/sbin/ip";
-        nft_tool = "${pkgs.nftables}/sbin/nft";
-      }
-      // (lib.optionalAttrs (cfg.egress.uplink != null) {
-        egress_uplink = cfg.egress.uplink;
-      })
-      // (lib.optionalAttrs (cfg.socket.group != null) {
-        socket_group = cfg.socket.group;
-      })
-      // cfg.settings
-    )
+  # host package set is assumed. The operator's settings
+  # layer merges over it: the format admits null (an unset layer),
+  # and `//` takes a set alone.
+  serverSettings = if cfg.settings == null then { } else cfg.settings;
+  settingsFile = yamlFormat.generate "msksd.yaml" (
+    {
+      state_dir = cfg.stateDir;
+      # #799: TCP is the module's default listener; the socket
+      # joins when socket.enable names it (and tcp.enable off
+      # leaves it alone — an empty host keeps TCP off, the
+      # daemon's mirror of the socket setting's empty string).
+      host = lib.optionalString cfg.tcp.enable cfg.listenAddress;
+      port = cfg.port;
+      socket = lib.optionalString cfg.socket.enable "/run/msks/msksd.sock";
+      cloud_hypervisor = "${cfg.cloudHypervisor}/bin/cloud-hypervisor";
+      qemu_img = "${pkgs.qemu-utils}/bin/qemu-img";
+      mkfs_ext4 = "${pkgs.e2fsprogs}/sbin/mkfs.ext4";
+      resize2fs = "${pkgs.e2fsprogs}/sbin/resize2fs";
+      e2fsck = "${pkgs.e2fsprogs}/sbin/e2fsck";
+      mkisofs = "${pkgs.cdrtools}/bin/mkisofs";
+      conntrack_tool = "${pkgs.conntrack-tools}/bin/conntrack";
+      egress_enabled = cfg.egress.enable;
+      ip_tool = "${pkgs.iproute2}/sbin/ip";
+      nft_tool = "${pkgs.nftables}/sbin/nft";
+    }
+    // (lib.optionalAttrs (cfg.egress.uplink != null) {
+      egress_uplink = cfg.egress.uplink;
+    })
+    // (lib.optionalAttrs (cfg.socket.group != null) {
+      socket_group = cfg.socket.group;
+    })
+    // serverSettings
   );
+
+  # The host's client config (#801): /etc/msks/msks.yaml, the
+  # system file a bare `msks` reads as the floor under the user's
+  # own ~/.config/msks/msks.yaml (#1224). The module sets no
+  # variable for it: the client's default path is this one, and
+  # MSKSC_CONFIG_DIR would only move the user's own file out of the
+  # way. Keys are the client file's own (docs/cli.md, the client
+  # config file): paths and addresses, token_file among them — never
+  # a token. A daemon host merges its listener in as defaults (see
+  # the services.msksd config below). The format renders an empty
+  # layer as an empty document, which the client reads as all
+  # defaults.
+  clientSettingsFile = yamlFormat.generate "msks.yaml" pcfg.settings;
+
+  # The listener a daemon host hands its own client, the sshd shape
+  # (services.openssh feeding programs.ssh): the socket when it is
+  # the listener a same-host user can actually connect to — shared
+  # through a socket.group, or the only listener — else the TCP
+  # address with the daemon's CA, the shape a token_file completes
+  # (a private socket beside TCP serves the daemon user alone, and
+  # every other user would face Permission denied at connect). The
+  # url is the listener's own address, the one name the daemon's
+  # certificate covers (an IPv6 literal takes its brackets; a
+  # wildcard address connects on the host itself, and a remote
+  # client needs listenAddress set to the name it connects to). The
+  # CA is the daemon's, written 0644 into its state directory.
+  # Merged as defaults: the operator's programs.msks.settings wins
+  # key by key.
+  clientListenerDefaults =
+    if cfg.socket.enable && (cfg.socket.group != null || !cfg.tcp.enable) then
+      { socket = "/run/msks/msksd.sock"; }
+    else
+      {
+        url = "https://${
+          if lib.hasInfix ":" cfg.listenAddress then
+            "[${cfg.listenAddress}]"
+          else
+            cfg.listenAddress
+        }:${toString cfg.port}";
+        cafile = "${cfg.stateDir}/msks-ca.pem";
+      };
 
   # The capability set per enabled path: egress work keeps
   # CAP_NET_ADMIN (taps, per-VM nftables chains, NAT) and
@@ -148,22 +239,95 @@ let
       "CAP_NET_BIND_SERVICE"
     ]
     ++ lib.optional (cfg.tcp.enable && cfg.port < 1024) "CAP_NET_BIND_SERVICE";
+
+  # The uplink resolved at each start (#801): with egress on and no
+  # egress.uplink, the unit runs the daemon through this script. It
+  # reads the default route's device off ip(8) — the lookup the
+  # Debian and Fedora setup tools run at install time
+  # (hostsetup/users.py) — exports it as the MSKSD_EGRESS_UPLINK the
+  # settings layer reads over its own default, and execs the command
+  # line the ExecStart hands it. Eval cannot see a host's routes, and
+  # the daemon's own fallback is the appliance's eth0, so the lookup
+  # belongs at start, not in the store. A start that finds no default
+  # route fails saying so, and the unit's restart loop picks the route
+  # up when it arrives.
+  uplinkExec = pkgs.writeShellScript "msksd-uplink-exec" ''
+    set -euo pipefail
+    dev=$(${pkgs.iproute2}/sbin/ip -4 route show default \
+      | ${pkgs.gawk}/bin/awk '{
+          for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }
+        }')
+    if [ -z "$dev" ]; then
+      echo "msksd: no default route to NAT egress behind; set services.msksd.egress.uplink" >&2
+      exit 1
+    fi
+    export MSKSD_EGRESS_UPLINK="$dev"
+    exec "$@"
+  '';
 in
 {
+  options.programs.msks = {
+    enable = lib.mkEnableOption "msks, the client, on the host (the client config and the binaries, no daemon)";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = msksd;
+      defaultText = packageDefaultText;
+      description = ''
+        The msks package the client comes from. One wheel carries
+        every console script (msks, msksd, msks-term-popup, the
+        msks-setup-* tools; #793), so this is the daemon's package
+        too: the default builds the wheel against a python package
+        set whose certifi clears the >=2026.10.23 floor (#606, #785).
+        Under services.msksd.enable this defaults to the daemon's
+        package, so the PATH binaries and the unit stay one
+        derivation.
+      '';
+    };
+
+    settings = lib.mkOption {
+      type = yamlFormat.type;
+      default = { };
+      description = ''
+        The host's client config, generated as /etc/msks/msks.yaml —
+        the system file a bare msks reads as the floor, under the
+        user's own ~/.config/msks/msks.yaml (docs/cli.md, the client
+        config file) — under the file's own spelling: every key the
+        file takes, url, token_file, cafile, socket, identity_file,
+        pubkey_file, daemons and active_daemon, ssh_options among
+        them. A user's own file overrides this one key by key, with
+        no variable to export. The floor applies to every user of
+        the host: a cache_dir or state_dir in it gives every user
+        one state root unless their own file sets another. Under
+        services.msksd.enable the module fills the listener in as
+        defaults — socket when the socket serves, url and cafile
+        when TCP serves — and the keys set here win over them. The
+        file holds paths and addresses, never a secret: token_file
+        and identity_file name the files that hold them. Write file
+        paths as plain strings: a Nix path value, or a string
+        interpolation of one, copies its file into the
+        world-readable store, and the module refuses both in this
+        layer. The client refuses an unknown key at load, naming the
+        key and the valid ones.
+      '';
+    };
+  };
+
   options.services.msksd = {
     enable = lib.mkEnableOption "msksd, the msks daemon (workspaces as cloud-hypervisor microvms)";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = msksd;
-      defaultText = lib.literalExpression "let p = import ./nix/certifi-gate.nix (if (import ./nix/certifi-floor.nix).metBy pkgs then pkgs else pkgs.extend (import ./nix/certifi-overlay.nix)); in p.python314.pkgs.callPackage ./nix/msks-pkg.nix { ... }";
+      defaultText = packageDefaultText;
       description = ''
         The msksd package to run. The default builds the one wheel
         against a python package set whose certifi clears the
         >=2026.10.23 floor — the set's own certifi while it already
         clears it, the wheel nix/certifi-pkg.nix pins while it does
         not (#606, #785) — and a package set of your own resolves
-        certifi itself.
+        certifi itself. programs.msks.package, the client on the
+        host's PATH, defaults to this package.
       '';
     };
 
@@ -212,8 +376,10 @@ in
           The group the socket moves into at bind: its members
           connect with no token. The module creates the group and
           adds it to the unit's SupplementaryGroups (the daemon
-          may only chgrp to a group it belongs to). Null keeps the
-          daemon's own group — the msksd user alone connects.
+          may only chgrp to a group it belongs to). msks, the access
+          group enabling the daemon creates, is the natural value;
+          services.msksd.operators fills it. Null keeps the daemon's
+          own group — the msksd user alone connects.
         '';
       };
     };
@@ -264,22 +430,40 @@ in
     };
 
     settings = lib.mkOption {
-      type = lib.types.attrsOf (
-        lib.types.oneOf [
-          lib.types.bool
-          lib.types.int
-          lib.types.float
-          lib.types.str
-        ]
-      );
+      type = yamlFormat.type;
       default = { };
       description = ''
-        Extra msksd.yaml keys (docs/config.md) the module does not
-        generate — the escape hatch for daemon settings without a
-        first-class option. A generated key set here fails evaluation
-        naming the first-class option to use instead. The generated
-        file lands in the store world-readable: pass secrets through
-        environmentFile, never through settings.
+        The daemon's msksd.yaml keys the module does not generate
+        (docs/config.md), written into the generated file verbatim
+        under the file's own snake_case spelling: seed_images (a
+        list of image tars), llm_models (a string, a list of
+        strings, or a list of LiteLLM mappings), egress_dns_upstream,
+        and every other documented key — lists and mappings pass as
+        the yaml types them. A key the module generates, set here,
+        fails evaluation naming the first-class option to use
+        instead. The generated file lands in the store
+        world-readable: pass secrets through environmentFile, never
+        through settings, and spell file paths as strings — a
+        path value copies its file into the store.
+      '';
+    };
+
+    operators = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = ''
+        The accounts that run msks against this daemon. Each joins
+        msks, the access group enabling the daemon creates — the
+        group msks-setup-debian and msks-setup-fedora create and add
+        the invoking user to. Share the socket with the group
+        (services.msksd.socket.group = "msks") and its members
+        connect with no token. The membership is a line in /etc/group
+        alone, so an account the host seeded outside its NixOS config
+        (users.mutableUsers) joins with its shell and password
+        untouched; users.users.<name>.extraGroups is the same grant
+        for an account the config declares. A session picks the
+        membership up at its next login: a shell that was already open
+        keeps the groups it started with.
       '';
     };
 
@@ -302,149 +486,240 @@ in
         default = null;
         description = ''
           The host interface workspace egress masquerades out of —
-          the nftables NAT rule's oifname. Required when egress is
-          enabled: a wrong name installs cleanly and NAT matches
-          nothing, so there is no safe default. Set it to the host's
-          default-route interface (ip route show default).
+          the nftables NAT rule's oifname. null, the default, resolves
+          it at each service start: the unit reads the default route's
+          device off ip(8) (the lookup msks-setup-debian and
+          msks-setup-fedora run at install time) and hands it to the
+          daemon as MSKSD_EGRESS_UPLINK, so a default route that moved
+          between boots needs no change here. Set a name to pin the
+          interface when the default route is not the one to NAT
+          behind, or when none exists at start. A start that resolves
+          no device fails, says so in the journal, and retries.
         '';
       };
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    # Enabled means installed (#796): the package's console
-    # scripts (msks, msksd, msks-term-popup, the msks-setup-*
-    # tools) go on the system PATH for every user — the same
-    # derivation the unit below execs, so the system closure
-    # gains nothing beyond the daemon it already carries. The
-    # gate keeps import-alone inert; checks.module pins both
-    # branches.
-    environment.systemPackages = [ cfg.package ];
+  config = lib.mkMerge [
+    # The client on the host (#801), daemon or none: the binaries
+    # on PATH and the system file a bare `msks` reads. The
+    # services.msksd half below turns this on by default and feeds
+    # the listener in.
+    (lib.mkIf pcfg.enable {
+      # Enabled means installed (#796): the package's console
+      # scripts (msks, msksd, msks-term-popup, the msks-setup-*
+      # tools) go on the system PATH for every user — under the
+      # daemon, the same derivation the unit execs, so the system
+      # closure gains nothing beyond the daemon it already carries.
+      # The gate keeps import-alone inert; checks.module pins both
+      # branches.
+      environment.systemPackages = [ pcfg.package ];
 
-    assertions = [
-      {
-        assertion = cfg.stateDir == "/var/lib/msksd";
-        message = "services.msksd.stateDir must be /var/lib/msksd — the unit owns it through StateDirectory.";
-      }
-      {
-        assertion = cfg.egress.enable -> cfg.egress.uplink != null;
-        message = "services.msksd.egress.uplink is required when egress is enabled — set the host's default-route interface (ip route show default).";
-      }
-      {
-        assertion = cfg.socket.enable || cfg.tcp.enable;
-        message = "services.msksd serves nothing — enable the socket listener (services.msksd.socket.enable, the default) or the TCP listener (services.msksd.tcp.enable).";
-      }
-      {
-        assertion = cfg.openFirewall -> cfg.tcp.enable;
-        message = "services.msksd.openFirewall needs services.msksd.tcp.enable — the module's default listener is the socket, and the firewall rule belongs to the TCP listener.";
-      }
-      {
-        assertion = (cfg.socket.group != null) -> cfg.socket.enable;
-        message = "services.msksd.socket.group needs services.msksd.socket.enable — the share rides the socket listener.";
-      }
-      {
-        assertion = cfg.socket.group != "msksd";
-        message = "services.msksd.socket.group must differ from the daemon's own group — share a group of operators instead (the daemon user always connects).";
-      }
-    ]
-    ++ map (key: {
-      assertion = !builtins.hasAttr key cfg.settings;
-      message = "services.msksd.settings.${key} is generated by the module — set its first-class option under services.msksd instead.";
-    }) generatedKeys;
+      # /etc/msks/msks.yaml, the system file a bare `msks` reads
+      # as the floor under the user's own ~/.config/msks/msks.yaml
+      # (#1224). No MSKSC_CONFIG_DIR: the client's default system
+      # path is this file, and the variable would hide the user's
+      # own file instead. Generated even with an empty settings
+      # layer, so the host's file is there for every user and for
+      # the next generation to replace. World-readable by design:
+      # the client file holds paths and addresses (token_file is a
+      # path), and the client's closed key list refuses anything
+      # else.
+      environment.etc."msks/msks.yaml".source = clientSettingsFile;
 
-    # The service identity (#101, verbatim from the appliance): a
-    # dedicated system user; /dev/kvm arrives through the kvm
-    # supplementary group (NixOS's udev rule assigns the node to the
-    # group). #799: the socket's shared group, when one is named,
-    # exists and rides the unit's SupplementaryGroups too — the
-    # daemon may only chgrp its socket to a group it belongs to.
-    users.groups = {
-      msksd = { };
-    }
-    // lib.optionalAttrs (cfg.socket.group != null) {
-      ${cfg.socket.group} = { };
-    };
-    users.users.msksd = {
-      isSystemUser = true;
-      group = "msksd";
-      home = cfg.stateDir;
-      shell = "/run/current-system/sw/bin/nologin";
-    };
+      assertions = [
+        {
+          assertion = !hasPathValue pcfg.settings;
+          message = "programs.msks.settings carries a Nix path, as a path value or in a string interpolation — write the path as a plain string instead (/etc/msks/token, not ./token or \"\${./token}\"): a path copies its file into the world-readable store, and token_file and identity_file point at secrets.";
+        }
+      ];
+    })
 
-    # The owner-exec helper's wrapper (#1087, #1080 phase 2a):
-    # setuid-root, executable by the daemon's group alone — the
-    # privilege boundary the daemon execs a share's virtiofsd
-    # through as the workspace's owner uid (the daemon-side wiring
-    # is #1088). Built from the in-repo source, so no generation
-    # ships a helper that drifted from the source.
-    security.wrappers.msks-virtiofsd-as = {
-      source = "${virtiofsdAs}/bin/virtiofsd-as";
-      owner = "root";
-      group = "msksd";
-      setuid = true;
-      permissions = "u=rwx,g=rx";
-    };
+    # The daemon.
+    (lib.mkIf cfg.enable {
+      # The host of a daemon is a client of it: the client layer
+      # turns on by default (an operator's programs.msks.enable =
+      # false opts out), its package is the daemon's, and the
+      # listener this module serves fills the client's settings as
+      # defaults — key by key, under whatever the operator sets.
+      # mkDefault goes on each key, not on the set: a definition's
+      # priority settles before the key-wise merge, so a default on
+      # the whole attrset would drop every listener key the moment
+      # the operator set one of their own.
+      programs.msks.enable = lib.mkDefault true;
+      programs.msks.package = lib.mkDefault cfg.package;
+      programs.msks.settings = lib.mapAttrs (
+        key: value: lib.mkDefault value
+      ) clientListenerDefaults;
 
-    # The egress prerequisites (the appliance loaded these at boot;
-    # deterministic, not on demand): the tap devices and the
-    # nftables/NAT machinery the daemon's rulesets need. IP
-    # forwarding stays a default the host's own config can steer.
-    boot.kernelModules = lib.optionals cfg.egress.enable [
-      "tun"
-      "nf_tables"
-      "nft_chain_nat"
-      "nft_masq"
-      "nft_ct"
-      "nf_nat"
-      "nf_conntrack"
-    ];
-    boot.kernel.sysctl."net.ipv4.ip_forward" = lib.mkIf cfg.egress.enable (
-      lib.mkDefault 1
-    );
+      assertions = [
+        {
+          assertion = cfg.stateDir == "/var/lib/msksd";
+          message = "services.msksd.stateDir must be /var/lib/msksd — the unit owns it through StateDirectory.";
+        }
+        {
+          assertion = cfg.socket.enable || cfg.tcp.enable;
+          message = "services.msksd serves nothing — enable the socket listener (services.msksd.socket.enable) or the TCP listener (services.msksd.tcp.enable, the module's default).";
+        }
+        {
+          assertion = cfg.openFirewall -> cfg.tcp.enable;
+          message = "services.msksd.openFirewall needs services.msksd.tcp.enable — the module's default listener is TCP, and the firewall rule belongs to it.";
+        }
+        {
+          assertion = (cfg.socket.group != null) -> cfg.socket.enable;
+          message = "services.msksd.socket.group needs services.msksd.socket.enable — the share rides the socket listener.";
+        }
+        {
+          assertion = cfg.socket.group != "msksd";
+          message = "services.msksd.socket.group must differ from the daemon's own group — share a group of operators instead (the daemon user always connects).";
+        }
+      ]
+      ++ lib.mapAttrsToList (key: remedy: {
+        assertion = !builtins.hasAttr key serverSettings;
+        message =
+          "services.msksd.settings.${key} is generated by the module — "
+          + (
+            if remedy != null then
+              remedy
+            else
+              "the module pins this tool path to the host's packages, and no option overrides it."
+          );
+      }) generatedKeys;
 
-    networking.firewall.allowedTCPPorts = lib.optionals cfg.openFirewall [
-      cfg.port
-    ];
-
-    # The daemon (#101's privilege contract, verbatim from the
-    # appliance): unprivileged user, kvm access through the group,
-    # the capabilities of the enabled paths (see `capabilities`), a
-    # crash-looping daemon restarting forever is the contract the
-    # appliance shipped.
-    systemd.services.msksd = {
-      description = "msksd daemon (workspaces as cloud-hypervisor microvms)";
-      documentation = [ "https://github.com/mcdonc/msks" ];
-      after = [ "network-online.target" ];
-      wants = [ "network-online.target" ];
-      wantedBy = [ "multi-user.target" ];
-      # The vendored NFQUEUE binding (#542) dlopens the platform's
-      # queue library by soname; the store paths carry it into the
-      # service (isolated store dirs, nothing shadowed).
-      environment.LD_LIBRARY_PATH = lib.mkDefault "${pkgs.libnetfilter_queue}/lib:${pkgs.libnfnetlink}/lib";
-      unitConfig.StartLimitIntervalSec = 0;
-      serviceConfig = {
-        ExecStart = "${cfg.package}/bin/msksd --config ${settingsFile}";
-        User = "msksd";
-        Group = "msksd";
-        SupplementaryGroups = lib.concatStringsSep " " (
-          [ "kvm" ] ++ lib.optional (cfg.socket.group != null) cfg.socket.group
-        );
-        AmbientCapabilities = lib.concatStringsSep " " capabilities;
-        CapabilityBoundingSet = lib.concatStringsSep " " capabilities;
-        StateDirectory = "msksd";
-        # The socket's home (#799): the unit's runtime directory,
-        # /run/msks, owned by the daemon user — the socket binds
-        # inside it.
-        RuntimeDirectory = lib.mkIf cfg.socket.enable "msks";
-        Restart = "always";
-        RestartSec = 1;
-        StandardInput = "null";
-        StandardOutput = "journal";
-        StandardError = "journal";
-      }
-      // lib.optionalAttrs (cfg.environmentFile != null) {
-        EnvironmentFile = cfg.environmentFile;
+      # The service identity (#101, verbatim from the appliance): a
+      # dedicated system user; /dev/kvm arrives through the kvm
+      # supplementary group (NixOS's udev rule assigns the node to the
+      # group). #799: the socket's shared group, when one is named,
+      # exists and rides the unit's SupplementaryGroups too — the
+      # daemon may only chgrp its socket to a group it belongs to.
+      users.groups = lib.mkMerge [
+        {
+          msksd = { };
+          # The access group (#1080's shape on the Debian and Fedora
+          # hosts): the named operators join it, and the socket's
+          # gate reads the membership when socket.group names it. It
+          # exists from enable alone. mkMerge, not //: a socket
+          # group named msks is a second definition of this group,
+          # and // would replace the entry carrying the members.
+          msks.members = cfg.operators;
+        }
+        (lib.optionalAttrs (cfg.socket.group != null) {
+          ${cfg.socket.group} = { };
+        })
+      ];
+      users.users.msksd = {
+        isSystemUser = true;
+        group = "msksd";
+        home = cfg.stateDir;
+        shell = "/run/current-system/sw/bin/nologin";
       };
-    };
-  };
+
+      # The owner-exec helper's wrapper (#1087, #1080 phase 2a):
+      # setuid-root, executable by the daemon's group alone — the
+      # privilege boundary the daemon execs a share's virtiofsd
+      # through as the workspace's owner uid (the daemon-side wiring
+      # is #1088). Built from the in-repo source, so no generation
+      # ships a helper that drifted from the source.
+      security.wrappers.msks-virtiofsd-as = {
+        source = "${virtiofsdAs}/bin/virtiofsd-as";
+        owner = "root";
+        group = "msksd";
+        setuid = true;
+        permissions = "u=rwx,g=rx";
+      };
+
+      # The egress prerequisites (the appliance loaded these at boot;
+      # deterministic, not on demand): the tap devices and the
+      # nftables/NAT machinery the daemon's rulesets need. IP
+      # forwarding stays a default the host's own config can steer.
+      boot.kernelModules = lib.optionals cfg.egress.enable [
+        "tun"
+        "nf_tables"
+        "nft_chain_nat"
+        "nft_masq"
+        "nft_ct"
+        "nf_nat"
+        "nf_conntrack"
+      ];
+      boot.kernel.sysctl."net.ipv4.ip_forward" = lib.mkIf cfg.egress.enable (
+        lib.mkDefault 1
+      );
+
+      networking.firewall.allowedTCPPorts = lib.optionals cfg.openFirewall [
+        cfg.port
+      ];
+
+      # The host firewall (#801): NixOS's firewall is on by default and
+      # drops input traffic on every interface it does not trust, and a
+      # guest's DHCP, DNS, proxy, and interceptor requests arrive on its
+      # tap. A drop in the firewall's chain is final beside the daemon's
+      # own per-workspace chains (the same hook and priority: an accept
+      # in one chain does not override a drop in another). Pass the taps,
+      # named msks- plus ten hex characters, on both backends: iptables
+      # takes a trusted interface with its prefix wildcard, nftables takes
+      # the rules themselves, and the forward rule matters only where the
+      # host filters forwarding (nftables' filterForward; the iptables
+      # backend leaves FORWARD accepting). The daemon's chains still
+      # decide what a workspace reaches.
+      networking.firewall.trustedInterfaces = lib.mkIf (
+        cfg.egress.enable && config.networking.firewall.backend == "iptables"
+      ) [ "msks-+" ];
+      networking.firewall.extraInputRules = lib.mkIf (
+        cfg.egress.enable && config.networking.firewall.backend == "nftables"
+      ) ''iifname "msks-*" accept'';
+      networking.firewall.extraForwardRules = lib.mkIf (
+        cfg.egress.enable && config.networking.firewall.backend == "nftables"
+      ) ''iifname "msks-*" accept'';
+
+      # The daemon (#101's privilege contract, verbatim from the
+      # appliance): unprivileged user, kvm access through the group,
+      # the capabilities of the enabled paths (see `capabilities`), a
+      # crash-looping daemon restarting forever is the contract the
+      # appliance shipped.
+      systemd.services.msksd = {
+        description = "msksd daemon (workspaces as cloud-hypervisor microvms)";
+        documentation = [ "https://github.com/mcdonc/msks" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        wantedBy = [ "multi-user.target" ];
+        # The vendored NFQUEUE binding (#542) dlopens the platform's
+        # queue library by soname; the store paths carry it into the
+        # service (isolated store dirs, nothing shadowed).
+        environment.LD_LIBRARY_PATH = lib.mkDefault "${pkgs.libnetfilter_queue}/lib:${pkgs.libnfnetlink}/lib";
+        unitConfig.StartLimitIntervalSec = 0;
+        serviceConfig = {
+          # #801: egress on with no egress.uplink runs the daemon
+          # through the resolver (uplinkExec); an operator's name,
+          # or egress off, keeps the direct exec — the yaml carries
+          # the name in the first case, and there is nothing to NAT
+          # behind in the second.
+          ExecStart =
+            if cfg.egress.enable && cfg.egress.uplink == null then
+              "${uplinkExec} ${cfg.package}/bin/msksd --config ${settingsFile}"
+            else
+              "${cfg.package}/bin/msksd --config ${settingsFile}";
+          User = "msksd";
+          Group = "msksd";
+          SupplementaryGroups = lib.concatStringsSep " " (
+            [ "kvm" ] ++ lib.optional (cfg.socket.group != null) cfg.socket.group
+          );
+          AmbientCapabilities = lib.concatStringsSep " " capabilities;
+          CapabilityBoundingSet = lib.concatStringsSep " " capabilities;
+          StateDirectory = "msksd";
+          # The socket's home (#799): the unit's runtime directory,
+          # /run/msks, owned by the daemon user — the socket binds
+          # inside it.
+          RuntimeDirectory = lib.mkIf cfg.socket.enable "msks";
+          Restart = "always";
+          RestartSec = 1;
+          StandardInput = "null";
+          StandardOutput = "journal";
+          StandardError = "journal";
+        }
+        // lib.optionalAttrs (cfg.environmentFile != null) {
+          EnvironmentFile = cfg.environmentFile;
+        };
+      };
+    })
+  ];
 }
