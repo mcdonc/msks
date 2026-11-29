@@ -196,11 +196,11 @@ through the helper as that account. The socket is shared with the
 host's users who take that path.
 `ps` shows that `virtiofsd` under the owner's name.
 
-The daemon account must be able to traverse a share's host path: the
-daemon checks the path itself before the share starts, and a home
-created `0700` (NixOS's default `homeMode`) makes the create refuse
-with the path named as nonexistent. A home used as a share root needs
-mode `0711` on the module's hosts — `users.users.<name>.homeMode`.
+The daemon account must be able to traverse a share's host path. The
+daemon checks the path itself before the share starts. A home created
+`0700` (NixOS's default `homeMode`) makes `msks create` refuse and
+report the path as missing. A home used as a share root needs mode
+`0711` (`users.users.<name>.homeMode`).
 
 `msksd doctor` reports the first key when it reads the same file.
 Pass `--config` with the store path in the unit's `ExecStart`

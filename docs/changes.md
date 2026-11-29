@@ -111,8 +111,7 @@ tagged `vX.Y.Z`.
   file landed `0750` instead of `4750`. Every host share owned by
   another account then refused at start with `virtiofsd-as: not
 running setuid-root`. The wrapper now installs with additive
-  permissions and lands `4750` exactly. `checks.module` pins the
-  spelling, and the host check asserts the landed file.
+  permissions and lands `4750` exactly.
 
 - **The setup tools' `msksd.service` bounding set (#1259).** The
   unit `msks-setup-debian` and `msks-setup-fedora` write carries

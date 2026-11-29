@@ -211,8 +211,9 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the workspace stops clean"):
         # The stop path on the module host: the row reads stopped,
-        # and the share's virtiofsd leaves with the workspace (the
-        # helper's parent-death signal).
+        # and the share's virtiofsd leaves with the workspace — the
+        # teardown reaps it with the VMM (the daemon cannot signal
+        # another uid's process).
         machine.succeed("su - alice -c 'msks stop module-ws'")
         machine.wait_until_succeeds(
             "su - alice -c 'msks ls' | grep -w stopped"
