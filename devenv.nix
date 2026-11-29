@@ -549,9 +549,9 @@ in
   # by path. A later -m wins, so `unit-tests -m real_guest` collects
   # the lane; that run keeps addopts' coverage gate (fail_under 100
   # fails a 40-test run) and runs the boots under xdist. The lane's
-  # own command is CI's, after msks-build-guest:
-  # `pytest src/msks/tests/test_smoke/core --no-cov`. A path under
-  # test_smoke given to unit-tests collects nothing.
+  # own command is the smoke lane's path with --no-cov, after
+  # msks-build-guest: `pytest src/msks/tests/test_smoke/core --no-cov`.
+  # A path under test_smoke given to unit-tests collects nothing.
   scripts.unit-tests.exec = ''
     cd $DEVENV_ROOT
     exec python -m pytest src/msks/tests -v -n auto -m "not real_guest" "$@"

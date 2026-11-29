@@ -127,7 +127,7 @@ wait_sections() {
     out=$section_dir/$i.out rc=$section_dir/$i.rc secs=$section_dir/$i.secs
     note "$name"
     cat "$out"
-    if [ "$(cat "$rc" 2>/dev/null || echo 1)" -eq 0 ]; then
+    if [ "$(cat "$rc" 2>/dev/null)" = 0 ]; then
       status=PASS
     else
       status=FAIL

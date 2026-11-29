@@ -178,8 +178,8 @@ never runs them, so the deselection is what makes the gate match CI
 on a dev host with the assets built. There they are the slowest tests
 in the run, and one of them fails on a stale guest whatever the tree
 holds. The smoke workflows and `guest-assets.yml` run them by path.
-To run the lane by hand, use CI's command after `msks-build-guest`:
-`pytest src/msks/tests/test_smoke/core --no-cov`.
+To run the lane by hand, use the smoke lanes' path with `--no-cov`,
+after `msks-build-guest`: `pytest src/msks/tests/test_smoke/core --no-cov`.
 
 ## Tests assert an outcome
 
