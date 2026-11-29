@@ -109,6 +109,53 @@ is meant to reach (DHCP, the resolver, and the interceptor, proxy, and LLM
 ports when they are armed), and the egress chain enforces the workspace's
 consent mode.
 
+## Host shares
+
+A workspace attaches a host directory through virtiofs, and each
+attached share runs one `virtiofsd`. The module writes the two keys a
+share's start needs into `msksd.yaml`. `virtiofsd` points at the host's
+`virtiofsd` package, `pkgs.virtiofsd`. `virtiofsd_as` points at the
+setuid helper the module installs at
+`/run/wrappers/bin/msks-virtiofsd-as`. The helper is built from this
+repository's source, with the same `pkgs.virtiofsd` compiled in as the
+binary it execs. The daemon compares the two paths at every
+cross-owner start and refuses a pair that differs. The module's pair
+always agrees.
+
+Both values are paths, and the daemon uses a path exactly as written.
+The unit's PATH carries neither the store's `bin` directory nor the
+wrapper directory. A bare name in either key fails the share's start.
+
+The unit's capability bounding set carries three capabilities beyond
+the daemon's own ambient set on a host with
+`services.msksd.socket.enable`: `CAP_SETGID`, `CAP_SETPCAP`, and
+`CAP_SETUID`. The daemon holds none of them. A setuid-root exec
+receives the exec'ing process's bounding set, and the helper needs the
+three to drop to the share's owner before it execs `virtiofsd`. The
+helper drops them again before `virtiofsd` runs. A host without the
+socket keeps the bounding set at the ambient set, because a share
+owned by another account exists only over the socket.
+
+The account that runs a share's `virtiofsd` is the workspace's owner
+(see [Who a share's virtiofsd runs
+as](mounts.md#who-a-shares-virtiofsd-runs-as)). A workspace created over
+the TCP listener belongs to the daemon's own account, and `virtiofsd`
+runs directly as `msksd`. A workspace created over the socket belongs
+to the account that created it, and the daemon execs its `virtiofsd`
+through the helper as that account. Share the socket through
+`services.msksd.socket.group` to let the host's users take that path.
+`ps` shows that `virtiofsd` under the owner's name.
+
+`msksd doctor` reports the first key when it reads the same file.
+Pass `--config` with the store path in the unit's `ExecStart`
+(`systemctl cat msksd` shows it). The `virtiofsd` row prints the
+version and the path the file carries, for example
+`virtiofsd 1.14.0 ok (/nix/store/<hash>-virtiofsd-1.14.0/bin/virtiofsd)`.
+Without `--config`, doctor reads `/etc/msks/msksd.yaml`, which the
+module does not write, and the row warns about the bare `virtiofsd`
+name instead. The helper has no row. A cross-owner start checks the
+helper instead, and a refusal prints the path it could not use.
+
 ## Seed images and storage
 
 `seed_images` is the list of container-image tars the daemon imports into
@@ -171,7 +218,9 @@ derivation as the daemon, so the client upgrades in the same switch.
 
 The flake carries `checks.module`, a build that evaluates the module under a
 minimal NixOS configuration and asserts the unit, the generated files, and
-the groups per branch. Run it on a pinned checkout before a switch:
+the groups per branch. On every branch it reads `virtiofsd` and
+`virtiofsd_as` from the generated `msksd.yaml` and compares both with the
+module's own values. Run it on a pinned checkout before a switch:
 
 ```console
 nix build github:mcdonc/msks#checks.x86_64-linux.module

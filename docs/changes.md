@@ -67,6 +67,19 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **Host shares start on a NixOS module host (#1254).** The
+  generated `msksd.yaml` now pins `virtiofsd` to the host's
+  `virtiofsd` package and `virtiofsd_as` to the setuid helper the
+  module installs at `/run/wrappers/bin/msks-virtiofsd-as`. Before,
+  both keys kept bare defaults that the unit's PATH cannot resolve,
+  and a workspace with a share refused to start. With
+  `services.msksd.socket.enable`, the unit's capability bounding set
+  also carries `CAP_SETGID`, `CAP_SETPCAP`, and `CAP_SETUID`, which
+  the setuid helper needs to run a share as its owner. The daemon's
+  own ambient capabilities stay the same, and the flake's
+  `checks.module` asserts both keys on every evaluated branch. See
+  [docs/nixos.md](nixos.md#host-shares).
+
 - **`msks ssh` and every other client re-invocation work under a
   nixpkgs install (#1252).** On the NixOS module's `programs.msks`, the
   flake's `server` output, and `nix profile install`, `msks ssh`, the
