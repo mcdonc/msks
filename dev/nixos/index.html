@@ -1248,14 +1248,28 @@ consent mode.</p>
 <h2 id="host-shares">Host shares<a class="headerlink" href="#host-shares" title="Permanent link">&para;</a></h2>
 <p>A workspace attaches a host directory through virtiofs, and each
 attached share runs one <code>virtiofsd</code>. The module writes the two keys a
-share's start needs into <code>msksd.yaml</code>. <code>virtiofsd</code> points at the host's
-<code>virtiofsd</code> package, <code>pkgs.virtiofsd</code>. <code>virtiofsd_as</code> points at the
+share's start needs into <code>msksd.yaml</code>. <code>virtiofsd</code> points at the
+binary of <code>services.msksd.virtiofsd</code>, the host's <code>pkgs.virtiofsd</code> by
+default. <code>virtiofsd_as</code> points at the
 setuid helper the module installs at
 <code>/run/wrappers/bin/msks-virtiofsd-as</code>. The helper is built from this
-repository's source, with the same <code>pkgs.virtiofsd</code> compiled in as the
-binary it execs. The daemon compares the two paths at every
+repository's source, with the same package's binary compiled in as
+the one it execs. The daemon compares the two paths at every
 cross-owner start and refuses a pair that differs. The module's pair
-always agrees.</p>
+always agrees, on every pin.</p>
+<p>A host whose virtiofsd sits below the mounts' 1.13.0 floor, or one
+that wants a newer virtiofsd than its nixpkgs, pins the package:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="c1"># the host's own package, built from a newer virtiofsd</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">virtiofsd</span> <span class="o">=</span> pkgs<span class="o">.</span>callPackage <span class="l">./virtiofsd.nix</span> <span class="p">{</span> <span class="p">};</span>
+</span></code></pre></div>
+<p>Both keys move in the same switch: the generated file carries the
+pin's binary path, and the helper is rebuilt with the pin compiled
+in. The <code>MSKSD_VIRTIOFSD</code> environment variable serves the Debian and
+Fedora hosts, whose setup tools install the distro's package. On a
+module host it reaches only the shares the daemon runs as itself,
+because the helper's compiled target stays behind. Every
+cross-owner share then refuses at start. The option is the module
+host's route.</p>
 <p>Both values are paths, and the daemon uses a path exactly as written.
 The unit's PATH carries neither the store's <code>bin</code> directory nor the
 wrapper directory. A bare name in either key fails the share's start.</p>
@@ -1293,19 +1307,19 @@ its catalog at every start, and <code>default_image</code> is the tar it imports
 designates as the default on first boot. Both pass through
 <code>services.msksd.settings</code> as plain strings. The <a href="../images/">Workspace Images</a>
 chapter covers the catalog.</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>  <span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>  <span class="ss">default_image</span> <span class="o">=</span> <span class="s2">"/var/lib/msksd/seeds/nixos.tar"</span><span class="p">;</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="p">};</span>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  <span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  <span class="ss">default_image</span> <span class="o">=</span> <span class="s2">"/var/lib/msksd/seeds/nixos.tar"</span><span class="p">;</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="p">};</span>
 </span></code></pre></div>
 <p>The storage keys set the pressure thresholds <code>msks storage</code> reports
 (<code>storage_warn_pct</code>, <code>storage_floor_mib</code>) and the default disk sizes of a
 new workspace (<code>root_mib</code>, <code>home_mib</code>). The <a href="../storage/">Storage</a> chapter
 explains the budget.</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>  <span class="ss">storage_warn_pct</span> <span class="o">=</span> <span class="mi">85</span><span class="p">;</span>
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>  <span class="ss">home_mib</span> <span class="o">=</span> <span class="mi">40960</span><span class="p">;</span>
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="p">};</span>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>  <span class="ss">storage_warn_pct</span> <span class="o">=</span> <span class="mi">85</span><span class="p">;</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  <span class="ss">home_mib</span> <span class="o">=</span> <span class="mi">40960</span><span class="p">;</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="p">};</span>
 </span></code></pre></div>
 <h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
 <p>The generated <code>msksd.yaml</code> is world-readable in the store, so a secret goes
@@ -1315,14 +1329,14 @@ environment overrides the file's key, so a variable in the file wins over
 the same key in <code>services.msksd.settings</code>. The <a href="../config/">Configuration</a> chapter's
 table names each key's variable.</p>
 <p>Three variables that hosts set most often:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
+<div class="language-text highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
 </span></code></pre></div>
 <p>A host on the socket alone with the default settings sets none of
 them. Point the option at a plain path on the host, never at a store
 path:</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">environmentFile</span> <span class="o">=</span> <span class="s2">"/etc/msks/env"</span><span class="p">;</span>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">environmentFile</span> <span class="o">=</span> <span class="s2">"/etc/msks/env"</span><span class="p">;</span>
 </span></code></pre></div>
 <h2 id="upgrading">Upgrading<a class="headerlink" href="#upgrading" title="Permanent link">&para;</a></h2>
 <p>The flake input pins the revision. Bump it in the host's <code>flake.lock</code>
@@ -1335,8 +1349,11 @@ derivation as the daemon, so the client upgrades in the same switch.</p>
 minimal NixOS configuration and asserts the unit, the generated files, and
 the groups per branch. On every branch it reads <code>virtiofsd</code> and
 <code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and compares both with the
-module's own values. Run it on a pinned checkout before a switch:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
+module's own values. One branch sets <code>services.msksd.virtiofsd</code> to a
+stand-in package. The check reads the stand-in's binary from the
+generated file and from the helper's <code>--print-target</code> answer, so a pin
+that misses either side fails. Run it on a pinned checkout before a switch:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
 </span></code></pre></div>
 
 
