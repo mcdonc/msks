@@ -1499,7 +1499,9 @@ root-owned ground on macOS) and lands the shared host install there:
 and the uv-managed 3.14 beside it. The brew-prefix client links
 point into that venv, so every account's bare <code>msks</code> resolves the
 same shared install. <code>--wheel &lt;path&gt;</code> (a wheel in hand) and
-<code>--uninstall</code> carry the Linux tools' vocabulary.</p>
+<code>--uninstall</code> carry the Linux tools' vocabulary. <code>--uninstall</code>
+removes the tree's contents as the installing user, then the
+emptied <code>/opt/msks</code> root through one sudo step.</p>
 <p>The run also writes the client config, <code>~/.config/msks/msks.yaml</code>,
 with a daemon alias that points a bare <code>msks</code> at the VM. The
 run's last line names that file. An existing file stays as it is.
