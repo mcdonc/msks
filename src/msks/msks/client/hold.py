@@ -11,9 +11,9 @@ workspace a holder; ``spawn_holder`` leaves one behind.
 
 import os
 import subprocess
-import sys
 
 from .config_keys import SCREENSHOT_COMMAND_ENV
+from .reinvoke import module_argv
 
 
 def holder_due(rows: list[dict]) -> bool:
@@ -48,18 +48,12 @@ def pipe_due(environ=None) -> bool:
 def spawn_holder(workspace_id: str) -> bool:
     """Leave a bridge holder behind: a detached child of this
     client that serves the workspace's forward rows until the
-    workspace stops. It runs the same interpreter with the same
-    environment, in its own session so the caller's exit leaves it
-    standing. The CLI, the TUI, the GUI, and every session child
-    that boots a workspace reach this through one definition."""
-    argv = [
-        sys.executable,
-        "-m",
-        "msks.client.cli",
-        "proxy",
-        "hold",
-        workspace_id,
-    ]
+    workspace stops. It runs this client again through
+    :func:`module_argv` (#1252) with the same environment, in its
+    own session so the caller's exit leaves it standing. The CLI,
+    the TUI, the GUI, and every session child that boots a workspace
+    reach this through one definition."""
+    argv = module_argv("msks.client.cli", "proxy", "hold", workspace_id)
     try:
         subprocess.Popen(
             argv,

@@ -233,7 +233,13 @@ def test_session_argv_names_the_socket_the_pane_and_the_workspace() -> None:
         "destroy-unattached",
         "on",
     ]
-    assert joined.startswith(f"{tp.sys.executable} -m msks.client.term_popup")
+    # The pane command is this client again (#1252): the env/PYTHONPATH
+    # prefix of the interpreter form, then the module — the test
+    # runner's launcher is no console script — then the appended child.
+    pane = " ".join(tp.module_argv(tp.MODULE, "pane", "--"))
+    assert joined.startswith(
+        f"{pane} /venv/bin/python -m msks.client.cli ssh a1b2c3d4e5"
+    )
     # The pane argv is bare — the marker cleanup and the exec; the
     # workspace rides the consent session's own command instead.
     assert " pane -- /venv/bin/python -m msks.client.cli ssh a1b2c3d4e5" in (
@@ -696,7 +702,10 @@ def test_the_launch_line_meets_the_pane_role(
     )
     last = len(argv) - 1 - argv[::-1].index("new-session")
     joined = argv[last + 3]
-    words = shlex.split(joined)[3:]  # past python -m msks.client.term_popup
+    # Past the runner module_argv spells for the pane (#1252: the
+    # console script, or env PYTHONPATH=… python -m).
+    runner = len(shlex.split(" ".join(tp.module_argv(tp.MODULE))))
+    words = shlex.split(joined)[runner:]
     assert words[0] == "pane"
     monkeypatch.setenv(tp.TITLE_MARKER, "1")
     tp.main(["pane", *words[1:]])
@@ -708,9 +717,7 @@ def test_the_launch_line_meets_the_pane_role(
 
 def test_decide_app_command_spells_the_hidden_session() -> None:
     command = tp.decide_app_command("ws1", "msks-ws1-7")
-    assert command[0] == tp.sys.executable
-    assert command[1:] == [
-        "-m",
+    assert command == tp.module_argv(
         "msks.client.tui.decide_app",
         "-w",
         "ws1",
@@ -718,7 +725,13 @@ def test_decide_app_command_spells_the_hidden_session() -> None:
         "msks-ws1-7",
         "--session",
         tp.CONSENT_SESSION,
-    ]
+    )
+    # The decider has no console script: the interpreter form, with
+    # the import path in front (#1252).
+    from msks.client.reinvoke import import_path
+
+    assert command[:2] == ["env", f"PYTHONPATH={import_path()}"]
+    assert command[2:4] == [tp.sys.executable, "-m"]
 
 
 def test_viewer_and_popup_commands_carry_the_geometry() -> None:

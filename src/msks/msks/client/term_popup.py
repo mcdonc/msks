@@ -58,6 +58,7 @@ import tempfile
 import time
 
 from .env import env_token, env_url
+from .reinvoke import module_argv
 from .rest import workspace_row
 from .wintitle import TITLE_MARKER, set_window_title, window_title
 
@@ -399,13 +400,11 @@ def tmux_argv(socket: str, *args: str) -> list[str]:
 def decide_app_command(
     workspace_id: str, socket: str, session: str = CONSENT_SESSION
 ) -> list[str]:
-    """The hidden session's command: this interpreter running the
-    standalone consent app for the workspace, pointed back at the
-    launch's socket and its own session so it can raise and hide
-    its popup viewer."""
-    return [
-        sys.executable,
-        "-m",
+    """The hidden session's command: the standalone consent app for
+    the workspace, run again through :func:`module_argv` (#1252),
+    pointed back at the launch's socket and its own session so it can
+    raise and hide its popup viewer."""
+    return module_argv(
         DECIDE_MODULE,
         "-w",
         workspace_id,
@@ -413,7 +412,7 @@ def decide_app_command(
         socket,
         "--session",
         session,
-    ]
+    )
 
 
 def viewer_command(socket: str, session: str = CONSENT_SESSION) -> str:
@@ -571,11 +570,7 @@ def session_argv(
     runs, keeps its own settings."""
     socket = socket_name(workspace_id)
     pane = [
-        sys.executable,
-        "-m",
-        MODULE,
-        "pane",
-        "--",
+        *module_argv(MODULE, "pane", "--"),
         *child,
     ]
     argv = [

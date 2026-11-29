@@ -835,11 +835,9 @@ def test_the_accept_loop_hands_the_connection_to_a_helper() -> None:
         while b"PNG?" not in response:
             response += client.recv(4096)
         client.close()
-        assert seen[0]["argv"] == [
-            sys.executable,
-            "-m",
-            screenshot.HELPER_MODULE,
-        ]
+        assert seen[0]["argv"] == screenshot.module_argv(
+            screenshot.HELPER_MODULE
+        )
         assert seen[0]["env"]["MSKS_SCREENSHOT_WORKSPACE"] == "ws one"
     finally:
         pipe.stop()

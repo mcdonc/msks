@@ -871,9 +871,12 @@ def test_the_external_action_spawns_the_launcher_argv(
     )
     shell.open_detail("ws-a")
     shell.detail.external_button.click()
-    from msks.client.gui.termsession import shell_argv
+    from msks.client.gui.shells import shell_argv
+    from msks.client.tui.follow import ssh_child_argv
 
     assert seen == [("theterm", ["-e", *shell_argv("ws-a")])]
+    # The same child the TUI's new-terminal action spawns (#951).
+    assert shell_argv("ws-a") == ssh_child_argv("ws-a")
 
 
 def test_the_external_action_names_the_setting_when_unconfigured(

@@ -6,12 +6,13 @@ tab (a later issue) drives :meth:`PtySession.drain` from a
 ``QSocketNotifier`` and writes through :meth:`PtySession.write`;
 nothing here knows the GUI exists.
 
-Production spawns the ssh argv the TUI builds today — the
-client's own interpreter and module running ``msks ssh`` on the
-workspace, which composes the real ssh command through
+Production spawns the ssh argv the TUI builds — this client again
+(:func:`msks.client.reinvoke.module_argv`, #1252) running ``msks
+ssh`` on the workspace, which composes the real ssh command through
 :mod:`msks.client.ssh` inside the child — on the PTY instead of
-replacing the GUI process with it. :func:`shell_argv` builds that
-argv; the suite pins it against the TUI's own builder.
+replacing the GUI process with it. The tab integration builds that
+argv (:func:`msks.client.gui.shells.shell_argv`), and its suite pins
+it against the TUI's own builder.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ import os
 import pty
 import signal
 import struct
-import sys
 import termios
 import time
 
@@ -33,17 +33,6 @@ TERM = "xterm-256color"
 #: collectable before abandoning it (#951): SIGKILL lands at
 #: once, but uninterruptible sleep can hold the corpse.
 KILL_WAIT_S = 0.5
-
-
-def shell_argv(workspace_id: str) -> list[str]:
-    """The argv a terminal tab spawns on its PTY (#951): this
-    client's own interpreter and module running ``msks ssh`` on
-    the workspace — the same child the TUI's new-terminal action
-    spawns (#341). The child composes the real ssh command
-    through :mod:`msks.client.ssh` itself, so the GUI process
-    never becomes ssh and the child needs no connection flags:
-    it reaches the same daemon by inheritance."""
-    return [sys.executable, "-m", "msks.client.cli", "ssh", workspace_id]
 
 
 class PtySession:

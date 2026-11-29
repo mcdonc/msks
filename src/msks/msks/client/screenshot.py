@@ -52,6 +52,7 @@ from pathlib import Path
 
 from .config_keys import SCREENSHOT_PORT_ENV
 from .hold import pipe_due
+from .reinvoke import module_argv
 from .screenshotserv import (
     BUSY_RESPONSE,
     DEFAULT_PORT,
@@ -572,7 +573,7 @@ class ScreenshotPipe:
         env[WORKSPACE_ENV] = self.name
         try:
             child = self.helper_runner(
-                [sys.executable, "-m", HELPER_MODULE],
+                module_argv(HELPER_MODULE),
                 stdin=conn,
                 stdout=conn,
                 stderr=None,
