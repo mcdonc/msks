@@ -8,16 +8,16 @@ tagged `vX.Y.Z`.
 
 ### Added
 
-- **The NixOS module's socket listener (#799).**
-  `services.msksd.socket.enable = true` has the module's daemon
-  serve a unix socket at `/run/msks/msksd.sock` beside the TCP
-  listener, and `services.msksd.socket.group` names the group
-  whose members connect with no token: the module creates the
-  group and adds it to the unit's `SupplementaryGroups`. The TCP
-  listener stays the module's default, and
-  `services.msksd.tcp.enable = false` leaves the socket alone. An
-  unconfigured `msks` on the host finds the socket on its own.
-  See [docs/installation.md](installation.md#nixos-hosts).
+- **The NixOS module's socket listener (#799, #1255).**
+  The module's daemon serves a unix socket at
+  `/run/msks/msksd.sock`, and `services.msksd.socket.group` names
+  the group whose members connect with no token: the module creates
+  the group and adds it to the unit's `SupplementaryGroups`.
+  `services.msksd.socket.enable = false` turns the socket off, and
+  `services.msksd.tcp.enable = true` serves the TCP listener beside
+  it for remote clients. An unconfigured `msks` on the host finds
+  the socket on its own. See
+  [docs/installation.md](installation.md#nixos-hosts).
 
 - **An empty `host` turns the TCP listener off (#799).** Setting
   `host` to the empty string (`host: ""` / `MSKSD_HOST=""`)
@@ -42,9 +42,9 @@ tagged `vX.Y.Z`.
 - **The `msks` access group, and `services.msksd.operators` (#801).**
   Enabling the daemon creates the `msks` group, the access group the
   Debian and Fedora setup tools create too, and
-  `services.msksd.operators` adds the named accounts to it. Share the
-  socket with the group (`services.msksd.socket.group = "msks"`) and
-  its members run `msks` on the host with no token.
+  `services.msksd.operators` adds the named accounts to it. The
+  socket is shared with the group by default, and its members run
+  `msks` on the host with no token.
 
 ### Changed
 
@@ -64,6 +64,18 @@ tagged `vX.Y.Z`.
   the module without enabling still installs nothing. The
   installation chapter gained a [NixOS hosts](installation.md#nixos-hosts)
   section documenting the module.
+
+### Breaking
+
+- **The NixOS module's default listener is the socket (#1255).**
+  A bare `services.msksd.enable = true` serves
+  `/run/msks/msksd.sock`, shared with the `msks` access group, and
+  resolves no TLS material. The accounts in
+  `services.msksd.operators` run `msks` on the host with no token,
+  and each member's workspaces are their own. A host that serves
+  remote clients sets `services.msksd.tcp.enable = true` and wires
+  the token as before. A host that used the module's default TCP
+  listener adds that one line. See [docs/nixos.md](nixos.md#the-listener).
 
 ### Fixed
 

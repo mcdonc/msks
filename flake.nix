@@ -74,7 +74,9 @@
       # daemon package on the system PATH, and the disabled module
       # contributes nothing to it. #801 adds the client half of the
       # module (programs.msks): a host that runs the client alone,
-      # and the listener a daemon host feeds its own client. The
+      # and the listener a daemon host feeds its own client. #1255
+      # makes the shared socket the default listener, TCP opt-in.
+      # The
       # harness takes the whole module configuration, both
       # namespaces. Evaluated at flake-eval time, asserted in the
       # check's build.
@@ -125,15 +127,14 @@
         networking.firewall.backend = "nftables";
       };
       inert = evalConfig { services.msksd.enable = false; };
-      # #799: the socketed shape — socket alone (tcp off) with
-      # the shared group, and the both-on shape beside it.
+      # #799, #1255: the socket shared with a group of the
+      # operator's own naming (socket.group = "msksops"), tcp off
+      # — the socket alone — and the both-on shape beside it, the
+      # default socket beside TCP.
       socketed = evalConfig {
         services.msksd = {
           enable = true;
-          socket = {
-            enable = true;
-            group = "msksops";
-          };
+          socket.group = "msksops";
           tcp.enable = false;
           egress = {
             enable = false;
@@ -144,21 +145,30 @@
       both = evalConfig {
         services.msksd = {
           enable = true;
-          socket = {
-            enable = true;
-            group = "msksops";
-          };
+          socket.group = "msksops";
           tcp.enable = true;
           egress.uplink = "eno4";
         };
       };
-      # #801: a private socket beside TCP — no group shares it, so
-      # the socket serves the daemon user alone and the client's
-      # defaults point at TCP.
+      # #1255: TCP opted in beside the default socket — the host
+      # that serves remote clients. The yaml carries both listeners
+      # and socket_group, and the client file keeps the socket (the
+      # shared socket is the listener a same-host user needs no
+      # token for). It is the flipped default's mutation test too:
+      # the default branch with tcp.enable forced on gets its
+      # `host` line back.
+      tcpOptIn = evalConfig {
+        services.msksd = daemon // {
+          tcp.enable = true;
+        };
+      };
+      # #801: a private socket beside TCP — socket.group null
+      # shares it with no group, so the socket serves the daemon
+      # user alone and the client's defaults point at TCP.
       bothPrivate = evalConfig {
         services.msksd = {
           enable = true;
-          socket.enable = true;
+          socket.group = null;
           tcp.enable = true;
           egress.uplink = "eno4";
         };
@@ -169,15 +179,14 @@
       auto = evalConfig {
         services.msksd.enable = true;
       };
-      # #801: the access group — the operators named under the
-      # daemon join msks, the socket shared with it, the yaml
-      # carrying socket_group.
+      # #801, #1255: the access group — the operators named under
+      # the daemon join msks, the socket shared with it by
+      # default, the yaml carrying socket_group and the unit the
+      # group.
       shared = evalConfig {
         services.msksd = {
           enable = true;
           operators = [ "alice" ];
-          socket.enable = true;
-          socket.group = "msks";
         };
       };
       # #801: the settings layers — a settings list and a
@@ -441,6 +450,12 @@
               socketed.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
             groupExists = pkgs.lib.boolToString (socketed.users.groups ? msksops);
             suppGroups = socketed.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+            # #1255: the default branch's socket wiring — the msks
+            # group beside kvm in the unit — and TCP opted in
+            # beside the default socket.
+            suppGroupsOn = on.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+            execTcp = tcpOptIn.systemd.services.msksd.serviceConfig.ExecStart;
+            clientCfgTcp = toString tcpOptIn.environment.etc."msks/msks.yaml".source;
             clientPkgOn = on.programs.msks.package.name;
             inherit pkgOn pathOn pathInert;
             # The owner-exec wrapper (#1087): setuid-root and
@@ -536,30 +551,67 @@
                 exit 1
                 ;;
             esac
-            # #799: the default branch serves TCP alone — the
-            # yaml carries the address and the socket's empty
-            # disable spelling, and the unit claims no
-            # RuntimeDirectory; the socketed branch flips both
-            # (the socket path, the empty host, the share, and
-            # /run/msks), and the both branch carries the two
-            # listeners together. The file is pkgs.formats.yaml's
-            # block style (#801): one `key: value` line per key (a
-            # long value continues on an indented line), an empty
-            # string as two single quotes — spelled ''' here, the
-            # escape a Nix indented string needs for them.
+            # #1255: the default branch serves the socket alone,
+            # shared with the msks access group (#1080's shape on
+            # the Debian and Fedora hosts) — the yaml carries the
+            # socket path and socket_group, TCP's empty disable
+            # spelling, and the port key; the unit claims /run/msks
+            # and the msks group beside kvm. The socketed branch
+            # names another group (the empty host, the share, and
+            # /run/msks), the both branch carries the two listeners
+            # together, and the tcp-opt-in branch is the default
+            # with the `host` line back. The file is
+            # pkgs.formats.yaml's block style (#801): one
+            # `key: value` line per key (a long value continues on
+            # an indented line), an empty string as two single
+            # quotes — spelled ''' here, the escape a Nix
+            # indented string needs for them.
             cfg_on=''${execOn##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_on" || {
-              echo "fail: default branch lost the listen address in msksd.yaml"
+            grep -qxF "host: '''" "$cfg_on" || {
+              echo "fail: default branch serves TCP — host must be empty in msksd.yaml"
               exit 1
             }
-            grep -qxF "socket: '''" "$cfg_on" || {
-              echo "fail: default branch bound the socket — socket must be empty in msksd.yaml"
+            grep -qxF 'port: 8660' "$cfg_on" || {
+              echo "fail: default branch lost the port key in msksd.yaml"
               exit 1
             }
-            test "$runtimeDir" = "" || {
-              echo "fail: default branch claimed RuntimeDirectory without the socket"
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_on" || {
+              echo "fail: default branch lost the socket path in msksd.yaml"
               exit 1
             }
+            grep -qxF 'socket_group: msks' "$cfg_on" || {
+              echo "fail: default branch lost socket_group: msks in msksd.yaml"
+              exit 1
+            }
+            test "$runtimeDir" = "msks" || {
+              echo "fail: default branch lost RuntimeDirectory=msks for the socket"
+              exit 1
+            }
+            test "$suppGroupsOn" = "kvm msks" || {
+              echo "fail: default branch lost the msks group in SupplementaryGroups (got: $suppGroupsOn)"
+              exit 1
+            }
+            cfg_tcp=''${execTcp##* --config }
+            grep -qxF 'host: 127.0.0.1' "$cfg_tcp" || {
+              echo "fail: tcp.enable never reached msksd.yaml as the listen address"
+              exit 1
+            }
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_tcp" || {
+              echo "fail: tcp.enable dropped the default socket from msksd.yaml"
+              exit 1
+            }
+            grep -qxF 'socket_group: msks' "$cfg_tcp" || {
+              echo "fail: tcp.enable dropped socket_group from msksd.yaml"
+              exit 1
+            }
+            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgTcp" || {
+              echo "fail: the tcp-opt-in branch's client file lost the socket path"
+              exit 1
+            }
+            if grep -qxE 'url: .*|cafile: .*' "$clientCfgTcp"; then
+              echo "fail: the tcp-opt-in branch's client file points a same-host user at TCP"
+              exit 1
+            fi
             cfg_socketed=''${execSocketed##* --config }
             grep -qxF "host: '''" "$cfg_socketed" || {
               echo "fail: socketed branch serves TCP — host must be empty in msksd.yaml"
@@ -634,29 +686,30 @@
               echo "fail: settings bool never reached msksd.yaml"
               exit 1
             }
-            grep -qxF 'host: 127.0.0.1' "$cfg_layered" || {
-              echo "fail: settings dropped a module-generated key from msksd.yaml"
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_layered" || {
+              echo "fail: settings dropped the socket path, a module-generated key, from msksd.yaml"
               exit 1
             }
-            # #801: the client layer under the daemon — the listener
-            # fed in as defaults (url and cafile under TCP, the
-            # socket alone under the socketed branch), the operator's
-            # keys merging over them (the layered branch keeps the
-            # default url and cafile beside its own token_file and
-            # alias), and no MSKSC_CONFIG_DIR: the client layers
-            # /etc/msks/msks.yaml under the user's own file (#1224).
+            # #801, #1255: the client layer under the daemon — the
+            # listener fed in as defaults (the socket alone under
+            # the default branch; url and cafile where TCP serves
+            # and no socket is shared), the operator's keys merging
+            # over them (the layered branch keeps the default socket
+            # beside its own token_file and alias), and no
+            # MSKSC_CONFIG_DIR: the client layers /etc/msks/msks.yaml
+            # under the user's own file (#1224).
             test -s "$clientCfgOn" || {
               echo "fail: the enabled branch renders no /etc/msks/msks.yaml"
               exit 1
             }
-            grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgOn" || {
-              echo "fail: the daemon's TCP listener never reached /etc/msks/msks.yaml as the url default"
+            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgOn" || {
+              echo "fail: the daemon's socket never reached /etc/msks/msks.yaml as the default"
               exit 1
             }
-            grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgOn" || {
-              echo "fail: the daemon's CA never reached /etc/msks/msks.yaml as the cafile default"
+            if grep -qxE 'url: .*|cafile: .*' "$clientCfgOn"; then
+              echo "fail: the default branch's client file points at TCP"
               exit 1
-            }
+            fi
             grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgSocketed" || {
               echo "fail: the socketed branch's client file lost the socket path"
               exit 1
@@ -695,12 +748,8 @@
               echo "fail: programs.msks.settings rendered no /etc/msks/msks.yaml"
               exit 1
             }
-            grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgLayered" || {
-              echo "fail: the operator's programs.msks.settings dropped the listener's url default"
-              exit 1
-            }
-            grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgLayered" || {
-              echo "fail: the operator's programs.msks.settings dropped the listener's cafile default"
+            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgLayered" || {
+              echo "fail: the operator's programs.msks.settings dropped the listener's socket default"
               exit 1
             }
             grep -qxF 'token_file: /etc/msks/token' "$clientCfgLayered" || {
@@ -904,7 +953,7 @@
             # A null layer leaves the generated keys and the client
             # file in place.
             cfg_nulled=''${execNulled##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_nulled" || {
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_nulled" || {
               echo "fail: a null settings layer dropped a generated key from msksd.yaml"
               exit 1
             }

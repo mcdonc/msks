@@ -104,6 +104,16 @@ enable the service:
 }
 ```
 
+A bare `services.msksd.enable = true` serves the daemon's API on a
+unix socket at `/run/msks/msksd.sock`, the shape the Debian and
+Fedora setup tools install. The kernel's peer credentials identify
+each local user, so a member of the `msks` group runs `msks` with no
+token and no CA file, and the daemon attributes each member's
+workspaces to that member. The TCP listener (HTTPS with TLS and
+bearer tokens) serves a client on another host, and it comes with
+`services.msksd.tcp.enable = true`. See [The TCP listener for remote
+clients](#the-tcp-listener-for-remote-clients).
+
 Egress is on by default, and the unit finds its uplink itself. At each
 start it reads the host's default-route interface (`ip route show
 default`) and hands it to the daemon as `MSKSD_EGRESS_UPLINK`. A
@@ -130,9 +140,11 @@ Setting `services.msksd.enable = true` does five things:
 - **The service.** `msksd.service` starts at boot as the dedicated
   `msksd` system user. The user reaches `/dev/kvm` through the `kvm`
   group.
-- **The TCP listener.** The daemon serves its API on HTTPS + WSS at
-  `listenAddress:port` (the default `127.0.0.1:8660`), with TLS and
-  bearer tokens.
+- **The socket listener, and the access group.** The daemon serves
+  its API at `/run/msks/msksd.sock`, authenticating each client by
+  its peer credential. The module creates the `msks` access group,
+  shares the socket with it, and `services.msksd.operators` names
+  the accounts that join it.
 - **The settings files, and the client.** The module generates
   `msksd.yaml` into the nix store at build time, with every tool path
   pointing into the store. The one exception is `virtiofsd_as`, the
@@ -154,10 +166,11 @@ Setting `services.msksd.enable = true` does five things:
 
 Secrets stay out of the module's settings. Point
 `services.msksd.environmentFile` at a plain file path such as
-`/etc/msks/env`, and put `MSKSD_BOOTSTRAP_TOKEN` in that file to seed
-the first API credential. The unit keeps restarting until the file
-exists. A store path here would copy the secret into the world-readable
-store.
+`/etc/msks/env`. The TCP listener's clients need
+`MSKSD_BOOTSTRAP_TOKEN` in that file. It is the first API credential,
+and every bearer token mints from it. The socket needs none. The unit
+keeps restarting until the file exists. A store path here would copy
+the secret into the world-readable store.
 
 ### The package the module runs
 
@@ -180,35 +193,73 @@ changes only the PATH binaries. A host that runs the client alone pins
 
 ### Connecting the client
 
-The daemon's API listens on HTTPS at `127.0.0.1:8660` by default.
-A client exports three variables:
+The daemon's API listens on the unix socket `/run/msks/msksd.sock` by
+default. Peer-credential authentication identifies each client, so a
+connection needs neither a token nor a TLS certificate. The host's
+client config carries that path, so a bare `msks` on the host needs
+no variable. Access is the `msks` group, the access group
+`msks-setup-debian` and `msks-setup-fedora` create too. Name the
+accounts that run `msks` on the host:
 
-```bash
-export MSKSC_URL=https://127.0.0.1:8660
-export MSKSC_TOKEN=<the bootstrap token from /etc/msks/env>
-export MSKSC_CAFILE=/var/lib/msksd/msks-ca.pem
+```nix
+services.msksd.operators = [ "alice" ];  # the accounts that run msks here
 ```
 
-The `environmentFile` from the secrets paragraph carries the
-bootstrap token that seeds the first API credential, and clients use
-tokens minted from it. The daemon writes `msks-ca.pem` into its state
-directory on first serve (`/var/lib/msksd` under the module). The
-daemon's TLS certificate covers exactly the address in
-`listenAddress`. A remote client verifies that name, and the hostname
-it connects to must match it. The [client
-environment](cli.md#client-environment) table documents each variable,
-and the [API](api.md) chapter documents token minting past the
-bootstrap credential.
+The module adds each account in `services.msksd.operators` to the
+group. The membership is a line in `/etc/group`, so an account the host
+seeded outside its NixOS config (`users.mutableUsers`) joins with its
+shell and password untouched. `users.users.<name>.extraGroups = [ "msks" ]`
+makes the same grant for an account the config declares. A session picks
+the membership up at its next login: a shell that was already open,
+such as a terminal tab from before the switch, keeps the groups it
+started with, and its `msks` answers `daemon down — retrying` until the
+session is opened again.
 
-Under the module, `programs.msks.settings` writes the system file every
-`msks` on the host reads. A daemon host fills the listener in, so a host
-whose file points at TCP is missing only `token_file`. See [Every
-daemon key, and the host's client
-config](#every-daemon-key-and-the-hosts-client-config).
+The unit owns `/run/msks` through its `RuntimeDirectory`. The module
+adds the `msks` group to the unit's `SupplementaryGroups`, and the
+daemon moves the socket file into it at bind (mode 0660). The peer
+policy passes the daemon's own uid and the group's members. Every
+other account needs a bearer token over the TCP listener. Under the
+socket each member's workspaces are their own: `msks ls` shows a
+member the workspaces that member created, and root sees all. The
+[API](api.md#ownership-and-addressing) chapter describes the model.
 
-A client on another host needs the listener reachable and its
-certificate to verify. Set `listenAddress` to the host's own name and
-`openFirewall = true`:
+### The TCP listener for remote clients
+
+A client on another host needs the TCP listener, HTTPS + WSS with
+TLS and bearer tokens. Turn it on beside the socket:
+
+```nix
+services.msksd.tcp.enable = true;
+```
+
+A remote client exports three variables:
+
+```bash
+export MSKSC_URL=https://hv-1.example.com:8660
+export MSKSC_TOKEN=<a bearer token minted from the bootstrap token>
+export MSKSC_CAFILE=hv-1-ca.pem
+```
+
+The `environmentFile` from the secrets paragraph carries
+`MSKSD_BOOTSTRAP_TOKEN`, which seeds the first API credential, and
+clients use tokens minted from it. The daemon writes `msks-ca.pem`
+into its state directory on first serve (`/var/lib/msksd` under the
+module). Copy it to the client host. The daemon's TLS certificate
+covers exactly the address in `listenAddress`. A remote client
+verifies that name, and the hostname it connects to must match it.
+The [client environment](cli.md#client-environment) table documents
+each variable, and the [API](api.md) chapter documents token minting
+past the bootstrap credential.
+
+With TCP on, the host's own client file still carries the socket
+alone, so a same-host member keeps connecting with no token. A user
+who wants the TCP listener sets `url` and `token_file` in their own
+`~/.config/msks/msks.yaml`. See [Every daemon key, and the host's
+client config](#every-daemon-key-and-the-hosts-client-config).
+
+The listener must be reachable and its certificate must verify. Set
+`listenAddress` to the host's own name and `openFirewall = true`:
 
 ```nix
 services.msksd.listenAddress = "hv-1.example.com";
@@ -239,40 +290,6 @@ programs.msks.settings = {
 Copy the daemon's `msks-ca.pem` to `/etc/msks/hv-1-ca.pem` (the daemon
 writes it to its state directory on first serve). The token file must
 be readable by every `msks` user on that host.
-
-### The socket listener instead
-
-The daemon can serve same-host clients through a unix socket with
-peer-credential authentication: no TLS, no token. Turn it on beside
-(or instead of) the TCP listener:
-
-```nix
-services.msksd.socket.enable = true;
-services.msksd.socket.group = "msks";    # the group enabling the daemon creates
-services.msksd.operators = [ "alice" ];  # the accounts that run msks here
-services.msksd.tcp.enable = false;       # the socket alone
-```
-
-Enabling the daemon creates the `msks` group, the access group
-`msks-setup-debian` and `msks-setup-fedora` create too. The module adds
-each account in `services.msksd.operators` to it. The membership is a
-line in `/etc/group`, so an account the host seeded outside its NixOS
-config (`users.mutableUsers`) joins with its shell and password
-untouched. `users.users.<name>.extraGroups = [ "msks" ]` makes the same
-grant for an account the config declares. A session picks the membership up
-at its next login: a shell that was already open, such as a terminal tab
-from before the switch, keeps the groups it started with, and its `msks`
-answers `daemon down — retrying` until the session is opened again.
-
-The unit owns `/run/msks` through its `RuntimeDirectory`, and the
-socket lands at `/run/msks/msksd.sock`. Access is the socket group:
-the module adds it to the unit's `SupplementaryGroups`, and the daemon
-moves the socket file into it at bind. Members of the group run `msks`
-with no configuration — the unconfigured client probes that path on its
-own, and the daemon host's `/etc/msks/msks.yaml` carries the socket
-path as its default. The peer policy passes the daemon's own uid and
-the socket group's members; every other account needs a bearer token
-over the TCP listener.
 
 ### Every daemon key, and the host's client config
 
@@ -313,11 +330,10 @@ the store.
 under the user's own `~/.config/msks/msks.yaml`. A user's file
 overrides the system file key by key, and no variable is needed for
 it. A daemon host turns the client on by default and fills the
-listener in: `socket` when the socket is the listener a same-host user
-can connect to (shared through a `socket.group`, or the only
-listener), `url` and `cafile` otherwise. A private socket beside TCP
-stays out of the host's defaults. Without a group it serves the daemon
-user alone, and every other user would face a refusal at connect. The
+listener in: `socket`, the default listener, shared with the `msks`
+group. A host that sets `socket.group = null` and turns TCP on gets
+`url` and `cafile` instead. A private socket serves the daemon user
+alone, and every other user would face a refusal at connect. The
 `url` is the listener's own address, the one name the daemon's
 certificate covers. A wildcard `listenAddress` connects on the host
 itself. A remote client needs `listenAddress` set to the name it
@@ -336,9 +352,9 @@ A host that runs the client alone sets the address, the CA file, and
 the token's file itself. [Connecting the client](#connecting-the-client)
 shows that configuration.
 
-The token file must be readable by every `msks` user. The
-[socket listener](#the-socket-listener-instead) with a `socket.group`
-needs no token file: members of the group connect with no config.
+The token file must be readable by every `msks` user. The socket
+listener needs no token file: members of the `msks` group connect with
+no config.
 
 The [NixOS module](nixos.md) chapter goes through the settings areas one
 at a time: the LLM proxy, egress and the host firewall, seed images and

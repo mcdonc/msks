@@ -13,6 +13,36 @@ the way its file spells it, and lists and mappings pass. The
 [Configuration](config.md) chapter lists every daemon key with its default
 and its environment variable.
 
+## The listener
+
+The module's default listener is a unix socket at
+`/run/msks/msksd.sock`, shared with the `msks` access group. It is the
+shape `msks-setup-debian` and `msks-setup-fedora` install. The
+kernel's peer credentials identify each local user, so a group member
+runs `msks` with no token and no CA file, and the daemon attributes a
+member's workspaces to that member. `services.msksd.operators` names
+the accounts that join the group:
+
+```nix
+services.msksd.operators = [ "alice" ];
+```
+
+The TCP listener (HTTPS + WSS with TLS and bearer tokens) serves a
+client on another host. `services.msksd.tcp.enable = true` serves it
+beside the socket, and `listenAddress`, `port`, and `openFirewall`
+apply to it. `services.msksd.socket.group = null` keeps the socket
+private to the daemon's account, and the host's client config then
+points at the TCP listener with `url` and `cafile`, completed by a
+`token_file`. The installation chapter's [Connecting the
+client](installation.md#connecting-the-client) and [The TCP listener
+for remote clients](installation.md#the-tcp-listener-for-remote-clients)
+sections show both shapes.
+
+`checks.module` (see [below](#the-modules-own-checks)) pins the
+default: `services.msksd.enable = true` alone evaluates to a daemon
+file with the socket path and `socket_group: msks`, an empty `host`,
+and a unit with `/run/msks` and the `msks` group beside `kvm`.
+
 ## The LLM proxy
 
 The [LLM proxy](llm.md) gives each workspace the daemon's model list. The
