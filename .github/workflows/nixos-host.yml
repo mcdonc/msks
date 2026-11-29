@@ -22,8 +22,9 @@
 # Linux pool schedules each run across a multi-cloud mix of Intel
 # and AMD CPUs with no vendor pin, and the AMD draws cannot carry
 # the check: nested SVM on those runners runs the workspace's
-# microvm at a small fraction of its Intel speed (the two hung
-# 2026-11-29 logs: one reached the workspace's running row in 625s
+# microvm at a small fraction of its Intel speed (the two
+# 2026-11-29 run records, three hung attempts between them: one
+# reached the workspace's running row in 625s
 # against 2.17s on Intel and then hung on the guest read; the
 # other never answered the first wait), and both runs ended at a
 # manual cancel before the job's ceiling fired. The first step

@@ -356,10 +356,11 @@ runner pool draws Intel and AMD CPUs at random. On an AMD draw the
 workspace's microvm runs at a small fraction of its Intel speed,
 and the check cannot finish inside the job's time limit. The
 workflow refuses an AMD draw before the build and asks for a rerun
-(#1266). The runner is itself a cloud VM, so this lane's microvm
-runs one level deeper on CI than on a local build, and the smoke
-lanes' workspaces do not. An AMD draw the smoke lanes carry is
-fatal for this lane. The lane builds the Debian
+(#1266). The runner is itself a cloud VM. On CI this lane's microvm
+runs one level deeper than a local build or a smoke lane's
+workspace. The test VM adds that level between the runner and the
+microvm. No smoke run has hung the way this lane's AMD draws did.
+The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.
 
