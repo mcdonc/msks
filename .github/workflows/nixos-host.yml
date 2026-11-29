@@ -18,6 +18,24 @@
 # first-level guests of the runner), and the test's KVM subtest
 # asserts it by name when it is missing.
 #
+# #1266: the runner class this lane cannot run on. The standard
+# Linux pool schedules each run across a multi-cloud mix of Intel
+# and AMD CPUs with no vendor pin, and the AMD draws cannot carry
+# the check: nested SVM on those runners runs the workspace's
+# microvm at a small fraction of its Intel speed (the two
+# 2026-11-29 run records, three hung attempts between them: one
+# reached the workspace's running row in 625s
+# against 2.17s on Intel and then hung on the guest read; the
+# other never answered the first wait), and both runs ended at a
+# manual cancel before the job's ceiling fired. The first step
+# refuses those draws in seconds, before the checkout, and its
+# annotation carries the rerun remedy. The "Unhandled
+# WRMSR(0xc0010007)" line the hung logs share is the guest's
+# perf init, not the wedge: the 6.18 kernel's kvm_set_msr_common
+# swallows that write (an AMD K7 perf counter, MSR_K7_PERFCTR3)
+# without injecting #GP, so kvm's ignore_msrs cannot change the
+# outcome here.
+#
 # Path-filtered like nix.yml, widened by the surfaces this lane
 # reads: the module and the flake, the wheel's sources (the unit
 # runs the wheel's code), the helper's source, the guest archive
@@ -70,6 +88,25 @@ jobs:
     # gives all three archives 60 minutes and this lane builds one.
     timeout-minutes: 45
     steps:
+      # The #1266 guard: this lane needs nested KVM at usable
+      # speed, and the hosted AMD draws do not provide it. The
+      # grep answers before the checkout and the build, so an AMD
+      # draw burns seconds instead of the 45-minute ceiling.
+      - name: Refuse the AMD runner draws
+        run: |
+          # The class marker every run's log carries: the vendor
+          # line names what the pool drew.
+          grep -m1 '^vendor_id' /proc/cpuinfo
+          if ! grep -q AuthenticAMD /proc/cpuinfo; then exit 0; fi
+          msg="This job drew an AMD runner. Nested SVM on the hosted"
+          msg="$msg pool runs the workspace's microvm at a small fraction"
+          msg="$msg of its Intel speed, and the check cannot finish inside"
+          msg="$msg the job's time limit. Rerun the job: the"
+          msg="$msg pool draws CPU vendors at random, and a rerun can draw"
+          msg="$msg an Intel runner."
+          echo "::error title=AMD runner draw refused::$msg"
+          exit 1
+
       - uses: actions/checkout@v5
 
       - uses: cachix/install-nix-action@v31

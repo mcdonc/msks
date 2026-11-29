@@ -297,6 +297,11 @@ nix build github:mcdonc/msks#checks.x86_64-linux.host
 
 The host check needs `/dev/kvm` on the machine that builds it: the
 workspace's microvm runs first-level inside the test VM, over nested
-KVM. CI runs it in the `NixOS host module` workflow on every change
+KVM. The check is verified on Intel hosts. It is not verified on
+AMD. On the hosted AMD runners the CI pool draws, whose `/dev/kvm`
+nests through a cloud hypervisor, the microvm ran at a small
+fraction of its Intel speed and the check did not finish (#1266).
+CI runs it in
+the `NixOS host module` workflow on every change
 that touches the module, the wheel's sources, the guest archive, or
 the test.
