@@ -917,6 +917,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#breaking" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Breaking
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fixed" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -995,7 +1006,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking" class="md-nav__link">
+  <a href="#breaking_1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -1395,7 +1406,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking_1" class="md-nav__link">
+  <a href="#breaking_2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -1462,7 +1473,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking_2" class="md-nav__link">
+  <a href="#breaking_3" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -1801,7 +1812,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking_3" class="md-nav__link">
+  <a href="#breaking_4" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -1921,6 +1932,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#breaking" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Breaking
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#fixed" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1999,7 +2021,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking" class="md-nav__link">
+  <a href="#breaking_1" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -2399,7 +2421,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking_1" class="md-nav__link">
+  <a href="#breaking_2" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -2466,7 +2488,7 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#breaking_2" class="md-nav__link">
+  <a href="#breaking_3" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -2805,7 +2827,7 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#breaking_3" class="md-nav__link">
+  <a href="#breaking_4" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Breaking
@@ -2870,16 +2892,16 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
-<p><strong>The NixOS module's socket listener (#799).</strong>
-  <code>services.msksd.socket.enable = true</code> has the module's daemon
-  serve a unix socket at <code>/run/msks/msksd.sock</code> beside the TCP
-  listener, and <code>services.msksd.socket.group</code> names the group
-  whose members connect with no token: the module creates the
-  group and adds it to the unit's <code>SupplementaryGroups</code>. The TCP
-  listener stays the module's default, and
-  <code>services.msksd.tcp.enable = false</code> leaves the socket alone. An
-  unconfigured <code>msks</code> on the host finds the socket on its own.
-  See <a href="../installation/#nixos-hosts">docs/installation.md</a>.</p>
+<p><strong>The NixOS module's socket listener (#799, #1255).</strong>
+  The module's daemon serves a unix socket at
+  <code>/run/msks/msksd.sock</code>, and <code>services.msksd.socket.group</code> is the
+  group whose members connect with no token: the module creates the
+  group and adds it to the unit's <code>SupplementaryGroups</code>.
+  <code>services.msksd.socket.enable = false</code> turns the socket off, and
+  <code>services.msksd.tcp.enable = true</code> serves the TCP listener beside
+  the socket or alone, for remote clients. An unconfigured <code>msks</code> on
+  the host finds the socket on its own. See
+  <a href="../installation/#nixos-hosts">docs/installation.md</a>.</p>
 </li>
 <li>
 <p><strong>An empty <code>host</code> turns the TCP listener off (#799).</strong> Setting
@@ -2907,9 +2929,9 @@ tagged <code>vX.Y.Z</code>.</p>
 <p><strong>The <code>msks</code> access group, and <code>services.msksd.operators</code> (#801).</strong>
   Enabling the daemon creates the <code>msks</code> group, the access group the
   Debian and Fedora setup tools create too, and
-  <code>services.msksd.operators</code> adds the named accounts to it. Share the
-  socket with the group (<code>services.msksd.socket.group = "msks"</code>) and
-  its members run <code>msks</code> on the host with no token.</p>
+  <code>services.msksd.operators</code> adds the named accounts to it. The
+  socket is shared with the group by default, and its members run
+  <code>msks</code> on the host with no token.</p>
 </li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
@@ -2933,6 +2955,23 @@ tagged <code>vX.Y.Z</code>.</p>
   installation chapter gained a <a href="../installation/#nixos-hosts">NixOS hosts</a>
   section documenting the module.</p>
 </li>
+</ul>
+<h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>The NixOS module's default listener is the socket (#1255).</strong>
+  A bare <code>services.msksd.enable = true</code> serves
+  <code>/run/msks/msksd.sock</code>, shared with the <code>msks</code> access group, and
+  resolves no TLS material. The accounts in <code>services.msksd.operators</code>
+  run <code>msks</code> on the host with no token, and each member's workspaces
+  are their own. A host that serves remote clients sets
+  <code>services.msksd.tcp.enable = true</code> and wires the token as before:
+  <code>openFirewall</code> needs that line, and a <code>tls_cert</code>/<code>tls_key</code> pair
+  under <code>services.msksd.settings</code> is refused without it. A host moving
+  from the TCP default also moves its token-authenticated same-host
+  accounts into <code>services.msksd.operators</code>, and drops <code>token_file</code>
+  from <code>programs.msks.settings</code> or keeps the file readable by every
+  <code>msks</code> user (the client reads it on every path). See
+  <a href="../nixos/#the-listener">docs/nixos.md</a>.</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
@@ -3074,7 +3113,7 @@ tagged <code>vX.Y.Z</code>.</p>
   built from new guest assets report the new versions, and existing
   workspaces keep their baked toolchain until rebuilt.</li>
 </ul>
-<h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
+<h3 id="breaking_1">Breaking<a class="headerlink" href="#breaking_1" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
 <p><strong><code>msksd</code> reads <code>/etc/msks/msksd.yaml</code> (#1227).</strong> A bare <code>msksd</code>
@@ -4676,7 +4715,7 @@ gui</code>. The nix package keeps the daemon's closure lean, so on
   stop.</p>
 </li>
 </ul>
-<h3 id="breaking_1">Breaking<a class="headerlink" href="#breaking_1" title="Permanent link">&para;</a></h3>
+<h3 id="breaking_2">Breaking<a class="headerlink" href="#breaking_2" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong><code>terminal_title</code> / <code>MSKSC_TERMINAL_TITLE</code> removed (#858).</strong> The
   window title template setting is gone; every terminal window msks
@@ -4779,7 +4818,7 @@ gui</code>. The nix package keeps the daemon's closure lean, so on
   instead of refusing it.</li>
 </ul>
 <h2 id="v082-2026-11-07">[v0.8.2] - 2026-11-07<a class="headerlink" href="#v082-2026-11-07" title="Permanent link">&para;</a></h2>
-<h3 id="breaking_2">Breaking<a class="headerlink" href="#breaking_2" title="Permanent link">&para;</a></h3>
+<h3 id="breaking_3">Breaking<a class="headerlink" href="#breaking_3" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>The <code>client</code> flake output is gone (#793).</strong> The flake's
   <code>client</code> package and devenv's <code>outputs.client</code> are removed.
@@ -5861,7 +5900,7 @@ no</code>, <code>PermitRootLogin prohibit-password</code>) pinned by a config dr
 <p><strong>Workspace shell (#21).</strong> <code>msks shell &lt;workspace-id&gt;</code> gives an interactive shell inside a running workspace microvm, from any host that can reach the daemon: the client speaks the authenticated <code>/api/v1/workspaces/{id}/console</code> websocket (TLS + token, Ctrl-] detach, raw tty mode), and the daemon proxies it over virtio-vsock — the VM's vsock unix socket after a <code>CONNECT &lt;port&gt;</code> handshake — into a per-connection busybox ash on a pty served by static socat in the guest (root shell today, per #5's guest userland; <code>MSKSC_URL</code>/<code>MSKSC_TOKEN</code>/<code>MSKSC_CAFILE</code> configure the client). The guest assets gained the vsock module, <code>/dev/vsock</code> creation, devpts/ptmx setup, and socat; the daemon retries the console handshake across the guest's post-boot bring-up window.</p>
 </li>
 </ul>
-<h3 id="breaking_3">Breaking<a class="headerlink" href="#breaking_3" title="Permanent link">&para;</a></h3>
+<h3 id="breaking_4">Breaking<a class="headerlink" href="#breaking_4" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>Dev state moved under <code>.devenv/state/</code> (#156).</strong> The repo-root
   state dirs — <code>.guest/</code>, <code>.msksd/</code> — now live at
