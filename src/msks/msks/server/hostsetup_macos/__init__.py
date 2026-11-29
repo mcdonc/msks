@@ -18,11 +18,14 @@ the other tools never see:
    the bootstrap uv): the brew-prefix links point into its bin,
    so a second user's bare ``msks`` resolves and runs through
    them instead of dying on the installing user's home.
-   ``/opt`` is root-owned ground on macOS, so the one privileged
-   step the tool takes is sudo creating that tree owned by the
-   installing user; everything under it stays user-writable and
-   world-readable, and the rest of the tool keeps its no-sudo
-   shape.
+   ``/opt`` is root-owned ground on macOS, so the tool takes a
+   privileged step at each end of the shared install: sudo
+   creates the tree owned by the installing user, and the
+   uninstall mirror's ``sudo rmdir`` takes the emptied root back
+   out (#1248). The tree's contents are the user's own, so they
+   go without sudo. Everything under the root stays
+   user-writable and world-readable, and the rest of the tool
+   keeps its no-sudo shape.
 3. **The msksd VM** — created from the template that ships in the
    wheel (``server/assets/msksd-vm.yaml``, #671: vz, nested
    virtualization, the invoking user's home mounted under the

@@ -89,9 +89,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--uninstall",
         action="store_true",
         help="stop and delete the msksd VM, its login agent, the "
-        "brew-prefix client links, and the shared /opt/msks host "
-        "install (Lima and the client config stay, and the "
-        "summary names them)",
+        "brew-prefix client links, the dictation shims, and the "
+        "shared /opt/msks host install (Lima and the client "
+        "config stay, and the summary names them)",
     )
     return parser.parse_args(argv)
 
@@ -231,11 +231,9 @@ def main(argv: list[str] | None = None) -> int:
             remove_agent()
             delete_vm(VM_NAME)
             link_note = remove_client_link()
-            print(
-                uninstall_closing_line(
-                    link_note, remove_host_venv(), remove_dictation_shims()
-                )
-            )
+            venv_note = remove_host_venv()
+            shim_note = remove_dictation_shims()
+            print(uninstall_closing_line(link_note, venv_note, shim_note))
             return 0
         if args.check:
             check_host(install=False)

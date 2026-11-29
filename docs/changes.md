@@ -6,6 +6,15 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **`msks-setup-macos-host --uninstall` (#1248).** The command
+  now removes `/opt/msks` completely and sweeps the dictation
+  shims. The root directory is an entry on the root-owned
+  `/opt`, so the uninstall takes the emptied root out through
+  one `sudo rmdir`. An empty `/opt/msks` left behind by an
+  earlier run goes on a re-run.
+
 ## \[v0.12.0] - 2026-11-28
 
 ### Added
