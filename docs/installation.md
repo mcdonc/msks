@@ -448,10 +448,12 @@ runs the daemon under the `msksd` account with
 `cap_net_admin` and `cap_net_bind_service` natively, so the daemon
 runs without the wrapper. `CapabilityBoundingSet` carries the same
 two plus `cap_setgid`, `cap_setpcap`, and `cap_setuid`. The daemon
-holds none of the three. A setuid-root exec receives the bounding set
-of the process that ran it. The `virtiofsd-as` helper needs the three
-to run a share as the workspace's owner, and drops them before
-`virtiofsd` runs. The unit points the daemon at the shared socket
+holds none of the three. The `virtiofsd-as` helper needs them to run
+a share as the workspace's owner: a setuid-root exec receives the
+bounding set of the process that ran it. The helper drops the three
+before `virtiofsd` runs. The setup tools do not install the helper
+yet. The bounding set is in place for its install (#1261). The unit
+points the daemon at the shared socket
 (`MSKSD_SOCKET=/run/msks/msksd.sock`, handed to the `msks` group) and
 runs with `MSKSD_EGRESS_ENABLED=true` and the uplink interface the
 setup detected. It restarts the daemon on failure, and it starts at

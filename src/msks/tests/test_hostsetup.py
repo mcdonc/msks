@@ -2139,7 +2139,14 @@ def test_unit_bounding_set_carries_the_helper_caps_ambient_does_not(
         f"{hostsetup.HELPER_CAPS}"
     ]
     assert hostsetup.HELPER_CAPS == "cap_setgid cap_setpcap cap_setuid"
-    assert "NoNewPrivileges" not in text
+    # NoNewPrivileges= stays off, in any spelling: a no-new-privileges
+    # exec ignores the setuid bit, and the helper lane dies at start.
+    nnp = [
+        line.strip().partition("=")[2].strip().lower()
+        for line in text.splitlines()
+        if line.strip().startswith("NoNewPrivileges")
+    ]
+    assert all(value in ("no", "false", "0") for value in nnp)
 
 
 def test_the_binary_the_msksd_account_cannot_exec_refuses(
