@@ -100,6 +100,25 @@ class FakeProcesses:
         for bad, output in self.fail_output.items():
             if bad in joined:
                 return completed(1, "", output)
+        if command[:2] == ["sudo", "rmdir"]:
+            # The uninstall mirror's privileged step (#1248): the
+            # fake answers with the filesystem the real rmdir
+            # would — an emptied directory leaves, anything else
+            # fails — granting itself the write on the parent the
+            # real sudo carries (the relocated tree's parent
+            # stands in for root-owned /opt, and the arm must take
+            # the root off it either way).
+            path = Path(command[2])
+            try:
+                mode = path.parent.stat().st_mode & 0o777
+                try:
+                    path.parent.chmod(mode | 0o200)
+                    os.rmdir(path)
+                    return completed(0, "", "")
+                finally:
+                    path.parent.chmod(mode)
+            except OSError as exc:
+                return completed(1, "", f"rmdir: {exc.strerror}\n")
         if command[:2] == ["limactl", "--version"]:
             return completed(0, self.version + "\n", "")
         if command[:2] == ["limactl", "list"]:
@@ -1710,15 +1729,27 @@ def test_the_uninstall_mirror(
     capsys,
     client_tree: Path,
 ) -> None:
+    """The arm through ``main``: the sweeps run in teardown
+    order — agent, VM, links, the shared host install, the
+    dictation shims — and the closing line carries each one's
+    departure, the shims' included (#1248: a venv-arm refusal
+    used to stop the run before the shim sweep ran)."""
     patch_phase(monkeypatch, "say", lambda _message: None)
     mac.AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
     mac.AGENT_PLIST.write_bytes(b"stale plist")
+    marker = Path(host_venv.VENV_MARKER)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("home = /python\n")
     assert mac.main(["--uninstall"]) == 0
     assert any(c[:2] == ["limactl", "delete"] for c in procs.calls)
     assert any(c[:2] == ["launchctl", "bootout"] for c in procs.calls)
     assert not mac.AGENT_PLIST.exists()
+    assert ["sudo", "rmdir", host_venv.VENV_ROOT] in procs.calls
+    assert not Path(host_venv.VENV_ROOT).exists()
     out = capsys.readouterr().out
     assert "Lima itself" in out and "login agent" in out
+    assert "the shared /opt/msks host install with them" in out
+    assert "the dictation shims went with them" in out
 
 
 def test_the_uninstall_names_a_missing_limactl(
@@ -2524,16 +2555,139 @@ def test_the_client_links_resolve_the_shared_install(
     assert mac.client_sibling("msks") == str(bin_dir / "msks")
 
 
-def test_the_uninstall_removes_the_host_venv(venv_tree: Path) -> None:
-    """The mirror: the shared tree is the installing user's own,
-    so it goes without sudo, and the closing print carries it."""
+def test_the_uninstall_removes_the_host_venv(
+    procs: FakeProcesses, venv_tree: Path, capsys
+) -> None:
+    """The mirror (#1248): the tree's contents are the
+    installing user's own, so they go without sudo — but the root
+    directory itself is an entry on /opt, root-owned ground, and
+    an entry's removal needs write on its parent: the install's
+    privileged step comes back as its mirror, ``sudo rmdir`` on
+    the emptied root. The closing note keeps the summary's
+    word."""
+    root = Path(host_venv.VENV_ROOT)
     marker = Path(host_venv.VENV_MARKER)
     marker.parent.mkdir(parents=True)
     marker.write_text("home = /python\n")
+    (root / "python").mkdir()
+    (root / "uv").mkdir()
+    (root / "note.txt").write_text("the sweep's file arm\n")
     assert mac.remove_host_venv() == (
         f"{host_venv.VENV_ROOT} removed (the venv, the provisioned Python, uv)"
     )
-    assert not Path(host_venv.VENV_ROOT).exists()
+    assert not root.exists()
+    assert procs.calls == [["sudo", "rmdir", host_venv.VENV_ROOT]]
+    assert "through sudo (/opt is root-owned on macOS)" in (
+        capsys.readouterr().err
+    )
+
+
+def test_the_uninstall_takes_the_root_off_read_only_ground(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """The reported geometry (#1248): /opt is root-owned, so the
+    pre-fix arm's single rmtree died at the final rmdir — the
+    contents went, the root stayed, and the refusal stopped the
+    arm before the dictation shims. The mirror's sweep empties
+    the tree as the user and the privileged step takes the root
+    off the read-only parent."""
+    root = Path(host_venv.VENV_ROOT)
+    marker = Path(host_venv.VENV_MARKER)
+    marker.parent.mkdir(parents=True)
+    marker.write_text("home = /python\n")
+    root.parent.chmod(0o555)
+    try:
+        assert mac.remove_host_venv() == (
+            f"{host_venv.VENV_ROOT} removed "
+            "(the venv, the provisioned Python, uv)"
+        )
+        assert not root.exists()
+    finally:
+        root.parent.chmod(0o755)
+
+
+def test_the_uninstall_takes_the_stranded_empty_root(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """#1248's reported state: the pre-fix arm emptied the tree
+    and failed at the root's own removal, so a re-run meets an
+    empty root. It goes through the same sudo rmdir, and the note
+    says what left."""
+    root = Path(host_venv.VENV_ROOT)
+    root.mkdir(parents=True)
+    assert mac.remove_host_venv() == f"{host_venv.VENV_ROOT} removed (empty)"
+    assert not root.exists()
+    assert ["sudo", "rmdir", host_venv.VENV_ROOT] in procs.calls
+
+
+def test_the_uninstall_leaves_a_strangers_root_alone(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """A root holding no venv and a file of the operator's is a
+    stranger's: named, left as-is, and the privileged step never
+    runs. A regular file at the root's own path is a stranger's
+    the same way."""
+    stranger = Path(host_venv.VENV_ROOT)
+    stranger.mkdir(parents=True)
+    (stranger / "mine.txt").write_text("not yours\n")
+    assert mac.remove_host_venv() == (
+        f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
+    )
+    assert (stranger / "mine.txt").is_file()
+    (stranger / "mine.txt").unlink()
+    stranger.rmdir()
+    stranger.write_text("mine too\n")
+    assert mac.remove_host_venv() == (
+        f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
+    )
+    assert stranger.is_file()
+    assert procs.calls == []
+
+
+def test_the_uninstall_names_an_absent_root(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """A root already gone says so, with no privileged step."""
+    assert mac.remove_host_venv() == f"{host_venv.VENV_ROOT} already absent"
+    assert procs.calls == []
+
+
+def test_the_uninstall_refuses_a_failing_sweep(
+    procs: FakeProcesses,
+    venv_tree: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An entry that will not leave is the named refusal, and no
+    privileged step runs after it — the sweep needs write on the
+    root only, the user's own ground, so a failure there is a
+    real one."""
+    marker = Path(host_venv.VENV_MARKER)
+    marker.parent.mkdir(parents=True)
+    marker.write_text("home = /python\n")
+
+    def refusing(path):
+        raise OSError(1, "Operation not permitted")
+
+    patch_phase(monkeypatch, "rmtree", refusing)
+    with pytest.raises(mac.MacSetupError, match="cannot remove"):
+        mac.remove_host_venv()
+    assert procs.calls == []
+
+
+def test_the_uninstall_refuses_a_failing_sudo(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """The privileged step's own refusal: sudo answering nonzero
+    (no password, a policy refusal) names the command through
+    run's own error, with the sweep already done — a re-run
+    finishes the arm."""
+    marker = Path(host_venv.VENV_MARKER)
+    marker.parent.mkdir(parents=True)
+    marker.write_text("home = /python\n")
+    procs.fail_output = {"sudo rmdir": "a password is required"}
+    with pytest.raises(mac.MacSetupError, match="sudo rmdir"):
+        mac.remove_host_venv()
+    assert not marker.exists()
 
 
 # --- the dictation phase's own arms (#1216) ------------------------------
