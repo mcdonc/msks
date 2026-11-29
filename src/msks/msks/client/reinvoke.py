@@ -50,18 +50,19 @@ SCRIPTS = {
 
 
 def launcher_path(argv0: str) -> str | None:
-    """The path ``argv[0]`` names: a bare word is looked up on
-    PATH, a path is taken absolute."""
+    """The path ``argv[0]`` names, absolute: a bare word is looked
+    up on PATH (which may answer relative to a ``.`` or an empty
+    entry), a path is taken against the start directory."""
     if os.sep not in argv0:
-        return shutil.which(argv0)
-    return os.path.abspath(argv0)
+        argv0 = shutil.which(argv0) or ""
+    return os.path.abspath(argv0) if argv0 else None
 
 
 def resolve_launch(argv: list[str]) -> str:
     """The launch's ``argv[0]`` as an absolute path, or the empty
-    string when there is none or it names nothing — a word the PATH
-    never held stays unresolved rather than resolving against a later
-    cwd."""
+    string when there is none or it is a bare word PATH never held
+    (a path is taken as given, there or not: existence is the entry
+    point's question, asked at call time)."""
     if not argv or not argv[0]:
         return ""
     return launcher_path(argv[0]) or ""

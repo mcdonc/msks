@@ -54,11 +54,21 @@ def test_the_launch_argv0_is_resolved_once(
     # unresolved rather than resolving against a later cwd.
     monkeypatch.setenv("PATH", str(tmp_path))
     assert reinvoke.resolve_launch(["msks"]) == str(script)
+    # A PATH holding "." or an empty entry answers relative: the
+    # resolution is absolute all the same, against the start directory.
+    monkeypatch.setenv("PATH", f".{os.pathsep}{tmp_path}")
+    assert reinvoke.resolve_launch(["msks"]) == str(script)
+    monkeypatch.setenv("PATH", f"{os.pathsep}{tmp_path}")
+    assert reinvoke.resolve_launch(["msks"]) == str(script)
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     assert reinvoke.resolve_launch(["msks-term-popup"]) == ""
     # A path is taken as given, there or not: existence is the
     # entry point's question, asked at call time.
     assert reinvoke.resolve_launch(["/no/such/msks"]) == "/no/such/msks"
+    # The once-ness: ARGV0 was read at import, so a later sys.argv
+    # (this test runner's, or anything) moves nothing.
+    monkeypatch.setattr(sys, "argv", [str(script), "ls"])
+    assert reinvoke.entry_point("msks.client.cli") is None
 
 
 def test_the_running_console_script_is_the_shape(
@@ -191,7 +201,7 @@ def test_the_interpreter_form_runs_a_module_without_a_console_script() -> None:
     assert "usage:" in completed.stdout
 
 
-def test_the_carried_import_path_is_enough_on_its_own() -> None:
+def test_the_carried_import_path_is_enough_on_its_own(tmp_path: Path) -> None:
     """Under nixpkgs the carried path is the only way in: the child
     is the bare interpreter, which finds nothing on its own. ``-S``
     stands in for that here — it skips the site processing that makes
@@ -200,11 +210,16 @@ def test_the_carried_import_path_is_enough_on_its_own() -> None:
     prefix cannot."""
     argv = reinvoke.module_argv("msks.conformance", "--help")
     at = argv.index(sys.executable)
+    # The children run from a neutral directory with no inherited
+    # PYTHONPATH: only the carried one may let the import through.
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     carried = subprocess.run(
         [*argv[: at + 1], "-S", *argv[at + 1 :]],
         capture_output=True,
         text=True,
         timeout=60,
+        cwd=tmp_path,
+        env=env,
     )
     assert carried.returncode == 0, carried.stderr
     assert "usage:" in carried.stdout
@@ -213,6 +228,8 @@ def test_the_carried_import_path_is_enough_on_its_own() -> None:
         capture_output=True,
         text=True,
         timeout=60,
+        cwd=tmp_path,
+        env=env,
     )
     assert bare.returncode != 0
     assert "No module named" in bare.stderr
