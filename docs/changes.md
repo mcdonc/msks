@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.12.1] - 2026-11-28
+
 ### Fixed
 
 - **`msks-setup-macos-host --uninstall` (#1248).** The command
