@@ -16,12 +16,13 @@ and its environment variable.
 ## The listener
 
 The module's default listener is a unix socket at
-`/run/msks/msksd.sock`, shared with the `msks` access group. It is the
-shape `msks-setup-debian` and `msks-setup-fedora` install. The
-kernel's peer credentials identify each local user, so a group member
-runs `msks` with no token and no CA file, and the daemon attributes a
-member's workspaces to that member. `services.msksd.operators` names
-the accounts that join the group:
+`/run/msks/msksd.sock`, shared with the `msks` access group. It is
+the listener `msks-setup-debian` and `msks-setup-fedora` give their
+local users. Peer credentials identify each local user, so a group
+member runs `msks` with no token and no CA file, and the daemon
+attributes a member's workspaces to that member. A local user is the
+one who sets nothing, so the socket is the default.
+`services.msksd.operators` lists the accounts that join the group:
 
 ```nix
 services.msksd.operators = [ "alice" ];
@@ -31,10 +32,10 @@ The TCP listener (HTTPS + WSS with TLS and bearer tokens) serves a
 client on another host. `services.msksd.tcp.enable = true` serves it
 beside the socket, and `listenAddress`, `port`, and `openFirewall`
 apply to it. `services.msksd.socket.group = null` keeps the socket
-private to the daemon's account, and the host's client config then
-points at the TCP listener with `url` and `cafile`, completed by a
-`token_file`. The installation chapter's [Connecting the
-client](installation.md#connecting-the-client) and [The TCP listener
+private to the daemon's account. With TCP on, the host's client
+config then points at the TCP listener with `url` and `cafile`,
+completed by a `token_file`. The installation chapter's [Connecting
+the client](installation.md#connecting-the-client) and [The TCP listener
 for remote clients](installation.md#the-tcp-listener-for-remote-clients)
 sections show both shapes.
 
@@ -222,7 +223,7 @@ environment overrides the file's key, so a variable in the file wins over
 the same key in `services.msksd.settings`. The [Configuration](config.md) chapter's
 table names each key's variable.
 
-Three variables are the ones most hosts set:
+Three variables that hosts set most often:
 
 ```text
 MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
@@ -230,7 +231,9 @@ MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
 MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
 ```
 
-Point the option at a plain path on the host, never at a store path:
+A host on the socket alone with the default settings sets none of
+them. Point the option at a plain path on the host, never at a store
+path:
 
 ```nix
 services.msksd.environmentFile = "/etc/msks/env";

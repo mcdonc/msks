@@ -76,8 +76,7 @@
       # module (programs.msks): a host that runs the client alone,
       # and the listener a daemon host feeds its own client. #1255
       # makes the shared socket the default listener, TCP opt-in.
-      # The
-      # harness takes the whole module configuration, both
+      # The harness takes the whole module configuration, both
       # namespaces. Evaluated at flake-eval time, asserted in the
       # check's build.
       evalConfig =
@@ -154,12 +153,24 @@
       # that serves remote clients. The yaml carries both listeners
       # and socket_group, and the client file keeps the socket (the
       # shared socket is the listener a same-host user needs no
-      # token for). It is the flipped default's mutation test too:
-      # the default branch with tcp.enable forced on gets its
-      # `host` line back.
+      # token for). Its client file is the default branch's own
+      # store path, so the default branch's client greps cover it.
       tcpOptIn = evalConfig {
         services.msksd = daemon // {
           tcp.enable = true;
+        };
+      };
+      # #1255: the socket turned off, TCP alone — the pre-#1255
+      # default. The default socket.group (msks) is a quiet no-op
+      # with the socket off: no socket_group in the yaml, no msks
+      # in SupplementaryGroups, no /run/msks, and the client file
+      # points at TCP with url and cafile.
+      tcpAlone = evalConfig {
+        services.msksd = {
+          enable = true;
+          socket.enable = false;
+          tcp.enable = true;
+          egress.uplink = "eno4";
         };
       };
       # #801: a private socket beside TCP — socket.group null
@@ -256,6 +267,16 @@
         (evalConfig {
           services.msksd = daemon // {
             settings.port = 1;
+          };
+        }).assertions
+      );
+      # #1255: a TLS pair in the settings layer with the socket
+      # alone (tcp.enable off) is refused at eval — the daemon
+      # would refuse the pair at startup, a restart loop instead.
+      tlsRefused = pkgs.lib.any (a: !a.assertion && builtins.isString a.message) (
+        (evalConfig {
+          services.msksd = daemon // {
+            settings.tls_cert = "/etc/msks/tls/cert.pem";
           };
         }).assertions
       );
@@ -366,7 +387,7 @@
             execAuto = auto.systemd.services.msksd.serviceConfig.ExecStart;
             # #801: the access group — enable alone creates msks (on),
             # the inert branch contributes none, the operators named
-            # join it, and a socket shared with it rides the unit's
+            # join it, and the socket shared with it joins the unit's
             # SupplementaryGroups and the yaml's socket_group.
             accessGroupOn = pkgs.lib.boolToString (on.users.groups ? msks);
             accessGroupInert = pkgs.lib.boolToString (inert.users.groups ? msks);
@@ -445,17 +466,25 @@
             pathOptedOut = pkgs.lib.concatStringsSep " " (
               map (p: p.name) optedOut.environment.systemPackages
             );
-            runtimeDir = on.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+            # #1255: the default branch's socket wiring, read off
+            # the bare enable (auto): the msks group beside kvm in
+            # the unit, /run/msks claimed. tcpAlone is the socket
+            # turned off.
+            runtimeDir = auto.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+            suppGroupsDefault =
+              auto.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+            execTcpAlone = tcpAlone.systemd.services.msksd.serviceConfig.ExecStart;
+            clientCfgTcpAlone = toString tcpAlone.environment.etc."msks/msks.yaml".source;
+            suppGroupsTcpAlone =
+              tcpAlone.systemd.services.msksd.serviceConfig.SupplementaryGroups;
+            runtimeDirTcpAlone =
+              tcpAlone.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
+            tlsRefused = pkgs.lib.boolToString tlsRefused;
+            clientCfgAuto = toString auto.environment.etc."msks/msks.yaml".source;
             socketRuntimeDir =
               socketed.systemd.services.msksd.serviceConfig.RuntimeDirectory or "";
             groupExists = pkgs.lib.boolToString (socketed.users.groups ? msksops);
             suppGroups = socketed.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            # #1255: the default branch's socket wiring — the msks
-            # group beside kvm in the unit — and TCP opted in
-            # beside the default socket.
-            suppGroupsOn = on.systemd.services.msksd.serviceConfig.SupplementaryGroups;
-            execTcp = tcpOptIn.systemd.services.msksd.serviceConfig.ExecStart;
-            clientCfgTcp = toString tcpOptIn.environment.etc."msks/msks.yaml".source;
             clientPkgOn = on.programs.msks.package.name;
             inherit pkgOn pathOn pathInert;
             # The owner-exec wrapper (#1087): setuid-root and
@@ -551,35 +580,34 @@
                 exit 1
                 ;;
             esac
-            # #1255: the default branch serves the socket alone,
-            # shared with the msks access group (#1080's shape on
-            # the Debian and Fedora hosts) — the yaml carries the
-            # socket path and socket_group, TCP's empty disable
-            # spelling, and the port key; the unit claims /run/msks
-            # and the msks group beside kvm. The socketed branch
-            # names another group (the empty host, the share, and
-            # /run/msks), the both branch carries the two listeners
-            # together, and the tcp-opt-in branch is the default
-            # with the `host` line back. The file is
-            # pkgs.formats.yaml's block style (#801): one
-            # `key: value` line per key (a long value continues on
-            # an indented line), an empty string as two single
-            # quotes — spelled ''' here, the escape a Nix
+            # #1255: the default branch — the bare enable (auto) —
+            # serves the socket alone, shared with the msks access
+            # group (#1080's shape on the Debian and Fedora hosts):
+            # the yaml carries the socket path and socket_group and
+            # TCP's empty disable spelling, the unit claims /run/msks
+            # and the msks group beside kvm, and the client file
+            # carries the socket alone. Forcing tcp.enable on the
+            # default is the flipped default's mutation test: the
+            # `host` check fails. The socketed branch renames the
+            # group (the empty host, the share, and /run/msks), the
+            # both branch carries the two listeners together, and
+            # tcpAlone is the socket turned off — the pre-#1255
+            # default, TCP alone with url and cafile in the client
+            # file. The file is pkgs.formats.yaml's block style
+            # (#801): one `key: value` line per key (a long value
+            # continues on an indented line), an empty string as two
+            # single quotes — spelled ''' here, the escape a Nix
             # indented string needs for them.
-            cfg_on=''${execOn##* --config }
-            grep -qxF "host: '''" "$cfg_on" || {
+            cfg_default=''${execAuto##* --config }
+            grep -qxF "host: '''" "$cfg_default" || {
               echo "fail: default branch serves TCP — host must be empty in msksd.yaml"
               exit 1
             }
-            grep -qxF 'port: 8660' "$cfg_on" || {
-              echo "fail: default branch lost the port key in msksd.yaml"
-              exit 1
-            }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_on" || {
+            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_default" || {
               echo "fail: default branch lost the socket path in msksd.yaml"
               exit 1
             }
-            grep -qxF 'socket_group: msks' "$cfg_on" || {
+            grep -qxF 'socket_group: msks' "$cfg_default" || {
               echo "fail: default branch lost socket_group: msks in msksd.yaml"
               exit 1
             }
@@ -587,29 +615,50 @@
               echo "fail: default branch lost RuntimeDirectory=msks for the socket"
               exit 1
             }
-            test "$suppGroupsOn" = "kvm msks" || {
-              echo "fail: default branch lost the msks group in SupplementaryGroups (got: $suppGroupsOn)"
+            test "$suppGroupsDefault" = "kvm msks" || {
+              echo "fail: default branch lost the msks group in SupplementaryGroups (got: $suppGroupsDefault)"
               exit 1
             }
-            cfg_tcp=''${execTcp##* --config }
-            grep -qxF 'host: 127.0.0.1' "$cfg_tcp" || {
+            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgAuto" || {
+              echo "fail: the bare enable's client file lost the socket path"
+              exit 1
+            }
+            # The socket turned off, TCP alone: the address is
+            # back, the socket key is the empty disable spelling,
+            # the default group leaves no trace (no socket_group,
+            # kvm alone in SupplementaryGroups, no /run/msks), and
+            # the client file points at TCP.
+            cfg_tcp_alone=''${execTcpAlone##* --config }
+            grep -qxF 'host: 127.0.0.1' "$cfg_tcp_alone" || {
               echo "fail: tcp.enable never reached msksd.yaml as the listen address"
               exit 1
             }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$cfg_tcp" || {
-              echo "fail: tcp.enable dropped the default socket from msksd.yaml"
+            grep -qxF "socket: '''" "$cfg_tcp_alone" || {
+              echo "fail: socket.enable = false left the socket bound in msksd.yaml"
               exit 1
             }
-            grep -qxF 'socket_group: msks' "$cfg_tcp" || {
-              echo "fail: tcp.enable dropped socket_group from msksd.yaml"
+            if grep -qxE 'socket_group: .*' "$cfg_tcp_alone"; then
+              echo "fail: the default socket.group wrote socket_group with the socket off"
+              exit 1
+            fi
+            test "$suppGroupsTcpAlone" = "kvm" || {
+              echo "fail: the default socket.group joined SupplementaryGroups with the socket off (got: $suppGroupsTcpAlone)"
               exit 1
             }
-            grep -qxF 'socket: /run/msks/msksd.sock' "$clientCfgTcp" || {
-              echo "fail: the tcp-opt-in branch's client file lost the socket path"
+            test -z "$runtimeDirTcpAlone" || {
+              echo "fail: socket.enable = false still claimed RuntimeDirectory"
               exit 1
             }
-            if grep -qxE 'url: .*|cafile: .*' "$clientCfgTcp"; then
-              echo "fail: the tcp-opt-in branch's client file points a same-host user at TCP"
+            grep -qxF 'url: https://127.0.0.1:8660' "$clientCfgTcpAlone" || {
+              echo "fail: the TCP-alone branch's client file lost the url default"
+              exit 1
+            }
+            grep -qxF 'cafile: /var/lib/msksd/msks-ca.pem' "$clientCfgTcpAlone" || {
+              echo "fail: the TCP-alone branch's client file lost the cafile default"
+              exit 1
+            }
+            if grep -qxE 'socket: .*' "$clientCfgTcpAlone"; then
+              echo "fail: the TCP-alone branch's client file points at the socket"
               exit 1
             fi
             cfg_socketed=''${execSocketed##* --config }
@@ -861,6 +910,7 @@
               echo "fail: egress.uplink null wrote egress_uplink into msksd.yaml"
               exit 1
             fi
+            cfg_on=''${execOn##* --config }
             grep -qxF 'egress_uplink: eno4' "$cfg_on" || {
               echo "fail: the operator's egress.uplink never reached msksd.yaml"
               exit 1
@@ -944,6 +994,10 @@
             }
             test "$generatedRefused" = "true" || {
               echo "fail: a module-generated key under services.msksd.settings was not refused"
+              exit 1
+            }
+            test "$tlsRefused" = "true" || {
+              echo "fail: a TLS pair under services.msksd.settings with the socket alone was not refused"
               exit 1
             }
             test "$pathRefused" = "true" || {

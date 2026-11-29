@@ -10,13 +10,13 @@ tagged `vX.Y.Z`.
 
 - **The NixOS module's socket listener (#799, #1255).**
   The module's daemon serves a unix socket at
-  `/run/msks/msksd.sock`, and `services.msksd.socket.group` names
-  the group whose members connect with no token: the module creates
-  the group and adds it to the unit's `SupplementaryGroups`.
+  `/run/msks/msksd.sock`, and `services.msksd.socket.group` is the
+  group whose members connect with no token: the module creates the
+  group and adds it to the unit's `SupplementaryGroups`.
   `services.msksd.socket.enable = false` turns the socket off, and
   `services.msksd.tcp.enable = true` serves the TCP listener beside
-  it for remote clients. An unconfigured `msks` on the host finds
-  the socket on its own. See
+  the socket or alone, for remote clients. An unconfigured `msks` on
+  the host finds the socket on its own. See
   [docs/installation.md](installation.md#nixos-hosts).
 
 - **An empty `host` turns the TCP listener off (#799).** Setting
@@ -70,12 +70,17 @@ tagged `vX.Y.Z`.
 - **The NixOS module's default listener is the socket (#1255).**
   A bare `services.msksd.enable = true` serves
   `/run/msks/msksd.sock`, shared with the `msks` access group, and
-  resolves no TLS material. The accounts in
-  `services.msksd.operators` run `msks` on the host with no token,
-  and each member's workspaces are their own. A host that serves
-  remote clients sets `services.msksd.tcp.enable = true` and wires
-  the token as before. A host that used the module's default TCP
-  listener adds that one line. See [docs/nixos.md](nixos.md#the-listener).
+  resolves no TLS material. The accounts in `services.msksd.operators`
+  run `msks` on the host with no token, and each member's workspaces
+  are their own. A host that serves remote clients sets
+  `services.msksd.tcp.enable = true` and wires the token as before.
+  A host moving from the TCP default adds that line (`openFirewall`
+  requires it), adds every same-host account that authenticated by
+  token to `services.msksd.operators`, and either removes
+  `tls_cert`/`tls_key` from `services.msksd.settings` or turns TCP on
+  (the module refuses the pair otherwise), and drops `token_file`
+  from `programs.msks.settings` or keeps it readable by every `msks`
+  user. See [docs/nixos.md](nixos.md#the-listener).
 
 ### Fixed
 
