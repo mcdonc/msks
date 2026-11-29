@@ -540,10 +540,21 @@ in
   # CI-identical full suite: -n auto is how CI runs it — never optional
   # (sysmon branch coverage under-counts in a single-process run; klangk
   # AGENTS.md has the full story). addopts in pyproject.toml carry the
-  # coverage flags; the conftest pins COVERAGE_CORE=sysmon.
+  # coverage flags; the conftest pins COVERAGE_CORE=sysmon. The
+  # real_guest tests are deselected (#1250): CI's unit job carries no
+  # built guest assets and never runs them, so the deselection is what
+  # makes a dev host with the assets built match CI (there they are
+  # the slowest tests in the run, under xdist against the smoke lanes'
+  # serial design). The smoke workflows and guest-assets.yml run them
+  # by path. A later -m wins, so `unit-tests -m real_guest` collects
+  # the lane; that run keeps addopts' coverage gate (fail_under 100
+  # fails a 40-test run) and runs the boots under xdist. The lane's
+  # own command is the smoke lane's path with --no-cov, after
+  # msks-build-guest: `pytest src/msks/tests/test_smoke/core --no-cov`.
+  # A path under test_smoke given to unit-tests collects nothing.
   scripts.unit-tests.exec = ''
     cd $DEVENV_ROOT
-    exec python -m pytest src/msks/tests -v -n auto "$@"
+    exec python -m pytest src/msks/tests -v -n auto -m "not real_guest" "$@"
   '';
 
   # Scoped run: re-run only tests whose coverage touches changed source
@@ -558,10 +569,12 @@ in
   # support — coverage>=7.15 warns and the mapping is degraded. The C
   # tracer supports contexts, so scoped runs pin it explicitly (the
   # conftest's setdefault does not override a preset env var). The
-  # gated `test` run stays on sysmon per conftest.py.
+  # gated `test` run stays on sysmon per conftest.py. The real_guest
+  # deselection is unit-tests' (#1250): a real boot is no tight-loop
+  # test.
   scripts.testmon.exec = ''
     cd $DEVENV_ROOT
-    exec env COVERAGE_CORE=ctrace python -m pytest src/msks/tests -v -n auto --no-cov --testmon "$@"
+    exec env COVERAGE_CORE=ctrace python -m pytest src/msks/tests -v -n auto --no-cov --testmon -m "not real_guest" "$@"
   '';
 
   # --- Pre-commit hooks ---
