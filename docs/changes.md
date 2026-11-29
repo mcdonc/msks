@@ -8,6 +8,17 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The NixOS module's host check (#1256).**
+  `nix build .#checks.x86_64-linux.host` boots a NixOS VM, starts
+  the module's unit, imports the Debian guest archive, and boots a
+  workspace with a host share over the shared socket: the socket
+  shared with the `msks` group, a member connecting with no token,
+  a non-member refused, and the share's `virtiofsd` running as the
+  workspace's owner. The `NixOS host module` workflow runs it on
+  every change that touches the module, the wheel's sources, the
+  guest archive, or the test. See
+  [docs/nixos.md](nixos.md#the-modules-own-checks).
+
 - **The NixOS module's `services.msksd.virtiofsd` option (#1260).**
   The option pins the virtiofsd package behind both mount keys:
   the generated `msksd.yaml`'s `virtiofsd` carries the pin's
@@ -92,6 +103,15 @@ tagged `vX.Y.Z`.
   [docs/nixos.md](nixos.md#the-listener).
 
 ### Fixed
+
+- **The NixOS module's owner-exec helper wrapper lands setuid
+  (#1256).** The wrapper `security.wrappers.msks-virtiofsd-as`
+  installed with `permissions = "u=rwx,g=rx"`, and a `u=` clause
+  clears the setuid bit the wrapper service's `u+s` sets, so the
+  file landed `0750` instead of `4750`. Every host share owned by
+  another account then refused at start with `virtiofsd-as: not
+running setuid-root`. The wrapper now installs with additive
+  permissions and lands `4750` exactly.
 
 - **The setup tools' `msksd.service` bounding set (#1259).** The
   unit `msks-setup-debian` and `msks-setup-fedora` write carries

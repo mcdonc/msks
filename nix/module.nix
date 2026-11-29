@@ -725,7 +725,13 @@ in
         owner = "root";
         group = "msksd";
         setuid = true;
-        permissions = "u=rwx,g=rx";
+        # Additive, never `u=`: the wrapper service composes one
+        # chmod string — `u+s,g-s,<permissions>` — and a `u=` clause
+        # clears the setuid bit the `u+s` before it just set, so the
+        # wrapper lands 0750 and every cross-owner share fails at
+        # the helper's euid check. `u+rwx,g+rx` lands exactly 4750,
+        # the shape the helper's refusal message documents.
+        permissions = "u+rwx,g+rx";
       };
 
       # The egress prerequisites (the appliance loaded these at boot;
