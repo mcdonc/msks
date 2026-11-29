@@ -1755,8 +1755,8 @@ two plus <code>cap_setgid</code>, <code>cap_setpcap</code>, and <code>cap_setuid
 holds none of the three. The <code>virtiofsd-as</code> helper needs the three to
 run a share as the workspace's owner. A setuid-root exec receives the
 bounding set of the process that ran it, and the helper drops the
-three before <code>virtiofsd</code> runs. The setup tools do not install the helper
-yet. The bounding set is in place for its install (#1261). The unit
+three before <code>virtiofsd</code> runs. The unit's bounding set is in place
+for the helper the setup tools install. The unit
 points the daemon at the shared socket
 (<code>MSKSD_SOCKET=/run/msks/msksd.sock</code>, handed to the <code>msks</code> group) and
 runs with <code>MSKSD_EGRESS_ENABLED=true</code> and the uplink interface the
@@ -1778,16 +1778,34 @@ target at a path refuses by name: the run never clobbers what it did
 not land. A dangling link re-points, stale by definition. <code>--uninstall</code>
 removes both.</p>
 <p><strong>The owner-exec helper.</strong> The platform wheel bundles the
-<code>virtiofsd-as</code> binary inside the package, so the venv carries it. A
-cross-owner share execs its virtiofsd through the helper as the
-workspace's owner. The helper needs an install as root:msksd, mode
-4750, to serve that. The NixOS host performs the install through
-<code>security.wrappers</code>. The setup tools do not install it yet (#1261). The
+<code>virtiofsd-as</code> binary inside the package, so the venv carries it.
+The setup copies that binary to
+<code>/usr/local/libexec/msks/virtiofsd-as</code>, owned <code>root:msksd</code> with mode
+4750: the setuid bit makes every exec of it privileged, and the
+<code>msksd</code> group limits who can exec it. A cross-owner share execs its
+virtiofsd through this helper as the workspace's owner. The copy is
+a fresh one each run, because <code>pip install --upgrade</code> replaces the
+site-packages file with a plain copy: the setuid bit belongs on a
+path the package manager does not touch. A venv whose release
+shipped no bundled binary (the pure wheel) leaves the helper
+uninstalled, and the run's summary line says so.</p>
+<p>The setup verifies the landed helper before it calls the install
+done. It reads the file's mode and owner back. It walks the mount
+table for a <code>nosuid</code> entry under the path, because a nosuid mount
+makes the setuid bit dead text while the file still reads 4750. It
+runs the helper's <code>--print-target</code>, and the answer must equal the
+virtiofsd the daemon's settings resolve. That value is the
+<code>virtiofsd</code> key in <code>msksd.yaml</code> over the default, and a helper
+built against a different virtiofsd refuses at install time with
+both paths named.</p>
+<p>The NixOS host performs the same install through
+<code>security.wrappers</code>. <code>--uninstall</code> removes the file, and the
+directory leaves with it when nothing else holds it. The
 <a href="../mounts/">mounts chapter</a> documents the helper's contract.</p>
 <p>The run ends with a summary: the venv, the wrapper and its caps, the
-account line, the sysctl, the modules file, the tools' paths,
-<code>/dev/kvm</code>, the login PATH block, the client links, the consent
-verdict, the detected uplink, and the service line.</p>
+owner-exec helper, the account line, the sysctl, the modules file,
+the tools' paths, <code>/dev/kvm</code>, the login PATH block, the client links,
+the consent verdict, the detected uplink, and the service line.</p>
 <h2 id="setup-on-a-debian-host">Setup on a Debian host<a class="headerlink" href="#setup-on-a-debian-host" title="Permanent link">&para;</a></h2>
 <p>The platform gate accepts the <code>debian</code>, <code>ubuntu</code>, and <code>linuxmint</code>
 os-release IDs with those release floors. Older Ubuntu and Mint
