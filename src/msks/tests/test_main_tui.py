@@ -3041,7 +3041,11 @@ def test_the_ssh_child_argv_spawns_this_client() -> None:
     resized, and the console sizes its guest pty once, at connect.
     The child reaches the same daemon through the environment the
     tree's bootstrap materialized."""
-    assert follow_mod.ssh_child_argv("w1") == [
+    argv = follow_mod.ssh_child_argv("w1")
+    from msks.client.reinvoke import import_path
+
+    assert argv[:2] == ["env", f"PYTHONPATH={import_path()}"]
+    assert argv[2:] == [
         sys.executable,
         "-m",
         "msks.client.cli",
@@ -3115,11 +3119,7 @@ async def test_the_new_terminal_action_spawns_an_ssh_child(
         assert spawned[0] == [
             "kitty",
             "-e",
-            sys.executable,
-            "-m",
-            "msks.client.cli",
-            "ssh",
-            WS,
+            *follow_mod.module_argv("msks.client.cli", "ssh", WS),
         ]
         await wait_for(lambda: "opened a shell window" in consent_text(app))
         assert on_page(app)  # the tree kept running
@@ -3161,11 +3161,7 @@ async def test_the_shell_opens_a_stopped_workspace(monkeypatch) -> None:
         assert spawned[0] == [
             "kitty",
             "-e",
-            sys.executable,
-            "-m",
-            "msks.client.cli",
-            "ssh",
-            WS,
+            *follow_mod.module_argv("msks.client.cli", "ssh", WS),
         ]
         await wait_for(lambda: "opened a shell window" in consent_text(app))
         assert "skipped" not in consent_text(app)

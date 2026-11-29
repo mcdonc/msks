@@ -13,7 +13,6 @@ import contextlib
 import json
 import signal
 import subprocess
-import sys
 from datetime import UTC, datetime
 
 import httpx
@@ -21,6 +20,7 @@ import httpx
 from ..spec.images import is_hash_shape, newest_rank
 from .context import env_token, env_url
 from .jsonio import json_line, outcome
+from .reinvoke import module_argv
 from .rest import api_call, api_client, request
 from .tabular import listing_text
 
@@ -472,7 +472,7 @@ def cmd_image_import(
 
 def check_argv(args) -> list[str]:
     """The standalone entry's argv for one parsed check surface."""
-    argv = [sys.executable, "-m", "msks.conformance", args.archive]
+    argv = module_argv("msks.conformance", args.archive)
     if args.egress:
         argv.append("--egress")
     if args.uplink is not None:
