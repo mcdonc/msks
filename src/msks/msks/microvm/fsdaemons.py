@@ -256,10 +256,15 @@ def helper_target(helper: str, timeout_s: float = 5.0) -> str | None:
 #: the stock name and the NixOS wrapper's.
 VIRTIOFSD_AS_NAMES = ("virtiofsd-as", "msks-virtiofsd-as")
 
-#: The owner-exec helper's known locations (#1087): the binary
-#: the platform wheel bundles inside the package (msks/bin, the
-#: path the release workflow compiles into the wheel), then the
-#: /usr/local/libexec/msks path the setup tools install at.
+#: The owner-exec helper's known locations (#1087, #1261): the
+#: /usr/local/libexec/msks path the setup tools install at —
+#: the setuid install, checked before the binary the platform
+#: wheel bundles inside the package (msks/bin, the path the
+#: release workflow compiles into the wheel). A pip-installed
+#: file carries no setuid bit, so it can never serve the lane
+#: itself; the bundled copy answers only when no setuid install
+#: is there, so a hand-installed venv still execs a real helper
+#: binary whose own refusal names the install it needs.
 VIRTIOFSD_AS_LOCATIONS = ("/usr/local/libexec/msks/virtiofsd-as",)
 
 #: The binary the platform wheel bundles beside the package
@@ -270,20 +275,21 @@ BUNDLED_VIRTIOFSD_AS = Path(__file__).parent.parent / "bin" / "virtiofsd-as"
 
 
 def virtiofsd_as_candidates(which_fn, exists_fn) -> list[str | None]:
-    """The helper's candidate paths in resolution order (#1088):
-    each PATH name under either install name, then the wheel's
-    bundled binary, then the setup tools' install location. None
-    placeholders keep the order legible; the resolver takes the
-    first real one."""
+    """The helper's candidate paths in resolution order (#1088,
+    #1261): each PATH name under either install name, then the
+    setup tools' setuid install, then the wheel's bundled binary
+    — a plain wheel copy carries no setuid bit, so a landed
+    install outranks it. None placeholders keep the order
+    legible; the resolver takes the first real one."""
     found_on_path = [which_fn(name) for name in VIRTIOFSD_AS_NAMES]
     bundled = str(BUNDLED_VIRTIOFSD_AS)
     return [
         *found_on_path,
-        bundled if exists_fn(bundled) else None,
         *[
             location if exists_fn(location) else None
             for location in VIRTIOFSD_AS_LOCATIONS
         ],
+        bundled if exists_fn(bundled) else None,
     ]
 
 

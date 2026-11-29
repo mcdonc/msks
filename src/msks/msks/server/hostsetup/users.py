@@ -257,11 +257,18 @@ def ensure_kvm_membership(
 def group_present(name: str) -> bool:
     """Whether the group database carries *name* (an NSS failure
     answers no — the same degrade kvm_hint's probe took)."""
+    return group_gid(name) is not None
+
+
+def group_gid(name: str) -> int | None:
+    """The group's gid, or None when the database carries no group
+    (an NSS failure answers None too — the same degrade
+    group_present takes). The helper phase's shape readback
+    compares the landed file's gid against it."""
     try:
-        grp.getgrnam(name)
+        return grp.getgrnam(name).gr_gid
     except KeyError, OSError:
-        return False
-    return True
+        return None
 
 
 def executing_user() -> tuple[str, int, int, str]:

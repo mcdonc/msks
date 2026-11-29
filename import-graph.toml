@@ -371,7 +371,12 @@ hostshares = 2
 # share so the written path cannot drift from the read one. The
 # serve entry reads the same path (default_config_path) for the
 # absent-file warning at startup and on SIGHUP.
-config = 10
+# #1261: the helper phase reads the daemon's config-file layer
+# (file_env_overrides) beside the configfile module's own
+# statement — the target proof compares the helper's compiled
+# virtiofsd against the value the daemon's own settings load
+# will hold, so the proof reads the file the daemon reads.
+config = 12
 events = 4
 # #1102: the relay route reads the bridge manager's own refusal
 # class (rows' websocket resolver answers the model's ambiguity
@@ -441,8 +446,12 @@ secretstore = 13
 # a config will not load). #643: the host-setup probe resolves
 # virtiofsd through the shared resolver — the package installs
 # the binary off PATH (the statement's two edges: module and
-# name).
-settings = 6
+# name). #1261: the helper phase reads the daemon's config-file
+# layer beside the same resolver — the landing proof compares
+# the helper's compiled target against the virtiofsd the
+# daemon's own settings will hold, one statement over the module
+# and the reader's name.
+settings = 9
 # #514: the mint's named refusal and the lock indicators read
 # the cache leaf's error vocabulary (module + name). #1083: the
 # api secrets split into a package — the routes and the blobs
