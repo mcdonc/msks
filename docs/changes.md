@@ -18,6 +18,19 @@ tagged `vX.Y.Z`.
   pass beside them. On the host that measured it, the phase before
   the suite dropped from about 30 seconds to about 9 seconds.
 
+### Fixed
+
+- **`msks ssh` and every other client re-invocation work under a
+  nixpkgs install (#1252).** The NixOS module's `programs.msks`, the
+  flake's `server` output, and `nix profile install` keep the client's
+  import path inside the `msks` console script, where the bare
+  interpreter behind its shebang cannot find it, so the ssh
+  `ProxyCommand`, the GUI's and TUI's shell sessions, the proxy holder,
+  the term popup, the screenshot helper, and `msks image check` failed
+  with `ModuleNotFoundError`. The client now re-invokes the console
+  script that is running, and gives the interpreter form its import
+  path.
+
 ## \[v0.12.1] - 2026-11-28
 
 ### Fixed

@@ -45,11 +45,10 @@ from .rows import (
     workspace_row,
 )
 from .shellkeys import ShellKeys
-from .shells import ShellHub, ShellsTab
+from .shells import ShellHub, ShellsTab, shell_argv
 from .statusflash import StatusFlash
 from .tabstyle import mark_active
 from .terminalonly import TerminalOnly
-from .termsession import shell_argv
 from .tintedlabel import TintedLabel
 from .workspaces import WorkspaceList
 

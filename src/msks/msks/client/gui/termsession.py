@@ -21,7 +21,6 @@ import os
 import pty
 import signal
 import struct
-import sys
 import termios
 import time
 
@@ -33,17 +32,6 @@ TERM = "xterm-256color"
 #: collectable before abandoning it (#951): SIGKILL lands at
 #: once, but uninterruptible sleep can hold the corpse.
 KILL_WAIT_S = 0.5
-
-
-def shell_argv(workspace_id: str) -> list[str]:
-    """The argv a terminal tab spawns on its PTY (#951): this
-    client's own interpreter and module running ``msks ssh`` on
-    the workspace — the same child the TUI's new-terminal action
-    spawns (#341). The child composes the real ssh command
-    through :mod:`msks.client.ssh` itself, so the GUI process
-    never becomes ssh and the child needs no connection flags:
-    it reaches the same daemon by inheritance."""
-    return [sys.executable, "-m", "msks.client.cli", "ssh", workspace_id]
 
 
 class PtySession:

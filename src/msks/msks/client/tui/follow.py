@@ -9,11 +9,11 @@ of their own.
 import asyncio
 import logging
 import os
-import sys
 
 from .. import forward as forward_mod
 from ..console import run_workspace_shell
 from ..env import env_token, env_url, is_unix, ssl_context
+from ..reinvoke import module_argv
 from ..rest import ensure_running
 from ..ssh import SSH_PORT, run_workspace_ssh
 from ..wintitle import TITLE_MARKER
@@ -121,18 +121,18 @@ def run_ssh_flow(workspace_id: str) -> str | None:
 
 def ssh_child_argv(workspace_id: str) -> list[str]:
     """The ssh invocation the new-terminal action appends to the
-    launcher (#341): this client's own interpreter and module (an
-    editable checkout spawns itself; an installed client its own
-    environment), then the ssh command and the workspace — ssh
-    over the console because a fresh window gets resized, and
-    the console session sizes its guest pty once, at connect, while
-    ssh carries every resize to the guest. The child needs no
-    connection flags: the tree's bootstrap already materialized
-    every winner — the file's and the ``--daemon`` flag's alike —
-    into the environment the child inherits, so it reaches the
-    same daemon by inheritance.
+    launcher (#341): this client again through :func:`module_argv`
+    (#1252) — the console script that is running, or its interpreter
+    with the module form and the import path — then the ssh command
+    and the workspace; ssh over the console because a fresh window
+    gets resized, and the console session sizes its guest pty once,
+    at connect, while ssh carries every resize to the guest. The
+    child needs no connection flags: the tree's bootstrap already
+    materialized every winner — the file's and the ``--daemon``
+    flag's alike — into the environment the child inherits, so it
+    reaches the same daemon by inheritance.
     """
-    return [sys.executable, "-m", "msks.client.cli", "ssh", workspace_id]
+    return module_argv("msks.client.cli", "ssh", workspace_id)
 
 
 async def spawn_window(argv: list[str]):

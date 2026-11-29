@@ -148,6 +148,7 @@ from .identity import (
 from .identity import (
     unheld_identity_line as unheld_identity_line,
 )
+from .reinvoke import module_argv
 from .rest import (
     ensure_running,
     fetch_ssh_key,
@@ -333,13 +334,17 @@ def forward_agent_option(options: list[str]) -> list[str]:
 
 def proxy_command(workspace_id: str) -> str:
     """The ProxyCommand value: THIS client, not whatever ``msks`` the
-    ssh child's PATH happens to carry — an absolute interpreter with
-    the module form works from any invocation (console script,
-    installed venv, ``python -m``). The command runs under a shell,
-    so the workspace id takes shell quoting."""
-    runner = f"{config_quote(sys.executable)} -m msks.client.cli"
-    return (
-        f"ProxyCommand={runner} forward {shlex.quote(workspace_id)} {SSH_PORT}"
+    ssh child's PATH happens to carry — :func:`module_argv` names the
+    console script that is running, or the absolute interpreter with
+    the module form and its import path, so the command works from
+    every install (#1252). The command runs under a shell, so the
+    workspace id takes shell quoting."""
+    words = [
+        config_quote(word)
+        for word in module_argv("msks.client.cli", "forward")
+    ]
+    return "ProxyCommand=" + " ".join(
+        [*words, shlex.quote(workspace_id), str(SSH_PORT)]
     )
 
 

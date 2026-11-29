@@ -1,0 +1,96 @@
+"""Running this client again as a child process (#1252).
+
+Every client path that starts a second msks process goes through
+:func:`module_argv`: the ssh ``ProxyCommand`` and the TUI's and the
+GUI's shell children, the detached proxy holder, the term popup's tmux
+commands, the screenshot helper, and the ``image check`` child. It
+answers one of two shapes.
+
+**The console script that is already running**, when there is one. A
+nixpkgs install keeps the import path inside the script: the wrapped
+``bin/msks`` adds every dependency's ``site-packages`` with
+``site.addsitedir`` in its own header, and nothing in the environment
+tells the bare interpreter behind the shebang where ``msks`` lives.
+``sys.executable -m msks.client.cli`` fails there with
+``ModuleNotFoundError``, and with it every ssh session. The script
+carries its own path, so it is the shape that works from every
+install: a venv, ``pip install --user``, ``nix profile install``, and
+the NixOS module's ``programs.msks``.
+
+**The interpreter with the module form**, otherwise: ``python -m``
+launches, and the modules with no console script (``msks.conformance``,
+the consent decider, the screenshot helper). The command starts with
+``env PYTHONPATH=<this process's import path>``, so the child imports
+what the parent imports whatever the interpreter finds on its own.
+
+``sys.argv[0]`` names the script only when the client was started
+through it. A ``python -m`` launch reports the module's file, and a
+test runner its own launcher, so the script shape is taken only when
+``argv[0]``'s basename is the module's entry point and the path is an
+executable regular file.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import stat
+import sys
+
+#: The console scripts pyproject installs for client modules, by
+#: module: the client itself, and the term popup.
+SCRIPTS = {
+    "msks.client.cli": "msks",
+    "msks.client.term_popup": "msks-term-popup",
+}
+
+
+def entry_point(module: str) -> str | None:
+    """The absolute path of *module*'s console script when that
+    script is what runs this process, else None."""
+    name = SCRIPTS.get(module)
+    argv0 = sys.argv[0]
+    if name is None or os.path.basename(argv0) != name:
+        return None
+    path = launcher_path(argv0)
+    if path is not None and is_executable_file(path):
+        return path
+    return None
+
+
+def launcher_path(argv0: str) -> str | None:
+    """The path ``argv[0]`` names: a bare word is looked up on
+    PATH, a path is taken absolute."""
+    if os.sep not in argv0:
+        return shutil.which(argv0)
+    return os.path.abspath(argv0)
+
+
+def is_executable_file(path: str) -> bool:
+    """Whether *path* is an existing regular file with the
+    execute bit."""
+    try:
+        mode = os.stat(path).st_mode
+    except OSError:
+        return False
+    return bool(stat.S_ISREG(mode) and os.access(path, os.X_OK))
+
+
+def import_path() -> str:
+    """This process's import path: the directories on ``sys.path``
+    that exist, joined for ``PYTHONPATH``."""
+    return os.pathsep.join(p for p in sys.path if p and os.path.isdir(p))
+
+
+def module_argv(module: str, *args: str) -> list[str]:
+    """The argv that runs *module* again with *args*: the running
+    console script when there is one, else ``env PYTHONPATH=…
+    <interpreter> -m <module>``."""
+    script = entry_point(module)
+    if script is not None:
+        return [script, *args]
+    prefix: list[str] = []
+    path = import_path()
+    if path:
+        prefix = ["env", f"PYTHONPATH={path}"]
+    return [*prefix, sys.executable, "-m", module, *args]

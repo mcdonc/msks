@@ -40,12 +40,12 @@ from functools import partial
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from ..reinvoke import module_argv
 from . import terminal
 from .consent import ConsentPresenter
 from .consentpanel import ConsentPanel
 from .shelldrag import MARKER_PX, ShellDrag
 from .shellwindow import ShellWindow
-from .termsession import shell_argv
 from .titleedit import TitleEdit
 
 #: A shell tab's minimum text width, characters (#969): a tab
@@ -184,13 +184,26 @@ class ShellBar(QtWidgets.QTabBar):
         return self.tab_px(MAX_TAB_CHARS)
 
 
+def shell_argv(workspace_id: str) -> list[str]:
+    """The argv a terminal tab spawns on its PTY (#951): this client
+    again through :func:`module_argv` (#1252) running ``msks ssh`` on
+    the workspace — the same child the TUI's new-terminal action
+    spawns (#341). The child composes the real ssh command through
+    :mod:`msks.client.ssh` itself, so the GUI process never becomes ssh
+    and the child needs no connection flags: it reaches the same daemon
+    by inheritance. It lives here, not in :mod:`.termsession`: the
+    session module imports nothing from msks (#951), and the tab
+    integration composes the argv."""
+    return module_argv("msks.client.cli", "ssh", workspace_id)
+
+
 class ShellHub(QtCore.QObject):
     """The window's shell sessions (#954): one registry per
     workspace, owned by the window's shell so the terminals
     outlive any one detail-page visit. ``argv_factory`` builds
-    each child's argv — production spawns the ssh argv the TUI
-    builds (:func:`msks.client.gui.termsession.shell_argv`); the
-    suite its own sleepers."""
+    each child's argv — production spawns the ssh argv
+    :func:`shell_argv` builds, the TUI's own; the suite its own
+    sleepers."""
 
     shell_opened = QtCore.Signal(str, int)
     shell_closed = QtCore.Signal(str, int)
