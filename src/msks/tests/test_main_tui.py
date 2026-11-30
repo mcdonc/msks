@@ -49,6 +49,7 @@ from msks.client.tui.forms import (
     WorkspaceForm,
     edit_seeds,
     image_options,
+    name_error,
 )
 from msks.client.tui.help import (
     HelpKeys,
@@ -454,6 +455,18 @@ class FakeData:
             "name": name,
             "status": "created",
         }
+
+    async def rename(self, workspace_id: str, name: str) -> dict:
+        """The rename POST (#1284) — recorded; the reply is the
+        workspace's own row with its new label, the row the
+        page's outcome flash reads. A refusal a test armed raises
+        the way the daemon's 409 (a taken name) would."""
+        self.calls.append(("rename", workspace_id, name))
+        if "rename" in self.fail:
+            raise RuntimeError(self.refusal)
+        fresh = next(r for r in self.rows if r["id"] == workspace_id)
+        fresh["name"] = name
+        return dict(fresh)
 
     async def resize(self, workspace_id: str, body: dict) -> dict:
         """The resize POST (#331) — recorded; the reply carries the
@@ -2540,6 +2553,23 @@ async def open_edit(pilot, app) -> EditScreen:
     return app.screen
 
 
+def test_the_edit_names_constraints() -> None:
+    """The name's constraints (#1284, the daemon's create rule
+    mirrored): the DNS-label charset and the 64-character bound,
+    checked where the operator can still edit. A blank value
+    keeps the workspace's current name, so it carries no
+    error."""
+    assert name_error("") is None
+    assert name_error("alpha") is None
+    assert name_error("a-1") is None
+    assert name_error("2fast") is None
+    assert name_error("a" * 64) is None
+    assert name_error("Alpha") is not None
+    assert name_error("-lead") is not None
+    assert name_error("under_score") is not None
+    assert name_error("a" * 65) is not None
+
+
 def test_the_asks_status_mirror_matches_the_daemons_allow_list() -> None:
     """The statuses whose edit takes the stop-and-resize question
     (#380) mirror the resize route's own allow-list exactly: the
@@ -2574,9 +2604,10 @@ async def test_the_page_opens_the_prefilled_edit_dialog(
     monkeypatch,
 ) -> None:
     """The edit action opens the create form's own implementation
-    seeded from the workspace's row: the sizes editable and
-    focused first, the create-time fields (name, image, user)
-    read-only and marked * — one form, not a forked copy (#331)."""
+    seeded from the workspace's row: the name and the sizes
+    editable (the name focused first, #1284), the create-time
+    fields (image, user) read-only and marked * — one form, not a
+    forked copy (#331)."""
     scripted_link(monkeypatch, [rules_frame()])
     data = FakeData([row()])
     app, _ = make_app(data)
@@ -2587,9 +2618,10 @@ async def test_the_page_opens_the_prefilled_edit_dialog(
         screen = await open_edit(pilot, app)
         assert isinstance(screen, WorkspaceForm)
         assert isinstance(screen, EditScreen)
-        # The editable sizes carry the row's values and the walk
-        # starts on the first of them.
+        # The editable fields carry the row's values, the name
+        # focused first among them (#1284).
         for field, value in (
+            ("name", "alpha"),
             ("cpus", "2"),
             ("mem_mib", "8192"),
             ("root_mib", "10240"),
@@ -2597,27 +2629,24 @@ async def test_the_page_opens_the_prefilled_edit_dialog(
         ):
             assert screen.query_one(f"#field-{field}", Input).value == value
             assert not screen.query_one(f"#field-{field}", Input).disabled
-        assert app.focused is screen.query_one("#field-cpus", Input)
+        assert app.focused is screen.query_one("#field-name", Input)
         # The create-time fields show their values, read-only and
         # marked — the note carries the * legend and the resize
-        # rule (stop first, home live, root and topology at boot).
-        for field, value in (
-            ("name", "alpha"),
-            ("image", "a" * 64),
-            ("user", "ops"),
-        ):
+        # rule (stop first for sizes, home live, root and topology
+        # at boot, the name at once).
+        for field, value in (("image", "a" * 64), ("user", "ops")):
             assert screen.query_one(f"#field-{field}", Input).value == value
             assert screen.query_one(f"#field-{field}", Input).disabled
         note = str(screen.query_one("#form-note", Static).content)
         assert "edit alpha" in note
-        assert "apply asks before stopping a running VM" in note
-        assert "home size moves now" in note
+        assert "a sizes edit asks before stopping a running VM" in note
+        assert "the name and home size move now" in note
         assert "* = create-time" in note
         labels = [
             str(item.query_one(Static).content)
             for item in screen.query(".form-row")
         ]
-        assert labels[0] == "name *"
+        assert labels[0] == "name"
         assert labels[1] == "image ref *"
         assert labels[6] == "user *"
         assert labels[2] == "vcpus"
@@ -2659,13 +2688,116 @@ async def test_the_edit_dialog_resizes_the_changed_sizes(
         assert page.row["root_mib"] == 20480
 
 
+async def test_the_edit_dialog_renames_the_changed_name(
+    monkeypatch,
+) -> None:
+    """A changed name submits through the rename exchange (#1284)
+    — the same route ``msks rename`` speaks — with no resize call
+    when the sizes stand, and the page's consent line carries the
+    CLI's own outcome line: the old label into the new, the id
+    the rename never moves. The page's row keeps the new name
+    and the header repaints with it."""
+    scripted_link(monkeypatch, [rules_frame()])
+    data = FakeData([row()])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        page = await open_page(pilot, app)
+        await wait_for(lambda: action_children(app) == 8)
+        screen = await open_edit(pilot, app)
+        screen.query_one("#field-name", Input).value = "beta"
+        screen.submit()
+        await wait_for(
+            lambda: any(call[:2] == ("rename", WS) for call in data.calls)
+        )
+        assert [call for call in data.calls if call[0] == "rename"] == [
+            ("rename", WS, "beta")
+        ]
+        assert not any(call[0] == "resize" for call in data.calls)
+        await wait_for(lambda: "renamed alpha into beta" in consent_text(app))
+        assert f"(id {WS})" in consent_text(app)
+        assert page.row["name"] == "beta"
+
+
+async def test_a_rename_and_sizes_both_changed_send_both(
+    monkeypatch,
+) -> None:
+    """The composition (#1284): a name and the sizes both changed
+    send the rename first — it serves any status — then the
+    resize through its own route, and the page's consent line
+    carries both outcome lines in order."""
+    scripted_link(monkeypatch, [rules_frame()])
+    data = FakeData([row()])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await open_page(pilot, app)
+        await wait_for(lambda: action_children(app) == 8)
+        screen = await open_edit(pilot, app)
+        screen.query_one("#field-name", Input).value = "beta"
+        screen.query_one("#field-cpus", Input).value = "4"
+        screen.submit()
+        await wait_for(
+            lambda: [call[0] for call in data.calls] == ["rename", "resize"]
+        )
+        assert data.calls[1] == ("resize", WS, {"cpus": 4})
+        await wait_for(lambda: "resized beta" in consent_text(app))
+
+
+async def test_a_refused_rename_keeps_the_sizes_waiting(
+    monkeypatch,
+) -> None:
+    """A refused rename (the daemon's taken-name 409 among them)
+    stops the edit flow (#1284): the refusal's own line lands on
+    the page's consent line and the sizes wait with it — nothing
+    half-applies."""
+    scripted_link(monkeypatch, [rules_frame()])
+    data = FakeData([row()])
+    data.fail.add("rename")
+    data.refusal = "409: workspace exists"
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await open_page(pilot, app)
+        await wait_for(lambda: action_children(app) == 8)
+        screen = await open_edit(pilot, app)
+        screen.query_one("#field-name", Input).value = "beta"
+        screen.query_one("#field-cpus", Input).value = "4"
+        screen.submit()
+        await wait_for(lambda: "rename failed" in consent_text(app))
+        assert "workspace exists" in consent_text(app)
+        assert not any(call[0] == "resize" for call in data.calls)
+
+
+async def test_a_running_workspace_renames_without_the_stop_question(
+    monkeypatch,
+) -> None:
+    """The name moves whatever the status (#1284): a running
+    workspace takes a name-only edit with no stop question — the
+    question belongs to the sizes alone — and the rename lands
+    on the running row."""
+    scripted_link(monkeypatch, [rules_frame()])
+    data = FakeData([row(status="running")])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await open_page(pilot, app)
+        await wait_for(lambda: action_children(app) == 8)
+        screen = await open_edit(pilot, app)
+        screen.query_one("#field-name", Input).value = "beta"
+        screen.submit()
+        await wait_for(
+            lambda: any(call[:2] == ("rename", WS) for call in data.calls)
+        )
+        await wait_for(lambda: "renamed alpha into beta" in consent_text(app))
+        # No confirm screen pushed: the flow never asked.
+        assert type(app.screen).__name__ != "ConfirmScreen"
+
+
 async def test_the_edit_dialog_refuses_create_time_and_empty(
     monkeypatch,
 ) -> None:
     """A create-time value that moved stays home with the note
-    naming it — refused, never silently dropped — and a body with
-    nothing changed stays home too, so the daemon never sees an
-    empty resize."""
+    naming it — refused, never silently dropped — a name the
+    grammar refuses stays home with the daemon's own rule, and a
+    body with nothing changed stays home too, so the daemon never
+    sees an empty edit."""
     scripted_link(monkeypatch, [rules_frame()])
     data = FakeData([row()])
     app, _ = make_app(data)
@@ -2675,22 +2807,32 @@ async def test_the_edit_dialog_refuses_create_time_and_empty(
         screen = await open_edit(pilot, app)
         # A programmatic move on a read-only field: the submit
         # refuses it by name.
-        screen.query_one("#field-name", Input).value = "renamed"
+        screen.query_one("#field-image", Input).value = "other-image"
         screen.submit()
         await pilot.pause()
         note = str(screen.query_one("#form-note", Static).content)
-        assert "name is create-time" in note
+        assert "image is create-time" in note
         assert data.calls == []
         # Restored, with nothing else changed: the empty body
-        # stays home with the local nothing-to-resize line.
-        screen.query_one("#field-name", Input).value = "alpha"
+        # stays home with the local nothing-to-edit line.
+        screen.query_one("#field-image", Input).value = "a" * 64
         screen.submit()
         await pilot.pause()
-        assert "nothing to resize" in str(
+        assert "nothing to edit" in str(
+            screen.query_one("#form-note", Static).content
+        )
+        assert data.calls == []
+        # A name the grammar refuses stays home with the daemon's
+        # own rule, said where the operator can still edit (#1284).
+        screen.query_one("#field-name", Input).value = "Not_Valid"
+        screen.submit()
+        await pilot.pause()
+        assert "name: lowercase letters" in str(
             screen.query_one("#form-note", Static).content
         )
         assert data.calls == []
         # Junk in a size still refuses like the create form does.
+        screen.query_one("#field-name", Input).value = "alpha"
         screen.query_one("#field-mem_mib", Input).value = "lots"
         screen.submit()
         await pilot.pause()
@@ -2863,6 +3005,56 @@ async def test_tui_data_clone_posts_through_the_real_api(
         row = await data.clone(source_id, "fork")
         assert row["name"] == "fork"
         assert row["id"] != source_id
+
+
+async def test_tui_data_rename_posts_through_the_real_api(
+    tmp_path, monkeypatch
+) -> None:
+    """The data layer's rename exchange against the daemon's own
+    surface (#1284): the POST lands on the rename route with the
+    name alone, and the reply is the same row under its new
+    label."""
+    from msks.app import build_app
+    from msks.client.tui.data import TuiData
+    from msks.server.api import build_api
+    from msks.settings import (
+        NetSettings,
+        ServerSettings,
+        Settings,
+        VmmSettings,
+    )
+    from test_api import TOKEN, StubMicrovm
+
+    settings = Settings(
+        vmm=VmmSettings(state_dir=tmp_path / "vms"),
+        net=NetSettings(enabled=False),
+        server=ServerSettings(
+            db_path=tmp_path / "api.db",
+            bootstrap_token=TOKEN,
+            event_poll_s=10.0,
+        ),
+    )
+    api_app = build_app(settings)
+    api_app.state.microvm = StubMicrovm()
+    api = build_api(api_app)
+    transport = httpx.ASGITransport(app=api)
+    async with api.router.lifespan_context(api):
+        async with httpx.AsyncClient(
+            transport=transport, base_url="https://test"
+        ) as http:
+            created = await http.post(
+                "/api/v1/workspaces",
+                json={"name": "seed", "kernel": "/k", "rootfs": "/r"},
+                headers={"Authorization": f"Bearer {TOKEN}"},
+            )
+            assert created.status_code == 201
+            source_id = created.json()["id"]
+        data = TuiData(transport=transport)
+        monkeypatch.setenv("MSKSC_URL", "https://test")
+        monkeypatch.setenv("MSKSC_TOKEN", TOKEN)
+        row = await data.rename(source_id, "task-42")
+        assert row["name"] == "task-42"
+        assert row["id"] == source_id
 
 
 async def test_the_confirm_dialog_names_its_answer_keys() -> None:

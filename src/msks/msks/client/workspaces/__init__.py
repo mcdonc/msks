@@ -21,6 +21,9 @@ from .lifecycle import (
     cmd_mount as cmd_mount,
 )
 from .lifecycle import (
+    cmd_rename as cmd_rename,
+)
+from .lifecycle import (
     cmd_resize as cmd_resize,
 )
 from .lifecycle import (

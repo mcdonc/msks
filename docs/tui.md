@@ -260,7 +260,7 @@ proxy transition the daemon publishes, so it moves without a keypress.
 
 The page's fixed actions sit in three groups — use, configure, and
 power. The configure group holds the egress consent screen, the
-sizes-and-topology edit dialog, the mounts editor, the proxies page,
+name-and-sizes edit dialog, the mounts editor, the proxies page,
 and **Clone**:
 the full-fork copy of [the cloning chapter](cloning.md), taken
 with a name prompt. The daemon owns the stopped-source rule. A refused
@@ -411,23 +411,31 @@ what verdicts and rules cover.
 The page's **Edit** action opens the edit dialog: the create
 form's layout, seeded with the workspace's current values. ![The edit dialog: the sizes and topology, prefilled](screens/edit-dialog.svg)
 
-The sizes and topology (root, home, vcpus, memory) are editable. Submit
-sends the changed values to the same endpoint `msks resize` uses, and
-the page's consent line shows the same outcome the CLI prints,
-including changes that wait for the next boot.
+The name and the sizes and topology (root, home, vcpus, memory)
+are editable. Submit sends a changed name to the same endpoint
+`msks rename` uses and the changed sizes to the same endpoint
+`msks resize` uses, and the page's consent line shows the same
+outcome the CLI prints, including changes that wait for the
+next boot. A changed name renames first, whatever the
+workspace's status, then the sizes apply.
 
-A workspace that is running when you press Apply asks first: confirm and the
-page stops the workspace, then applies the resize. Decline, and the
-workspace keeps running with its sizes unchanged. Home size changes apply
-immediately. Root growth and the new topology apply at the next boot.
+A workspace that is running when you press Apply with a size
+change asks first: confirm and the page stops the workspace,
+then applies the resize. Decline, and the workspace keeps
+running with its sizes unchanged. A name-only edit on a running
+workspace never asks: the rename serves any status. Home size
+changes apply immediately. Root growth and the new topology
+apply at the next boot.
 
-A resize the daemon still refuses (a root shrink, among others)
-states its reason on the consent line. The name, image, and user fields
-show their current values read-only, marked `*` as create-time:
-changing them is a delete-and-recreate, and the dialog refuses a
-changed value with a note pointing at the field, instead of accepting
-it silently. A size left blank keeps its current value. Escape closes
-the dialog and changes nothing.
+A rename or resize the daemon still refuses (a taken name, a
+root shrink, among others) states its reason on the consent
+line. A refused rename keeps the sizes waiting with it. The
+image and user fields show their current values read-only,
+marked `*` as create-time: changing them is a
+delete-and-recreate, and the dialog refuses a changed value
+with a note pointing at the field, instead of accepting it
+silently. A size or the name left blank keeps its current
+value. Escape closes the dialog and changes nothing.
 
 ### Opening a shell
 

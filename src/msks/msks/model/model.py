@@ -301,6 +301,29 @@ class Model(SecretOpsMixin):
                 stmt = stmt.where(Workspace.owner_uid == owner_uid)
             return await session.scalar(stmt.limit(1)) is not None
 
+    async def rename_workspace(self, workspace_id: str, name: str) -> bool:
+        """Rewrite one row's label (#1284); False when the row is
+        absent.
+
+        The label alone moves: the immutable id and every other
+        row fact stay as they are, so no artifact, cache, or key
+        follows the change — the row's own ``name`` column is the
+        whole write. The caller owns the name rules (the
+        one-namespace check and the per-owner uniqueness, under
+        the create lock for the new name); the row's unique
+        (owner, name) index is the race backstop, the create
+        route's own contract.
+        """
+        maker = sessionmaker_for(self.engine())
+        async with maker() as session:
+            result = await session.execute(
+                update(Workspace)
+                .where(Workspace.id == workspace_id)
+                .values(name=name)
+            )
+            await session.commit()
+            return result.rowcount > 0
+
     async def set_status(self, workspace_id: str, status: str) -> bool:
         """Record an observed lifecycle status; False when absent."""
         if status not in WORKSPACE_STATUSES:

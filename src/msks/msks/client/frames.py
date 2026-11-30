@@ -27,7 +27,7 @@ def listing_frame(msg: dict) -> bool:
     """Whether one decoded frame moves the workspaces listing
     (#1019): a lifecycle transition — the ``workspace.`` family
     the routes and the watcher publish (created, removed,
-    status, mounts, resized) — a volume move the storage strip
+    status, mounts, resized, renamed) — a volume move the storage strip
     follows (``home.imported``, ``home.exported``), a catalog
     move the IMAGE column follows (``image.changed``), or a
     mode switch (the ``egress.rules`` frame the switch lands).
@@ -66,7 +66,7 @@ def row_frame(msg: dict, workspace_id: str) -> bool:
     """Whether one decoded frame moves this workspace's row
     (#1019): a lifecycle transition — the ``workspace.`` family
     the routes and the watcher publish (created, removed,
-    status, mounts, resized) — naming the workspace under the
+    status, mounts, resized, renamed) — naming the workspace under the
     naming conventions the stream's families use (``id``, and
     the scalar ``workspace_id`` the consent family uses; no
     lifecycle frame carries it today, the matcher keeps it so a

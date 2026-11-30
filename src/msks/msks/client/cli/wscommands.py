@@ -2,9 +2,10 @@
 and reach verbs.
 
 `ls`, `agent-card`, `tui`, `gui`, `gui-shortcut`, `storage`,
-`create`, `start`, `stop`, `clone`, `resize`, `mount`, `umount`,
-`rm`, `console`, `forward`, `key`, `ssh`, `rsync` — thin typer
-wrappers over the workspaces/ssh/rsync modules' own commands.
+`create`, `start`, `stop`, `clone`, `rename`, `resize`, `mount`,
+`umount`, `rm`, `console`, `forward`, `key`, `ssh`, `rsync` —
+thin typer wrappers over the workspaces/ssh/rsync modules' own
+commands.
 """
 
 import typer
@@ -66,6 +67,7 @@ from ..workspaces import (  # noqa: F401
     cmd_key,
     cmd_ls,
     cmd_mount,
+    cmd_rename,
     cmd_resize,
     cmd_rm,
     cmd_start,
@@ -453,6 +455,45 @@ def clone(
     """
     set_json_mode(as_json)
     return cmd_clone(source, name, copy_allowlist, as_json, ctx.obj, user)
+
+
+@app.command("rename")
+@one_line_interrupts
+def rename(
+    ctx: typer.Context,
+    workspace_id: str = typer.Argument(
+        ..., help="the workspace to rename (name or id)"
+    ),
+    name: str = typer.Argument(
+        ...,
+        help="the new name: the label you address the workspace by "
+        "(DNS-label charset); the workspace's id, disks, and "
+        "identity stay as they are",
+    ),
+    user: str | None = typer.Option(
+        None,
+        "--user",
+        metavar="OWNER",
+        help="address the workspace as this owner (#1084): the name "
+        "resolves against the owner's rows alone — root only; a "
+        "non-root caller passing it is refused",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="print the renamed row as one JSON document"
+    ),
+) -> int:
+    """Rename a workspace (#1284): rewrite its label alone.
+
+    The workspace's id, both disks, its ssh identity, its mounts,
+    and its egress posture stay exactly as they are — a renamed
+    workspace is the same machine under a new label. The new
+    name follows the create grammar and must be free in the
+    workspace's owner view (the same rules a create answers
+    to); the old name stops resolving the moment the rename
+    lands.
+    """
+    set_json_mode(as_json)
+    return cmd_rename(workspace_id, name, as_json, ctx.obj, user)
 
 
 @app.command("resize")

@@ -16,9 +16,9 @@ from msks.events import EventHub
 from msks.microvm import MicrovmError
 from msks.server.api import build_api
 from msks.server.api.console import bridge_console
-from msks.server.api.deps import bearer_token
 from msks.server.api.forward import forward_allowed, forward_port
 from msks.server.api.streams import pump_streams
+from msks.server.api.wsauth import bearer_token
 from msks.settings import NetSettings, ServerSettings, Settings
 from test_api import TOKEN, StubMicrovm, auth
 from test_console_api import _SilentWriter, _StallSocket

@@ -1,21 +1,18 @@
 """The edit-workspace dialog (#986): the GUI counterpart of
 the TUI's edit dialog (#331) — the create dialog's shape
 (:mod:`msks.client.gui.create`) seeded from the workspace's
-row, the sizes and topology editable, the create-time fields
-out. The changed fields send as one resize body through the
-route ``msks resize`` drives; a landed resize closes the
-dialog and the list behind it refreshes, a refusal keeps it
-standing with the failure on its note line — the edit itself
-never lost. The size fields read the create dialog's human
-forms (#1164) and seed in them: a workspace created with
-8192 MiB of memory opens the field as `8G`.
-
-The name field follows the daemon: a workspace's row is
-immutable after create today (``PATCH``/``PUT`` answer 405,
-docs/api.md), so the rename route lands daemon-side first and
-the editor hides the field until it does —
-:func:`editor_fields` carries the seam, and the field joins
-the form the day the route exists.
+row, the name, the sizes, and topology editable, the other
+create-time fields out. The changed name sends as its own
+flight through the route ``msks rename`` drives (#1284) — it
+touches the row alone and serves any status — and the changed
+sizes send as one resize body through the route ``msks resize``
+drives, after the rename lands; a name-only edit closes on the
+rename's own answer. A landed pair closes the dialog and the
+list behind it refreshes, a refusal keeps it standing with the
+failure on its note line — the edit itself never lost. The
+size fields read the create dialog's human forms (#1164) and
+seed in them: a workspace created with 8192 MiB of memory opens
+the field as `8G`.
 
 This module imports PySide6 at module scope — the same contract
 as the create dialog's module: nothing imports it at CLI parse
@@ -37,6 +34,11 @@ from .dialogs import (
     whole_number,
 )
 
+#: The rename call's key (#1284): the name's own flight — sent
+#: before the sizes' flight when both changed, and alone when
+#: only the name did.
+RENAME_KEY = "workspace-rename"
+
 #: The resize call's key (#986): the one flight an open editor
 #: owns — the dialog unhooks on close, so a late answer
 #: reaches no one.
@@ -52,24 +54,19 @@ EDIT_FIELDS = (
     ("home_mib", "Home disk"),
 )
 
-#: The name field's key and label (#986): the row the rename
-#: route will edit, first among the fields the day it exists.
+#: The name field's key and label (#986, #1284): the row the
+#: rename route edits, first among the fields.
 NAME_FIELD = "name"
 NAME_LABEL = "Name"
 
-#: Whether the daemon's rename route exists (#986): the
-#: workspace row is immutable after create today, so the field
-#: stays off the form until the route lands daemon-side. The
-#: flip's follow-up wires the whole name path — the field on
-#: the form, the constraints :func:`name_error` already checks
-#: wherever a value reaches the body builder, and the send
-#: itself; nothing here claims the send before the route does.
-RENAME_SUPPORTED = False
+#: Whether the editor's name field rides the form (#986, #1284):
+#: the daemon's rename route landed with #1284, so the field
+#: edits from day one.
+RENAME_SUPPORTED = True
 
 #: The name's charset (#986, the daemon's create rule mirrored,
 #: ``WORKSPACE_ID_PATTERN`` in the server's schemas): lowercase
-#: letters, digits, and inner hyphens, an honest letter or
-#: digit first.
+#: letters, digits, and hyphens, an honest letter or digit first.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 #: The name's length bound (#986, the daemon's own): at most
@@ -80,10 +77,10 @@ NAME_MAX = 64
 def editor_fields(
     rename_supported: bool = RENAME_SUPPORTED,
 ) -> tuple[tuple[str, str], ...]:
-    """The editor's fields (#986): the sizes and topology, with
-    the name ahead of them while the daemon's rename route
-    exists. Until the route lands the editor edits exactly what
-    the daemon accepts — the fields the resize route moves."""
+    """The editor's fields (#986, #1284): the name ahead of the
+    sizes and topology while the daemon's rename route exists
+    (it landed with #1284); a false answers the sizes alone —
+    exactly what the daemon accepts without the route."""
     if rename_supported:
         return ((NAME_FIELD, NAME_LABEL), *EDIT_FIELDS)
     return EDIT_FIELDS
@@ -112,8 +109,8 @@ def edit_seeds(row: dict) -> dict[str, str]:
 
 def name_error(value: str) -> str | None:
     """The name's constraints, checked where the operator can
-    still edit (#986, the daemon's create rule mirrored): the
-    DNS-label charset and the 64-character bound. A blank value
+    still edit (#986, #1284, the daemon's create rule mirrored):
+    the DNS-label charset and the 64-character bound. A blank value
     keeps the workspace's current name — the rename is a change
     the operator makes, not a field the body requires."""
     if not value:
@@ -126,34 +123,62 @@ def name_error(value: str) -> str | None:
     return None
 
 
-def resize_body(values: dict, seeds: dict) -> tuple[dict | None, str]:
-    """The resize body from the editor's fields (#986, the TUI
-    edit's own arithmetic): only the fields whose value moved
-    off its seed — the resize moves what the operator changed,
-    a blank or untouched field keeps its current value — with
-    the whole-number rule and the root's grow-only rule said
-    locally, where the operator can still edit. A name value
-    that reaches the builder takes its constraints here
-    (#986): the field itself waits on the daemon's route, and
-    an invalid name is refused wherever it comes from. A body
-    with nothing moved refuses locally: the daemon's
-    nothing-to-resize refusal, said on the note line. A local
-    refusal answers ``(None, note)``; a whole body
-    ``((body), "")``."""
-    name = name_error((values.get(NAME_FIELD) or "").strip())
-    if name is not None:
-        return None, name
-    body, error = sized_body(values, seeds)
+#: The nothing-moved note (#986, #1284): neither the name nor a
+#: size moved — the ask the daemon never needs to see.
+NOTHING_TO_EDIT = "nothing to edit — change the name or a size, or cancel"
+
+
+def changed_name(values: dict, seeds: dict) -> str | None:
+    """The changed name (#1284): the value that moved off its
+    seed, None when it did not — a blank keeps the workspace's
+    current name, and a value left at the seed rides nothing."""
+    name = (values.get(NAME_FIELD) or "").strip()
+    if name and name != (seeds.get(NAME_FIELD) or ""):
+        return name
+    return None
+
+
+def asked_name(values: dict, seeds: dict) -> tuple[str | None, str | None]:
+    """The name half of the ask (#1284): the changed name with
+    its local refusal — the constraints checked where the
+    operator can still edit, the change detection the seeds
+    own."""
+    error = name_error((values.get(NAME_FIELD) or "").strip())
     if error is not None:
         return None, error
-    return body, ""
+    return changed_name(values, seeds), None
 
 
-def sized_body(values: dict, seeds: dict) -> tuple[dict | None, str | None]:
+def edit_ask(values: dict, seeds: dict) -> tuple[str | None, dict | None, str]:
+    """The editor's whole ask (#986, #1284): the changed name and
+    the changed sizes' body — either half None when only the
+    other moved — or a local refusal as the note. The name moves
+    through the rename route (the dialog sends it first, a flight
+    the sizes' own flight waits behind), the sizes through the
+    resize route. A blank or untouched name rides nothing — a
+    blank keeps the workspace's current name — with the
+    whole-number rule and the root's grow-only rule said locally,
+    where the operator can still edit. Neither half moved refuses
+    locally: the nothing-to-edit note, said on the note line.
+    Answers ``(rename, body, "")`` on a whole ask and
+    ``(None, None, note)`` on a local refusal."""
+    rename, error = asked_name(values, seeds)
+    if error is not None:
+        return None, None, error
+    body, error = land_sizes(values, seeds)
+    if error is not None:
+        return None, None, error
+    if rename is None and body is None:
+        return None, None, NOTHING_TO_EDIT
+    return rename, body, ""
+
+
+def land_sizes(values: dict, seeds: dict) -> tuple[dict | None, str | None]:
     """The changed sizes into the body (#986): every field the
     resize route moves, landed through its own rule — the note
-    on the first local refusal, the nothing-moved note when no
-    field moved."""
+    on the first local refusal, a None body with no error when
+    no size moved (the caller owns the nothing-moved refusal:
+    a rename standing beside the sizes is still a whole ask)."""
     body: dict = {}
     for field, _label in EDIT_FIELDS:
         error = land_field(
@@ -161,9 +186,7 @@ def sized_body(values: dict, seeds: dict) -> tuple[dict | None, str | None]:
         )
         if error is not None:
             return None, error
-    if not body:
-        return None, "nothing to resize — change a size, or cancel"
-    return body, None
+    return (body or None), None
 
 
 def land_field(field: str, value: str, seeds: dict, body: dict) -> str | None:
@@ -237,12 +260,18 @@ def seeded_number(seeds: dict, field: str) -> int | None:
 
 class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
     """The edit form as a dialog (#986): the create dialog's
-    layout seeded from the workspace's row, its exchange
-    carried the screens' way — one call through the bridge, the
+    layout seeded from the workspace's row, its exchanges
+    carried the screens' way — each call through the bridge, the
     answer over its signals, failures on the note line. A
     dialog closed mid-flight cancels its own call and hears
     nothing after. The opener's widget lands as the parent
-    (#1014): the dialog opens centered on the main window."""
+    (#1014): the dialog opens centered on the main window.
+
+    The name and the sizes are two flights (#1284): the rename
+    sends first — it touches the row alone and serves any status
+    — and the sizes' resize sends after it lands, so the pair
+    never half-applies in the other order. A name-only edit
+    closes on the rename's own answer."""
 
     def __init__(self, bridge, row: dict, parent=None) -> None:
         super().__init__(parent)
@@ -250,6 +279,10 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         self.row = row
         self.seeds = edit_seeds(row)
         self.flight = None
+        # The sizes waiting behind the rename's flight (#1284):
+        # sent when the rename lands, rebuilt from the fields on
+        # any retry.
+        self.pending_sizes: dict | None = None
         label = row.get("name") or row["id"]
         self.setWindowTitle("Edit workspace")
         self.note = QtWidgets.QLabel(f"Edit {label}")
@@ -276,10 +309,26 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
 
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:
-        """One answered call (#986): a landed resize closes the
+        """One answered call (#986, #1284): a landed rename seeds
+        the field's new name (a resize the operator retries from
+        the standing dialog reads the field as its own seed, and
+        reverting it renames back) and sends the sizes waiting
+        behind it, or closes the dialog when none waited (the
+        name-only edit's own close); a landed resize closes the
         dialog — the list behind it refreshes through the
         accepted signal the screen connected. Another key's
         answer is not this dialog's to take."""
+        if key == RENAME_KEY:
+            self.seeds[NAME_FIELD] = str(result["name"])
+            if self.pending_sizes is not None:
+                body, self.pending_sizes = self.pending_sizes, None
+                self.note.setText("resizing …")
+                self.flight = self.bridge.call(
+                    EDIT_KEY, "resize", self.row["id"], body
+                )
+                return
+            self.accept()
+            return
         if key == EDIT_KEY:
             self.accept()
 
@@ -288,25 +337,36 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         """One refused call (#986): the failure — the bridge's
         carried :class:`~msks.client.data.RestFailure` — lands on
         the note line, the apply button returns, and the dialog
-        stands: the operator keeps the edit they made."""
-        if key != EDIT_KEY:
+        stands: the operator keeps the edit they made. A refused
+        rename keeps the sizes waiting with it — nothing
+        half-applies."""
+        if key not in (RENAME_KEY, EDIT_KEY):
             return
         self.apply_button.setEnabled(True)
         self.note.setText(str(failure))
 
     @QtCore.Slot()
     def submit(self) -> None:
-        """The changed fields to the daemon (#986): a local
-        refusal notes itself and sends nothing; a whole body
-        posts through the bridge with the apply button held
-        until the answer."""
+        """The changed fields to the daemon (#986, #1284): a local
+        refusal notes itself and sends nothing; a changed name
+        posts through the bridge's rename route with the apply
+        button held until the answer, the changed sizes waiting
+        behind it; a sizes-only edit posts the resize body the
+        same way."""
         values = {field: self.fields[field].text() for field in self.fields}
-        body, error = resize_body(values, self.seeds)
-        if body is None:
+        rename, body, error = edit_ask(values, self.seeds)
+        if error:
             self.note.setText(error)
             return
         self.apply_button.setEnabled(False)
-        self.note.setText("resizing …")
-        self.flight = self.bridge.call(
-            EDIT_KEY, "resize", self.row["id"], body
-        )
+        self.pending_sizes = body
+        if rename is not None:
+            self.note.setText("renaming …")
+            self.flight = self.bridge.call(
+                RENAME_KEY, "rename", self.row["id"], rename
+            )
+        else:
+            self.note.setText("resizing …")
+            self.flight = self.bridge.call(
+                EDIT_KEY, "resize", self.row["id"], body
+            )

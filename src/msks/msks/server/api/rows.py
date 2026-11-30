@@ -33,9 +33,11 @@ def spec_for(row: dict, mounts: tuple | None = None) -> VmSpec:
     never reaches a device."""
     return VmSpec(
         workspace_id=row["id"],
-        # The creation name rides the spec for one consumer — the
-        # seed's local-hostname (#370). The minted id keeps owning
-        # every path and row key.
+        # The row's name rides the spec for one consumer — the
+        # seed's local-hostname (#370). A rename changes it; the
+        # next seed bake takes the new name, an intact seed keeps
+        # the old one. The minted id keeps owning every path and
+        # row key.
         name=row.get("name"),
         kernel=Path(row["kernel"]),
         rootfs=Path(row["rootfs"]),

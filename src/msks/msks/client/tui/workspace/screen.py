@@ -768,15 +768,27 @@ class WorkspaceScreen(HelpKeys, PageWatches, Screen):
         self.app.push_screen(EditScreen(self.row, self.edited))
 
     async def edited(self, body: dict | None) -> None:
-        """The edit dialog's callback: a body resizes this workspace
-        (the daemon owns the stopped-workspace rule — a refusal
-        names itself on the page's consent line), a cancel decides
-        nothing. A running workspace asks first (#380): the sizes
-        move only while it is stopped, so Apply offers the stop
-        instead of losing the edit to a refusal the operator never
-        reads."""
+        """The edit dialog's callback (#331, #1284): a body
+        renames this workspace when it carries a name — the
+        rename route touches the row alone, so it serves any
+        status — and hands its sizes to the resize flow; a cancel
+        decides nothing. A refused rename stops the flow: the
+        sizes wait with it."""
         if body is None:
             return
+        name = body.pop("name", None)
+        if name is not None and not await self.apply_rename(name):
+            return
+        if body:
+            await self.apply_sizes(body)
+
+    async def apply_sizes(self, body: dict) -> None:
+        """The sizes' half of the edit (#331, #380): the daemon
+        owns the stopped-workspace rule — a refusal names itself
+        on the page's consent line. A running workspace asks
+        first: the sizes move only while it is stopped, so Apply
+        offers the stop instead of losing the edit to a refusal
+        the operator never reads."""
         if self.row["status"] not in EDIT_FREE_STATUSES:
             self.pending_edit = body
             self.app.push_screen(
@@ -830,6 +842,25 @@ class WorkspaceScreen(HelpKeys, PageWatches, Screen):
         for flag in ("mounts_pending", "sizes_pending"):
             if flag in reply:
                 self.row[flag] = reply[flag]
+
+    async def apply_rename(self, name: str) -> bool:
+        """The rename exchange (#1284): the reply's name lands in
+        the page's row and the outcome line names the label pair —
+        the old one into the new, the id the rename never moves.
+        False when the exchange refused (the refusal's own line,
+        on the consent line), so the sizes wait with it."""
+        old = self.row.get("name") or self.row["id"]
+        reply = await self.guarded_page_flash(
+            "rename", self.app.data.rename(self.row["id"], name)
+        )
+        if reply is None:
+            return False
+        self.row["name"] = reply.get("name", name)
+        self.paint_header()
+        self.flash(
+            flash_safe(f"renamed {old} into {name} (id {self.row['id']})")
+        )
+        return True
 
     async def apply_edit(self, body: dict) -> None:
         """The resize exchange (#331): the reply's row facts land
