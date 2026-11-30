@@ -107,6 +107,9 @@ flake's own build instead, pin the package:
 services.msksd.package = msks.packages.x86_64-linux.msksd;
 ```
 
+An aarch64 host pins `msks.packages.aarch64-linux.msksd` the same
+way.
+
 The pinned build comes from the flake's nixpkgs revision. Under the
 daemon, `programs.msks.package` defaults to `services.msksd.package`,
 so the pin above covers the PATH binaries too, and the unit and the
@@ -652,6 +655,11 @@ nix build github:mcdonc/msks#checks.x86_64-linux.module
 nix build github:mcdonc/msks#checks.x86_64-linux.host
 nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp
 ```
+
+The three checks exist for `aarch64-linux` too. CI runs the module's
+evaluation check there, on an arm64 runner. The VM lanes stay on
+x86_64. The hosted arm64 runners expose no `/dev/kvm` (#1287), and
+the `host` check's workspace microvm needs nested KVM.
 
 The host check needs `/dev/kvm` on the machine that builds it: the
 workspace's microvm runs first-level inside the test VM, over nested
