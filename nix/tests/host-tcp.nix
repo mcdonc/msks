@@ -123,10 +123,14 @@ pkgs.testers.runNixOSTest {
         # Fail-closed: /etc/msks/env does not exist, the start job
         # refuses to load it, and Restart=always
         # (StartLimitIntervalSec=0) keeps retrying — the SubState
-        # the unit sits in until the file arrives.
+        # the unit sits in until the file arrives. This wait spans
+        # the VM's boot (the first command after start_all), so its
+        # budget covers the slower TCG draw too; the 60-second waits
+        # below are post-boot latency, where a minute is the ceiling
+        # worth failing inside.
         server.wait_until_succeeds(
             "systemctl show -p SubState msksd | grep -qw auto-restart",
-            timeout=60,
+            timeout=300,
         )
 
     # The operator's secrets file: the bootstrap token both the
@@ -207,10 +211,15 @@ pkgs.testers.runNixOSTest {
         )
         # The client's own TLS verification refuses the same peer:
         # the env var points the client at the system bundle, which
-        # does not carry the daemon's CA.
+        # does not carry the daemon's CA — the refusal is the reach
+        # message carrying the SSL failure, not any nonzero exit.
         client.fail(
             "su - carol -c 'MSKSC_CAFILE=/etc/ssl/certs/ca-certificates.crt "
-            "msks image ls'"
+            "msks image ls' > /tmp/tls-refusal.log 2>&1"
+        )
+        text = client.succeed("cat /tmp/tls-refusal.log")
+        assert "CERTIFICATE_VERIFY_FAILED" in text, (
+            f"the refusal printed {text!r}"
         )
 
     with subtest("the client host's msks reads the API with the token"):
