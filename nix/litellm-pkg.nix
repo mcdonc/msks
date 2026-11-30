@@ -23,8 +23,10 @@
 # The wheel carries one compiled extension (litellm/rust_bridge/
 # _native.abi3.so, the rust bridge nixpkgs' own expression
 # builds with maturin) — it links glibc alone, so autoPatchelfHook
-# lands it. x86_64 only, like the flake that consumes it (system
-# is pinned there).
+# lands it. The bridge is per-platform, so each arch takes its own
+# wheel from uv.lock's pins (#1273): x86_64 and aarch64, the two
+# systems the flake keys over; a third arch fails at eval time
+# instead of fetching a wheel it cannot load.
 #
 # The relax list, with what each carries on the msks surface:
 #
@@ -53,9 +55,9 @@
 # filelock, huggingface-hub, importlib-metadata, jsonschema,
 # openai, pydantic, and python-dotenv).
 #
-# Bump workflow: bump `version` and swap `src.url`/`hash` to the
-# new wheel uv.lock pins (nix prints the real hash on mismatch),
-# then diff the wheel's METADATA Requires-Dist against
+# Bump workflow: bump `version` and swap the two `src` wheels'
+# url/hash to the new pair uv.lock pins (nix prints the real hash
+# on mismatch), then diff the wheel's METADATA Requires-Dist against
 # propagatedBuildInputs and pythonRelaxDeps — a base entry the
 # new wheel adds needs a hand-edit here, and a range the
 # building set sits outside needs a relax with its msks-surface
@@ -70,6 +72,7 @@
   autoPatchelfHook,
   buildPythonPackage,
   fetchurl,
+  stdenv,
 
   # Runtime dependencies, mirroring litellm 1.110.2's wheel
   # metadata (base set — the proxy/cli/… extras stay off):
@@ -104,11 +107,23 @@ buildPythonPackage {
   version = "1.110.2";
   format = "wheel";
 
-  # The exact wheel uv.lock pins (hash and all), fetched directly.
-  src = fetchurl {
-    url = "https://files.pythonhosted.org/packages/d3/51/825f430f07bf864ade5f58462816437bbfaa22c229f5bb474073352bffc4/litellm-1.110.2-cp310-abi3-manylinux_2_28_x86_64.whl";
-    hash = "sha256-nZTRx9Uktv0QwU+cjGxPCsMXBfmWSsWdz9gzfARtiRc=";
-  };
+  # The exact wheels uv.lock pins per architecture (hash and
+  # all), fetched directly — the x86_64 pair this pin always
+  # carried, and the aarch64 one the per-arch outputs build
+  # (#1273). Every other arch lands in the throw below.
+  src =
+    if stdenv.hostPlatform.isx86_64 then
+      fetchurl {
+        url = "https://files.pythonhosted.org/packages/d3/51/825f430f07bf864ade5f58462816437bbfaa22c229f5bb474073352bffc4/litellm-1.110.2-cp310-abi3-manylinux_2_28_x86_64.whl";
+        hash = "sha256-nZTRx9Uktv0QwU+cjGxPCsMXBfmWSsWdz9gzfARtiRc=";
+      }
+    else if stdenv.hostPlatform.isAarch64 then
+      fetchurl {
+        url = "https://files.pythonhosted.org/packages/a6/29/0cf887d925dae801ee42cd06319d454dadd409bb1744f3b1c5fa2ddd05d0/litellm-1.110.2-cp310-abi3-manylinux_2_28_aarch64.whl";
+        hash = "sha256-TodzcfC7kGI/EScxxVotcazD+8y8V7/H75NGvRrw8hQ=";
+      }
+    else
+      throw "litellm: uv.lock pins no wheel for ${stdenv.hostPlatform.system} — the pin carries x86_64 and aarch64 alone";
 
   propagatedBuildInputs = [
     aiohttp
