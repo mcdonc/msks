@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>#1272 — The host check's egress-off node — specification</title>
+    <style>
+      :root {
+        --ink: #1c2333;
+        --muted: #5a6478;
+        --line: #d8dce6;
+        --bg: #ffffff;
+        --panel: #f4f6fa;
+        --accent: #0f62d6;
+        --accent-soft: #e3ecfb;
+        --warn: #8a5a00;
+        --warn-soft: #fdf1dc;
+        --ok: #1a6638;
+        --ok-soft: #e2f3e8;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 24px 20px 48px;
+      }
+      header h1 {
+        font-size: 1.3rem;
+        margin: 0 0 4px;
+      }
+      header p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 16px;
+        margin-bottom: 20px;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 28px 0 10px;
+      }
+      .posture {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        margin: 14px 0;
+      }
+      .posture > .head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 10px;
+        align-items: baseline;
+        padding: 10px 14px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      .posture > .head strong {
+        font-size: 1rem;
+      }
+      .posture > .head .who {
+        color: var(--muted);
+        font-size: 0.85rem;
+        font-family: var(--mono);
+      }
+      .posture ul {
+        margin: 0;
+        padding: 10px 14px 12px 34px;
+      }
+      .posture li {
+        margin: 3px 0;
+      }
+      .tag {
+        font-size: 0.72rem;
+        font-family: var(--mono);
+        padding: 1px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      .tag.on {
+        background: var(--accent-soft);
+        color: var(--accent);
+        border-color: #bcd2f5;
+      }
+      .tag.off {
+        background: var(--warn-soft);
+        color: var(--warn);
+        border-color: #ecd9ae;
+      }
+      .verdict {
+        padding: 10px 14px;
+        border-top: 1px dashed var(--line);
+        font-size: 0.9rem;
+      }
+      .verdict.ok {
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.86em;
+        background: var(--panel);
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      .verdict code {
+        background: #ffffff;
+      }
+      .arrow {
+        text-align: center;
+        color: var(--muted);
+        font-size: 1.2rem;
+        margin: 2px 0;
+      }
+      .note {
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0;
+      }
+      @media (min-width: 760px) {
+        .cols {
+          grid-template-columns: 1fr 44px 1fr;
+          align-items: start;
+        }
+      }
+      .cols .mid {
+        display: none;
+      }
+      @media (min-width: 760px) {
+        .cols .mid {
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          height: 100%;
+          min-height: 220px;
+        }
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>#1272 — The host check's egress-off node</h1>
+        <p>
+          Specification companion · the lane <code>checks.host</code> gains a
+          second node
+        </p>
+      </header>
+
+      <p>
+        One lane, two postures of the same module. The existing node
+        (<code>machine</code>) keeps the default posture. The new node
+        (<code>egressoff</code>) runs the egress-off branch: the socket stays
+        on, every piece of egress machinery stays off, and a workspace boots
+        with no NIC over the virtio-serial console.
+      </p>
+
+      <div class="cols">
+        <section class="posture" aria-labelledby="m1">
+          <div class="head" id="m1">
+            <strong>machine</strong>
+            <span class="who">nodes.machine — unchanged</span>
+            <span class="tag on">egress on</span>
+          </div>
+          <ul>
+            <li>the shared socket, the <code>msks</code> group gate</li>
+            <li>
+              ambient <code>CAP_NET_ADMIN</code>,
+              <code>CAP_NET_BIND_SERVICE</code>
+            </li>
+            <li>
+              egress kernel modules, <code>ip_forward = 1</code>, tap rules in
+              the firewall
+            </li>
+            <li>
+              <code>module-ws</code>: networked workspace, host share, the share
+              read through the forward
+            </li>
+          </ul>
+          <div class="verdict ok">
+            Stays exactly as it is: every subtest byte-identical.
+          </div>
+        </section>
+
+        <div class="mid arrow" aria-hidden="true">→</div>
+
+        <section class="posture" aria-labelledby="e1">
+          <div class="head" id="e1">
+            <strong>egressoff</strong>
+            <span class="who">nodes.egressoff — the new node</span>
+            <span class="tag off">egress off</span>
+          </div>
+          <ul>
+            <li>
+              the unit active, the socket serving <code>msks image ls</code> for
+              the operator
+            </li>
+            <li>
+              <code>AmbientCapabilities</code> prints empty — the branch's set
+            </li>
+            <li>
+              <code>lsmod</code> holds no <code>tun</code>;
+              <code>ip_forward</code> reads <code>0</code>;
+              <code>iptables-save</code> holds no <code>msks-</code> rule
+            </li>
+            <li>
+              <code>module-ws-off</code>: <code>create --no-egress</code> →
+              <code>running</code>; no <code>msks-</code> tap before or after
+              the stop
+            </li>
+          </ul>
+          <div class="verdict ok">
+            Every "stays off" claim becomes a runtime assertion.
+          </div>
+        </section>
+      </div>
+
+      <h2>Why the create passes <code>--no-egress</code></h2>
+      <p class="note">
+        The client defaults to a networked workspace. Under the branch the
+        daemon's egress manager is disabled, and a workspace that asks for
+        egress is refused:
+        <em>"requests egress but egress is not enabled"</em>. The NIC-less
+        create is the branch's own posture, and the row's
+        <code>running</code> is the launch verdict — the console serves over
+        virtio-serial, which needs no tap.
+      </p>
+
+      <h2>What still lives elsewhere</h2>
+      <p class="note">
+        The egress stack's own runtime verdicts (the consent chain, NAT, the
+        resolver) stay with <code>smoke-egress.yml</code>, which runs the dev
+        daemon. The evaluated posture of both firewall backends stays with
+        <code>checks.module</code> — a framework node cannot pin the nftables
+        backend, so the landed view here is <code>iptables-save</code>.
+      </p>
+    </main>
+  </body>
+</html>
