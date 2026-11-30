@@ -412,7 +412,8 @@
       # workflow runs both in CI, `nix build
       # .#checks.x86_64-linux.host` runs on any Linux host whose
       # /dev/kvm nests, and `nix build .#checks.x86_64-linux.host-tcp`
-      # runs anywhere: no workspace boots, no nested KVM.
+      # runs on any Linux build host: no workspace boots, no
+      # nested KVM.
       checks.${system} = {
         host = import ./nix/tests/host.nix {
           inherit pkgs;

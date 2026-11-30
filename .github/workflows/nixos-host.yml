@@ -144,13 +144,15 @@ jobs:
   # so the lane needs no nested KVM and runs on every runner class:
   # the #1266 AMD refusal belongs to the host job alone, whose
   # workspace microvm is what those draws cannot carry. The wheel's
-  # closure is the same derivation the host job builds; no guest
-  # archive rides this one (no workspace boots).
+  # closure is the same derivation the host job builds; this lane
+  # takes no guest archive as an input (no workspace boots).
   host-tcp-module:
     runs-on: ubuntu-latest
-    # Two small VMs and the wheel closure beside the host job's
-    # build; a cold build of the wheel is minutes, the run ~1 min.
-    timeout-minutes: 30
+    # The same ceiling the host job gives its check: 45 minutes
+    # over the check's own 1800-second timeout, covering the
+    # checkout, the nix install, and a cold build of the wheel
+    # beside the two small VMs' run (~1 minute warm).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 

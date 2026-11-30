@@ -377,7 +377,9 @@ devenv --quiet -O dotenv.enable:bool false shell -- nix build -L .#checks.x86_64
 ```
 
 No workspace boots, so the lane needs no nested KVM. It runs on any
-host and on every CI runner class. The lane asserts the unit's
+Linux build host and on every CI runner class. (A Mac dev host
+cannot build it locally, the same way it cannot build the socket
+lane.) The lane asserts the unit's
 fail-closed wait for its secrets file, the port open through the
 host firewall, a token-authenticated client, a wrong token refused
 with the daemon's own message, and a client that does not trust the

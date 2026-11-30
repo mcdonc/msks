@@ -125,14 +125,15 @@ pkgs.testers.runNixOSTest {
         # (StartLimitIntervalSec=0) keeps retrying — the SubState
         # the unit sits in until the file arrives.
         server.wait_until_succeeds(
-            "systemctl show -p SubState msksd | grep -qw auto-restart"
+            "systemctl show -p SubState msksd | grep -qw auto-restart",
+            timeout=60,
         )
 
     # The operator's secrets file: the bootstrap token both the
     # daemon and the client's token file carry.
     server.succeed(
         "mkdir -p /etc/msks && umask 077 && "
-        "printf 'MSKSD_BOOTSTRAP_TOKEN=%s\n' "
+        "printf 'MSKSD_BOOTSTRAP_TOKEN=%s\\n' "
         "module-host-tcp-test-token > /etc/msks/env"
     )
     server.wait_for_unit("msksd.service")
@@ -140,15 +141,16 @@ pkgs.testers.runNixOSTest {
     with subtest("the daemon's CA is written"):
         # TLS material lands in the state dir on first serve,
         # world-readable for the copy to the client host.
-        server.wait_for_file("/var/lib/msksd/msks-ca.pem")
+        server.wait_for_file("/var/lib/msksd/msks-ca.pem", timeout=60)
         mode = server.succeed(
             "stat -c '%a' /var/lib/msksd/msks-ca.pem"
         ).strip()
         assert mode == "644", f"the CA is {mode!r}, not 644"
 
     # The client's pieces: the CA copied from the daemon (base64
-    # through the driver, one line, no quoting) and the token file
-    # the system config points at.
+    # through the driver, one line, no quoting; public material,
+    # 0644) and the token file the system config points at — the
+    # deployment's shape, group-readable and closed to the world.
     ca_b64 = server.succeed(
         "base64 -w0 /var/lib/msksd/msks-ca.pem"
     ).strip()
@@ -158,8 +160,10 @@ pkgs.testers.runNixOSTest {
         "chmod 0644 /etc/msks/server-ca.pem"
     )
     client.succeed(
-        "printf '%s\n' module-host-tcp-test-token"
-        " > /etc/msks/token && chmod 0644 /etc/msks/token"
+        "printf '%s\\n' module-host-tcp-test-token"
+        " > /etc/msks/token"
+        " && chown root:users /etc/msks/token"
+        " && chmod 0640 /etc/msks/token"
     )
     digest = server.succeed("sha256sum /var/lib/msksd/msks-ca.pem").split()[0]
     copied = client.succeed("sha256sum /etc/msks/server-ca.pem").split()[0]
@@ -173,7 +177,8 @@ pkgs.testers.runNixOSTest {
             "curl -sS -o /dev/null -w '%{http_code}' "
             "--cacert /etc/msks/server-ca.pem "
             "-H 'authorization: Bearer module-host-tcp-test-token' "
-            "https://192.168.1.2:8660/api/v1/images"
+            "https://192.168.1.2:8660/api/v1/images",
+            timeout=60,
         ).strip()
         assert code == "200", f"the API answered HTTP {code!r}"
 
@@ -199,6 +204,13 @@ pkgs.testers.runNixOSTest {
         assert code == "60", (
             f"curl exited {code!r}, expected 60 "
             "(the peer certificate does not verify)"
+        )
+        # The client's own TLS verification refuses the same peer:
+        # the env var points the client at the system bundle, which
+        # does not carry the daemon's CA.
+        client.fail(
+            "su - carol -c 'MSKSC_CAFILE=/etc/ssl/certs/ca-certificates.crt "
+            "msks image ls'"
         )
 
     with subtest("the client host's msks reads the API with the token"):
