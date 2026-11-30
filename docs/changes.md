@@ -30,6 +30,15 @@ tagged `vX.Y.Z`.
   or the TUI's import picker. See
   [docs/nixos.md](nixos.md#seed-images-and-storage).
 
+- **aarch64 NixOS hosts (#1273).** The flake's packages and checks
+  now key over `x86_64-linux` and `aarch64-linux`, so an aarch64
+  host pins `msks.packages.aarch64-linux.msksd` (and
+  `virtiofsd-as`) the way an x86_64 host pins its own. CI runs the
+  module's evaluation check on an arm64 runner. The VM checks'
+  arm64 lane is a recorded blocker: the hosted arm64 runners
+  expose no `/dev/kvm` (#1287). See
+  [docs/installation.md](installation.md#nixos-hosts).
+
 - **The host check's egress uplink resolver nodes (#1270).**
   `nix build .#checks.x86_64-linux.host` now boots two more VMs
   beside the default posture: the bare enable, egress on with no

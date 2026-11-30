@@ -99,9 +99,10 @@ jobs:
   # package set and the check's build runs the helper's
   # --print-target probe on an aarch64 binary. Evaluation cost
   # alone (#1273): no VM boots on this lane. The host check's
-  # arm64 posture is a separate question — its KVM subtest needs
-  # nested KVM, and the hosted arm64 runners carry none (the
-  # measured evidence lives in the issue this PR links).
+  # arm64 posture is a recorded blocker (#1287): the hosted
+  # arm64 runners carry no /dev/kvm, which the test framework's
+  # QEMU needs at the first level, so this lane stays the
+  # module's whole arm64 CI surface.
   module-eval-aarch64:
     runs-on: ubuntu-24.04-arm
     # The x86_64 job's 30-minute ceiling covers a closure

@@ -90,6 +90,21 @@ section walks a fresh host to its first `msks create`: one image,
 seeded from the flake, imported from the published channel, or picked
 in the TUI.
 
+The module runs on `x86_64-linux` and `aarch64-linux` hosts. The flake
+builds every package for both systems, so a host of either
+architecture pins `msks.packages.<system>.msksd`. The
+module's default package builds against the host's own nixpkgs
+instead, which must carry `python314` ([the package the module
+runs](nixos.md#the-package-the-module-runs)). The guest images come
+in both architectures ([Workspace images](images.md)).
+
+The flake's checks key by system too. CI runs the module's evaluation
+check on both architectures. The VM checks (`host` and `host-tcp`)
+build for both systems, and CI runs them on x86_64 runners. The `host`
+check boots its workspace microvm over nested KVM. The hosted arm64
+runners expose no `/dev/kvm` (#1287). The VM lanes stay on x86_64
+until a KVM-capable arm64 runner exists.
+
 ## What the setup lands
 
 Each phase runs in order, and the first refusal stops the run with an
