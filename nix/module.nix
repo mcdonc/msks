@@ -177,8 +177,28 @@ let
   # consent-revocation conntrack tool) — pinned to store paths so no
   # host package set is assumed. The operator's settings
   # layer merges over it: the format admits null (an unset layer),
-  # and `//` takes a set alone.
+  # and `//` takes a set alone. The seed options (#1274) merge
+  # last: seedImages appends its packages' store paths to whatever
+  # seed_images list the settings layer itself holds (the two
+  # spellings compose — the layer takes hand-managed paths on the
+  # host, the option takes the flake's archives), and defaultImage
+  # writes the file's default_image key, a designation the settings
+  # layer may not also spell (the assertion refuses the pair: one
+  # key, one owner).
   serverSettings = if cfg.settings == null then { } else cfg.settings;
+
+  # The seeding keys from the options (#1274): omitted while unset,
+  # so the settings layer's own spellings stand alone. toString on a
+  # package yields its store path with context, so the archive joins
+  # the settings file's derivation and the system closure carries it.
+  seedSettings =
+    (lib.optionalAttrs (cfg.seedImages != [ ]) {
+      seed_images =
+        (serverSettings.seed_images or [ ]) ++ (map toString cfg.seedImages);
+    })
+    // (lib.optionalAttrs (cfg.defaultImage != null) {
+      default_image = toString cfg.defaultImage;
+    });
 
   # The shared socket (#1255): the socket listener on and a group
   # named for it. The group's three effects hang off this — the
@@ -218,6 +238,7 @@ let
       socket_group = cfg.socket.group;
     })
     // serverSettings
+    // seedSettings
   );
 
   # The host's client config (#801): /etc/msks/msks.yaml, the
@@ -497,6 +518,48 @@ in
       '';
     };
 
+    seedImages = lib.mkOption {
+      type = lib.types.listOf lib.types.package;
+      default = [ ];
+      description = ''
+        Guest-image archives the daemon imports into its catalog at
+        every start, warm when unchanged — the Nix-native path to a
+        seeded host (#1274): each package's store path is appended to
+        the seed_images list the generated msksd.yaml carries, after
+        whatever entries services.msksd.settings.seed_images itself
+        holds (the layer takes path strings for archives the store
+        does not carry, and the two spellings compose). The flake
+        exposes the archives as packages:
+
+          services.msksd.seedImages = [ msks.packages.x86_64-linux.guest-image-debian ];
+
+        The archive is part of the system closure, and a flake-input
+        bump swaps in the new build at the next start. A seeded image
+        never takes the default designation by itself: a catalog
+        with exactly one image serves a bare `msks create` with it,
+        and a catalog with several needs defaultImage set (or a
+        designation through the client). An upgrade that drops a
+        seeded archive from the closure leaves the imported row in
+        the catalog; `msks image rm` removes it.
+      '';
+    };
+
+    defaultImage = lib.mkOption {
+      type = lib.types.nullOr lib.types.package;
+      default = null;
+      description = ''
+        The archive the daemon imports once and designates as the
+        catalog's default — the image a bare `msks create` boots
+        (#1274). The package's store path is written into the
+        generated msksd.yaml's default_image key; the settings
+        layer may not spell the same key beside it (one designation,
+        one owner — the module refuses the pair at evaluation). A
+        rebuild whose content changed re-imports and reclaims the
+        designation at the next start; an unchanged archive leaves
+        an operator's later client-side designation alone.
+      '';
+    };
+
     environmentFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -525,8 +588,10 @@ in
         The daemon's msksd.yaml keys the module does not generate
         (docs/config.md), written into the generated file verbatim
         under the file's own snake_case spelling: seed_images (a
-        list of image tars), llm_models (a string, a list of
-        strings, or a list of LiteLLM mappings), egress_dns_upstream,
+        list of image tars, its entries joining the store paths
+        services.msksd.seedImages appends), llm_models (a string, a
+        list of strings, or a list of LiteLLM mappings),
+        egress_dns_upstream,
         and every other documented key — lists and mappings pass as
         the yaml types them. A key the module generates, set here,
         fails evaluation naming the first-class option to use
@@ -663,6 +728,26 @@ in
         {
           assertion = cfg.socket.group != "msksd";
           message = "services.msksd.socket.group must differ from the daemon's own group — share a group of operators instead (the daemon user always connects).";
+        }
+        {
+          assertion = (cfg.defaultImage != null) -> !(serverSettings ? default_image);
+          message = ''
+            services.msksd.defaultImage and services.msksd.settings.default_image
+            both designate the catalog's default image — keep one: the option
+            takes the archive package (the flake's guest-image-debian), the
+            settings key a path on the host.
+          '';
+        }
+        {
+          assertion =
+            (cfg.seedImages != [ ]) -> builtins.isList (serverSettings.seed_images or [ ]);
+          message = ''
+            settings.seed_images must be a list while services.msksd.seedImages is set.
+            The option's store paths join the layer's own entries — spell each
+            archive path as one list entry
+            (seed_images = [ "/var/lib/msksd/seeds/debian.tar" ]), not a bare
+            string.
+          '';
         }
         {
           assertion = cfg.socket.enable -> config.security.enableWrappers;

@@ -85,7 +85,10 @@ clean after the run.
 A NixOS host installs from the flake at `github:mcdonc/msks`, not from
 the bootstrap scripts. The [NixOS module](nixos.md) chapter documents
 that install: what enabling does, the listeners, and every settings
-area.
+area. Its [Seed images and storage](nixos.md#seed-images-and-storage)
+section walks a fresh host to its first `msks create`: one image,
+seeded from the flake, imported from the published channel, or picked
+in the TUI.
 
 ## What the setup lands
 
