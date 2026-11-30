@@ -42,6 +42,7 @@ from . import (
     workspaces,
 )
 from .images import bootstrap_default_image, bootstrap_seed_images
+from .workspaces import stop_running_workspaces
 
 LOG = logging.getLogger(__name__)
 
@@ -157,21 +158,38 @@ def build_api(app) -> FastAPI:
             # Close the model's engine so pooled sqlite connections
             # close deterministically — on shutdown and on a failed
             # startup step (migrate/bootstrap can have created the
-            # engine before raising). The watcher teardown is its own
-            # try so an unexpected watcher error cannot skip the close.
+            # engine before raising). The exit stop and the watcher
+            # teardown each get their own try so an unexpected error
+            # in one cannot skip the close.
             try:
-                if watcher is not None:
-                    watcher.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await watcher
+                # #1278: the running workspaces stop the way the stop
+                # route stops them — the power-button shutdown that
+                # flushes the guest's writes — before the net manager
+                # goes away (the shutdown's egress detach needs it
+                # alive). Left to the cgroup kill instead, a first
+                # boot's host keys and seed units never reach the
+                # overlay, and the workspace started again cannot
+                # serve its forward. The stop runs while the watcher
+                # still scans: the exit stop registers each row in
+                # the stopping set the watcher honors, and the scan
+                # keeps the VMM's control loop fed — an idle loop
+                # between the cancel and the stop is the one shape
+                # the press has failed against.
+                await stop_running_workspaces(app)
             finally:
-                await app.state.consent.stop()
-                await app.state.net.stop()
-                # After the net detach: every armed listener's
-                # teardown ran through it; what remains is the
-                # master itself (#199).
-                await app.state.interceptor.stop()
-                await app.state.model.close()
+                try:
+                    if watcher is not None:
+                        watcher.cancel()
+                        with contextlib.suppress(asyncio.CancelledError):
+                            await watcher
+                finally:
+                    await app.state.consent.stop()
+                    await app.state.net.stop()
+                    # After the net detach: every armed listener's
+                    # teardown ran through it; what remains is the
+                    # master itself (#199).
+                    await app.state.interceptor.stop()
+                    await app.state.model.close()
 
     api = FastAPI(title="msksd", version=__version__, lifespan=lifespan)
     api.state.msks_app = app

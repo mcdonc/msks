@@ -98,24 +98,55 @@ async def test_apply_base_ships_the_guard_only_with_models(
     assert b"llm_loopback_guard" not in seen[1]
 
 
+async def test_apply_base_replaces_the_prior_table(tools, monkeypatch) -> None:
+    """A daemon restart re-applies the shared table: the apply must
+    replace the live table, not merge into it — two applies leave
+    one masquerade rule each, not a merged pair (the observed
+    duplicate masquerade after a unit restart, #1278)."""
+    settings, _log = tools
+    seen: list[bytes] = []
+
+    async def capture(
+        settings, argv=None, *, what, input_text=None, absent_ok=False
+    ):
+        if input_text is not None:
+            seen.append(input_text)
+
+    monkeypatch.setattr(nft, "nft_run", capture)
+    # The stub tool answers success, so the probe finds the table
+    # live both times: each apply must open with its delete.
+    await nft.apply_base(settings)
+    await nft.apply_base(settings)
+    assert len(seen) == 2
+    for text in seen:
+        assert text.startswith(b"delete table inet msks-egress\n")
+        assert text.count(b"masquerade") == 1
+
+
 async def test_apply_base_and_install_vm(tools, monkeypatch) -> None:
     settings, log = tools
     await nft.apply_base(settings)
     # The stub answers success for everything by default, so the
-    # probe must be told the table is absent for a fresh install.
+    # base apply's probe finds the shared table live and replaces
+    # it; the workspace install below must be told the table is
+    # absent for a fresh install.
     monkeypatch.setenv(NFT_FAIL_AT, "list table")
     await nft.install_vm(
         settings, "ws-a", "msks-tap", "172.31.0.1", "172.31.0.2"
     )
     lines = log_lines(log)
-    assert len(lines) == 3
-    assert lines[0].startswith("-f ")  # the base apply names a file
-    assert lines[1] == f"list table inet {table_name('ws-a')}"
-    assert lines[2].startswith("-f ")  # so does the workspace apply
-    # A fresh install applies the ruleset alone.
+    assert len(lines) == 4
+    assert lines[0] == f"list table inet {nft.BASE_TABLE}"
+    assert lines[1].startswith("-f ")  # the base apply names a file
+    assert lines[2] == f"list table inet {table_name('ws-a')}"
+    assert lines[3].startswith("-f ")  # so does the workspace apply
     stdin = Path(str(log) + ".stdin").read_text()
-    assert f"table inet {table_name('ws-a')} {{" in stdin
-    assert "delete table" not in stdin
+    blocks = stdin.split("--- -f -\n")
+    # The base apply replaced the live table in one transaction.
+    assert blocks[1].startswith(f"delete table inet {nft.BASE_TABLE}\n")
+    # A fresh workspace install applies the ruleset alone.
+    assert f"table inet {table_name('ws-a')} {{" in blocks[2]
+    assert "delete table" not in blocks[2]
 
 
 async def test_install_vm_swaps_atomically(tools) -> None:

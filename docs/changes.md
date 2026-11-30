@@ -25,7 +25,9 @@ tagged `vX.Y.Z`.
   workspace back to running. The restart is bounded at the unit's
   stop timeout, so a stop path that hangs fails the lane instead of
   outliving it. The share is not readable after the restart in this
-  release. Issue #1278 tracks the fix. See
+  release: the exit stop's power-button press is unreliable in the
+  daemon's shutdown context on nested KVM, and the follow-up owns
+  that recovery. See
   [docs/nixos.md](nixos.md#the-modules-own-checks).
 
 - **The NixOS module's TCP host check (#1269).**
@@ -153,6 +155,21 @@ tagged `vX.Y.Z`.
   [docs/nixos.md](nixos.md#the-listener).
 
 ### Fixed
+
+- **`msksd` exit stops the running workspaces (#1278).** The daemon's
+  exit now stops every locally-owned running workspace the way
+  `msks stop` does — announcing the row, pressing the guest's power
+  button, and landing `stopped` — instead of leaving the VMs to the
+  unit's cgroup kill, which drops the guest's not-yet-written page
+  cache (the first boot's ssh host keys among it; the restarted
+  guest's sshd then cannot listen and the forward stays refused).
+  The share read after a restart is still not asserted by the host
+  check: cloud-hypervisor 54.1's power-button API request is
+  unreliable in the daemon's shutdown context on the lane's nested
+  KVM, so the press can race the exit; a follow-up owns that
+  reliability. The base NAT table is also replaced whole on each
+  daemon start, so a restart no longer duplicates its masquerade
+  rule. See [docs/nixos.md](nixos.md#applying-a-change).
 
 - **The NixOS module's owner-exec helper wrapper lands setuid
   (#1256).** The wrapper `security.wrappers.msks-virtiofsd-as`

@@ -2,7 +2,9 @@
 create, list, read, the ssh identity row, and
 start/stop/reset/delete."""
 
+import asyncio
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -54,6 +56,95 @@ async def announce_status(
         {"id": workspace_id, "status": status},
         owner=owner,
     )
+
+
+LOG = logging.getLogger(__name__)
+
+
+def local_running_rows(app, rows: list[dict]) -> list[dict]:
+    """The rows this exit stops: running, and owned here — a
+    foreign host's VMM is not this daemon's to reach, and a local
+    stop would wedge its row at ``stopped``."""
+    return [
+        row
+        for row in rows
+        if row["status"] == "running" and not host_mismatch(app, row)
+    ]
+
+
+def log_exit_outcomes(rows: list[dict], outcomes) -> None:
+    """Name every exit stop that raised unexpectedly: the gather
+    captured it instead of letting it unwind the teardown, so the
+    log is where the failure surfaces."""
+    for row, outcome in zip(rows, outcomes, strict=True):
+        if isinstance(outcome, Exception):
+            LOG.error("exit stop for %s raised: %s", row["id"], outcome)
+
+
+async def stop_running_workspaces(app) -> None:
+    """Stop every locally-owned running workspace at daemon exit
+    (#1278): the same graceful shutdown the stop route runs.
+
+    The exit used to leave the VMs to systemd's cgroup kill — a
+    hard stop that drops the guest's unflushed page-cache writes
+    (the #14 lesson the boot smoke test names: its power-button
+    shutdown exists so a hard stop never happens). A first boot's
+    writes — the ssh host keys sshd-keygen generates, the seed's
+    mount units, cloud-init's state — sit in the guest's dirty
+    cache for tens of seconds, and a unit restart inside that
+    window boots a root that predates them: sshd fails its
+    ExecStartPre on missing host keys, exhausts its restarts, and
+    the workspace's forward stays refused forever. Pressing the
+    guest's power button on the way down gives logind the clean
+    poweroff that lands those writes, so a started-again
+    workspace boots a root that carries them. The contract is
+    unchanged — the workspaces still stop at daemon exit, now
+    cleanly, and their rows land ``stopped``.
+
+    One workspace's failed stop contains itself: the row returns
+    to the status it carried, the rest proceed, and the cgroup
+    kill behind the unit's stop timeout still bounds the exit;
+    the next daemon's scan reconciles any row the window left
+    behind.
+    """
+    rows = await app.state.model.list_workspaces()
+    local = local_running_rows(app, rows)
+    outcomes = await asyncio.gather(
+        *(stop_workspace_at_exit(app, row) for row in local),
+        return_exceptions=True,
+    )
+    log_exit_outcomes(local, outcomes)
+
+
+async def stop_workspace_at_exit(app, row: dict) -> None:
+    """One workspace's exit stop: the stop route's flow without the
+    route — announce ``stopping``, shut the guest down, and land
+    ``stopped``; a failure restores the row the request-path stop
+    would restore. The in-flight marker the watcher honors during
+    the graceful window is taken and released the same way the
+    route takes it (#789): the exit stop runs while the watcher
+    still scans, so a ``stopping`` row under a live VMM must read
+    as the mark it is."""
+    workspace_id = row["id"]
+    owner = row["owner_uid"]
+    in_flight = stopping_workspaces(app)
+    in_flight.add(workspace_id)
+    try:
+        await announce_status(app, workspace_id, "stopping", owner)
+        try:
+            await app.state.microvm.shutdown(workspace_id)
+        except MicrovmError as exc:
+            LOG.warning(
+                "exit stop for %s failed (%s); row stays %s",
+                workspace_id,
+                exc,
+                row["status"],
+            )
+            await announce_status(app, workspace_id, row["status"], owner)
+            return
+        await announce_status(app, workspace_id, "stopped", owner)
+    finally:
+        in_flight.discard(workspace_id)
 
 
 def image_ref(images, image_hash: str | None) -> str | None:

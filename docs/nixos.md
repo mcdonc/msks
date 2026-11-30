@@ -354,7 +354,9 @@ no file in the store carries at all.
 **Applying a change.** The unit runs the daemon against the generated file's
 store path, so a changed list is a new file and a new unit, and
 `nixos-rebuild switch` restarts the daemon. The daemon stops its running
-workspaces on the way down, and they stay stopped after the switch. Plan the
+workspaces on the way down with their guests' power buttons, so each guest's
+unwritten data reaches its disks before the process exits. The workspaces
+stay stopped after the switch. Plan the
 switch for a quiet moment, and start the workspaces again afterwards. The
 [LLM proxy](llm.md#sighup) chapter's `SIGHUP` reload reads a changed file
 into a running daemon, but the unit's file is a store path, so on NixOS the

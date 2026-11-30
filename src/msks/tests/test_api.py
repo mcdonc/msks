@@ -17,6 +17,7 @@ from msks.microvm.errors import MicrovmError, MicrovmTimeoutError
 from msks.server import api as api_mod
 from msks.server.api import build_api
 from msks.server.api.schemas import WorkspaceCreate
+from msks.server.api.workspaces import stop_running_workspaces
 from msks.server.watcher import scan_workspace
 from msks.settings import (
     NetSettings,
@@ -351,6 +352,152 @@ async def test_stop_failure_restores_the_prior_status(client) -> None:
     row = await http.get(f"/api/v1/workspaces/{wid}", headers=auth())
     assert row.json()["status"] == "running"
     assert wid not in app.state.stopping_workspaces
+
+
+class SelectiveShutdownStub(StubMicrovm):
+    """A stub whose shutdown fails for named workspaces only —
+    the exit stop's failure containment has per-workspace
+    shape."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail_ids: set[str] = set()
+        self.raise_ids: set[str] = set()
+
+    async def shutdown(
+        self, workspace_id: str, timeout_s: float | None = None
+    ) -> None:
+        if workspace_id in self.fail_ids:
+            raise MicrovmError("power button ignored")
+        if workspace_id in self.raise_ids:
+            raise ValueError("seam exploded")
+        await super().shutdown(workspace_id, timeout_s)
+
+
+async def create_and_start(http, name: str) -> str:
+    """One workspace created and started, its id returned."""
+    created = await http.post(
+        "/api/v1/workspaces",
+        json={"id": name, "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    wid = created.json()["id"]
+    await http.post(f"/api/v1/workspaces/{wid}/start", headers=auth())
+    return wid
+
+
+async def test_daemon_exit_stops_running_workspaces(client) -> None:
+    """#1278: the daemon's exit stops every locally-owned running
+    workspace the way the stop route does — the graceful
+    power-button shutdown that lands the guest's unflushed
+    writes, not the cgroup kill that drops them. A workspace
+    that never started keeps its row."""
+    http, app, stub = client
+    wid_a = await create_and_start(http, "ws-exit-a")
+    wid_b = await create_and_start(http, "ws-exit-b")
+    idle = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-exit-idle", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    idle_id = idle.json()["id"]
+    await stop_running_workspaces(app)
+    stopped = sorted(
+        target for name, target in stub.calls if name == "shutdown"
+    )
+    assert stopped == sorted([wid_a, wid_b])
+    for wid in (wid_a, wid_b):
+        row = await app.state.model.get_workspace(wid)
+        assert row["status"] == "stopped"
+    idle_row = await app.state.model.get_workspace(idle_id)
+    assert idle_row["status"] == "created"
+
+
+async def test_daemon_exit_stop_failure_restores_and_continues(
+    client,
+) -> None:
+    """One workspace's failed exit stop contains itself: its row
+    returns to the status it carried, and the other stops still
+    land (#1278)."""
+    http, app, stub = client
+    wid_dead = await create_and_start(http, "ws-exit-dead")
+    wid_live = await create_and_start(http, "ws-exit-live")
+    selective = SelectiveShutdownStub()
+    selective.statuses.update(stub.statuses)
+    selective.fail_ids = {wid_dead}
+    app.state.microvm = selective
+    await stop_running_workspaces(app)
+    dead_row = await app.state.model.get_workspace(wid_dead)
+    assert dead_row["status"] == "running"
+    live_row = await app.state.model.get_workspace(wid_live)
+    assert live_row["status"] == "stopped"
+
+
+async def test_daemon_exit_leaves_foreign_host_rows_alone(client) -> None:
+    """A running row whose artifacts live on another host is not
+    this exit's to stop: the local seam cannot reach that VMM, and
+    a local stop would wedge the row at stopped."""
+    http, app, stub = client
+    wid_local = await create_and_start(http, "ws-exit-local")
+    spec = VmSpec(
+        workspace_id="ws-exit-far",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+    )
+    await app.state.model.create_workspace(
+        spec, host="far-host", name="ws-exit-far"
+    )
+    await app.state.model.set_status("ws-exit-far", "running")
+    await stop_running_workspaces(app)
+    stopped = [target for name, target in stub.calls if name == "shutdown"]
+    assert stopped == [wid_local]
+    far_row = await app.state.model.get_workspace("ws-exit-far")
+    assert far_row["status"] == "running"
+
+
+async def test_daemon_exit_stop_that_raises_contains_itself(client) -> None:
+    """An exit stop raising an error the seam never names is
+    contained too: the failure is logged, the other stops still
+    land, and the raised workspace's row waits for the next
+    daemon's scan."""
+    http, app, stub = client
+    wid_bad = await create_and_start(http, "ws-exit-bad")
+    wid_good = await create_and_start(http, "ws-exit-good")
+    raising = SelectiveShutdownStub()
+    raising.statuses.update(stub.statuses)
+    raising.raise_ids = {wid_bad}
+    app.state.microvm = raising
+    await stop_running_workspaces(app)
+    good_row = await app.state.model.get_workspace(wid_good)
+    assert good_row["status"] == "stopped"
+    bad_row = await app.state.model.get_workspace(wid_bad)
+    assert bad_row["status"] == "stopping"
+
+
+async def test_lifespan_exit_stops_running_workspaces(tmp_path) -> None:
+    """The api's own shutdown path runs the exit stop: the
+    lifespan closing stops a running workspace's VM before the
+    daemon leaves it to the unit's cgroup kill (#1278)."""
+    settings = Settings(
+        vmm=VmmSettings(state_dir=tmp_path / "vms"),
+        net=NetSettings(enabled=False),
+        server=ServerSettings(
+            db_path=tmp_path / "exit.db",
+            bootstrap_token=TOKEN,
+            event_poll_s=10.0,
+        ),
+    )
+    app = build_app(settings)
+    stub = StubMicrovm()
+    app.state.microvm = stub
+    api = build_api(app)
+    async with api.router.lifespan_context(api):
+        transport = httpx.ASGITransport(app=api)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="https://test"
+        ) as http:
+            wid = await create_and_start(http, "ws-exit-wiring")
+    assert ("shutdown", wid) in stub.calls
 
 
 async def test_request_paths_publish_their_transitions(client) -> None:
