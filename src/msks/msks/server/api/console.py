@@ -9,13 +9,13 @@ from fastapi import APIRouter, WebSocket
 from ...microvm.errors import MicrovmError
 from ...microvm.local import close_console_stream
 from ...model.workspaces import AmbiguousRef
-from .deps import authed_accept, caller_uid
 from .rows import close_ambiguous
 from .streams import (
     DETACHED_DRAINS,  # noqa: F401 — re-exported for tests' discovery
     close_reason,
     pump_streams,
 )
+from .wsauth import authed_accept, caller_uid
 
 #: The console teardowns detached by a cancelling client abort
 #: (#482 review): the documented shield reference pattern — the

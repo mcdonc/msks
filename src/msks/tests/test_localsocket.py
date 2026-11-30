@@ -22,7 +22,8 @@ import uvicorn
 import websockets
 from fastapi import FastAPI, Request, WebSocket
 from msks.server import localsocket, main
-from msks.server.api.deps import authed_accept, require_token
+from msks.server.api.deps import require_token
+from msks.server.api.wsauth import authed_accept
 from msks.spec import sockets
 from msks.spec.sockets import (
     default_socket_path,

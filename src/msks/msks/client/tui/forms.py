@@ -12,6 +12,7 @@ cancels — no form traps focus.
 """
 
 import asyncio
+import re
 
 from rich.markup import escape
 from textual.app import ComposeResult
@@ -160,14 +161,25 @@ FORM_FIELDS = (
 #: The fields whose values must be whole numbers.
 INT_FIELDS = frozenset({"cpus", "mem_mib", "root_mib", "home_mib"})
 
-#: The fields an edit cannot move (#331): name, image, and user
-#: are create-time — the daemon answers a mutation with its named
+#: The fields an edit cannot move (#331): image and user are
+#: create-time — the daemon answers a mutation with its named
 #: 405, and the seed planted them at first boot — so the edit
 #: dialog shows them read-only and a value that moved stays home
 #: with the note naming it, never silently dropped. The sizes are
 #: the editable half: they move through the resize route, which
-#: owns the stopped-workspace rule.
-CREATE_TIME_FIELDS = frozenset({"name", "image", "user"})
+#: owns the stopped-workspace rule. The name edits too (#1284):
+#: it moves through the rename route, which touches the row
+#: alone and serves any status.
+CREATE_TIME_FIELDS = frozenset({"image", "user"})
+
+#: The name's charset (#1284, the daemon's create rule mirrored,
+#: ``WORKSPACE_ID_PATTERN`` in the server's schemas): lowercase
+#: letters, digits, and hyphens, an honest letter or digit first.
+NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+#: The name's length bound (#1284, the daemon's own): at most 64
+#: characters.
+NAME_MAX = 64
 
 
 #: The row keys the edit dialog's fields seed from (#331), in
@@ -190,6 +202,15 @@ EDIT_ROW_KEYS = {
 #: as unset here; the ssh-key endpoint serves null and the client
 #: dials root (#500).
 EDIT_ROW_FALLBACKS = {"image": "-", "user": "-"}
+
+#: The fields the edit's resize half lands (#331, #1284): the
+#: form's fields minus the name (the rename's own half) and the
+#: create-time ones (read-only, a value that moved is refused).
+EDIT_SIZE_FIELDS = tuple(
+    field
+    for field, _label, _hint in FORM_FIELDS
+    if field not in CREATE_TIME_FIELDS and field != "name"
+)
 
 #: The statuses the resize route serves (#380) — the daemon's own
 #: allow-list, mirrored here for the ask: a workspace in any other
@@ -283,21 +304,40 @@ def edit_stop_question(row: dict) -> str:
 
 
 def edit_note(row: dict) -> str:
-    """The edit dialog's note (#331): the title, then the rule the
-    issue pins — which fields land live (home size moves now),
-    which wait for a boot (root growth and topology at next
-    boot), and what Apply does with a running workspace (asks
-    before stopping it, #380), and which fields cannot change
-    (the create-time ones, marked * on their labels). A ·
-    separator joins clauses within a line only; each line carries
-    one topic. The explicit line breaks keep the form fitting
-    80x24 terminals whatever the workspace's name carries."""
+    """The edit dialog's note (#331, #1284): the title, then the
+    rule the issue pins — which fields land live (the name and
+    home size move now), which wait for a boot (root growth and
+    topology at next boot), what Apply does with a running
+    workspace (asks before stopping it for a sizes edit, #380),
+    and which fields cannot change (the create-time ones, marked
+    * on their labels). A · separator joins clauses within a line
+    only; each line carries one topic. The explicit line breaks
+    keep the form fitting 80x24 terminals whatever the
+    workspace's name carries."""
     label = clip(workspace_label(row), 40)
     return (
         f"edit {label}\n"
-        "home size moves now · root growth and topology at next boot\n"
-        "apply asks before stopping a running VM · * = create-time"
+        "the name and home size move now · root growth and topology "
+        "at next boot\n"
+        "a sizes edit asks before stopping a running VM · "
+        "* = create-time"
     )
+
+
+def name_error(value: str) -> str | None:
+    """The name's constraints, checked where the operator can
+    still edit (#1284, the daemon's create rule mirrored): the
+    DNS-label charset and the 64-character bound. A blank value
+    keeps the workspace's current name — the rename is a change
+    the operator makes, not a field the body requires."""
+    if not value:
+        return None
+    if len(value) > NAME_MAX or not NAME_PATTERN.match(value):
+        return (
+            "name: lowercase letters, digits, and hyphens — an "
+            f"ASCII letter or digit first, at most {NAME_MAX} characters"
+        )
+    return None
 
 
 class WorkspaceForm(FormWalk, ModalScreen[dict | None]):
@@ -497,14 +537,16 @@ class CreateScreen(WorkspaceForm):
 
 
 class EditScreen(WorkspaceForm):
-    """The edit dialog (#331): the create form's layout seeded from
-    the workspace's row. The sizes are editable — they submit as a
-    resize body through the route that owns the stopped-workspace
-    rule — and the create-time fields (name, image, user) are
-    marked * and read-only: a value that moved is refused with the
-    note naming it, never silently dropped. The walk skips the
-    read-only rows (a disabled control cannot hold focus), so the
-    arrows move between the sizes and the buttons alone."""
+    """The edit dialog (#331, #1284): the create form's layout
+    seeded from the workspace's row. The name and the sizes are
+    editable — the name submits through the rename route that
+    touches the row alone, the sizes as a resize body through the
+    route that owns the stopped-workspace rule — and the
+    create-time fields (image, user) are marked * and read-only:
+    a value that moved is refused with the note naming it, never
+    silently dropped. The walk skips the read-only rows (a
+    disabled control cannot hold focus), so the arrows move
+    between the name, the sizes, and the buttons alone."""
 
     def __init__(self, row: dict, submitted) -> None:
         self.row = row
@@ -535,7 +577,9 @@ class EditScreen(WorkspaceForm):
         return self.query_one("#field-image", Input).value.strip()
 
     def first_field(self) -> str:
-        return "cpus"
+        """The walk starts on the name (#1284): the first row the
+        editor opens — the label the operator most often edits."""
+        return "name"
 
     def submit_id(self) -> str:
         return "do-apply"
@@ -554,11 +598,11 @@ class EditScreen(WorkspaceForm):
                 ]
 
     def body(self) -> dict | None:
-        """The resize body: the changed sizes alone. A create-time
-        field that moved (a programmatic set — the dialog's own
-        fields are read-only) stays home with the note naming it,
-        and a body with nothing changed stays home too: the
-        daemon's nothing-to-resize refusal, said locally where the
+        """The edit body: the changed name and the changed sizes.
+        A create-time field that moved (a programmatic set — the
+        dialog's own fields are read-only) stays home with the
+        note naming it, and a body with nothing changed stays home
+        too: the nothing-to-do refusal, said locally where the
         operator can still edit."""
         moved = self.refused_create_time()
         if moved is not None:
@@ -568,10 +612,12 @@ class EditScreen(WorkspaceForm):
             )
             return None
         body: dict = {}
+        if not self.changed_name(body):
+            return None
         if not self.changed_sizes(body):
             return None
         if not body:
-            self.note("nothing to resize — change a size, or cancel")
+            self.note("nothing to edit — change the name or a size, or cancel")
             return None
         return body
 
@@ -584,14 +630,28 @@ class EditScreen(WorkspaceForm):
                 return field
         return None
 
+    def changed_name(self, body: dict) -> bool:
+        """The changed name into the body (#1284); False (with the
+        note naming the refusal) on a value the daemon's grammar
+        refuses. A blank value or one left at its seed rides
+        nothing — the rename moves only what the operator
+        changed, and a blank keeps the workspace's name."""
+        value = self.field_value("name")
+        error = name_error(value)
+        if error is not None:
+            self.note(error)
+            return False
+        if value and value != self.seeded["name"]:
+            body["name"] = value
+        return True
+
     def changed_sizes(self, body: dict) -> bool:
         """Land the changed sizes into ``body``; False (with the
         note naming the refusal) on a junk value. A field left at
         its seeded value rides nothing — the resize moves only
-        what the operator changed."""
-        for field, _label, _hint in FORM_FIELDS:
-            if field in CREATE_TIME_FIELDS:
-                continue
+        what the operator changed. The name's row is not a size;
+        :meth:`changed_name` owns it."""
+        for field in EDIT_SIZE_FIELDS:
             value = self.field_value(field)
             if value != self.seeded[field]:
                 if not self.land_value(field, value, body):

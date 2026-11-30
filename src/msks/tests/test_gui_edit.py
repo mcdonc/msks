@@ -1,10 +1,10 @@
 """The edit-workspace dialog (#986): the create dialog's shape
-seeded from the row — the plain-body arithmetic (the changed
-fields alone, the root's grow-only rule, the name's constraints
-against the day the rename route lands), the submit and
-refusal paths — driven over a stub bridge, the dialog tests'
-own fixture shape. The widgets run under the offscreen platform
-on every host.
+seeded from the row — the ask's arithmetic (the changed fields
+alone, the root's grow-only rule, the name's constraints, the
+rename-then-resize composition #1284), the submit and refusal
+paths — driven over a stub bridge, the dialog tests' own
+fixture shape. The widgets run under the offscreen platform on
+every host.
 """
 
 import importlib.util
@@ -23,11 +23,12 @@ if importlib.util.find_spec("PySide6") is None:
 from msks.client.gui.edit import (  # noqa: E402
     EDIT_FIELDS,
     EDIT_KEY,
+    RENAME_KEY,
     EditDialog,
+    edit_ask,
     edit_seeds,
     editor_fields,
     name_error,
-    resize_body,
 )
 
 
@@ -159,56 +160,65 @@ def test_the_seeds_read_the_row() -> None:
     assert edit_seeds(bare)["root_mib"] == ""
 
 
-def test_the_editor_fields_follow_the_rename_route() -> None:
-    """The editor's fields (#986): the sizes and topology — the
-    fields the resize route moves — with the name ahead of them
-    the day the daemon's rename route exists; until it lands the
-    form edits exactly what the daemon accepts."""
-    assert editor_fields() == EDIT_FIELDS
-    assert editor_fields(rename_supported=True) == (
-        ("name", "Name"),
-        *EDIT_FIELDS,
-    )
+def test_the_editor_fields_carry_the_name() -> None:
+    """The editor's fields (#986, #1284): the name ahead of the
+    sizes and topology — the daemon's rename route landed with
+    #1284, so the field edits from day one."""
+    assert editor_fields() == (("name", "Name"), *EDIT_FIELDS)
+    assert editor_fields(rename_supported=False) == EDIT_FIELDS
 
 
-def test_the_body_moves_only_changed_fields() -> None:
-    """The resize body's arithmetic (#986, the TUI edit's own):
-    a field left at its seed rides nothing — the resize moves
-    what the operator changed, a re-spelled seed the same number
-    (`8192` against a seed of `8G`) rides nothing either, so the
-    daemon sees no no-op — sizes land as their MiB counts in
-    every form the fields read (#1164), and a body with nothing
-    moved refuses locally, the daemon's nothing-to-resize
-    refusal said where the operator can still edit."""
+def test_the_ask_moves_only_changed_fields() -> None:
+    """The edit ask's arithmetic (#986, #1284, the TUI edit's
+    own): a field left at its seed rides nothing — the resize
+    moves what the operator changed, a re-spelled seed the same
+    number (`8192` against a seed of `8G`) rides nothing either,
+    so the daemon sees no no-op — sizes land as their MiB counts
+    in every form the fields read (#1164), the name lands when
+    it moved and rides nothing when it did not (a blank keeps
+    the workspace's current name), and an ask with nothing
+    moved refuses locally, the nothing-to-edit note said where
+    the operator can still edit."""
     seeds = edit_seeds(daemon_row())
-    body, error = resize_body({"cpus": " 4 ", "mem_mib": "8192"}, seeds)
-    assert (body, error) == ({"cpus": 4}, "")
-    assert resize_body({"home_mib": "8192"}, seeds) == (
+    assert edit_ask({"cpus": " 4 ", "mem_mib": "8192"}, seeds) == (
+        None,
+        {"cpus": 4},
+        "",
+    )
+    assert edit_ask({"name": " beta ", "home_mib": "8192"}, seeds) == (
+        "beta",
         {"home_mib": 8192},
         "",
     )
-    assert resize_body({"mem_mib": "4G", "home_mib": "2GiB"}, seeds) == (
-        {"mem_mib": 4096, "home_mib": 2048},
-        "",
-    )
-    assert resize_body({"root_mib": "08192"}, seeds) == (
+    assert edit_ask({"name": "beta"}, seeds) == ("beta", None, "")
+    assert edit_ask({"name": ""}, seeds) == (
         None,
-        "nothing to resize — change a size, or cancel",
-    )
-    assert resize_body({"root_mib": "8GiB"}, seeds) == (
         None,
-        "nothing to resize — change a size, or cancel",
+        "nothing to edit — change the name or a size, or cancel",
     )
-    assert resize_body({}, seeds) == (
+    assert edit_ask({"root_mib": "08192"}, seeds) == (
         None,
-        "nothing to resize — change a size, or cancel",
+        None,
+        "nothing to edit — change the name or a size, or cancel",
     )
-    assert resize_body({"cpus": "many"}, seeds) == (
+    assert edit_ask({"root_mib": "8GiB"}, seeds) == (
+        None,
+        None,
+        "nothing to edit — change the name or a size, or cancel",
+    )
+    assert edit_ask({}, seeds) == (
+        None,
+        None,
+        "nothing to edit — change the name or a size, or cancel",
+    )
+    assert edit_ask({"cpus": "many"}, seeds) == (
+        None,
         None,
         "cpus: a whole number",
     )
     for refused in ("8GB", "eight", "-1", "1.5", "0.3G"):
-        assert resize_body({"mem_mib": refused}, seeds) == (
+        assert edit_ask({"mem_mib": refused}, seeds) == (
+            None,
             None,
             "mem_mib: sizes read as MiB, or with a G or M suffix: 8G, 512M",
         ), refused
@@ -223,42 +233,47 @@ def test_the_root_only_grows() -> None:
     blank field keeps the current value, whatever the operator
     meant by clearing it."""
     seeds = edit_seeds(daemon_row())
-    assert resize_body({"root_mib": "4096"}, seeds) == (
+    assert edit_ask({"root_mib": "4096"}, seeds) == (
+        None,
         None,
         "the root only grows — it is 8G",
     )
-    assert resize_body({"root_mib": "4G"}, seeds) == (
+    assert edit_ask({"root_mib": "4G"}, seeds) == (
+        None,
         None,
         "the root only grows — it is 8G",
     )
-    assert resize_body({"root_mib": "16384"}, seeds) == (
+    assert edit_ask({"root_mib": "16384"}, seeds) == (
+        None,
         {"root_mib": 16384},
         "",
     )
-    assert resize_body({"root_mib": "16G"}, seeds) == (
+    assert edit_ask({"root_mib": "16G"}, seeds) == (
+        None,
         {"root_mib": 16384},
         "",
     )
-    assert resize_body({"root_mib": ""}, seeds)[0] is None
+    assert edit_ask({"root_mib": ""}, seeds)[1] is None
     bare = edit_seeds({**daemon_row(), "root_mib": None})
-    assert resize_body({"root_mib": "1024"}, bare) == (
+    assert edit_ask({"root_mib": "1024"}, bare) == (
+        None,
         {"root_mib": 1024},
         "",
     )
     plain = edit_seeds({**daemon_row(), "root_mib": 8193})
-    assert resize_body({"root_mib": "8G"}, plain) == (
+    assert edit_ask({"root_mib": "8G"}, plain) == (
+        None,
         None,
         "the root only grows — it is 8193M",
     )
 
 
 def test_the_names_constraints() -> None:
-    """The name's constraints (#986, the daemon's create rule
-    mirrored): the DNS-label charset and the 64-character bound,
-    checked wherever a value reaches the body builder — ready
-    for the day the rename route lands the field. A blank value
-    keeps the workspace's current name, so it carries no
-    error."""
+    """The name's constraints (#986, #1284, the daemon's create
+    rule mirrored): the DNS-label charset and the 64-character
+    bound, checked wherever a value reaches the ask builder. A
+    blank value keeps the workspace's current name, so it
+    carries no error."""
     assert name_error("alpha") is None
     assert name_error("a-1") is None
     assert name_error("2fast") is None
@@ -269,10 +284,11 @@ def test_the_names_constraints() -> None:
     assert name_error("a" * 65) is not None
     assert name_error("a" * 64) is None
     # The builder takes the constraints wherever the value came
-    # from: an invalid name refuses the whole body before any
+    # from: an invalid name refuses the whole ask before any
     # size is read.
     seeds = edit_seeds(daemon_row())
-    assert resize_body({"name": "Bad!", "cpus": "4"}, seeds) == (
+    assert edit_ask({"name": "Bad!", "cpus": "4"}, seeds) == (
+        None,
         None,
         "name: lowercase letters, digits, and hyphens — an ASCII "
         "letter or digit first, at most 64 characters",
@@ -288,14 +304,15 @@ def test_the_dialog_opens_seeded_and_submits_a_resize(qt) -> None:
     dialog, bridge = make_dialog(qt)
     assert dialog.note.text() == "Edit alpha"
     assert [label for _field, label in editor_fields()] == [
+        "Name",
         "VCPUs",
         "Memory",
         "Root disk",
         "Home disk",
     ]
+    assert dialog.fields["name"].text() == "alpha"
     assert dialog.fields["cpus"].text() == "2"
     assert dialog.fields["root_mib"].text() == "8G"
-    assert "name" not in dialog.fields  # the route is not there yet
     fill(dialog, {"cpus": "4", "root_mib": "16G", "mem_mib": "1.5G"})
     dialog.submit()
     assert bridge.calls == [
@@ -325,7 +342,7 @@ def test_a_local_refusal_sends_nothing(qt) -> None:
     fill(dialog, {"root_mib": "8G"})
     dialog.submit()
     assert dialog.note.text() == (
-        "nothing to resize — change a size, or cancel"
+        "nothing to edit — change the name or a size, or cancel"
     )
     assert bridge.calls == []
     fill(dialog, {"root_mib": "8GB"})
@@ -334,6 +351,86 @@ def test_a_local_refusal_sends_nothing(qt) -> None:
         "root_mib: sizes read as MiB, or with a G or M suffix: 8G, 512M"
     )
     assert bridge.calls == []
+
+
+def test_a_name_only_edit_renames_and_closes(qt) -> None:
+    """A changed name alone (#1284): the rename flight is the
+    dialog's one call — no resize follows — and its answer
+    closes the dialog like the resize's does."""
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "beta"})
+    dialog.submit()
+    assert bridge.calls == [(RENAME_KEY, "rename", ("ws-1", "beta"))]
+    assert not dialog.apply_button.isEnabled()
+    assert dialog.note.text() == "renaming …"
+    closed: list[bool] = []
+    dialog.accepted.connect(lambda: closed.append(True))
+    bridge.succeeded.emit(RENAME_KEY, {"id": "ws-1", "name": "beta"})
+    assert closed == [True]
+
+
+def test_a_name_and_sizes_rename_first_then_resize(qt) -> None:
+    """The composition (#1284): a name and the sizes both changed
+    send the rename first — it serves any status — and the
+    resize only after the rename lands, so the pair never
+    half-applies the other way around. The dialog closes on the
+    resize's answer, the listing behind it refreshing once."""
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "beta", "cpus": "4"})
+    dialog.submit()
+    assert bridge.calls == [(RENAME_KEY, "rename", ("ws-1", "beta"))]
+    assert dialog.pending_sizes == {"cpus": 4}
+    bridge.succeeded.emit(RENAME_KEY, {"id": "ws-1", "name": "beta"})
+    assert bridge.calls == [
+        (RENAME_KEY, "rename", ("ws-1", "beta")),
+        (EDIT_KEY, "resize", ("ws-1", {"cpus": 4})),
+    ]
+    assert dialog.note.text() == "resizing …"
+    closed: list[bool] = []
+    dialog.accepted.connect(lambda: closed.append(True))
+    bridge.succeeded.emit(EDIT_KEY, {"id": "ws-1", "cpus": 4})
+    assert closed == [True]
+
+
+def test_a_landed_rename_reseeds_the_standing_dialog(qt) -> None:
+    """The standing dialog after a landed rename and a refused
+    resize (#1284): the field's new name is the dialog's own
+    seed, so a retry reads the field as unchanged and reverting
+    it renames back — the operator is never stuck unable to
+    undo the label from the dialog they still hold."""
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "beta", "cpus": "4"})
+    dialog.submit()
+    bridge.succeeded.emit(RENAME_KEY, {"id": "ws-1", "name": "beta"})
+    bridge.failed.emit(
+        EDIT_KEY, failure("workspace ws-1's VMM reports running")
+    )
+    assert dialog.seeds["name"] == "beta"
+    # Reverting the field renames back: the seed no longer masks
+    # the old name as "unchanged".
+    bridge.calls.clear()
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert bridge.calls == [(RENAME_KEY, "rename", ("ws-1", "alpha"))]
+
+
+def test_a_refused_rename_keeps_the_dialog_and_the_sizes(qt) -> None:
+    """A refused rename (#1284) — the daemon's taken-name 409
+    among them — keeps the dialog standing with the failure on
+    the note line and the sizes waiting with it: nothing
+    half-applies, and the operator keeps the edit they made."""
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "beta", "cpus": "4"})
+    dialog.submit()
+    bridge.failed.emit(RENAME_KEY, failure("409: workspace exists"))
+    assert "workspace exists" in dialog.note.text()
+    assert dialog.apply_button.isEnabled()
+    assert [call[:2] for call in bridge.calls] == [(RENAME_KEY, "rename")]
+    # A retry rebuilds the ask from the fields: both halves send
+    # again, the rename first.
+    bridge.calls.clear()
+    dialog.submit()
+    assert [call[:2] for call in bridge.calls] == [(RENAME_KEY, "rename")]
 
 
 def test_a_refused_resize_keeps_the_dialog_standing(qt) -> None:

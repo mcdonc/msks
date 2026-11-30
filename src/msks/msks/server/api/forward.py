@@ -8,9 +8,9 @@ import contextlib
 from fastapi import APIRouter, WebSocket
 
 from ...microvm.errors import MicrovmError
-from .deps import authed_accept, caller_uid
 from .rows import ws_row_or_close
 from .streams import close_reason, pump_streams
+from .wsauth import authed_accept, caller_uid
 
 #: The forward.closed publishes detached by an endpoint the client
 #: cancelled away (#108 review): the documented shield reference

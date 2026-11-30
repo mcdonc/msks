@@ -133,13 +133,17 @@ You may need to [import an
 image](first-run.md#importing-a-guest-vm-image) before the first
 create.
 
-**Edit** opens a dialog seeded with the workspace's sizes and
-topology: VCPUs, memory, and the root and home volumes. The size
-fields take the same forms as the create dialog. Each one opens
-with the workspace's current size. `8G`, `1.5G`, and `1000M` are
-the usual spellings, and a size those spellings would round opens
-in plain MiB (`8193M`). Apply posts to the same endpoint
-`msks resize` uses, with the sizes as MiB counts.
+**Edit** opens a dialog seeded with the workspace's name, sizes,
+and topology: the name beside VCPUs, memory, and the root and
+home volumes. The size fields take the same forms as the create
+dialog. Each one opens with the workspace's current size. `8G`,
+`1.5G`, and `1000M` are the usual spellings, and a size those
+spellings would round opens in plain MiB (`8193M`). A changed
+name posts first, to the same endpoint `msks rename` uses. The
+changed sizes post after the rename lands, to the same endpoint
+`msks resize` uses, as MiB counts. A refusal (a taken name among
+them) keeps the dialog standing with the reason on its note
+line, and the sizes waiting with it.
 
 ## The workspace page
 

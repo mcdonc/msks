@@ -326,3 +326,13 @@ class WorkspaceClone(BaseModel):
         min_length=1, max_length=64, pattern=WORKSPACE_ID_PATTERN
     )
     copy_allowlist: bool = False
+
+
+class WorkspaceRename(BaseModel):
+    """The rename route's body (#1284): the workspace's new name,
+    under the create grammar. The label alone moves — the id, the
+    disks, and every other row fact stay exactly as they are."""
+
+    name: str = Field(
+        min_length=1, max_length=64, pattern=WORKSPACE_ID_PATTERN
+    )

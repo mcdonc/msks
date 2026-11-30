@@ -8,6 +8,18 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **Workspace rename (#1284).** `msks rename <workspace> <name>`
+  rewrites a workspace's label through `POST
+/api/v1/workspaces/{ref}/rename`; the TUI and GUI edit dialogs
+  gained a Name field that sends the same route. The workspace
+  stays the same machine: the id, disks, ssh identity, mounts,
+  and egress posture are untouched, and a running workspace
+  renames like a stopped one. The old name stops resolving, and
+  the guest's hostname keeps its creation name until a seed
+  renewal re-bakes it with the row's current name. See
+  [docs/cli.md](cli.md#msks-rename) and
+  [docs/api.md](api.md#workspaces).
+
 - **`services.msksd.seedImages` and `services.msksd.defaultImage`
   (#1274).** New NixOS module options typed as image-archive
   packages, writing the archives' store paths into the generated
