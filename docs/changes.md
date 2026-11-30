@@ -37,7 +37,7 @@ tagged `vX.Y.Z`.
   `services.msksd.tcp.enable = true` serves the TCP listener beside
   the socket or alone, for remote clients. An unconfigured `msks` on
   the host finds the socket on its own. See
-  [docs/installation.md](installation.md#nixos-hosts).
+  [docs/nixos.md](nixos.md#the-listener).
 
 - **An empty `host` turns the TCP listener off (#799).** Setting
   `host` to the empty string (`host: ""` / `MSKSD_HOST=""`)
@@ -57,7 +57,7 @@ tagged `vX.Y.Z`.
   client alone sets `programs.msks.enable` without the daemon. The
   [NixOS module](nixos.md) chapter configures the LLM proxy, egress, seed
   images, and secrets through the two layers. See
-  [docs/installation.md](installation.md#every-daemon-key-and-the-hosts-client-config).
+  [docs/nixos.md](nixos.md#every-daemon-key-and-the-hosts-client-config).
 
 - **The `msks` access group, and `services.msksd.operators` (#801).**
   Enabling the daemon creates the `msks` group, the access group the
@@ -99,9 +99,8 @@ tagged `vX.Y.Z`.
 - **`services.msksd.enable` puts the msks binaries on the system
   PATH (#796).** Every user of the host gets `msks`, `msksd`,
   `msks-term-popup` and the `msks-setup-*` tools on PATH. Importing
-  the module without enabling still installs nothing. The
-  installation chapter gained a [NixOS hosts](installation.md#nixos-hosts)
-  section documenting the module.
+  the module without enabling still installs nothing. See
+  [docs/nixos.md](nixos.md#installing-the-module).
 
 ### Breaking
 

@@ -1,48 +1,305 @@
 # The NixOS module
 
-The [NixOS hosts](installation.md#nixos-hosts) section of the installation
-chapter shows the install: the flake input, the module import,
-`services.msksd.enable = true`, and the rules of the two settings layers.
-This chapter configures the daemon and the host's client area by area, in
-Nix.
+This chapter shows the NixOS install and then configures the daemon
+and the host's client, area by area, in Nix. Every example sits in the
+same two settings layers: `services.msksd.settings` writes the
+daemon's `msksd.yaml`, and `programs.msks.settings` writes the host's
+client config. [Every daemon key, and the host's client
+config](#every-daemon-key-and-the-hosts-client-config) states the
+rules both layers follow.
 
-Every example sits in the same two layers. `services.msksd.settings`
-holds the `msksd.yaml` keys the module does not generate, and
-`programs.msks.settings` holds the host's client config. A key is spelled
-the way its file spells it, and lists and mappings pass. The
-[Configuration](config.md) chapter lists every daemon key with its default
-and its environment variable.
+## Installing the module
+
+A NixOS host gets the whole install from the flake at
+`github:mcdonc/msks`. Add the flake as an input, import the module, and
+enable the service:
+
+```nix
+{
+  inputs.msks.url = "github:mcdonc/msks";
+
+  outputs = { self, nixpkgs, msks }: {
+    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        msks.nixosModules.msks
+        {
+          services.msksd.enable = true;
+        }
+      ];
+    };
+  };
+}
+```
+
+A bare `services.msksd.enable = true` serves the daemon's API on a
+unix socket at `/run/msks/msksd.sock`, shared with the `msks` group. A
+local user is the one who sets nothing, so the socket is the module's
+default. A client on another host needs the TCP listener, which comes
+with `services.msksd.tcp.enable = true` (see [The listener](#the-listener)).
+
+Egress is on by default, and the unit finds its uplink itself. At each
+start it reads the host's default-route interface (`ip route show
+default`) and hands it to the daemon as `MSKSD_EGRESS_UPLINK`. A
+default route that moves between boots needs no change in the config.
+Set `services.msksd.egress.uplink` to a name when the default route is
+not the interface to NAT behind. A start that finds no default route
+fails, and the journal says to set the option; the unit retries until a
+route appears. A route that moves while the daemon runs needs a
+restart.
+
+The module has two halves, the way NixOS splits `programs.ssh` from
+`services.openssh`: `services.msksd` is the daemon, and `programs.msks`
+is the client on the host. Importing the module alone installs
+nothing. The daemon's host configuration applies when
+`services.msksd.enable` is set, and the client's when
+`programs.msks.enable` is set, which the daemon turns on by default.
+
+Setting `services.msksd.enable = true` does five things:
+
+- **The binaries on PATH.** The msks console scripts (`msks`, `msksd`,
+  `msks-term-popup`, the `msks-setup-*` tools) go on the system PATH for
+  every user of the host. They are the same derivation the service unit
+  runs.
+- **The service.** `msksd.service` starts at boot as the dedicated
+  `msksd` system user. The user reaches `/dev/kvm` through the `kvm`
+  group.
+- **The socket listener, and the access group.** The daemon serves
+  its API at `/run/msks/msksd.sock`, authenticating each client by
+  its peer credential. The module creates the `msks` access group,
+  shares the socket with it, and `services.msksd.operators` names
+  the accounts that join it (see [The listener](#the-listener)).
+- **The settings files, and the client.** The module generates
+  `msksd.yaml` into the nix store at build time, with every tool path
+  pointing into the store. The one exception is `virtiofsd_as`, the
+  host-share helper, which points at the setuid wrapper the module
+  installs under `/run/wrappers/bin` (see [Host
+  shares](#host-shares)). It also turns `programs.msks` on: the
+  host's client config at `/etc/msks/msks.yaml`, the system file every
+  `msks` on the host reads under the user's own
+  `~/.config/msks/msks.yaml`. Both files
+  take more keys through `services.msksd.settings` and
+  `programs.msks.settings`. See [Every daemon key, and the host's client
+  config](#every-daemon-key-and-the-hosts-client-config).
+- **The egress stack.** With egress enabled the unit carries ambient
+  `CAP_NET_ADMIN` and `CAP_NET_BIND_SERVICE`, loads the tun and nftables
+  kernel modules, sets `net.ipv4.ip_forward = 1`, and resolves the
+  uplink at each start (see `egress.uplink` above). With
+  `egress.enable = false` the egress capability and the kernel modules
+  stay off, and a workspace boots without a NIC.
+
+### The package the module runs
+
+The default `services.msksd.package` builds the msks wheel against the
+host's own nixpkgs. That nixpkgs must carry `python314` (nixos-26.05
+does). The build applies the flake's certifi overlay across that python
+set, and the closure compiles on the host the first time. To run the
+flake's own build instead, pin the package:
+
+```nix
+services.msksd.package = msks.packages.x86_64-linux.msksd;
+```
+
+The pinned build comes from the flake's nixpkgs revision. Under the
+daemon, `programs.msks.package` defaults to `services.msksd.package`,
+so the pin above covers the PATH binaries too, and the unit and the
+PATH stay one derivation. Pinning `programs.msks.package` alone
+changes only the PATH binaries. A host that runs the client alone pins
+`programs.msks.package` the same way.
 
 ## The listener
 
-The module's default listener is a unix socket at
-`/run/msks/msksd.sock`, shared with the `msks` access group. It is
-the listener `msks-setup-debian` and `msks-setup-fedora` give their
-local users. Peer credentials identify each local user, so a group
-member runs `msks` with no token and no CA file, and the daemon
-attributes a member's workspaces to that member. A local user is the
-one who sets nothing, so the socket is the default.
-`services.msksd.operators` lists the accounts that join the group:
+The module's API has two listeners: the unix socket for a client on
+the host, and the TCP listener for a client on another host.
+
+### Connecting the client
+
+The daemon's API listens on the unix socket `/run/msks/msksd.sock` by
+default. Peer-credential authentication identifies each client, so a
+connection needs neither a token nor a TLS certificate. The host's
+client config carries that path, so a bare `msks` on the host needs
+no variable. Access is the `msks` group, the access group
+`msks-setup-debian` and `msks-setup-fedora` create too. List the
+accounts that run `msks` on the host:
 
 ```nix
-services.msksd.operators = [ "alice" ];
+services.msksd.operators = [ "alice" ];  # the accounts that run msks here
 ```
 
-The TCP listener (HTTPS + WSS with TLS and bearer tokens) serves a
-client on another host. `services.msksd.tcp.enable = true` serves it
-beside the socket, and `listenAddress`, `port`, and `openFirewall`
-apply to it. `services.msksd.socket.group = null` keeps the socket
-private to the daemon's account. With TCP on, the host's client
-config then points at the TCP listener with `url` and `cafile`,
-completed by a `token_file`. The installation chapter's [Connecting
-the client](installation.md#connecting-the-client) and [The TCP listener
-for remote clients](installation.md#the-tcp-listener-for-remote-clients)
-sections show both shapes.
+The module adds each account in `services.msksd.operators` to the
+group. The membership is a line in `/etc/group`, so an account the host
+seeded outside its NixOS config (`users.mutableUsers`) joins with its
+shell and password untouched. `users.users.<name>.extraGroups = [ "msks" ]`
+makes the same grant for an account the config declares. A session picks
+the membership up at its next login: a shell that was already open,
+such as a terminal tab from before the switch, keeps the groups it
+started with, and its `msks` answers `daemon down — retrying` until the
+session is opened again.
 
-`checks.module` (see [below](#the-modules-own-checks)) pins the
-default: `services.msksd.enable = true` alone evaluates to a daemon
-file with the socket path and `socket_group: msks`, an empty `host`,
-and a unit with `/run/msks` and the `msks` group beside `kvm`.
+The unit owns `/run/msks` through its `RuntimeDirectory`. The module
+adds the `msks` group to the unit's `SupplementaryGroups`, and the
+daemon moves the socket file into it at bind (mode 0660). The peer
+policy passes the daemon's own uid and the group's members. Every
+other account is refused at connect. A host that turns on the TCP
+listener gives those accounts the token path instead. Under the
+socket each member's workspaces are their own: `msks ls` shows a
+member the workspaces that member created. Root sees every
+workspace once it joins the group or holds a token. The
+[API](api.md#ownership-and-addressing) chapter describes the model.
+
+### The TCP listener for remote clients
+
+A client on another host needs the TCP listener, HTTPS + WSS with
+TLS and bearer tokens. Turn it on beside the socket:
+
+```nix
+services.msksd.tcp.enable = true;
+```
+
+`listenAddress`, `port`, and `openFirewall` apply to the TCP listener.
+The port defaults to `8660`. A port below 1024 keeps
+`CAP_NET_BIND_SERVICE` on the unit even with egress off.
+
+A remote client exports three variables:
+
+```bash
+export MSKSC_URL=https://hv-1.example.com:8660
+export MSKSC_TOKEN=<a bearer token minted from the bootstrap token>
+export MSKSC_CAFILE=hv-1-ca.pem
+```
+
+The `environmentFile` (see [Secrets](#secrets)) carries
+`MSKSD_BOOTSTRAP_TOKEN`, which seeds the first API credential, and
+clients use tokens minted from it. The daemon writes `msks-ca.pem`
+into its state directory on first serve (`/var/lib/msksd` under the
+module). Copy it to the client host. The daemon's TLS certificate
+covers exactly the address in `listenAddress`. A remote client
+verifies that name, and the hostname it connects to must match it.
+The [client environment](cli.md#client-environment) table documents
+each variable, and the [API](api.md) chapter documents token minting
+past the bootstrap credential.
+
+With TCP on, the host's own client file still carries the socket
+alone, so a same-host member keeps connecting with no token. A user
+who wants the TCP listener sets `url`, `token_file`, and `cafile`
+(`/var/lib/msksd/msks-ca.pem`, readable by every user) in their own
+`~/.config/msks/msks.yaml`. See [Every daemon key, and the host's
+client config](#every-daemon-key-and-the-hosts-client-config).
+
+The listener must be reachable and its certificate must verify. Set
+`listenAddress` to the host's own name and `openFirewall = true`:
+
+```nix
+services.msksd.listenAddress = "hv-1.example.com";
+services.msksd.openFirewall = true;
+```
+
+A wildcard address (`0.0.0.0`, `::`) serves every interface, and the
+host's own client still verifies it. A remote client cannot: the
+certificate covers the wildcard spelling alone, so set the host's
+name. The name must resolve to the host's public address (a DNS
+alias, or an address on one of its interfaces). NixOS maps the
+machine's own `hostName` to loopback, so that name serves nothing
+off the host.
+
+That other host, when it runs NixOS, uses the module as a client alone:
+`programs.msks.enable` with the daemon's address, its CA file, and the
+token's file in `programs.msks.settings`, and no daemon:
+
+```nix
+programs.msks.enable = true;
+programs.msks.settings = {
+  url = "https://hv-1.example.com:8660";
+  cafile = "/etc/msks/hv-1-ca.pem";
+  token_file = "/etc/msks/token";
+};
+```
+
+Copy the daemon's `msks-ca.pem` to `/etc/msks/hv-1-ca.pem` (the daemon
+writes it to its state directory on first serve). The token file must
+be readable by every `msks` user on that host.
+
+## Every daemon key, and the host's client config
+
+The module writes two config files from Nix values: the daemon's
+`msksd.yaml`, and the host's client config `/etc/msks/msks.yaml`. Each
+settings layer takes the keys of the file it writes, spelled as the file
+spells them: `state_dir`, `seed_images`, `url`, `token_file`.
+
+`services.msksd.settings` holds the `msksd.yaml` keys the module
+does not generate. Every key in the [Configuration](config.md) chapter
+passes. Lists and mappings pass too:
+
+```nix
+services.msksd.settings = {
+  seed_images = [ "/var/lib/msksd/seeds/debian-trixie.tar" ];
+  egress_dns_upstream = "1.1.1.1";
+  llm_models = [
+    { model_name = "gpt-4o"; litellm_params.model = "openai/gpt-4o"; }
+  ];
+};
+```
+
+A key the module generates fails evaluation when set here:
+`state_dir`, `host`, `port`, `socket`, `socket_group`, `cloud_hypervisor`,
+the two egress keys, and the tool paths. For a key with a first-class
+option, the error gives the option to set instead: `port` is
+`services.msksd.port`, `host` is `services.msksd.listenAddress`, and so
+on. The tool paths have no option: the module pins them to the host's
+packages, and `virtiofsd_as` to the wrapper it installs. The generated
+file is world-readable in the store. Pass
+secrets through `services.msksd.environmentFile`, and spell file paths
+as strings: a Nix path value such as `./cert.pem` copies the file into
+the store.
+
+`programs.msks.settings` holds the host's client config, and
+`programs.msks.enable` turns the client on: the binaries on PATH and
+`/etc/msks/msks.yaml`, the system file every `msks` on the host reads
+under the user's own `~/.config/msks/msks.yaml`. A user's file
+overrides the system file key by key, and no variable is needed for
+it. A daemon host turns the client on by default and fills the
+listener in: `socket`, the default listener, shared with the `msks`
+group. A host that sets `socket.group = null` and turns TCP on gets
+`url` and `cafile` instead. A private socket serves the daemon user
+alone, and every other user would face a refusal at connect. The
+`url` is the listener's own address, the one name the daemon's
+certificate covers. A wildcard `listenAddress` connects on the host
+itself. A remote client needs `listenAddress` set to the name it
+connects to. The keys set here win over those defaults, and the rest
+are the keys of the [client config
+file](cli.md#the-client-config-file). On a host whose file points at
+the TCP listener, the token's file is the key left to add:
+
+```nix
+programs.msks.settings = {
+  token_file = "/etc/msks/token";
+};
+```
+
+A host that runs the client alone sets the address, the CA file, and
+the token's file itself. [The TCP listener for remote
+clients](#the-tcp-listener-for-remote-clients) shows that
+configuration.
+
+The token file must be readable by every `msks` user. The socket
+listener needs no token file: members of the `msks` group connect with
+no config.
+
+The file holds paths and addresses, never a secret: `token_file` and
+`identity_file` point at the files that hold them. Write those paths as
+plain strings, as in the example. The module refuses a Nix path in this
+layer, as a path value (`./token`) or inside a string interpolation
+(`"${./token}"`). Both spellings copy the file into the world-readable
+store. The client refuses an unknown key at load, and the error gives
+the key and the valid ones.
+
+A user with a config of their own keeps `~/.config/msks/msks.yaml`:
+the client reads it over the system file. A daemon host that wants no
+client layer at all sets `programs.msks.enable = false`.
+
+The sections below go through the settings areas one at a time: the
+LLM proxy, egress and the host firewall, host shares, seed images and
+storage, secrets, and upgrades.
 
 ## The LLM proxy
 
@@ -107,9 +364,8 @@ new list arrives through the restart.
 
 `services.msksd.egress.enable` turns the whole egress stack on (the
 default) or off, and `services.msksd.egress.uplink` names the interface the
-masquerade uses. Its default resolves the host's default-route interface at
-each start. The [NixOS hosts](installation.md#nixos-hosts) section describes
-both.
+masquerade uses. [Installing the module](#installing-the-module) describes
+the uplink default and the start-time retry.
 
 The other egress keys pass through `services.msksd.settings`.
 `egress_mode` is the consent mode new workspaces get (`allow`, `static`, or
@@ -147,10 +403,10 @@ attached share runs one `virtiofsd`. The module writes the two keys a
 share's start needs into `msksd.yaml`. `virtiofsd` points at the
 binary of `services.msksd.virtiofsd`, the host's `pkgs.virtiofsd` by
 default. `virtiofsd_as` points at the
-setuid helper the module installs at
+setuid helper the module installs through `security.wrappers` at
 `/run/wrappers/bin/msks-virtiofsd-as`. The helper is built from this
-repository's source, with the same package's binary compiled in as
-the one it execs. The daemon compares the two paths at every
+repository's source, with the same package's binary compiled in as the
+one it execs. The daemon compares the two paths at every
 cross-owner start and refuses a pair that differs. The module's pair
 always agrees, on every pin.
 
@@ -257,8 +513,8 @@ MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
 ```
 
 A host on the socket alone with the default settings sets none of
-them. Point the option at a plain path on the host, never at a store
-path:
+them. A store path would copy the secret into the world-readable
+store. Point the option at a plain path on the host:
 
 ```nix
 services.msksd.environmentFile = "/etc/msks/env";
@@ -276,8 +532,11 @@ derivation as the daemon, so the client upgrades in the same switch.
 
 The flake carries two checks. `checks.module` evaluates the module
 under a minimal NixOS configuration and asserts the unit, the
-generated files, and the groups per branch. On every branch it reads
-`virtiofsd` and `virtiofsd_as` from the generated `msksd.yaml` and
+generated files, and the groups per branch. It pins the default:
+`services.msksd.enable = true` alone evaluates to a daemon file with
+the socket path and `socket_group: msks`, an empty `host`, and a unit
+with `/run/msks` and the `msks` group beside `kvm`. On every branch it
+reads `virtiofsd` and `virtiofsd_as` from the generated `msksd.yaml` and
 compares both with the module's own values. One branch sets
 `services.msksd.virtiofsd` to a stand-in package. The check reads the
 stand-in's binary from the generated file and from the helper's
