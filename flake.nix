@@ -104,7 +104,13 @@
               configuration =
                 { ... }:
                 {
-                  imports = [ ./nix/module.nix ];
+                  # #1289: the module takes the flake's package set,
+                  # exactly the shape nixosModules.msks applies below —
+                  # the guards evaluate the module the way a
+                  # consumer's host does.
+                  imports = [
+                    (import ./nix/module.nix { packages = self.packages; })
+                  ];
                   fileSystems."/".device = "nodev";
                   fileSystems."/".fsType = "ext4";
                   boot.loader.grub.device = "nodev";
@@ -501,11 +507,13 @@
           checks = {
             host = import ./nix/tests/host.nix {
               inherit pkgs;
+              packages = self.packages;
               guestArchive = guestImages.image-archive-debian;
             };
 
             host-tcp = import ./nix/tests/host-tcp.nix {
               inherit pkgs;
+              packages = self.packages;
             };
 
             module =
@@ -1356,7 +1364,13 @@
     {
       packages = forSystems (system: (perSystem system).packages);
 
-      nixosModules.msks = import ./nix/module.nix;
+      # #1289: the module is a function of the flake's own package
+      # set, so the default `services.msksd.package` is the pinned
+      # build this flake ships — whatever nixpkgs the consuming host
+      # runs.
+      nixosModules.msks = import ./nix/module.nix {
+        packages = self.packages;
+      };
       nixosModules.default = self.nixosModules.msks;
 
       checks = forSystems (system: (perSystem system).checks);

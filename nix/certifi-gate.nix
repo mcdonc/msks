@@ -7,8 +7,10 @@
 # still sits below the floor, or nix/certifi-pkg.nix pins a wheel
 # below the floor the overlay applies it to cover.
 #
-# Applied by flake.nix, devenv.nix, and nix/module.nix — the same
-# three compositions that apply the overlay.
+# Applied by flake.nix and devenv.nix — the two compositions that
+# build the wheel (#1289 took the module off the composition list:
+# its default package is the flake's pinned build, and a host's
+# self-composed override owns its own gate).
 pkgs:
 let
   floor = import ./certifi-floor.nix;
@@ -24,8 +26,8 @@ else
     causes:
     - the composition dropped nix/certifi-overlay.nix while its
       nixpkgs still sits below the floor — restore it where the
-      composition lives (flake.nix: overlays = [...]; devenv.nix
-      and nix/module.nix: pkgs.extend (import ...));
+      composition lives (flake.nix: overlays = [...]; devenv.nix:
+      pkgs.extend (import ...));
     - nix/certifi-pkg.nix pins a wheel below the floor — bump it
       (wheel URL and hash from the new uv.lock entry).
   ''

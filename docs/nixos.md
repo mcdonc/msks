@@ -97,24 +97,27 @@ Setting `services.msksd.enable = true` does five things:
 
 ### The package the module runs
 
-The default `services.msksd.package` builds the msks wheel against the
-host's own nixpkgs. That nixpkgs must carry `python314` (nixos-26.05
-does). The build applies the flake's certifi overlay across that python
-set, and the closure compiles on the host the first time. To run the
-flake's own build instead, pin the package:
+The default `services.msksd.package` is the flake's own pinned
+build: `msks.packages.<system>.msksd`, built against the nixpkgs
+revision the msks flake pins. The host's own nixpkgs needs nothing
+for the daemon — no `python314`, no certifi floor — and the unit,
+the PATH binaries, and the daemon closure are one derivation. The
+tools the generated settings file pins (qemu-img, virtiofsd,
+cloud-hypervisor, the rest) still come from the host's own nixpkgs.
+An aarch64 host gets `msks.packages.aarch64-linux.msksd` by the
+same default.
 
-```nix
-services.msksd.package = msks.packages.x86_64-linux.msksd;
-```
+A host that wants the wheel built against its own nixpkgs sets
+`services.msksd.package` to its own composition. The flake's
+`nix/msks-pkg.nix` callPackage shape is the reference: the textual
+and litellm pins beside it, and the certifi gate that refuses a
+set below the floor. The host's nixpkgs must carry `python314`
+for that composition (nixos-26.05 does).
 
-An aarch64 host pins `msks.packages.aarch64-linux.msksd` the same
-way.
-
-The pinned build comes from the flake's nixpkgs revision. Under the
-daemon, `programs.msks.package` defaults to `services.msksd.package`,
-so the pin above covers the PATH binaries too, and the unit and the
-PATH stay one derivation. Pinning `programs.msks.package` alone
-changes only the PATH binaries. A host that runs the client alone pins
+Under the daemon, `programs.msks.package` defaults to
+`services.msksd.package`, so the PATH binaries ride the same
+derivation. Pinning `programs.msks.package` alone changes only
+the PATH binaries. A host that runs the client alone pins
 `programs.msks.package` the same way.
 
 ## The listener

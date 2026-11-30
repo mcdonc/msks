@@ -47,8 +47,17 @@
 # nested-KVM module service, and the serial-console debug shell. The
 # host's own systemd and /var carry what those units provided.
 #
-# Host requirement: an nixpkgs carrying python314 (the daemon's
-# interpreter; the unstable pin does).
+# The package the unit runs (#1289): the flake's own pinned build.
+# This file is a function of the flake's `packages` output set —
+# `nixosModules.msks` applies it (flake.nix passes `self.packages`),
+# and the eval guards and the VM tests pass the same set — so the
+# default `services.msksd.package` is the derivation the flake's
+# nixpkgs pin built for the host's system, whatever nixpkgs the host
+# itself runs. The module composes no python: no python314
+# requirement, no certifi floor, no vendored pins. A host that wants
+# the wheel built against its own nixpkgs sets the option to its own
+# composition.
+{ packages }:
 {
   config,
   lib,
@@ -120,31 +129,15 @@ let
     else
       false;
 
-  # The daemon closure, built against the consuming host's nixpkgs
-  # (the same wiring the appliance used): python 3.14 and the
-  # pinned textual/litellm. The NFQUEUE binding is vendored ctypes
-  # (#542): the wheel needs no compiled dependency, and the
-  # module loads the platform's libnetfilter_queue at runtime
-  # (the service's environment carries it). msksdPkgs carries the
-  # certifi overlay only while the host's nixpkgs sits below the
-  # pyproject floor (#606, #785): below it, the overlay resolves
-  # the wheel nix/certifi-pkg.nix pins across the whole python
-  # set, so every dependent (httpx, mitmproxy) builds against the
-  # one certifi the wheel's >=2026.10.23 floor names; a host set
-  # that already clears the floor keeps its own certifi and every
-  # dependent comes from the binary cache. nix/certifi-gate.nix
-  # names a composed set that misses the floor either way.
-  msksdPkgs = import ./certifi-gate.nix (
-    if (import ./certifi-floor.nix).metBy pkgs then
-      pkgs
-    else
-      pkgs.extend (import ./certifi-overlay.nix)
-  );
-  msksd = msksdPkgs.python314.pkgs.callPackage ./msks-pkg.nix {
-    textual = msksdPkgs.python314.pkgs.callPackage ./textual-pkg.nix { };
-    litellm = msksdPkgs.python314.pkgs.callPackage ./litellm-pkg.nix { };
-  };
-  packageDefaultText = lib.literalExpression "let p = import ./nix/certifi-gate.nix (if (import ./nix/certifi-floor.nix).metBy pkgs then pkgs else pkgs.extend (import ./nix/certifi-overlay.nix)); in p.python314.pkgs.callPackage ./nix/msks-pkg.nix { ... }";
+  # The daemon the unit runs (#1289): the flake's pinned build for
+  # this host's system — the same derivation the flake's
+  # `packages.<system>.msksd` output builds, so the unit, the PATH
+  # binaries, and the daemon closure are one closure the host's own
+  # nixpkgs never composes. The NFQUEUE binding is vendored ctypes
+  # (#542): the wheel needs no compiled dependency, and the module
+  # loads the platform's libnetfilter_queue at runtime (the
+  # service's environment carries it).
+  msksd = packages.${pkgs.stdenv.hostPlatform.system}.msksd;
 
   # The owner-exec helper (#1087, #1080 phase 2a), built from the
   # in-repo source against a musl static stdenv (a setuid binary
@@ -354,13 +347,14 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       default = msksd;
-      defaultText = packageDefaultText;
+      defaultText = lib.literalExpression "msks.packages.\${system}.msksd";
       description = ''
         The msks package the client comes from. One wheel carries
         every console script (msks, msksd, msks-term-popup, the
         msks-setup-* tools; #793), so this is the daemon's package
-        too: the default builds the wheel against a python package
-        set whose certifi clears the >=2026.10.23 floor (#606, #785).
+        too: the default is the flake's own pinned build (#1289),
+        and a host that composes its own wheel sets the daemon's
+        package option — this one follows it.
         Under services.msksd.enable this defaults to the daemon's
         package, so the PATH binaries and the unit stay one
         derivation.
@@ -402,14 +396,18 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       default = msksd;
-      defaultText = packageDefaultText;
+      defaultText = lib.literalExpression "msks.packages.\${system}.msksd";
       description = ''
-        The msksd package to run. The default builds the one wheel
-        against a python package set whose certifi clears the
-        >=2026.10.23 floor — the set's own certifi while it already
-        clears it, the wheel nix/certifi-pkg.nix pins while it does
-        not (#606, #785) — and a package set of your own resolves
-        certifi itself. programs.msks.package, the client on the
+        The msksd package to run. The default is the flake's own
+        pinned build — the `packages.<system>.msksd` output, built
+        against the nixpkgs revision the msks flake pins — so the
+        unit, the PATH binaries, and the daemon closure are one
+        derivation, and the host's own nixpkgs needs nothing: no
+        python314, no certifi floor. A host that wants the wheel
+        built against its own nixpkgs sets this option to its own
+        composition (the flake's `nix/msks-pkg.nix` callPackage shape
+        is the reference, with its textual and litellm pins and its
+        certifi gate). programs.msks.package, the client on the
         host's PATH, defaults to this package.
       '';
     };
