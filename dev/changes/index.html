@@ -2892,6 +2892,17 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The host check's egress-off node (#1272).</strong>
+  <code>nix build .#checks.x86_64-linux.host</code> now boots a second VM beside
+  the default posture: the module with
+  <code>services.msksd.egress.enable = false</code>. The lane asserts the unit
+  serves the socket with an empty ambient capability set, no egress
+  kernel module, <code>ip_forward</code> at 0, and no <code>msks-</code> rule in the host
+  firewall. A workspace created with <code>--no-egress</code> boots without a
+  NIC and reads <code>running</code>, with no <code>msks-</code> tap on the host. See
+  <a href="../nixos/#the-modules-own-checks">docs/nixos.md</a>.</p>
+</li>
+<li>
 <p><strong>The host check's daemon-restart subtest (#1271).</strong>
   <code>nix build .#checks.x86_64-linux.host</code> now restarts the <code>msksd</code>
   unit while a workspace runs: the workspace stops on the way down,
