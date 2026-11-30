@@ -103,6 +103,8 @@ pkgs.testers.runNixOSTest {
     };
 
   testScript = ''
+    import datetime as dt
+
     start_all()
 
     machine.wait_for_unit("msksd.service")
@@ -208,6 +210,38 @@ pkgs.testers.runNixOSTest {
             "msks ssh module-ws cat /mnt/share/who.txt'"
         )
         assert "module-host-share" in out, f"guest read {out!r}"
+
+    with subtest("a unit restart stops the running workspace"):
+        # The upgrade path: `nixos-rebuild switch` restarts the unit
+        # while the workspace runs. The restart stops it on the way
+        # down, and the operator's start afterwards brings the
+        # workspace back to running. The share's read through the
+        # forward after the restart is not asserted here: it is
+        # refused on current main, and #1278 owns the recovery. The
+        # 90s bound is the unit's stop timeout (systemd's
+        # DefaultTimeoutStopSec — the module sets no TimeoutStopSec):
+        # a restart that outlives it means the stop path hung and
+        # systemd is killing the cgroup, and the lane fails here
+        # instead of sitting out the driver's 15-minute default.
+        machine.succeed("su - alice -c 'msks ls' | grep -w running")
+        machine.succeed(
+            "systemctl restart msksd.service",
+            timeout=dt.timedelta(seconds=90),
+        )
+        machine.wait_for_unit("msksd.service")
+        machine.wait_until_succeeds(
+            "su - alice -c 'msks ls' | grep -w stopped"
+        )
+        ps = machine.succeed("ps -eo user:32,comm=")
+        rows = [line.split() for line in ps.splitlines() if line.strip()]
+        owners = {row[0] for row in rows if row[-1] == "virtiofsd"}
+        assert "alice" not in owners, (
+            f"a virtiofsd survived the restart:\n{ps}"
+        )
+        machine.succeed("su - alice -c 'msks start module-ws'")
+        machine.wait_until_succeeds(
+            "su - alice -c 'msks ls' | grep -w running"
+        )
 
     with subtest("the workspace stops clean"):
         # The stop path on the module host: the row reads stopped,
