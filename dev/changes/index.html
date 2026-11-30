@@ -2892,6 +2892,17 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The host check's daemon-restart subtest (#1271).</strong>
+  <code>nix build .#checks.x86_64-linux.host</code> now restarts the <code>msksd</code>
+  unit while a workspace runs: the workspace stops on the way down,
+  the share's <code>virtiofsd</code> leaves with it, and <code>msks start</code> brings the
+  workspace back to running. The restart is bounded at the unit's
+  stop timeout, so a stop path that hangs fails the lane instead of
+  outliving it. The share is not readable after the restart in this
+  release. Issue #1278 tracks the fix. See
+  <a href="../nixos/#the-modules-own-checks">docs/nixos.md</a>.</p>
+</li>
+<li>
 <p><strong>The NixOS module's TCP host check (#1269).</strong>
   <code>nix build .#checks.x86_64-linux.host-tcp</code> boots two NixOS VMs:
   the module's daemon on one, serving the TCP listener alone with
