@@ -363,6 +363,7 @@ class SelectiveShutdownStub(StubMicrovm):
         super().__init__()
         self.fail_ids: set[str] = set()
         self.raise_ids: set[str] = set()
+        self.cancel_ids: set[str] = set()
 
     async def shutdown(
         self, workspace_id: str, timeout_s: float | None = None
@@ -371,6 +372,8 @@ class SelectiveShutdownStub(StubMicrovm):
             raise MicrovmError("power button ignored")
         if workspace_id in self.raise_ids:
             raise ValueError("seam exploded")
+        if workspace_id in self.cancel_ids:
+            raise asyncio.CancelledError()
         await super().shutdown(workspace_id, timeout_s)
 
 
@@ -478,6 +481,26 @@ async def test_daemon_exit_stop_presses_on_past_a_failed_mark(
     assert ("shutdown", wid) in stub.calls
     row = await app.state.model.get_workspace(wid)
     assert row["status"] == "stopped"
+
+
+async def test_daemon_exit_stop_that_is_cancelled_is_named(
+    client, caplog
+) -> None:
+    """A stop cancelled mid-flight is named in the log like a failed
+    one: the cancellation is a stop that never finished, not
+    silence."""
+    http, app, stub = client
+    wid_cancelled = await create_and_start(http, "ws-exit-cancelled")
+    wid_live = await create_and_start(http, "ws-exit-live")
+    cancelling = SelectiveShutdownStub()
+    cancelling.statuses.update(stub.statuses)
+    cancelling.cancel_ids = {wid_cancelled}
+    app.state.microvm = cancelling
+    with caplog.at_level(logging.WARNING):
+        await stop_running_workspaces(app)
+    assert f"exit stop for {wid_cancelled} raised" in caplog.text
+    live_row = await app.state.model.get_workspace(wid_live)
+    assert live_row["status"] == "stopped"
 
 
 async def test_daemon_exit_stop_that_raises_contains_itself(client) -> None:

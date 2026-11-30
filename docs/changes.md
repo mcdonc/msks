@@ -158,13 +158,15 @@ tagged `vX.Y.Z`.
 - **`msksd` restart recovery (#1278).** A workspace started again
   after a daemon restart now reads its share through `msks ssh`.
   The unit's stop signal now goes to the daemon alone
-  (`KillMode=mixed`): the default control-group sweep killed the
-  workspace VMs at the same moment the daemon began its exit stop,
-  so the guests died with their first boot's ssh host keys still
-  unflushed and the restarted sshd could not listen. The daemon's
+  (`KillMode=mixed`). The default control-group sweep killed the
+  workspace VMs at the same moment the daemon began its exit stop;
+  the guests died with their first boot's ssh host keys still
+  unflushed, and the restarted sshd could not listen. The daemon's
   exit now also stops each running workspace the way `msks stop`
   does, pressing the guest's power button so its writes reach the
-  overlay. See [docs/nixos.md](nixos.md#applying-a-change).
+  overlay. A host installed with the setup tools picks the unit
+  change up by re-running the tool. See
+  [docs/nixos.md](nixos.md#applying-a-change).
 
 - **The base NAT table is replaced on each daemon start (#1278).**
   `nft.apply_base` swaps the shared table in one delete-and-add

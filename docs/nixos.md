@@ -354,7 +354,7 @@ no file in the store carries at all.
 **Applying a change.** The unit runs the daemon against the generated file's
 store path, so a changed list is a new file and a new unit, and
 `nixos-rebuild switch` restarts the daemon. The stop's signal goes
-to the daemon alone: the unit's `KillMode` is `mixed`, so the
+to the daemon alone: the unit's `KillMode` is `mixed`, and the
 workspace VMs the daemon spawned are not signalled while the daemon
 shuts down. The daemon stops its running workspaces on the way down
 by pressing each guest's power button, and the guest's own shutdown
