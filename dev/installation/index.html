@@ -1326,7 +1326,10 @@ clean after the run.</p>
 <p>A NixOS host installs from the flake at <code>github:mcdonc/msks</code>, not from
 the bootstrap scripts. The <a href="../nixos/">NixOS module</a> chapter documents
 that install: what enabling does, the listeners, and every settings
-area.</p>
+area. Its <a href="../nixos/#seed-images-and-storage">Seed images and storage</a>
+section walks a fresh host to its first <code>msks create</code>: one image,
+seeded from the flake, imported from the published channel, or picked
+in the TUI.</p>
 <h2 id="what-the-setup-lands">What the setup lands<a class="headerlink" href="#what-the-setup-lands" title="Permanent link">&para;</a></h2>
 <p>Each phase runs in order, and the first refusal stops the run with an
 error. On Apple Silicon, everything except the msks client is

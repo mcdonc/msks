@@ -1304,6 +1304,12 @@ not the interface to NAT behind. A start that finds no default route
 fails, and the journal says to set the option; the unit retries until a
 route appears. A route that moves while the daemon runs needs a
 restart.</p>
+<p>A bare enable leaves the image catalog empty, and <code>msks create</code>
+refuses until the catalog holds an image. <a href="#seed-images-and-storage">Seed images and
+storage</a> walks a fresh host from
+<code>services.msksd.enable = true</code> to <code>msks create</code>. Three paved paths
+fill the catalog: one line through the flake's own guest archive,
+an import from the published channel, and the TUI's import picker.</p>
 <p>The module has two halves, the way NixOS splits <code>programs.ssh</code> from
 <code>services.openssh</code>: <code>services.msksd</code> is the daemon, and <code>programs.msks</code>
 is the client on the host. Importing the module alone installs
@@ -1554,9 +1560,16 @@ group <code>msksd</code>, mode <code>0640</code>. A default key for entries that
 no file in the store carries at all.</p>
 <p><strong>Applying a change.</strong> The unit runs the daemon against the generated file's
 store path, so a changed list is a new file and a new unit, and
-<code>nixos-rebuild switch</code> restarts the daemon. The daemon stops its running
-workspaces on the way down, and they stay stopped after the switch. Plan the
-switch for a quiet moment, and start the workspaces again afterwards. The
+<code>nixos-rebuild switch</code> restarts the daemon. The stop's signal goes
+to the daemon alone: the unit's <code>KillMode</code> is <code>mixed</code>, and the
+workspace VMs the daemon spawned are not signalled while the daemon
+shuts down. The daemon stops its running workspaces on the way down
+by pressing each guest's power button, and the guest's own shutdown
+writes its unsaved data to its disks. The workspaces stay stopped
+after the switch. Plan the
+switch for a quiet moment, and start the workspaces again afterwards. A
+guest that refuses to power off is killed once the daemon exits,
+inside the unit's stop timeout. The
 <a href="../llm/#sighup">LLM proxy</a> chapter's <code>SIGHUP</code> reload reads a changed file
 into a running daemon, but the unit's file is a store path, so on NixOS the
 new list arrives through the restart.</p>
@@ -1652,24 +1665,65 @@ module does not write, and the row warns about the bare <code>virtiofsd</code>
 name instead. The helper has no row. A cross-owner start checks the
 helper instead, and a refusal prints the path it could not use.</p>
 <h2 id="seed-images-and-storage">Seed images and storage<a class="headerlink" href="#seed-images-and-storage" title="Permanent link">&para;</a></h2>
-<p><code>seed_images</code> is the list of container-image tars the daemon imports into
-its catalog at every start, and <code>default_image</code> is the tar it imports and
-designates as the default on first boot. Both pass through
-<code>services.msksd.settings</code> as plain strings. The <a href="../images/">Workspace Images</a>
-chapter covers the catalog.</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-13-2"><a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>  <span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
-</span><span id="__span-13-3"><a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a>  <span class="ss">default_image</span> <span class="o">=</span> <span class="s2">"/var/lib/msksd/seeds/nixos.tar"</span><span class="p">;</span>
-</span><span id="__span-13-4"><a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="p">};</span>
+<p>A fresh daemon starts with an empty image catalog, and <code>msks create</code>
+refuses until the catalog holds an image. A fresh host fills the
+catalog one of three ways. Seed the flake's own guest archive
+through the module, import one from the published image channel,
+or pick one in the TUI. None of them builds a tar by hand.</p>
+<p><strong>Seed the flake's own archive.</strong> <code>services.msksd.seedImages</code> takes
+image-archive packages. The module writes each package's store path
+into the generated <code>msksd.yaml</code>, and the daemon imports the archive
+into its catalog at every start, warm when unchanged:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">seedImages</span> <span class="o">=</span> <span class="p">[</span> msks<span class="o">.</span>packages<span class="o">.</span>x86_64-linux<span class="o">.</span>guest-image-debian <span class="p">];</span>
 </span></code></pre></div>
+<p>The archive is part of the host's system closure. A bump of the flake
+input carries the new build, and the next start imports it. An
+archive that leaves the closure on upgrade stays in the catalog.
+<code>msks image rm</code> removes it.</p>
+<p>A seeded image never takes the default designation by itself. A
+catalog with exactly one image answers a bare <code>msks create</code> with
+that image. One seeded archive is a whole first-workspace setup.
+Seed several, and set the image a bare create boots:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">defaultImage</span> <span class="o">=</span> msks<span class="o">.</span>packages<span class="o">.</span>x86_64-linux<span class="o">.</span>guest-image-debian<span class="p">;</span>
+</span></code></pre></div>
+<p>The settings layer holds the same keys for archives the store does
+not carry. Spell the tar's path as a plain string. The option's
+store paths join the layer's own list, which stays a list: a
+scalar <code>seed_images</code> beside the option fails evaluation, with both
+spellings in the error. The module refuses a
+<code>settings.default_image</code> beside <code>defaultImage</code>: one designation,
+one owner.</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>services<span class="o">.</span>msksd<span class="o">.</span>settings<span class="o">.</span><span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
+</span></code></pre></div>
+<p><strong>Import from the published channel.</strong> Every release publishes the
+built guest images to a channel on this repository's GitHub
+releases. <code>msks image import</code> takes a row's URL directly, and the
+daemon downloads it. The first image imported into an empty catalog
+becomes the default:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="gp">$ </span>msks<span class="w"> </span>image<span class="w"> </span>import<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span>https://github.com/mcdonc/msks/releases/download/images/&lt;hash&gt;/debian.tar.zst
+</span></code></pre></div>
+<p>Pick the row whose <code>arch</code> field matches the host's <code>uname -m</code>. The
+<a href="../images/#the-published-image-channel">Workspace Images</a> chapter
+documents the channel and its <code>images.json</code> manifest.</p>
+<p><strong>Pick the row in the TUI.</strong> The TUI's images page lists the
+published channel's rows for the host's architecture. Press <code>i</code> on
+the workspace list, Enter on a row, and the daemon imports it. A
+fresh host needs no image configuration at all. Run <code>msks</code>, import
+a row, and <code>msks create</code> has its image. The <a href="../tui/#the-images-page">TUI</a>
+chapter documents the page, and <code>image_manifest_url</code> (the <a href="../cli/#client-environment">client
+environment</a> table) points a fork's or
+self-hoster's channel at its own manifest.</p>
+<p>The <a href="../images/">Workspace Images</a> chapter covers the catalog itself:
+what an image holds, how imports behave, and how to build your own.</p>
 <p>The storage keys set the pressure thresholds <code>msks storage</code> reports
 (<code>storage_warn_pct</code>, <code>storage_floor_mib</code>) and the default disk sizes of a
 new workspace (<code>root_mib</code>, <code>home_mib</code>). The <a href="../storage/">Storage</a> chapter
 explains the budget.</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
-</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>  <span class="ss">storage_warn_pct</span> <span class="o">=</span> <span class="mi">85</span><span class="p">;</span>
-</span><span id="__span-14-3"><a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a>  <span class="ss">home_mib</span> <span class="o">=</span> <span class="mi">40960</span><span class="p">;</span>
-</span><span id="__span-14-4"><a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="p">};</span>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>  <span class="ss">storage_warn_pct</span> <span class="o">=</span> <span class="mi">85</span><span class="p">;</span>
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>  <span class="ss">home_mib</span> <span class="o">=</span> <span class="mi">40960</span><span class="p">;</span>
+</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="p">};</span>
 </span></code></pre></div>
 <h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
 <p>The generated <code>msksd.yaml</code> is world-readable in the store, so a secret goes
@@ -1679,14 +1733,14 @@ environment overrides the file's key, so a variable in the file wins over
 the same key in <code>services.msksd.settings</code>. The <a href="../config/">Configuration</a> chapter's
 table names each key's variable.</p>
 <p>Three variables that hosts set most often:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
-</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a>MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
-</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
+<div class="language-text highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
 </span></code></pre></div>
 <p>A host on the socket alone with the default settings sets none of
 them. A store path would copy the secret into the world-readable
 store. Point the option at a plain path on the host:</p>
-<div class="language-nix highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">environmentFile</span> <span class="o">=</span> <span class="s2">"/etc/msks/env"</span><span class="p">;</span>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">environmentFile</span> <span class="o">=</span> <span class="s2">"/etc/msks/env"</span><span class="p">;</span>
 </span></code></pre></div>
 <h2 id="upgrading">Upgrading<a class="headerlink" href="#upgrading" title="Permanent link">&para;</a></h2>
 <p>The flake input pins the revision. Bump it in the host's <code>flake.lock</code>
@@ -1706,19 +1760,35 @@ compares both with the module's own values. One branch sets
 <code>services.msksd.virtiofsd</code> to a stand-in package. The check reads the
 stand-in's binary from the generated file and from the helper's
 <code>--print-target</code> answer, so a pin that misses either side fails.
-<code>checks.host</code> boots a NixOS VM, starts the module's unit, imports the
-Debian guest archive, and boots a workspace with a host share over
-the shared socket. The unit must be active, the socket shared with
-the <code>msks</code> group, a member connecting with no token, a non-member
-refused, the share's <code>virtiofsd</code> running as the workspace's owner,
+One branch seeds through <code>services.msksd.seedImages</code> beside the
+settings layer's own <code>seed_images</code>. The check reads the composed
+list and the option's <code>default_image</code> from the generated file. It
+also pins both refusals: a <code>settings.default_image</code> beside the
+option, and a non-list <code>seed_images</code> beside it.
+<code>checks.host</code> boots four NixOS VMs. The first starts the module's
+unit with the Debian guest archive seeded through
+<code>services.msksd.seedImages</code>, asserts the seeded catalog at the
+unit's first start, keeps a manual <code>msks image import</code> as its own
+subtest for the client path, and boots a workspace with a host share
+over the shared socket. The unit must be active, the
+socket shared with the <code>msks</code> group, a member connecting with no
+token, a non-member refused, the share's <code>virtiofsd</code> running as the
+workspace's owner,
 and the share readable from the guest. A restart of the unit while
 the workspace runs stops the workspace. Every <code>nixos-rebuild switch</code>
 takes this path. <code>msks start</code> afterwards brings the workspace back
-to running. A second VM runs the module with <code>egress.enable = false</code>:
-the socket on, no egress machinery. The unit holds no ambient egress
+to running, and its share reads again through the forward. A second
+VM runs the module with <code>egress.enable = false</code>: the socket on, no
+egress machinery. The unit holds no ambient egress
 capability, the host loads no egress kernel module and arms no tap
 rule, and a workspace created with <code>--no-egress</code> boots without a
-NIC. <code>checks.host-tcp</code> boots two
+NIC. Two more VMs run the bare enable with no <code>egress.uplink</code>, the
+branch the resolver serves. One boots with a default route: the
+unit reaches active, and the host's nftables ruleset carries the
+masquerade rule behind the device the resolver read off the route.
+The other boots with no default route: the unit fails with the
+resolver's journal sentence, keeps restarting, and comes up when
+the route arrives. <code>checks.host-tcp</code> boots two
 VMs: the module's daemon on one, serving the TCP listener alone,
 and a client host on the other, running <code>programs.msks</code> with no
 daemon. The unit waits for its secrets file before it starts, the
@@ -1726,9 +1796,9 @@ client connects with the token from that file, a wrong token is
 refused, and a client that does not trust the daemon's CA is
 refused at the TLS handshake. Run them on a pinned checkout
 before a switch:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
-</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
-</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
+</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp</span>
 </span></code></pre></div>
 <p>The host check needs <code>/dev/kvm</code> on the machine that builds it: the
 workspace's microvm runs first-level inside the test VM, over nested

@@ -2892,6 +2892,28 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong><code>services.msksd.seedImages</code> and <code>services.msksd.defaultImage</code>
+  (#1274).</strong> New NixOS module options typed as image-archive
+  packages, writing the archives' store paths into the generated
+  <code>msksd.yaml</code>'s <code>seed_images</code> and <code>default_image</code>. A fresh host
+  seeds its catalog in one line from the flake input and reaches
+  <code>msks create</code> with no hand-built tar, over any of three paved
+  paths: the options, an import from the published image channel,
+  or the TUI's import picker. See
+  <a href="../nixos/#seed-images-and-storage">docs/nixos.md</a>.</p>
+</li>
+<li>
+<p><strong>The host check's egress uplink resolver nodes (#1270).</strong>
+  <code>nix build .#checks.x86_64-linux.host</code> now boots two more VMs
+  beside the default posture: the bare enable, egress on with no
+  <code>egress.uplink</code>. One boots with a default route: the unit reaches
+  active and the host's nftables ruleset carries the masquerade
+  rule behind the device the resolver read off the route. The other
+  boots without one: the unit fails with the resolver's journal
+  sentence, keeps restarting, and comes up when a route appears.
+  See <a href="../nixos/#the-modules-own-checks">docs/nixos.md</a>.</p>
+</li>
+<li>
 <p><strong>The host check's egress-off node (#1272).</strong>
   <code>nix build .#checks.x86_64-linux.host</code> now boots a second VM beside
   the default posture: the module with
@@ -2909,8 +2931,9 @@ tagged <code>vX.Y.Z</code>.</p>
   the share's <code>virtiofsd</code> leaves with it, and <code>msks start</code> brings the
   workspace back to running. The restart is bounded at the unit's
   stop timeout, so a stop path that hangs fails the lane instead of
-  outliving it. The share is not readable after the restart in this
-  release. Issue #1278 tracks the fix. See
+  outliving it. The share reads again after the restart: #1278's
+  fix keeps the unit's stop signal off the VMMs while the daemon's
+  exit stop runs, and the lane asserts the read. See
   <a href="../nixos/#the-modules-own-checks">docs/nixos.md</a>.</p>
 </li>
 <li>
@@ -3052,6 +3075,26 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li>
+<p><strong><code>msksd</code> restart recovery (#1278).</strong> A workspace started again
+  after a daemon restart now reads its share through <code>msks ssh</code>.
+  The unit's stop signal now goes to the daemon alone
+  (<code>KillMode=mixed</code>). The default control-group sweep killed the
+  workspace VMs at the same moment the daemon began its exit stop;
+  the guests died with their first boot's ssh host keys still
+  unflushed, and the restarted sshd could not listen. The daemon's
+  exit now also stops each running workspace the way <code>msks stop</code>
+  does, pressing the guest's power button so its writes reach the
+  overlay. A host installed with the setup tools picks the unit
+  change up by re-running the tool. See
+  <a href="../nixos/#the-llm-proxy">docs/nixos.md</a>.</p>
+</li>
+<li>
+<p><strong>The base NAT table is replaced on each daemon start (#1278).</strong>
+  <code>nft.apply_base</code> swaps the shared table in one delete-and-add
+  transaction, so a daemon restart no longer merges a second copy
+  of the masquerade rule.</p>
+</li>
 <li>
 <p><strong>The NixOS module's owner-exec helper wrapper lands setuid
   (#1256).</strong> The wrapper <code>security.wrappers.msks-virtiofsd-as</code>
