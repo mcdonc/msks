@@ -1,0 +1,60 @@
+# The arm64 runner's nested-KVM posture probe (#1273): a one-shot
+# measurement that runs on this branch and is removed once its
+# output is recorded in the issue. It answers the question #1273
+# leaves to measurement — can the module's host check
+# (checks.host) run on the arm64 runner? — with the runner's own
+# evidence. The host check needs two levels: the test framework's
+# QEMU runs the test VM over the runner's /dev/kvm, and the
+# workspace's microvm runs first-level inside that VM, over
+# nested virt. This probe measures the first level directly (the
+# dracut probe shape, actions/runner-images#14062): with no
+# /dev/kvm the framework's QEMU falls back to TCG and the check's
+# KVM subtest cannot pass; with a usable one the nested question
+# stays open and the probe says so.
+name: arm64 KVM probe
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arm-kvm-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - name: Report the runner's virtualization posture
+        run: |
+          set -x
+          uname -a
+          head -12 /proc/cpuinfo
+          ls -l /dev/kvm || echo "no /dev/kvm on the runner"
+          ls /sys/module/kvm 2>/dev/null || echo "no loaded kvm module"
+
+      - name: Try a KVM-accelerated QEMU (the framework's first level)
+        run: |
+          set -x
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-arm
+          set +e
+          timeout 15 qemu-system-aarch64 \
+            -machine virt -accel kvm -cpu host \
+            -display none -serial none -monitor none \
+            > /tmp/qemu-kvm.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/qemu-kvm.log
+          if [ "$rc" -eq 124 ]; then
+            echo "VERDICT: KVM initialized at the first level — qemu ran until the timeout; the nested level stays to measure"
+          elif [ ! -e /dev/kvm ]; then
+            echo "VERDICT: no /dev/kvm on the runner — the test framework's QEMU falls back to TCG, and the host check's KVM subtest cannot pass"
+          else
+            echo "VERDICT: /dev/kvm exists but KVM accel failed (rc=$rc)"
+            exit 1
+          fi

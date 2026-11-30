@@ -91,3 +91,45 @@ jobs:
       # so this gate owns the nix half of the helper's build.
       - name: Build the owner-exec helper
         run: nix build .#virtiofsd-as
+
+  # The aarch64 evaluation lane (#1273): the same module eval
+  # check the x86_64 job builds, evaluated and built for
+  # aarch64-linux on the arm64 runner — native, never emulated,
+  # so the wheel's runtime-deps check runs against the aarch64
+  # package set and the check's build runs the helper's
+  # --print-target probe on an aarch64 binary. Evaluation cost
+  # alone (#1273): no VM boots on this lane. The host check's
+  # arm64 posture is a separate question — its KVM subtest needs
+  # nested KVM, and the hosted arm64 runners carry none (the
+  # measured evidence lives in the issue this PR links).
+  module-eval-aarch64:
+    runs-on: ubuntu-24.04-arm
+    # The x86_64 job's 30-minute ceiling covers a closure
+    # cache.nixos.org serves whole; the aarch64 channel serves
+    # most of this lane's closure the same way, but the first run
+    # after an aarch64-relevant input change compiles what the
+    # channel lacks (Rust crates among them) natively on the
+    # runner, and that build wants the headroom.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The module eval guard for aarch64 (#1273): the evals
+      # below force the whole aarch64 package set the module
+      # composes — the wheel, the helper, the settings-file
+      # tools — through the check's build inputs.
+      - name: Build the module eval check
+        run: nix build -L .#checks.aarch64-linux.module
+
+      # The acceptance pair (#1273): the flake's aarch64 package
+      # outputs build. The module check already pulled both
+      # derivations in (the ExecStart's context carries the wheel,
+      # the wrapper's source the helper), so this step names the
+      # criteria and fails legibly if a later change drops one
+      # from the check's closure.
+      - name: Build the daemon wheel and the owner-exec helper
+        run: nix build -L .#msksd .#virtiofsd-as
