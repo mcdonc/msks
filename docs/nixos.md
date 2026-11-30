@@ -48,6 +48,13 @@ fails, and the journal says to set the option; the unit retries until a
 route appears. A route that moves while the daemon runs needs a
 restart.
 
+A bare enable leaves the image catalog empty, and `msks create`
+refuses until the catalog holds an image. [Seed images and
+storage](#seed-images-and-storage) walks a fresh host from
+`services.msksd.enable = true` to `msks create`. Three paved paths
+fill the catalog: one line through the flake's own guest archive,
+an import from the published channel, and the TUI's import picker.
+
 The module has two halves, the way NixOS splits `programs.ssh` from
 `services.openssh`: `services.msksd` is the daemon, and `programs.msks`
 is the client on the host. Importing the module alone installs
@@ -477,18 +484,71 @@ helper instead, and a refusal prints the path it could not use.
 
 ## Seed images and storage
 
-`seed_images` is the list of container-image tars the daemon imports into
-its catalog at every start, and `default_image` is the tar it imports and
-designates as the default on first boot. Both pass through
-`services.msksd.settings` as plain strings. The [Workspace Images](images.md)
-chapter covers the catalog.
+A fresh daemon starts with an empty image catalog, and `msks create`
+refuses until the catalog holds an image. A fresh host fills the
+catalog one of three ways. Seed the flake's own guest archive
+through the module, import one from the published image channel,
+or pick one in the TUI. None of them builds a tar by hand.
+
+**Seed the flake's own archive.** `services.msksd.seedImages` takes
+image-archive packages. The module writes each package's store path
+into the generated `msksd.yaml`, and the daemon imports the archive
+into its catalog at every start, warm when unchanged:
 
 ```nix
-services.msksd.settings = {
-  seed_images = [ "/var/lib/msksd/seeds/debian-trixie.tar" ];
-  default_image = "/var/lib/msksd/seeds/nixos.tar";
-};
+services.msksd.seedImages = [ msks.packages.x86_64-linux.guest-image-debian ];
 ```
+
+The archive is part of the host's system closure. A bump of the flake
+input carries the new build, and the next start imports it. An
+archive that leaves the closure on upgrade stays in the catalog;
+`msks image rm` removes it.
+
+A seeded image never takes the default designation by itself. A
+catalog with exactly one image answers a bare `msks create` with
+that image, so one seeded archive is a whole first-workspace setup.
+Seed several, and set the image a bare create boots:
+
+```nix
+services.msksd.defaultImage = msks.packages.x86_64-linux.guest-image-debian;
+```
+
+The settings layer holds the same keys for archives the store does
+not carry. Spell the tar's path as a plain string. The option's
+store paths join the layer's own list. The module refuses a
+`settings.default_image` beside `defaultImage`: one designation,
+one owner.
+
+```nix
+services.msksd.settings.seed_images = [ "/var/lib/msksd/seeds/debian-trixie.tar" ];
+```
+
+**Import from the published channel.** Every release publishes the
+built guest images to a channel on this repository's GitHub
+releases. `msks image import` takes a row's URL directly, and the
+daemon downloads it. The first image imported into an empty catalog
+becomes the default:
+
+```console
+$ msks image import \
+  https://github.com/mcdonc/msks/releases/download/images/<hash>/debian.tar.zst
+```
+
+Pick the row whose `arch` field matches the host's `uname -m`. The
+[Workspace Images](images.md#the-published-image-channel) chapter
+documents the channel and its `images.json` manifest.
+
+**Pick the row in the TUI.** The TUI's images page lists the
+published channel's rows for the host's architecture. Press `i` on
+the workspace list, Enter on a row, and the daemon imports it. A
+fresh host needs no image configuration at all. Run `msks`, import
+a row, and `msks create` has its image. The [TUI](tui.md#the-images-page)
+chapter documents the page, and `image_manifest_url` (the [client
+environment](cli.md#client-environment) table) points a fork's or
+self-hoster's channel at its own manifest.
+
+The [Workspace Images](images.md) chapter covers the catalog itself:
+what an image holds, how imports behave, and how to build your own.
 
 The storage keys set the pressure thresholds `msks storage` reports
 (`storage_warn_pct`, `storage_floor_mib`) and the default disk sizes of a
@@ -548,9 +608,16 @@ compares both with the module's own values. One branch sets
 `services.msksd.virtiofsd` to a stand-in package. The check reads the
 stand-in's binary from the generated file and from the helper's
 `--print-target` answer, so a pin that misses either side fails.
+One branch seeds through `services.msksd.seedImages` beside the
+settings layer's own `seed_images`; the check reads the composed
+list and the option's `default_image` from the generated file, and
+the refusal a `settings.default_image` beside the option draws.
 `checks.host` boots four NixOS VMs. The first starts the module's
-unit, imports the Debian guest archive, and boots a workspace with
-a host share over the shared socket. The unit must be active, the
+unit with the Debian guest archive seeded through
+`services.msksd.seedImages`, asserts the seeded catalog at the
+unit's first start, keeps a manual `msks image import` as its own
+subtest for the client path, and boots a workspace with a host share
+over the shared socket. The unit must be active, the
 socket shared with the `msks` group, a member connecting with no
 token, a non-member refused, the share's `virtiofsd` running as the
 workspace's owner,

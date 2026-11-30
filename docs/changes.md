@@ -8,6 +8,17 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **`services.msksd.seedImages` and `services.msksd.defaultImage`
+  (#1274).** New NixOS module options typed as image-archive
+  packages, writing the archives' store paths into the generated
+  `msksd.yaml`'s `seed_images` and `default_image`. A fresh host
+  seeds its catalog in one line from the flake input and reaches
+  `msks create` with no hand-built tar, over any of three paved
+  paths: the options, an import from the published image channel,
+  or the TUI's import picker. The host check seeds through the
+  module and asserts the catalog at the unit's first start. See
+  [docs/nixos.md](nixos.md#seed-images-and-storage).
+
 - **The host check's egress uplink resolver nodes (#1270).**
   `nix build .#checks.x86_64-linux.host` now boots two more VMs
   beside the default posture: the bare enable, egress on with no
@@ -176,7 +187,7 @@ tagged `vX.Y.Z`.
   does, pressing the guest's power button so its writes reach the
   overlay. A host installed with the setup tools picks the unit
   change up by re-running the tool. See
-  [docs/nixos.md](nixos.md#applying-a-change).
+  [docs/nixos.md](nixos.md#the-llm-proxy).
 
 - **The base NAT table is replaced on each daemon start (#1278).**
   `nft.apply_base` swaps the shared table in one delete-and-add
