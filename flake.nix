@@ -402,12 +402,14 @@
       nixosModules.default = self.nixosModules.msks;
 
       # The module's NixOS-host tests (#1256, #1269): the VM lanes
-      # beside the eval check. host boots one NixOS VM, starts the
-      # module's unit, imports the guest archive, and boots a
-      # workspace with a host share over the shared socket; host-tcp
-      # boots two: the module's daemon serving the TCP listener
-      # alone on one, and a client-only host (programs.msks, no
-      # daemon) connecting to it on the other. nix/tests/host.nix and
+      # beside the eval check. host boots two NixOS VMs: the module's
+      # default posture on one — the socket, egress on, a workspace
+      # with a host share over the shared socket — and the egress-off
+      # branch on the other, whose workspace boots NIC-less with no
+      # egress machinery armed; host-tcp boots two: the module's
+      # daemon serving the TCP listener alone on one, and a
+      # client-only host (programs.msks, no daemon) connecting to it
+      # on the other. nix/tests/host.nix and
       # nix/tests/host-tcp.nix own the shapes; the nixos-host
       # workflow runs both in CI, `nix build
       # .#checks.x86_64-linux.host` runs on any Linux host whose
