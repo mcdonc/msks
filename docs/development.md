@@ -364,6 +364,27 @@ The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.
 
+### The NixOS host TCP listener test
+
+The TCP-listener lane (#1269), the sibling of the socket lane
+above. Two NixOS VMs boot: the module's daemon on one, serving the
+TCP listener alone with the CA it generates, and a client-only
+host on the other, connecting over `programs.msks` with a token
+file:
+
+```bash
+devenv --quiet -O dotenv.enable:bool false shell -- nix build -L .#checks.x86_64-linux.host-tcp
+```
+
+No workspace boots, so the lane needs no nested KVM. It runs on any
+host and on every CI runner class. The lane asserts the unit's
+fail-closed wait for its secrets file, the port open through the
+host firewall, a token-authenticated client, a wrong token refused
+with the daemon's own message, and a client that does not trust the
+daemon's CA refused at the TLS handshake. The mutation that removed
+the module's `openFirewall` rule left `checks.module` green and
+failed this lane, which is the break class the lane exists to catch.
+
 ### Running the daemon (msksd)
 
 ```bash

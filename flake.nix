@@ -401,17 +401,26 @@
       nixosModules.msks = import ./nix/module.nix;
       nixosModules.default = self.nixosModules.msks;
 
-      # The module's NixOS-host test (#1256): the VM lane beside
-      # the eval check — boots a NixOS VM, starts the module's
-      # unit, imports the guest archive, and boots a workspace with
-      # a host share over the shared socket. nix/tests/host.nix owns
-      # the shapes; the nixos-host workflow runs it in CI, and
-      # `nix build .#checks.x86_64-linux.host` runs it on any Linux
-      # host whose /dev/kvm nests.
+      # The module's NixOS-host tests (#1256, #1269): the VM lanes
+      # beside the eval check. host boots one NixOS VM, starts the
+      # module's unit, imports the guest archive, and boots a
+      # workspace with a host share over the shared socket; host-tcp
+      # boots two: the module's daemon serving the TCP listener
+      # alone on one, and a client-only host (programs.msks, no
+      # daemon) connecting to it on the other. nix/tests/host.nix and
+      # nix/tests/host-tcp.nix own the shapes; the nixos-host
+      # workflow runs both in CI, `nix build
+      # .#checks.x86_64-linux.host` runs on any Linux host whose
+      # /dev/kvm nests, and `nix build .#checks.x86_64-linux.host-tcp`
+      # runs anywhere: no workspace boots, no nested KVM.
       checks.${system} = {
         host = import ./nix/tests/host.nix {
           inherit pkgs;
           guestArchive = guestImages.image-archive-debian;
+        };
+
+        host-tcp = import ./nix/tests/host-tcp.nix {
+          inherit pkgs;
         };
 
         module =

@@ -530,7 +530,7 @@ derivation as the daemon, so the client upgrades in the same switch.
 
 ## The module's own checks
 
-The flake carries two checks. `checks.module` evaluates the module
+The flake carries three checks. `checks.module` evaluates the module
 under a minimal NixOS configuration and asserts the unit, the
 generated files, and the groups per branch. It pins the default:
 `services.msksd.enable = true` alone evaluates to a daemon file with
@@ -546,12 +546,19 @@ Debian guest archive, and boots a workspace with a host share over
 the shared socket. The unit must be active, the socket shared with
 the `msks` group, a member connecting with no token, a non-member
 refused, the share's `virtiofsd` running as the workspace's owner,
-and the share readable from the guest. Run them on a pinned checkout
+and the share readable from the guest. `checks.host-tcp` boots two
+VMs: the module's daemon on one, serving the TCP listener alone,
+and a client host on the other, running `programs.msks` with no
+daemon. The unit waits for its secrets file before it starts, the
+client connects with the token from that file, a wrong token is
+refused, and a client that does not trust the daemon's CA is
+refused at the TLS handshake. Run them on a pinned checkout
 before a switch:
 
 ```console
 nix build github:mcdonc/msks#checks.x86_64-linux.module
 nix build github:mcdonc/msks#checks.x86_64-linux.host
+nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp
 ```
 
 The host check needs `/dev/kvm` on the machine that builds it: the
@@ -560,7 +567,8 @@ KVM. The check is verified on Intel hosts. It is not verified on
 AMD. On the hosted AMD runners the CI pool draws, whose `/dev/kvm`
 nests through a cloud hypervisor, the microvm ran at a small
 fraction of its Intel speed and the check did not finish (#1266).
-CI runs it in
+The TCP check boots no workspace. It needs no nested KVM, and it
+runs on every CI runner class. CI runs both VM checks in
 the `NixOS host module` workflow on every change
 that touches the module, the wheel's sources, the guest archive, or
-the test.
+the tests.

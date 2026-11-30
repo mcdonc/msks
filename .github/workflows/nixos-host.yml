@@ -41,6 +41,14 @@
 # runs the wheel's code), the helper's source, the guest archive
 # inputs, and the test itself. The guest archive is a build input
 # of the check, so a guest-touching PR builds it here.
+#
+# The workflow's second job is the TCP-listener lane (#1269):
+# host-tcp-module builds checks.host-tcp, the two-VM remote-client
+# check (the daemon serving TCP alone, a client-only host
+# connecting over programs.msks). It shares the path filters —
+# the wheel's code and the module drive both — and runs on every
+# runner class: it boots no workspace, so it needs no nested KVM
+# and no #1266 refusal.
 name: NixOS host module
 
 on:
@@ -128,3 +136,37 @@ jobs:
       # same derivation guest-assets.yml builds.
       - name: Build the module's host check
         run: nix build -L .#checks.x86_64-linux.host
+
+  # The TCP-listener lane (#1269): checks.host-tcp. Two plain test
+  # VMs — the module's daemon serving the TCP listener alone on
+  # one, a client-only host (programs.msks, no daemon) connecting
+  # over the test network on the other. No workspace microvm runs,
+  # so the lane needs no nested KVM and runs on every runner class:
+  # the #1266 AMD refusal belongs to the host job alone, whose
+  # workspace microvm is what those draws cannot carry. The wheel's
+  # closure is the same derivation the host job builds; no guest
+  # archive rides this one (no workspace boots).
+  host-tcp-module:
+    runs-on: ubuntu-latest
+    # Two small VMs and the wheel closure beside the host job's
+    # build; a cold build of the wheel is minutes, the run ~1 min.
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Plain test VMs under KVM: the runner's /dev/kvm, opened the
+      # way the smoke lanes open it. Without /dev/kvm the framework
+      # falls back to TCG and the two small VMs still finish inside
+      # the ceiling.
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the module's TCP host check
+        run: nix build -L .#checks.x86_64-linux.host-tcp
