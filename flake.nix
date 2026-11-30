@@ -401,12 +401,17 @@
       nixosModules.msks = import ./nix/module.nix;
       nixosModules.default = self.nixosModules.msks;
 
-      # The module's NixOS-host tests (#1256, #1269): the VM lanes
-      # beside the eval check. host boots two NixOS VMs: the module's
-      # default posture on one — the socket, egress on, a workspace
-      # with a host share over the shared socket — and the egress-off
-      # branch on the other, whose workspace boots NIC-less with no
-      # egress machinery armed; host-tcp boots two: the module's
+      # The module's NixOS-host tests (#1256, #1269, #1270): the VM
+      # lanes beside the eval check. host boots four NixOS VMs: the
+      # module's default posture on one — the socket, egress on, a
+      # workspace with a host share over the shared socket — the
+      # egress-off branch on another, whose workspace boots NIC-less
+      # with no egress machinery armed, and the egress uplink
+      # resolver's two daemon-only shapes on the last pair (#1270):
+      # one boots with a default route and its NAT masquerade names
+      # the device the resolver picked, the other boots without one
+      # and its unit refusal-loops until the route arrives;
+      # host-tcp boots two: the module's
       # daemon serving the TCP listener alone on one, and a
       # client-only host (programs.msks, no daemon) connecting to it
       # on the other. nix/tests/host.nix and
