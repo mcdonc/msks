@@ -9,8 +9,9 @@
 # The shapes it covers, and the lanes they stay with:
 #
 #   - the module's default posture on `machine` — the shared socket on,
-#     egress on, the uplink the test network's eth0 provides. The forward
-#     the client's ssh uses needs the NIC.
+#     egress on, the uplink pinned to eth0, the user-mode NIC the
+#     framework's QEMU serves. The forward the client's ssh uses needs
+#     an uplink.
 #   - the egress-off branch on `egressoff` — the socket on, no egress
 #     machinery at all: the unit carries no ambient egress capability,
 #     the host loads no egress kernel module and arms no tap rule, and a
@@ -442,7 +443,8 @@ pkgs.testers.runNixOSTest {
         unrouted.wait_until_succeeds(
             "journalctl -u msksd --no-pager | grep -F"
             " 'msksd: no default route to NAT egress behind;"
-            " set services.msksd.egress.uplink'"
+            " set services.msksd.egress.uplink'",
+            timeout=dt.timedelta(seconds=300),
         )
         # The loop's own clock: the restart count climbs while the
         # route stays missing.
@@ -469,6 +471,10 @@ pkgs.testers.runNixOSTest {
         # wrapper reads the entry, no traffic routes through it.
         unrouted.succeed("ip route add default via 192.168.2.1 dev eth2")
         unrouted.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
+        unrouted.wait_for_file(
+            "/run/msks/msksd.sock",
+            timeout=dt.timedelta(seconds=300),
+        )
         unrouted.wait_until_succeeds(
             "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
             timeout=dt.timedelta(seconds=120),
