@@ -100,10 +100,9 @@ in both architectures ([Workspace images](images.md)).
 
 The flake's checks key by system too. CI runs the module's evaluation
 check on both architectures. The VM checks (`host` and `host-tcp`)
-build for both systems, and CI runs them on x86_64 runners. The `host`
-check boots its workspace microvm over nested KVM. The hosted arm64
-runners expose no `/dev/kvm` (#1287). The VM lanes stay on x86_64
-until a KVM-capable arm64 runner exists.
+exist for both systems, and CI runs them on x86_64 runners. The `host`
+check boots its workspace microvm over nested KVM, and the hosted
+arm64 runners expose no `/dev/kvm` (#1287).
 
 ## What the setup lands
 
