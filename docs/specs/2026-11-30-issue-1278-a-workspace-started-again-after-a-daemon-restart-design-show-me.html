@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>#1278 — Where the restart-then-start breaks (spec)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 960px;
+        padding: 1.5rem;
+        font:
+          16px/1.55 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 1.35rem;
+        line-height: 1.25;
+      }
+      h1 small {
+        display: block;
+        font-size: 0.85rem;
+        font-weight: 400;
+        opacity: 0.75;
+        margin-top: 0.4rem;
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin-top: 1.2rem;
+      }
+      @media (max-width: 720px) {
+        .cols {
+          grid-template-columns: 1fr;
+        }
+      }
+      .card {
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: 10px;
+        padding: 0.9rem 1rem;
+      }
+      .card h2 {
+        font-size: 0.95rem;
+        margin: 0 0 0.6rem;
+      }
+      .ok h2::before {
+        content: "✓ ";
+        color: #2e7d32;
+      }
+      .bad h2::before {
+        content: "✗ ";
+        color: #c62828;
+      }
+      .fix h2::before {
+        content: "→ ";
+        color: #1565c0;
+      }
+      ul,
+      ol {
+        margin: 0;
+        padding-left: 1.2rem;
+      }
+      li {
+        margin: 0.3rem 0;
+      }
+      code {
+        font:
+          0.9em ui-monospace,
+          monospace;
+      }
+      .wire {
+        margin-top: 1.4rem;
+        font:
+          0.85rem/1.6 ui-monospace,
+          monospace;
+        white-space: pre;
+        overflow-x: auto;
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: 10px;
+        padding: 1rem;
+      }
+      .who {
+        margin-top: 0.4rem;
+        color: #6a737d;
+      }
+      .step {
+        margin: 0.15rem 0;
+      }
+      .hot {
+        background: #c62828;
+        color: #fff;
+        border-radius: 4px;
+        padding: 0 0.35rem;
+      }
+      .good {
+        background: #2e7d32;
+        color: #fff;
+        border-radius: 4px;
+        padding: 0 0.35rem;
+      }
+      a {
+        color: #1565c0;
+      }
+      @media (prefers-color-scheme: dark) {
+        a {
+          color: #7fb5ff;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>
+      Where the restart-then-start breaks
+      <small
+        >Issue #1278 — owner:
+        docs/specs/2026-11-30-issue-1278-a-workspace-started-again-after-a-daemon-restart-design.md</small
+      >
+    </h1>
+
+    <div class="cols">
+      <section class="card ok">
+        <h2>The host side recovers</h2>
+        <ul>
+          <li>
+            The row reads <code>running</code> again after
+            <code>msks start</code>.
+          </li>
+          <li>
+            The tap is up with its <code>/30</code> host address;
+            <code>ip route get</code> uses the tap.
+          </li>
+          <li>
+            The per-workspace nftables table is installed once, in the built
+            shape.
+          </li>
+          <li>
+            The share's <code>virtiofsd</code> execs as the owner; the
+            vhost-user socket is <code>ESTAB</code>.
+          </li>
+          <li>
+            One cloud-hypervisor, one <code>virtiofsd</code>, one DHCP and DNS
+            service.
+          </li>
+        </ul>
+      </section>
+      <section class="card bad">
+        <h2>The guest stalls mid-boot</h2>
+        <ul>
+          <li>
+            The fresh VMM burns ~16 CPU-seconds, then goes to ~0 CPU while the
+            row reads <code>running</code>.
+          </li>
+          <li>
+            The kernel answers ARP and ICMP in ~1 ms: the interrupt path works.
+          </li>
+          <li>
+            Port 22 stays closed, so the kernel answers each SYN with an RST.
+          </li>
+          <li>
+            No getty answers the console; its backlog holds only the kernel's
+            early lines.
+          </li>
+          <li>
+            sshd never binds: the dialer reads <code>ECONNREFUSED</code> to its
+            deadline.
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <div class="wire">
+      the host dials the guest msks ssh ──> daemon dial ──> SYN out the tap ──>
+      guest kernel port 22 closed RST
+      &lt;────────────────────────────────────────────
+      <span class="hot">RST</span> dialer: [Errno 111] retry to deadline ──>
+      <span class="hot">forward unavailable</span>
+
+      after the fix msks ssh ──> daemon dial ──> SYN out the tap ──> guest sshd
+      port 22 open SYN-ACK &lt;─────────────────────────────────────────
+      <span class="good">ssh stream</span> the subtest's share read asserts the
+      file's content
+    </div>
+
+    <section class="card fix" style="margin-top: 1.4rem">
+      <h2>The work</h2>
+      <ol>
+        <li class="step">
+          Pin the stall point in the guest: the boot unit or the timing path the
+          diagnostic run names.
+        </li>
+        <li class="step">
+          Repair it where it lives: the guest image's boot units or the daemon's
+          launch path.
+        </li>
+        <li class="step">
+          Make <code>apply_base</code> replace the base table, so a restart
+          leaves one masquerade rule.
+        </li>
+        <li class="step">
+          Return the subtest's share read, inside the first-boot window under an
+          explicit 60-second bound.
+        </li>
+      </ol>
+    </section>
+
+    <p class="who">
+      Probes: driver runs with a <code>--test-script</code> override on base
+      57f50ee3; three reached the restart
+      (<code>/tmp/spike-1278/run6.log</code>–<code>run8.log</code>).
+    </p>
+  </body>
+</html>

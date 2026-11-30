@@ -817,6 +817,20 @@ in
           # /run/msks, owned by the daemon user — the socket binds
           # inside it.
           RuntimeDirectory = lib.mkIf cfg.socket.enable "msks";
+          # #1278: the stop's signal phase targets the daemon alone.
+          # The default control-group sweep SIGTERMs every process in
+          # the unit's cgroup at once — the daemon and every
+          # workspace VMM and virtiofsd it spawned (start_new_session
+          # escapes the process group, not the cgroup) — so each
+          # guest dies hard at the very moment the daemon's exit
+          # stop begins its graceful power-button shutdown, and the
+          # guest's not-yet-written page cache (the first boot's ssh
+          # host keys among it) never reaches the overlay. With
+          # mixed, the SIGTERM goes to the daemon only; it stops its
+          # workspaces itself, and whatever the exit leaves behind
+          # (a wedged guest past the shutdown timeout) takes the
+          # SIGKILL after the daemon exits, inside the stop timeout.
+          KillMode = "mixed";
           Restart = "always";
           RestartSec = 1;
           StandardInput = "null";

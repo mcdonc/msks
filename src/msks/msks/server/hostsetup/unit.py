@@ -134,6 +134,16 @@ def unit_text(
         f"Environment=MSKSD_STATE_DIR={DAEMON_HOME}",
         "StateDirectory=msksd",
         "RuntimeDirectory=msks",
+        # #1278: the stop's signal phase targets the daemon alone.
+        # The default control-group sweep SIGTERMs every process in
+        # the unit's cgroup at once — the workspace VMMs and
+        # virtiofsds the daemon spawned die hard at the very moment
+        # the daemon's exit stop begins the guests' graceful
+        # power-button shutdown. With mixed, the daemon stops its
+        # workspaces itself and whatever the exit leaves behind
+        # takes the SIGKILL after the daemon exits, inside the stop
+        # timeout below.
+        "KillMode=mixed",
         "Restart=always",
         "RestartSec=1",
         "TimeoutStopSec=180s",
