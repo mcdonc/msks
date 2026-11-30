@@ -10,14 +10,13 @@ tagged `vX.Y.Z`.
 
 - **The host check's egress uplink resolver nodes (#1270).**
   `nix build .#checks.x86_64-linux.host` now boots two more VMs
-  beside the default posture: the bare `services.msksd.enable =
-true` with egress on and no `egress.uplink`. One boots with a
-  default route: the unit reaches active and the host's nftables
-  ruleset carries the masquerade rule behind the device the
-  resolver read off the route. The other boots without one: the
-  unit refusal-loops with the resolver's journal sentence and
-  restarts until a route appears, when it comes up. See
-  [docs/nixos.md](nixos.md#the-modules-own-checks).
+  beside the default posture: the bare enable, egress on with no
+  `egress.uplink`. One boots with a default route: the unit reaches
+  active and the host's nftables ruleset carries the masquerade
+  rule behind the device the resolver read off the route. The other
+  boots without one: the unit fails with the resolver's journal
+  sentence, keeps restarting, and comes up when a route appears.
+  See [docs/nixos.md](nixos.md#the-modules-own-checks).
 
 - **The host check's egress-off node (#1272).**
   `nix build .#checks.x86_64-linux.host` now boots a second VM beside
