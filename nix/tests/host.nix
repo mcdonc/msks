@@ -34,9 +34,14 @@
 #     without nested KVM fails the KVM subtest's assertion by
 #     name — the runner's /dev/kvm posture, not the module's.
 #
-# The guest archive rides the test VM's closure (environment.etc),
-# imported through the module's client exactly as an operator
-# would: `msks image import`, `msks create --share`, `msks ssh`.
+# The guest archive is in the test VM's closure twice over:
+# seeded through the module on `machine`
+# (services.msksd.seedImages and defaultImage, #1274 — the paved
+# path a fresh host takes, asserted at the unit's first start
+# before any import the test types), and imported through the
+# module's client exactly as an operator would (`msks image
+# import`, the client path, a re-registration of the already-seeded
+# content; `msks create --share`, `msks ssh`).
 {
   pkgs,
   guestArchive,
@@ -67,6 +72,14 @@ pkgs.testers.runNixOSTest {
         # The host-share gate: alice's home is the one allowed root,
         # so the share below is expressible and nothing else is.
         settings.mount_host_roots = [ "/home/alice" ];
+        # The Nix-native seeding (#1274): the option writes the
+        # archive's store path into the generated msksd.yaml, and
+        # the daemon imports it at startup — the paved path a fresh
+        # module host takes to its first workspace, asserted below
+        # before any import the test types. defaultImage designates
+        # it, so the create below boots it with no import typed.
+        seedImages = [ guestArchive ];
+        defaultImage = guestArchive;
       };
 
       users.users.alice = {
@@ -103,8 +116,9 @@ pkgs.testers.runNixOSTest {
       environment.systemPackages = [ pkgs.openssh ];
 
       # The guest archive, a store path the whole VM closure
-      # carries: the import below reads it through /etc, the path
-      # an operator would name.
+      # carries: the seeding above names the store path directly,
+      # and the import below reads it through /etc, the path an
+      # operator would name.
       environment.etc."msks/guest-debian.tar".source = guestArchive;
 
       # The workspace's microvm: 2 GiB of the 6 GiB the daemon,
@@ -246,6 +260,7 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     import datetime as dt
+    import json
 
     start_all()
 
@@ -301,12 +316,54 @@ pkgs.testers.runNixOSTest {
         # msks group is the whole configuration.
         machine.succeed("su - alice -c 'msks image ls'")
 
+    with subtest("the seeded catalog at first start"):
+        # The module's seeding (#1274): seedImages put the guest
+        # archive's store path into the generated msksd.yaml, the
+        # daemon imported it at startup, and defaultImage designated
+        # it as the image a bare create boots. The row and the
+        # designation read back through the client, with no import
+        # typed by the test. The listing's own answer is the
+        # synchronization: the unit binds the socket before the
+        # lifespan's seed sweep finishes, and the first ls that
+        # answers arrives after it (the member subtest above sat
+        # ~48s in the import on the verified run); the wait below is
+        # belt-and-braces over that ordering.
+        machine.wait_until_succeeds(
+            "su - alice -c 'msks image ls' | grep -w debian"
+        )
+        rows = json.loads(
+            machine.succeed("su - alice -c 'msks image ls --json'")
+        )
+        assert len(rows) == 1, f"the seeded catalog holds {len(rows)} rows"
+        assert rows[0]["name"] == "debian", rows[0]
+        assert rows[0]["default"] is True, (
+            "the seeded image holds no default designation"
+        )
+        # The designation itself, not the sole-entry fallback the
+        # listing's default flag also answers to: the daemon's
+        # bootstrap_default_image wrote the pointer file, and its
+        # content is the row's hash. Without defaultImage reaching
+        # the yaml the file is absent and a sole row still reads
+        # default — this is the assertion that tells them apart.
+        pointer = machine.succeed(
+            "cat /var/lib/msksd/images/default"
+        ).strip()
+        assert pointer == rows[0]["hash"], (
+            f"the default pointer holds {pointer!r}, not the row's hash"
+        )
+
     with subtest("a non-member cannot connect"):
         # bob holds no msks membership: the connect fails at the
         # socket, and the client names the dial failure.
         machine.fail("su - bob -c 'msks image ls'")
 
     with subtest("the guest image import"):
+        # The client path: the import POSTs the archive over the
+        # shared socket, from the /etc path an operator would name.
+        # The content is already seeded, and the re-registration is
+        # idempotent — the row refreshes in place and the endpoint
+        # answers with the same identity (#1274 keeps this subtest
+        # for the import path a module-seeded host no longer needs).
         machine.succeed(
             "su - alice -c 'msks image import /etc/msks/guest-debian.tar'"
         )
