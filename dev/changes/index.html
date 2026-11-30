@@ -2923,7 +2923,7 @@ tagged <code>vX.Y.Z</code>.</p>
   <code>services.msksd.tcp.enable = true</code> serves the TCP listener beside
   the socket or alone, for remote clients. An unconfigured <code>msks</code> on
   the host finds the socket on its own. See
-  <a href="../installation/#nixos-hosts">docs/installation.md</a>.</p>
+  <a href="../nixos/#the-listener">docs/nixos.md</a>.</p>
 </li>
 <li>
 <p><strong>An empty <code>host</code> turns the TCP listener off (#799).</strong> Setting
@@ -2945,7 +2945,7 @@ tagged <code>vX.Y.Z</code>.</p>
   client alone sets <code>programs.msks.enable</code> without the daemon. The
   <a href="../nixos/">NixOS module</a> chapter configures the LLM proxy, egress, seed
   images, and secrets through the two layers. See
-  <a href="../installation/#every-daemon-key-and-the-hosts-client-config">docs/installation.md</a>.</p>
+  <a href="../nixos/#every-daemon-key-and-the-hosts-client-config">docs/nixos.md</a>.</p>
 </li>
 <li>
 <p><strong>The <code>msks</code> access group, and <code>services.msksd.operators</code> (#801).</strong>
@@ -2993,9 +2993,8 @@ tagged <code>vX.Y.Z</code>.</p>
 <p><strong><code>services.msksd.enable</code> puts the msks binaries on the system
   PATH (#796).</strong> Every user of the host gets <code>msks</code>, <code>msksd</code>,
   <code>msks-term-popup</code> and the <code>msks-setup-*</code> tools on PATH. Importing
-  the module without enabling still installs nothing. The
-  installation chapter gained a <a href="../installation/#nixos-hosts">NixOS hosts</a>
-  section documenting the module.</p>
+  the module without enabling still installs nothing. See
+  <a href="../nixos/#installing-the-module">docs/nixos.md</a>.</p>
 </li>
 </ul>
 <h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
