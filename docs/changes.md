@@ -24,10 +24,9 @@ tagged `vX.Y.Z`.
   the share's `virtiofsd` leaves with it, and `msks start` brings the
   workspace back to running. The restart is bounded at the unit's
   stop timeout, so a stop path that hangs fails the lane instead of
-  outliving it. The share is not readable after the restart in this
-  release: the exit stop's power-button press is unreliable in the
-  daemon's shutdown context on nested KVM, and the follow-up owns
-  that recovery. See
+  outliving it. The share reads again after the restart: #1278's
+  fix keeps the unit's stop signal off the VMMs while the daemon's
+  exit stop runs, and the lane asserts the read. See
   [docs/nixos.md](nixos.md#the-modules-own-checks).
 
 - **The NixOS module's TCP host check (#1269).**
@@ -156,20 +155,21 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
-- **`msksd` exit stops the running workspaces (#1278).** The daemon's
-  exit now stops every locally-owned running workspace the way
-  `msks stop` does — announcing the row, pressing the guest's power
-  button, and landing `stopped` — instead of leaving the VMs to the
-  unit's cgroup kill, which drops the guest's not-yet-written page
-  cache (the first boot's ssh host keys among it; the restarted
-  guest's sshd then cannot listen and the forward stays refused).
-  The share read after a restart is still not asserted by the host
-  check: cloud-hypervisor 54.1's power-button API request is
-  unreliable in the daemon's shutdown context on the lane's nested
-  KVM, so the press can race the exit; a follow-up owns that
-  reliability. The base NAT table is also replaced whole on each
-  daemon start, so a restart no longer duplicates its masquerade
-  rule. See [docs/nixos.md](nixos.md#applying-a-change).
+- **`msksd` restart recovery (#1278).** A workspace started again
+  after a daemon restart now reads its share through `msks ssh`.
+  The unit's stop signal now goes to the daemon alone
+  (`KillMode=mixed`): the default control-group sweep killed the
+  workspace VMs at the same moment the daemon began its exit stop,
+  so the guests died with their first boot's ssh host keys still
+  unflushed and the restarted sshd could not listen. The daemon's
+  exit now also stops each running workspace the way `msks stop`
+  does, pressing the guest's power button so its writes reach the
+  overlay. See [docs/nixos.md](nixos.md#applying-a-change).
+
+- **The base NAT table is replaced on each daemon start (#1278).**
+  `nft.apply_base` swaps the shared table in one delete-and-add
+  transaction, so a daemon restart no longer merges a second copy
+  of the masquerade rule.
 
 - **The NixOS module's owner-exec helper wrapper lands setuid
   (#1256).** The wrapper `security.wrappers.msks-virtiofsd-as`

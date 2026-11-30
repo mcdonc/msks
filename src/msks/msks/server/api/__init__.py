@@ -166,15 +166,11 @@ def build_api(app) -> FastAPI:
                 # route stops them — the power-button shutdown that
                 # flushes the guest's writes — before the net manager
                 # goes away (the shutdown's egress detach needs it
-                # alive). Left to the cgroup kill instead, a first
-                # boot's host keys and seed units never reach the
-                # overlay, and the workspace started again cannot
-                # serve its forward. The stop runs while the watcher
-                # still scans: the exit stop registers each row in
-                # the stopping set the watcher honors, and the scan
-                # keeps the VMM's control loop fed — an idle loop
-                # between the cancel and the stop is the one shape
-                # the press has failed against.
+                # alive). The unit's KillMode=mixed keeps the stop's
+                # signal phase off the VMMs until this has run; left
+                # to the kill instead, a first boot's host keys and
+                # seed units never reach the overlay, and the
+                # workspace started again cannot serve its forward.
                 await stop_running_workspaces(app)
             finally:
                 try:

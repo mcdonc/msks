@@ -455,6 +455,31 @@ async def test_daemon_exit_leaves_foreign_host_rows_alone(client) -> None:
     assert far_row["status"] == "running"
 
 
+async def test_daemon_exit_stop_presses_on_past_a_failed_mark(
+    client, monkeypatch
+) -> None:
+    """A status write that cannot land at exit does not skip the
+    shutdown (#1278 review): the row is bookkeeping, the guest's
+    flush is the point, and the row waits for the next daemon's
+    scan."""
+    from msks.server.api import workspaces as workspaces_mod
+
+    http, app, stub = client
+    wid = await create_and_start(http, "ws-exit-mark")
+    real_announce = workspaces_mod.announce_status
+
+    async def failing_announce(app, workspace_id, status, owner):
+        if status == "stopping":
+            raise OperationalError("db gone", None, None)
+        await real_announce(app, workspace_id, status, owner)
+
+    monkeypatch.setattr(workspaces_mod, "announce_status", failing_announce)
+    await stop_running_workspaces(app)
+    assert ("shutdown", wid) in stub.calls
+    row = await app.state.model.get_workspace(wid)
+    assert row["status"] == "stopped"
+
+
 async def test_daemon_exit_stop_that_raises_contains_itself(client) -> None:
     """An exit stop raising an error the seam never names is
     contained too: the failure is logged, the other stops still

@@ -268,20 +268,16 @@ pkgs.testers.runNixOSTest {
         # The upgrade path: `nixos-rebuild switch` restarts the unit
         # while the workspace runs. The restart stops it on the way
         # down, and the operator's start afterwards brings the
-        # workspace back to running. The share's read through the
-        # forward after the restart is not asserted here: on the
-        # lane's nested KVM the exit stop's power-button press is
-        # unreliable (cloud-hypervisor 54.1 drops the API request in
-        # the daemon's shutdown context), the guest then dies to the
-        # cgroup kill with its first boot's ssh host keys still
-        # dirty in the page cache, and the started-again guest's
-        # sshd cannot listen; the follow-up owns the press's
-        # reliability. The 90s bound is the unit's stop timeout
-        # (systemd's DefaultTimeoutStopSec — the module sets no
-        # TimeoutStopSec): a restart that outlives it means the stop
-        # path hung and systemd is killing the cgroup, and the lane
-        # fails here instead of sitting out the driver's 15-minute
-        # default.
+        # workspace back to running and its share back to reading
+        # (#1278): the unit's KillMode=mixed leaves the VMMs alone
+        # while the daemon's exit stop presses each guest's power
+        # button, so the first boot's ssh host keys reach the overlay
+        # and the started-again guest's sshd listens again. The 90s
+        # bound is the unit's stop timeout (systemd's
+        # DefaultTimeoutStopSec — the module sets no TimeoutStopSec):
+        # a restart that outlives it means the stop path hung and
+        # systemd is killing the cgroup, and the lane fails here
+        # instead of sitting out the driver's 15-minute default.
         machine.succeed("su - alice -c 'msks ls' | grep -w running")
         machine.succeed(
             "systemctl restart msksd.service",
@@ -301,6 +297,17 @@ pkgs.testers.runNixOSTest {
         machine.wait_until_succeeds(
             "su - alice -c 'msks ls' | grep -w running"
         )
+        # The restarted workspace reads its share again inside the
+        # first-boot window (the first boot's read above measured
+        # 16-19s; 60s is three times that, and the driver's default
+        # wait of 15 minutes would pass a fix that only shortens a
+        # stall instead of removing it).
+        out = machine.wait_until_succeeds(
+            "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
+            "msks ssh module-ws cat /mnt/share/who.txt'",
+            timeout=dt.timedelta(seconds=60),
+        )
+        assert "module-host-share" in out, f"guest read {out!r}"
 
     with subtest("the workspace stops clean"):
         # The stop path on the module host: the row reads stopped,
