@@ -319,7 +319,7 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         accepted signal the screen connected. Another key's
         answer is not this dialog's to take."""
         if key == RENAME_KEY:
-            self.seeds[NAME_FIELD] = (self.fields[NAME_FIELD].text()).strip()
+            self.seeds[NAME_FIELD] = str(result["name"])
             if self.pending_sizes is not None:
                 body, self.pending_sizes = self.pending_sizes, None
                 self.note.setText("resizing …")

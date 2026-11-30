@@ -15,7 +15,8 @@ tagged `vX.Y.Z`.
   stays the same machine: the id, disks, ssh identity, mounts,
   and egress posture are untouched, and a running workspace
   renames like a stopped one. The old name stops resolving, and
-  the guest's hostname keeps its creation name. See
+  the guest's hostname keeps its creation name until a seed
+  renewal re-bakes it with the row's current name. See
   [docs/cli.md](cli.md#msks-rename) and
   [docs/api.md](api.md#workspaces).
 

@@ -726,11 +726,13 @@ both disks, the ssh identity, the mounts, and the egress
 posture are untouched, and a running workspace renames the
 same as a stopped one. The guest's hostname keeps its creation
 name: the seed baked it at create, and a rename never re-bakes
-it. The old name stops resolving the moment the rename lands.
-The new name follows the create grammar (lowercase letters,
-digits, and dashes), and a name the workspace's owner view or
-any workspace's id already holds answers the 409 a create
-answers. The row keeps its label.
+it. A later seed renewal (a changed mount set, a rotated
+interception CA) bakes the row's current name, and the
+re-provisioned guest takes it. The old name stops resolving the
+moment the rename lands. The new name follows the create grammar
+(lowercase letters, digits, and dashes), and a name the
+workspace's owner view or any workspace's id already holds
+answers the 409 a create answers. The row keeps its label.
 
 `--user` scopes the resolve like every workspace-ref command,
 and `--json` prints the renamed row.

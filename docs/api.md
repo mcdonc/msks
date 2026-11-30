@@ -242,10 +242,13 @@ ssh identity, the mounts, and the egress posture stay exactly
 as they are. No byte moves, and a running workspace renames the
 same as a stopped one. The guest's hostname keeps its creation
 name: the seed baked it at create, and a rename never re-bakes
-it. The old name stops resolving the moment the rename lands.
+it. A later seed renewal (a changed mount set, a rotated
+interception CA) bakes the row's current name, and the
+re-provisioned guest takes it. The old name stops resolving the
+moment the rename lands.
 The new one resolves to the same row. The new name follows the
 create grammar (the create route's own charset and length
-bound), and a name any workspace's id or the row's owner view
+bound). A name any workspace's id or the row's owner view
 already holds answers the 409 `workspace exists` the create
 answers. The row keeps its label. A rename to the name the row
 already answers is a no-op: the row stands and nothing is
