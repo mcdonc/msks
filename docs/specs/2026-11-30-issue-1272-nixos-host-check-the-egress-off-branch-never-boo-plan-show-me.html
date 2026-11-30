@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      #1272 — The host check's egress-off node — implementation plan
+    </title>
+    <style>
+      :root {
+        --ink: #1c2333;
+        --muted: #5a6478;
+        --line: #d8dce6;
+        --bg: #ffffff;
+        --panel: #f4f6fa;
+        --accent: #0f62d6;
+        --ok: #1a6638;
+        --ok-soft: #e2f3e8;
+        --bad: #9c2b2b;
+        --bad-soft: #fbe7e7;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        background: var(--bg);
+        font:
+          16px/1.6 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 860px;
+        margin: 0 auto;
+        padding: 24px 20px 48px;
+      }
+      header h1 {
+        font-size: 1.3rem;
+        margin: 0 0 4px;
+      }
+      header p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      header {
+        border-bottom: 1px solid var(--line);
+        padding-bottom: 16px;
+        margin-bottom: 20px;
+      }
+      ol.tasks {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .task {
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin: 14px 0;
+        overflow: hidden;
+      }
+      .task .head {
+        padding: 10px 14px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--line);
+      }
+      .task .head strong {
+        font-size: 1rem;
+      }
+      .task .head .files {
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-family: var(--mono);
+        display: block;
+        margin-top: 2px;
+      }
+      .task ol {
+        margin: 0;
+        padding: 10px 14px 12px 36px;
+      }
+      .task li {
+        margin: 4px 0;
+      }
+      .run {
+        font-family: var(--mono);
+        font-size: 0.84rem;
+        padding: 7px 10px;
+        border-radius: 7px;
+        margin: 6px 0;
+        border: 1px solid var(--line);
+        background: var(--panel);
+      }
+      .run .stamp {
+        float: right;
+        font-weight: 700;
+        padding: 0 8px;
+        border-radius: 999px;
+      }
+      .run.ok {
+        background: var(--ok-soft);
+        border-color: #bfe0cc;
+      }
+      .run.ok .stamp {
+        color: var(--ok);
+      }
+      .run.bad {
+        background: var(--bad-soft);
+        border-color: #ecc9c9;
+      }
+      .run.bad .stamp {
+        color: var(--bad);
+      }
+      .run::after {
+        content: "";
+        display: block;
+        clear: both;
+      }
+      code {
+        font-family: var(--mono);
+        font-size: 0.86em;
+        background: var(--panel);
+        padding: 1px 5px;
+        border-radius: 5px;
+      }
+      .run code {
+        background: #ffffff;
+      }
+      p.note {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .flow {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin: 18px 0 4px;
+      }
+      .flow .box {
+        font-family: var(--mono);
+        font-size: 0.8rem;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+      .flow .box.ok {
+        border-color: #bfe0cc;
+        background: var(--ok-soft);
+        color: var(--ok);
+      }
+      .flow .box.bad {
+        border-color: #ecc9c9;
+        background: var(--bad-soft);
+        color: var(--bad);
+      }
+      .flow .sep {
+        color: var(--muted);
+      }
+      :focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>#1272 — The host check's egress-off node</h1>
+        <p>Plan companion · three tasks, three lane runs, one commit</p>
+      </header>
+
+      <div class="flow" aria-label="run order">
+        <span class="box">Task 1: write the node</span
+        ><span class="sep">→</span> <span class="box ok">lane green</span
+        ><span class="sep">→</span>
+        <span class="box">Task 2: sabotage the module</span
+        ><span class="sep">→</span>
+        <span class="box bad">lane red at the capability subtest</span
+        ><span class="sep">→</span> <span class="box">revert</span
+        ><span class="sep">→</span> <span class="box ok">lane green</span
+        ><span class="sep">→</span>
+        <span class="box">Task 3: docs + gates + commit</span>
+      </div>
+
+      <ol class="tasks">
+        <li class="task" id="t1">
+          <div class="head">
+            <strong>Task 1 — the node and its subtests</strong>
+            <span class="files">nix/tests/host.nix</span>
+          </div>
+          <ol>
+            <li>
+              the <code>egressoff</code> node:
+              <code>egress.enable = false</code>, the socket on, one operator,
+              <code>kvm</code> alone in <code>boot.kernelModules</code>, the
+              guest archive through <code>environment.etc</code>, 4096 MiB / 2
+              cores / 12288 MiB disk
+            </li>
+            <li>
+              the header's shapes paragraph rewritten: both postures named
+            </li>
+            <li>
+              the script section lands after <em>the workspace stops clean</em>,
+              so the two workspace microvms never overlap
+            </li>
+          </ol>
+          <div style="padding: 0 14px 12px">
+            <div class="run ok">
+              <span class="stamp">green</span>nix build -L
+              .#checks.x86_64-linux.host
+            </div>
+          </div>
+        </li>
+
+        <li class="task" id="t2">
+          <div class="head">
+            <strong>Task 2 — the sabotage run</strong>
+            <span class="files">nix/module.nix (temporary, reverted)</span>
+          </div>
+          <ol>
+            <li>
+              drop the <code>cfg.egress.enable</code> guards on the four armed
+              sites: the capability list, the kernel-module list, the sysctl,
+              the trusted interface
+            </li>
+            <li>
+              run the lane: it must fail at
+              <em>the egress-off branch carries no egress capability</em> — this
+              red is the sensitivity proof the issue's acceptance criterion asks
+              for
+            </li>
+            <li>
+              <code>git checkout -- nix/module.nix</code>, confirm the tree, run
+              the lane green again
+            </li>
+          </ol>
+          <div style="padding: 0 14px 12px">
+            <div class="run bad">
+              <span class="stamp">red</span>the armed set prints; the assertion
+              rejects it
+            </div>
+            <div class="run ok">
+              <span class="stamp">green</span>nix build -L
+              .#checks.x86_64-linux.host
+            </div>
+          </div>
+        </li>
+
+        <li class="task" id="t3">
+          <div class="head">
+            <strong>Task 3 — the documentation and the commit</strong>
+            <span class="files"
+              >docs/nixos.md · docs/changes.md · flake.nix ·
+              .github/workflows/nixos-host.yml</span
+            >
+          </div>
+          <ol>
+            <li>
+              the checks paragraph gains the egress-off node's two sentences
+            </li>
+            <li>
+              the changelog entry lands above the #1271 entry, in the lanes'
+              shape
+            </li>
+            <li>
+              the flake's <code>checks</code> comment and the workflow's
+              comments name the second node
+            </li>
+            <li>
+              <code>nixfmt</code>, <code>msks-preflight</code>, the docs build,
+              then the one commit
+            </li>
+          </ol>
+          <div style="padding: 0 14px 12px">
+            <div class="run ok">
+              <span class="stamp">gates</span>nixfmt · msks-preflight · zensical
+              build --strict
+            </div>
+          </div>
+        </li>
+      </ol>
+
+      <p class="note">
+        The only file that changes twice is <code>nix/module.nix</code>, and its
+        second change is a revert: nothing from the sabotage reaches the commit.
+      </p>
+    </main>
+  </body>
+</html>

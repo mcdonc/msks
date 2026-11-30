@@ -8,6 +8,16 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The host check's egress-off node (#1272).**
+  `nix build .#checks.x86_64-linux.host` now boots a second VM beside
+  the default posture: the module with
+  `services.msksd.egress.enable = false`. The lane asserts the unit
+  serves the socket with an empty ambient capability set, no egress
+  kernel module, `ip_forward` at 0, and no `msks-` rule in the host
+  firewall. A workspace created with `--no-egress` boots without a
+  NIC and reads `running`, with no `msks-` tap on the host. See
+  [docs/nixos.md](nixos.md#the-modules-own-checks).
+
 - **The host check's daemon-restart subtest (#1271).**
   `nix build .#checks.x86_64-linux.host` now restarts the `msksd`
   unit while a workspace runs: the workspace stops on the way down,

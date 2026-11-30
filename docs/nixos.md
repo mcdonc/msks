@@ -549,7 +549,11 @@ refused, the share's `virtiofsd` running as the workspace's owner,
 and the share readable from the guest. A restart of the unit while
 the workspace runs stops the workspace. Every `nixos-rebuild switch`
 takes this path. `msks start` afterwards brings the workspace back
-to running. `checks.host-tcp` boots two
+to running. A second VM runs the module with `egress.enable = false`:
+the socket on, no egress machinery. The unit holds no ambient egress
+capability, the host loads no egress kernel module and arms no tap
+rule, and a workspace created with `--no-egress` boots without a
+NIC. `checks.host-tcp` boots two
 VMs: the module's daemon on one, serving the TCP listener alone,
 and a client host on the other, running `programs.msks` with no
 daemon. The unit waits for its secrets file before it starts, the

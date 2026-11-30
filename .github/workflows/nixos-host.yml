@@ -1,9 +1,11 @@
 # The NixOS-host module lane (#1256): the module run, not just
 # evaluated. checks.module reads an evaluated configuration; this
-# workflow builds checks.host, the testers.runNixOSTest VM that
-# boots a NixOS host, starts the module's unit, imports the Debian
-# guest archive, and boots a workspace with a host share over the
-# shared socket. It is the lane that catches what evaluation
+# workflow builds checks.host, the testers.runNixOSTest that boots
+# two NixOS hosts. One VM runs the module's default posture: the
+# unit started, the Debian guest archive imported, a workspace
+# with a host share booted over the shared socket. The other runs
+# the egress-off branch: its workspace boots NIC-less with no
+# egress machinery armed. It is the lane that catches what evaluation
 # cannot: #1254's break (a generated msksd.yaml that could not
 # start a share) sat green on main with every eval check passing,
 # and the lane's first run caught a second one — the helper's
@@ -88,12 +90,14 @@ concurrency:
 jobs:
   host-module:
     runs-on: ubuntu-latest
-    # The test VM boots (~30s), the guest archive imports (~30s),
-    # and the workspace boots with its share (~60s); a cold build
-    # of the guest archive (the first run after a guest input
-    # changes) is the same derivation guest-assets.yml builds, so
-    # the ceiling holds that build beside the run — guest-assets
-    # gives all three archives 60 minutes and this lane builds one.
+    # The test VMs boot (~30s), each node imports the guest archive
+    # (~30-50s), and the workspace boots with its share (~60s; the
+    # egress-off node's import takes about half a minute and its
+    # NIC-less workspace boot a few seconds); a cold build of the
+    # guest archive (the first run after a guest input changes) is
+    # the same derivation guest-assets.yml builds, so the ceiling
+    # holds that build beside the run — guest-assets gives all three
+    # archives 60 minutes and this lane builds one.
     timeout-minutes: 45
     steps:
       # The #1266 guard: this lane needs nested KVM at usable
