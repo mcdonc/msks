@@ -1695,7 +1695,7 @@ restarts the daemon on the new version. Workspaces stop on the way down and
 stay stopped, as for any restart. The <code>msks</code> on the host's PATH is the same
 derivation as the daemon, so the client upgrades in the same switch.</p>
 <h2 id="the-modules-own-checks">The module's own checks<a class="headerlink" href="#the-modules-own-checks" title="Permanent link">&para;</a></h2>
-<p>The flake carries two checks. <code>checks.module</code> evaluates the module
+<p>The flake carries three checks. <code>checks.module</code> evaluates the module
 under a minimal NixOS configuration and asserts the unit, the
 generated files, and the groups per branch. It pins the default:
 <code>services.msksd.enable = true</code> alone evaluates to a daemon file with
@@ -1711,10 +1711,17 @@ Debian guest archive, and boots a workspace with a host share over
 the shared socket. The unit must be active, the socket shared with
 the <code>msks</code> group, a member connecting with no token, a non-member
 refused, the share's <code>virtiofsd</code> running as the workspace's owner,
-and the share readable from the guest. Run them on a pinned checkout
+and the share readable from the guest. <code>checks.host-tcp</code> boots two
+VMs: the module's daemon on one, serving the TCP listener alone,
+and a client host on the other, running <code>programs.msks</code> with no
+daemon. The unit waits for its secrets file before it starts, the
+client connects with the token from that file, a wrong token is
+refused, and a client that does not trust the daemon's CA is
+refused at the TLS handshake. Run them on a pinned checkout
 before a switch:</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
 </span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp</span>
 </span></code></pre></div>
 <p>The host check needs <code>/dev/kvm</code> on the machine that builds it: the
 workspace's microvm runs first-level inside the test VM, over nested
@@ -1722,10 +1729,11 @@ KVM. The check is verified on Intel hosts. It is not verified on
 AMD. On the hosted AMD runners the CI pool draws, whose <code>/dev/kvm</code>
 nests through a cloud hypervisor, the microvm ran at a small
 fraction of its Intel speed and the check did not finish (#1266).
-CI runs it in
+The TCP check boots no workspace. It needs no nested KVM, and it
+runs on every CI runner class. CI runs both VM checks in
 the <code>NixOS host module</code> workflow on every change
 that touches the module, the wheel's sources, the guest archive, or
-the test.</p>
+the tests.</p>
 
 
 

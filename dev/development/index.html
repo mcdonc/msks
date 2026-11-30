@@ -1009,6 +1009,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-nixos-host-tcp-listener-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The NixOS host TCP listener test
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#running-the-daemon-msksd" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1352,6 +1363,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         The NixOS host module test
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-nixos-host-tcp-listener-test" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The NixOS host TCP listener test
       </span>
     </span>
   </a>
@@ -1788,9 +1810,27 @@ microvm. No smoke run has hung the way this lane's AMD draws did.
 The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.</p>
+<h3 id="the-nixos-host-tcp-listener-test">The NixOS host TCP listener test<a class="headerlink" href="#the-nixos-host-tcp-listener-test" title="Permanent link">&para;</a></h3>
+<p>The TCP-listener lane (#1269), the sibling of the socket lane
+above. Two NixOS VMs boot: the module's daemon on one, serving the
+TCP listener alone with the CA it generates, and a client-only
+host on the other, connecting over <code>programs.msks</code> with a token
+file:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>nix<span class="w"> </span>build<span class="w"> </span>-L<span class="w"> </span>.#checks.x86_64-linux.host-tcp
+</span></code></pre></div>
+<p>No workspace boots, so the lane needs no nested KVM. It runs on any
+Linux build host and on every CI runner class. A Mac dev host
+cannot build it locally, the same way it cannot build the socket
+lane. The lane asserts the unit's
+fail-closed wait for its secrets file, the port open through the
+host firewall, a token-authenticated client, a wrong token refused
+with the daemon's own message, and a client that does not trust the
+daemon's CA refused at the TLS handshake. The mutation that removed
+the module's <code>openFirewall</code> rule left <code>checks.module</code> green and
+failed this lane, which is the break class the lane exists to catch.</p>
 <h3 id="running-the-daemon-msksd">Running the daemon (msksd)<a class="headerlink" href="#running-the-daemon-msksd" title="Permanent link">&para;</a></h3>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--
-</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="nv">MSKSD_STATE_DIR</span><span class="o">=</span>/tmp/msksd<span class="w"> </span><span class="nv">MSKSD_BOOTSTRAP_TOKEN</span><span class="o">=</span>dev-secret<span class="w"> </span><span class="nv">MSKSD_PORT</span><span class="o">=</span><span class="m">8660</span><span class="w"> </span>msksd
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nv">MSKSD_STATE_DIR</span><span class="o">=</span>/tmp/msksd<span class="w"> </span><span class="nv">MSKSD_BOOTSTRAP_TOKEN</span><span class="o">=</span>dev-secret<span class="w"> </span><span class="nv">MSKSD_PORT</span><span class="o">=</span><span class="m">8660</span><span class="w"> </span>msksd
 </span></code></pre></div>
 <ul>
 <li><strong>Trust</strong>: with no <code>MSKSD_TLS_CERT</code>/<code>MSKSD_TLS_KEY</code>, msksd generates a
@@ -1838,11 +1878,11 @@ each; a state-dir lock refuses a second daemon on the same catalog.
 The client presets below land in every devenv shell. (An older
 hand-run flow without KVM, <code>msks-dev-ready</code>, still exists for
 API/client-only work:)</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks-dev-ready
-</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MSKSD_STATE_DIR</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.devenv/state/msksd"</span><span class="w"> </span><span class="nv">MSKSD_BOOTSTRAP_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>.devenv/state/msksd/bootstrap-token<span class="k">)</span><span class="s2">"</span>
-</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>msksd<span class="w"> </span><span class="p">&amp;</span><span class="w">                                    </span><span class="c1"># serves https://127.0.0.1:8660</span>
-</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="nv">MSKSC_URL</span><span class="o">=</span>https://127.0.0.1:8660<span class="w"> </span><span class="nv">MSKSC_CAFILE</span><span class="o">=</span><span class="nv">$PWD</span>/.devenv/state/msksd/msks-ca.pem<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="w">  </span><span class="nv">MSKSC_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>.devenv/state/msksd/bootstrap-token<span class="k">)</span><span class="s2">"</span><span class="w"> </span>msks<span class="w"> </span>ls
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks-dev-ready
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MSKSD_STATE_DIR</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/.devenv/state/msksd"</span><span class="w"> </span><span class="nv">MSKSD_BOOTSTRAP_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>.devenv/state/msksd/bootstrap-token<span class="k">)</span><span class="s2">"</span>
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>msksd<span class="w"> </span><span class="p">&amp;</span><span class="w">                                    </span><span class="c1"># serves https://127.0.0.1:8660</span>
+</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="nv">MSKSC_URL</span><span class="o">=</span>https://127.0.0.1:8660<span class="w"> </span><span class="nv">MSKSC_CAFILE</span><span class="o">=</span><span class="nv">$PWD</span>/.devenv/state/msksd/msks-ca.pem<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a><span class="w">  </span><span class="nv">MSKSC_TOKEN</span><span class="o">=</span><span class="s2">"</span><span class="k">$(</span>cat<span class="w"> </span>.devenv/state/msksd/bootstrap-token<span class="k">)</span><span class="s2">"</span><span class="w"> </span>msks<span class="w"> </span>ls
 </span></code></pre></div>
 <p>The state lives in <code>.devenv/state/msksd/</code> (TLS CA, bootstrap token,
 sqlite catalog, workspace volumes). The dir honors <code>MSKSD_STATE_DIR</code>:
@@ -1871,12 +1911,12 @@ hash, with the boot files unpacked once per hash (workspace
 launches never unpack anything). The whole <code>/api/v1</code> surface is
 <a href="../api/">its own chapter</a>; these curls are the import and list
 forms:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>curl<span class="w"> </span>-sk<span class="w"> </span>-H<span class="w"> </span><span class="s2">"authorization: Bearer </span><span class="nv">$MSKSC_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'content-type: application/json'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"source": "/nix/store/...-msks-guest/workspace-debian-13.6.tar"}'</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-18-4"><a id="__codelineno-18-4" name="__codelineno-18-4" href="#__codelineno-18-4"></a><span class="w">  </span>https://127.0.0.1:8660/api/v1/images<span class="w">        </span><span class="c1"># import</span>
-</span><span id="__span-18-5"><a id="__codelineno-18-5" name="__codelineno-18-5" href="#__codelineno-18-5"></a>curl<span class="w"> </span>-sk<span class="w"> </span>-H<span class="w"> </span><span class="s2">"authorization: Bearer </span><span class="nv">$MSKSC_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
-</span><span id="__span-18-6"><a id="__codelineno-18-6" name="__codelineno-18-6" href="#__codelineno-18-6"></a><span class="w">  </span>https://127.0.0.1:8660/api/v1/images<span class="w">        </span><span class="c1"># list (name/version/hash/default)</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>curl<span class="w"> </span>-sk<span class="w"> </span>-H<span class="w"> </span><span class="s2">"authorization: Bearer </span><span class="nv">$MSKSC_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="w">  </span>-H<span class="w"> </span><span class="s1">'content-type: application/json'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"source": "/nix/store/...-msks-guest/workspace-debian-13.6.tar"}'</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="w">  </span>https://127.0.0.1:8660/api/v1/images<span class="w">        </span><span class="c1"># import</span>
+</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>curl<span class="w"> </span>-sk<span class="w"> </span>-H<span class="w"> </span><span class="s2">"authorization: Bearer </span><span class="nv">$MSKSC_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-19-6"><a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a><span class="w">  </span>https://127.0.0.1:8660/api/v1/images<span class="w">        </span><span class="c1"># list (name/version/hash/default)</span>
 </span></code></pre></div>
 <p>A workspace create selects an image by reference: <code>"image":
 "debian:13.6"</code> (or a bare <code>name</code> for its newest version, or a
@@ -1890,8 +1930,8 @@ else imported. Explicit <code>kernel</code>/<code>rootfs</code> fields still win
 the catalog (the shape the tests and dev flows use).</p>
 <h3 id="the-client-cli-msks-ls-msks-create-msks-start-msks-stop-msks-rm">The client CLI (<code>msks ls</code>, <code>msks create</code>, <code>msks start</code>, <code>msks stop</code>, <code>msks rm</code>)<a class="headerlink" href="#the-client-cli-msks-ls-msks-create-msks-start-msks-stop-msks-rm" title="Permanent link">&para;</a></h3>
 <p>The client also covers the non-interactive half of the operator flow:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>ls
-</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>create<span class="w"> </span>my-workspace<span class="w"> </span>--start
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>ls
+</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>create<span class="w"> </span>my-workspace<span class="w"> </span>--start
 </span></code></pre></div>
 <p><code>msks ls</code> prints one line per workspace (name, id, status, image
 hash, host); <code>--json</code> prints one JSON document for scripting. A
@@ -1927,10 +1967,10 @@ environment reference.</p>
 in the daemon's own net stack. <code>msks create ws</code>, or a bare <code>"id"</code>
 on the API, boots with egress; <code>msks create ws --no-egress</code> (or
 <code>"egress": false</code>) boots NIC-less:</p>
-<div class="language-text highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>workspace VM ──virtio-net──► per-VM tap ──► per-VM nftables chain
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>                                                │  guest → uplink: accept
-</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>                                                ▼
-</span><span id="__span-20-4"><a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>                                     NAT (masquerade) → host uplink
+<div class="language-text highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>workspace VM ──virtio-net──► per-VM tap ──► per-VM nftables chain
+</span><span id="__span-21-2"><a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>                                                │  guest → uplink: accept
+</span><span id="__span-21-3"><a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>                                                ▼
+</span><span id="__span-21-4"><a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>                                     NAT (masquerade) → host uplink
 </span></code></pre></div>
 <p>The daemon is the guest's only DHCP server and resolver: each
 egress workspace gets a dedicated /30 from <code>MSKSD_EGRESS_SUBNET</code>,
@@ -1956,8 +1996,8 @@ serves whatever the checkout holds (the current branch's docs, so
 edits review against the tree that will ship), and while it runs,
 every edit to the chapters or the site config re-renders the open
 tab in realtime:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>devenv<span class="w"> </span>shell
-</span><span id="__span-21-2"><a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>msks-docs<span class="w">              </span><span class="c1"># serves http://127.0.0.1:8923/ live</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>devenv<span class="w"> </span>shell
+</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>msks-docs<span class="w">              </span><span class="c1"># serves http://127.0.0.1:8923/ live</span>
 </span></code></pre></div>
 <p><code>DOCS_SERVE_PORT</code> relocates the port. The chapters live under
 <code>docs/</code>; the TUI chapter's screen renderings regenerate with
@@ -1966,7 +2006,7 @@ src/msks/tests/test_render_docs_screens.py</code>.</p>
 <p>The GUI chapter's screenshots, <code>docs/screens/gui-*.png</code>, come
 from <code>scripts/gui_screens.py</code>. Run it from the devenv shell on a
 Linux host (#1172):</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>python<span class="w"> </span>scripts/gui_screens.py
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>python<span class="w"> </span>scripts/gui_screens.py
 </span></code></pre></div>
 <p>The script writes its own fontconfig file and points
 <code>FONTCONFIG_FILE</code> at it. The file lists one directory,
@@ -2004,9 +2044,9 @@ into an msks development environment over the workspace's own
 egress NIC. One create with the seed and egress is the whole of
 the setup: the image catalog serves the pristine Debian base
 unchanged:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>msks<span class="w"> </span>create<span class="w"> </span>dev<span class="w"> </span>--egress<span class="w"> </span>--user-data<span class="w"> </span>scripts/dev-workspace.sh<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a><span class="w">  </span>--mem-mib<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--root-mib<span class="w"> </span><span class="m">20480</span><span class="w">   </span><span class="c1"># the in-guest suite's budget</span>
-</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a>msks<span class="w"> </span>start<span class="w"> </span>dev<span class="w">   </span><span class="c1"># first boot provisions; later boots resume</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>msks<span class="w"> </span>create<span class="w"> </span>dev<span class="w"> </span>--egress<span class="w"> </span>--user-data<span class="w"> </span>scripts/dev-workspace.sh<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a><span class="w">  </span>--mem-mib<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--root-mib<span class="w"> </span><span class="m">20480</span><span class="w">   </span><span class="c1"># the in-guest suite's budget</span>
+</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>msks<span class="w"> </span>start<span class="w"> </span>dev<span class="w">   </span><span class="c1"># first boot provisions; later boots resume</span>
 </span></code></pre></div>
 <p>Cloud-init runs the seed once per overlay lifetime: it installs
 uv (which fetches its own Python 3.14), clones the repo, and runs
@@ -2018,8 +2058,8 @@ a no-op. Progress is guest-observable in
 so <code>msks console</code> into a booting workspace shows where setup
 stands. The suite runs inside the guest the way the <code>unit-tests</code>
 task runs it: the task's exec line, from the venv uv built:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a>msks<span class="w"> </span>console<span class="w"> </span>dev
-</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>src/msks/tests<span class="w"> </span>-v<span class="w"> </span>-n<span class="w"> </span>auto
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>msks<span class="w"> </span>console<span class="w"> </span>dev
+</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>src/msks/tests<span class="w"> </span>-v<span class="w"> </span>-n<span class="w"> </span>auto
 </span></code></pre></div>
 <p>devenv and nix remain an optional developer comfort inside the
 guest, off the seed's critical path: building them there exercises
@@ -2035,8 +2075,8 @@ top of the seed, not a prerequisite.</p>
 <code>msks home export dev</code> streams the volume to the client's machine
 (backup, or migration to another daemon), and <code>msks home import</code>
 restores or seeds one from an exported image:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a>msks<span class="w"> </span>stop<span class="w"> </span>dev
-</span><span id="__span-25-2"><a id="__codelineno-25-2" name="__codelineno-25-2" href="#__codelineno-25-2"></a>msks<span class="w"> </span>home<span class="w"> </span><span class="nb">export</span><span class="w"> </span>dev<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>gzip<span class="w"> </span>&gt;<span class="w"> </span>dev-home.ext4.gz<span class="w">   </span><span class="c1"># whole-home backup</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>msks<span class="w"> </span>stop<span class="w"> </span>dev
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a>msks<span class="w"> </span>home<span class="w"> </span><span class="nb">export</span><span class="w"> </span>dev<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>gzip<span class="w"> </span>&gt;<span class="w"> </span>dev-home.ext4.gz<span class="w">   </span><span class="c1"># whole-home backup</span>
 </span></code></pre></div>
 <p>Day-to-day code in and out travels the workspace's own egress
 (git remotes, substitutes) and the forward seam (<code>msks ssh</code>, and
@@ -2053,7 +2093,7 @@ contract.</p>
 <h3 id="the-workspace-console-msks-console">The workspace console (<code>msks console</code>)<a class="headerlink" href="#the-workspace-console-msks-console" title="Permanent link">&para;</a></h3>
 <p>An interactive shell in a running workspace, from any host that can
 reach the daemon:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>console<span class="w"> </span>my-workspace
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>console<span class="w"> </span>my-workspace
 </span></code></pre></div>
 <p>A devenv shell presets <code>MSKSC_URL</code>/<code>MSKSC_TOKEN</code>/<code>MSKSC_CAFILE</code>
 from the worktree's dev-daemon state; an outside shell exports the
