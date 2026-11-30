@@ -341,8 +341,10 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the egress-off branch loads no egress kernel module"):
         # tun is the tap module: loaded by nothing else in this VM, so
-        # its absence is the branch's unarmed posture. A module that
-        # arms the egress module list under the branch fails here.
+        # its absence is the branch's unarmed posture. The pin covers
+        # tun alone: the list's other six modules need a per-module
+        # grep to pin (conntrack has host-side users), and the
+        # capability subtest carries the executed sensitivity proof.
         egressoff.fail("lsmod | grep -w tun")
 
     with subtest("the egress-off branch arms no forwarding"):
@@ -356,9 +358,9 @@ pkgs.testers.runNixOSTest {
     with subtest("the egress-off branch adds no firewall rule"):
         # The landed ruleset view: with egress off the module trusts
         # no tap prefix, so iptables-save holds no msks- string. The
-        # nftables backend cannot be pinned on a framework node (its
-        # NAT defaults trip the backend's own assertion), so the
-        # evaluated nftables branch stays with checks.module.
+        # node keeps the framework's default iptables backend: the
+        # evaluated nftables branch is pinned by checks.module, and
+        # a nftables-pinned node's runtime is unproven here.
         rules = egressoff.succeed("iptables-save")
         assert "msks-" not in rules, (
             "a msks- rule landed in the host firewall"

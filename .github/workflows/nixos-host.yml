@@ -91,13 +91,13 @@ jobs:
   host-module:
     runs-on: ubuntu-latest
     # The test VMs boot (~30s), each node imports the guest archive
-    # (~30s), and the workspace boots with its share (~60s; the
-    # egress-off node's import and NIC-less workspace boot are about
-    # half a minute each); a cold build of the guest archive (the
-    # first run after a guest input changes) is the same derivation
-    # guest-assets.yml builds, so the ceiling holds that build
-    # beside the run — guest-assets gives all three archives 60
-    # minutes and this lane builds one.
+    # (~30-50s), and the workspace boots with its share (~60s; the
+    # egress-off node's import takes about half a minute and its
+    # NIC-less workspace boot a few seconds); a cold build of the
+    # guest archive (the first run after a guest input changes) is
+    # the same derivation guest-assets.yml builds, so the ceiling
+    # holds that build beside the run — guest-assets gives all three
+    # archives 60 minutes and this lane builds one.
     timeout-minutes: 45
     steps:
       # The #1266 guard: this lane needs nested KVM at usable
