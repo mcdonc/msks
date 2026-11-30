@@ -423,7 +423,10 @@ microvm = 16
 # as (one more name on the events statement).
 # #1102: the dial routes' plural-name closes moved behind rows'
 # websocket resolver — the forward dial's own statement went.
-model = 24
+# #1284: the deps split took the websocket credential gates out
+# (wsauth) — the uid resolution's own statement moved with them,
+# and deps keeps its OwnerScope/sees_all_rows one beside it.
+model = 25
 # #808: the proxy routes read the two direction-shaped bind and
 # target defaults the create path applies (module edge + both
 # names).

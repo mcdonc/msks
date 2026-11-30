@@ -6142,6 +6142,53 @@ def test_main_clone_with_copy_allowlist_rides_the_body(
     assert seen["body"] == {"name": "task-42", "copy_allowlist": True}
 
 
+def test_main_rename_dispatch(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``msks rename seed task-42`` (#1284): the POST carries only
+    the new name, addressed at the workspace's rename route, and
+    the confirmation names the source, the label, and the id the
+    rename never moves."""
+    client_env(monkeypatch)
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200, json={"id": "9f2c41ab77", "name": "task-42"}
+        )
+
+    rc = cli.main(["rename", "seed", "task-42"], transport=mock(handler))
+    assert rc == 0
+    assert seen["path"] == "/api/v1/workspaces/seed/rename"
+    assert seen["body"] == {"name": "task-42"}
+    assert "renamed seed into task-42 (id 9f2c41ab77)" in (
+        capsys.readouterr().out
+    )
+
+
+def test_main_rename_with_the_user_scope(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``--user`` rides the rename's resolve (#1084, #1284): the
+    scope lands on the query string the way every
+    workspace-ref command's does."""
+    client_env(monkeypatch)
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["params"] = dict(request.url.params)
+        return httpx.Response(200, json={"id": "9f2c41ab77"})
+
+    rc = cli.main(
+        ["rename", "seed", "task-42", "--user", "alice"],
+        transport=mock(handler),
+    )
+    assert rc == 0
+    assert seen["params"] == {"owner": "alice"}
+
+
 # --- Machine-readable output (#841) --------------------------------------
 
 

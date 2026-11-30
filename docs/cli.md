@@ -710,6 +710,29 @@ records `stopped` without a launch ever happening. The data survives the
 stop: the root overlay and the `/home` volume come back on the next `msks
 start`.
 
+## `msks rename`
+
+Rewrites one workspace's label (`POST
+/api/v1/workspaces/{id-or-name}/rename`) and prints the new
+label with the id the rename never moves:
+
+```bash
+$ msks rename my-workspace task-42
+renamed my-workspace into task-42 (id 9f2c41ab77)
+```
+
+The workspace itself stays the same machine (#1284): the id,
+both disks, the ssh identity, the mounts, and the egress
+posture are untouched, and a running workspace renames the
+same as a stopped one. The old name stops resolving the moment
+the rename lands. The new name follows the create grammar
+(lowercase letters, digits, and dashes), and a name the
+workspace's owner view or any workspace's id already holds
+answers the 409 a create answers — the row keeps its label.
+
+`--user` scopes the resolve like every workspace-ref command,
+and `--json` prints the renamed row.
+
 ## `msks resize`
 
 Moves a **stopped** workspace's disk sizes and topology (the

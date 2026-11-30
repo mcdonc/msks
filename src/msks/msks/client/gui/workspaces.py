@@ -826,14 +826,14 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         self.bridge.call(CLONE_KEY, "clone", workspace[0], name)
 
     def edit_workspace(self, workspace: tuple[str, str]) -> None:
-        """The Edit action (#986): the editor opens over the list
-        seeded from the row's own facts — the create dialog's
-        shape, the sizes and topology editable — and a landed
-        resize closes it and refreshes the listing behind it,
-        which shows the pending marker the row grows. A row the
-        last answer dropped names itself on the status line —
-        the editor seeds from the row's whole facts or not at
-        all."""
+        """The Edit action (#986, #1284): the editor opens over the
+        list seeded from the row's own facts — the create dialog's
+        shape, the name, the sizes and topology editable — and a
+        landed edit closes it and refreshes the listing behind
+        it, which shows the new name and the pending marker the
+        row grows. A row the last answer dropped names itself on
+        the status line — the editor seeds from the row's whole
+        facts or not at all."""
         row = self.daemon_rows.get(workspace[0])
         if row is None:
             self.flash(
@@ -875,8 +875,8 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         """The row's menu (#972, #986, #1063) — ``None`` for a row
         the table does not hold. Edit joins the row's own verb,
         the shell, Clone behind its name prompt, and Delete: the
-        editor opens for the workspace's sizes and topology, the
-        rename field waiting on the daemon's route."""
+        editor opens for the workspace's name, sizes, and
+        topology."""
         name = self.table.item(row, NAME_COLUMN)
         if name is None:
             return None

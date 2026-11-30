@@ -46,6 +46,7 @@ msks create ws --pubkey key.pub --image debian --start
 msks start ws
 msks stop ws
 msks clone ws fork
+msks rename ws task  # the label alone: the id, disks, identity stay
 msks rm ws           # takes several workspaces, removed in order
 ```
 
@@ -62,7 +63,7 @@ root's namespace spans every owner.
 Two owners may hold the same workspace name. Root addressing a
 bare name two or more owners hold exits 6 with every owner named.
 `--user OWNER` on a workspace verb (`start`, `stop`, `rm`,
-`clone`, `key`, `resize`, `mount`, `umount`) resolves the name
+`clone`, `rename`, `key`, `resize`, `mount`, `umount`) resolves the name
 against that owner's rows alone. The selector is root only: a
 non-root caller passing it is refused. OWNER is the account name,
 or the bare uid the error printed for a dead owner. A listing that

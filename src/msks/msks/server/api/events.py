@@ -13,7 +13,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from ...events import relay
 from ...model.workspaces import AmbiguousRef, sees_all_rows
-from .deps import authed_accept, caller_uid
+from .wsauth import authed_accept, caller_uid
 
 LOG = logging.getLogger(__name__)
 

@@ -169,10 +169,11 @@ name no account holds answers 404.
 - `POST` creates (the [create defaults](#health-and-defaults)
   fill unnamed sizes); `DELETE` removes the row and its
   volumes. `PATCH`/`PUT` answer 405: a workspace is immutable
-  after create, and sizes and topology move through
-  `…/resize`. A create whose name another row already holds
-  answers 409 `workspace exists`; the existing row keeps its
-  id, and the create must be retried with a new name.
+  after create, the name moves through `…/rename` and sizes and
+  topology through `…/resize`. A create whose name another row
+  already holds answers 409 `workspace exists`; the existing
+  row keeps its id, and the create must be retried with a new
+  name.
 - `POST …/start` and `…/stop` drive the VM. `…/reset` wipes
   the root overlay to its first-boot state. `…/resize` grows
   the root overlay, grows or shrinks the home volume, and
@@ -224,6 +225,30 @@ curl -X POST "$MSKSC_URL/api/v1/workspaces/ws1/clone" \
 
 A running source answers 409, a taken name answers 409, and a
 state disk under its floor answers 507.
+
+- `POST …/rename` rewrites one workspace's label. The body is
+  `{"name": "…"}` and the reply is the workspace's own row,
+  the label moved and everything else as it was:
+
+```bash
+curl -X POST "$MSKSC_URL/api/v1/workspaces/ws1/rename" \
+  -H "Authorization: Bearer $MSKSC_TOKEN" \
+  -H 'content-type: application/json' \
+  -d '{"name": "task-42"}'
+```
+
+The name is row state alone: the immutable id, the disks, the
+ssh identity, the mounts, and the egress posture stay exactly
+as they are, no byte moves, and a running workspace renames the
+same as a stopped one. The old name stops resolving the moment
+the rename lands; the new one resolves to the same row. The new
+name follows the create grammar (the create route's own
+charset and length bound), and a name any workspace's id or the
+row's owner view already holds answers the 409 `workspace
+exists` the create answers — the row keeps its label. A rename
+to the name the row already answers is a no-op: the row stands
+and nothing is published. The rename serves the `owner` scope
+like every workspace-ref route.
 
 The behaviors each verb drives are the CLI chapter's subjects:
 [create](cli.md#msks-create) and its fields, [resize](cli.md#msks-resize),

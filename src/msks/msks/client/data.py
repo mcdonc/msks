@@ -179,6 +179,18 @@ class RestData:
             {"name": name},
         )
 
+    async def rename(self, workspace_id: str, name: str) -> dict:
+        """POST the rename (#1284) — the edit dialogs' name
+        change. The daemon owns the name rules (the create
+        grammar, the one-namespace rule, the per-owner
+        uniqueness): a workspace that answers a taken name holds
+        the named 409, which the dialog shows."""
+        return await self.rest(
+            "POST",
+            f"/api/v1/workspaces/{workspace_id}/rename",
+            {"name": name},
+        )
+
     async def resize(self, workspace_id: str, body: dict) -> dict:
         """POST the resize — the edit dialog's sizes and topology
         (#331), the same exchange ``msks resize`` makes. The

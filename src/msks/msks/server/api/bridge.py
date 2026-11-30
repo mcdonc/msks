@@ -18,9 +18,9 @@ from fastapi import APIRouter, WebSocket
 
 from ...bridge import BridgeHub
 from ...spec.proxy import CLOSE
-from ..api.deps import authed_accept, caller_uid
 from ..api.rows import ws_row_or_close
 from ..api.streams import close_reason
+from ..api.wsauth import authed_accept, caller_uid
 
 
 def router(app, hub) -> APIRouter:

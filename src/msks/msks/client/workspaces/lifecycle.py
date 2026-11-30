@@ -1,6 +1,7 @@
 """The workspace lifecycle command bodies (#21): ``create``,
-``start``, ``stop``, ``clone``, ``rm``, ``key``, ``resize``, and
-the mount/umount exchange — the group the CLI's typer layer
+``start``, ``stop``, ``clone``, ``rename``, ``rm``, ``key``,
+``resize``, and the mount/umount exchange — the group the CLI's
+typer layer
 (:mod:`msks.client.cli`) dispatches into. The create core (the
 identity modes and the POST's shared plumbing) lives in
 :mod:`msks.client.create`; this module owns the operator surface:
@@ -320,6 +321,38 @@ def cmd_clone(
         )
     )
     outcome(as_json, row, lambda: f"cloned {source} into {label_and_id(row)}")
+    return 0
+
+
+def cmd_rename(
+    workspace_id: str,
+    name: str,
+    as_json: bool = False,
+    transport=None,
+    owner: str | None = None,
+) -> int:
+    """``msks rename`` (#1284): rewrite one workspace's label.
+
+    The daemon owns the whole rule set (the create grammar, the
+    one-namespace rule, the per-owner uniqueness); the command
+    sends the new name and prints the confirmation — the label
+    and the id the rename never moves. *owner* is the
+    ``--user`` scope (#1084) the resolve carries.
+    """
+    row = asyncio.run(
+        call(
+            "POST",
+            f"/api/v1/workspaces/{workspace_id}/rename",
+            json_body={"name": name},
+            transport=transport,
+            params=scope_params(owner),
+        )
+    )
+    outcome(
+        as_json,
+        row,
+        lambda: f"renamed {workspace_id} into {label_and_id(row)}",
+    )
     return 0
 
 

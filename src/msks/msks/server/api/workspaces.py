@@ -457,8 +457,9 @@ def router(app) -> APIRouter:
     # The #41 immutability contract, said out loud: the create-time
     # shape (user_data above all) never changes — a mutation attempt
     # gets a named error instead of a bare 405 from the router's
-    # method table. Sizes are the one exception (#184): they move
-    # through the resize route below.
+    # method table. Two facts move through their own narrow verbs:
+    # the name (#1284) and the sizes and topology (#184), through
+    # the rename and resize routes.
     @api.put("/api/v1/workspaces/{workspace_id}")
     @api.patch("/api/v1/workspaces/{workspace_id}")
     async def mutate_workspace(
@@ -469,8 +470,10 @@ def router(app) -> APIRouter:
             status_code=405,
             detail=(
                 "workspaces cannot be modified after create (user_data is "
-                "create-time; sizes and topology move through "
-                f"POST /api/v1/workspaces/{workspace_id}/resize); delete "
+                "create-time; the name moves through POST "
+                f"/api/v1/workspaces/{workspace_id}/rename and sizes and "
+                "topology through POST "
+                f"/api/v1/workspaces/{workspace_id}/resize); delete "
                 "the workspace and recreate it to change anything else"
             ),
         )
