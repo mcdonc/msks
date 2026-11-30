@@ -231,9 +231,10 @@
       # the settings layer's own seed list, and the default image
       # from the option. The stand-in package (the eval never
       # builds it for its own sake; the check's greps compare
-      # strings) pins the composition: the layer's path strings
-      # keep their place, the option's store path joins them, and
-      # default_image carries the option's alone.
+      # strings) pins the composition: the layer's path entries
+      # stay in the list, the option's store path sits beside them
+      # (the order carries no daemon-side meaning; the check greps
+      # presence), and default_image carries the option's alone.
       seeded = evalConfig {
         services.msksd = daemon // {
           seedImages = [ pkgs.hello ];
@@ -246,7 +247,9 @@
       # create boots, and the module refuses the pair at eval
       # instead of silently dropping one. The message match keeps
       # the eval exact (an unrelated failed assertion in the same
-      # config would otherwise pass it).
+      # config would otherwise pass it); Nix's regex `.` spans the
+      # message's newlines, so a multiline message matches the
+      # same way a one-line one does.
       seedDefaultRefused =
         pkgs.lib.any
           (
@@ -261,6 +264,28 @@
               services.msksd = daemon // {
                 defaultImage = pkgs.hello;
                 settings.default_image = "/var/lib/msksd/seeds/nixos.tar";
+              };
+            }).assertions
+          );
+      # #1274: the compose's own refusal — a scalar seed_images beside
+      # the option would die inside the module's `++` with an error
+      # naming neither spelling, so the assertion names both first.
+      # The matched phrase sits on one line of the multiline message,
+      # and Nix's regex `.` spans the message's other newlines.
+      seedListRefused =
+        pkgs.lib.any
+          (
+            a:
+            !a.assertion
+            &&
+              builtins.match ".*seed_images must be a list while services.msksd.seedImages is set.*" a.message
+              != null
+          )
+          (
+            (evalConfig {
+              services.msksd = daemon // {
+                seedImages = [ pkgs.hello ];
+                settings.seed_images = "/var/lib/msksd/seeds/oops.tar";
               };
             }).assertions
           );
@@ -505,14 +530,16 @@
               execLayered = layered.systemd.services.msksd.serviceConfig.ExecStart;
               # #1274: the seeding branch — the option's store paths
               # composed with the settings layer's own list, the
-              # default image from the option, and the refusal when
-              # the settings layer spells a default beside the option.
+              # default image from the option, and the refusals when
+              # the settings layer spells a default beside the option
+              # or a non-list seed_images beside the option's entries.
               # seededPkg is the stand-in package's outPath: the
               # composed seed list carries that exact string, and the
               # check compares it against the generated yaml.
               execSeeded = seeded.systemd.services.msksd.serviceConfig.ExecStart;
               seededPkg = toString pkgs.hello;
               seedDefaultRefused = pkgs.lib.boolToString seedDefaultRefused;
+              seedListRefused = pkgs.lib.boolToString seedListRefused;
               # #801: the bare enable — egress on by default, no
               # egress.uplink — execs the resolver; execOn (the
               # operator's name) and execOff (egress off) exec the
@@ -1274,6 +1301,10 @@
               }
               test "$seedDefaultRefused" = "true" || {
                 echo "fail: services.msksd.defaultImage beside settings.default_image was not refused"
+                exit 1
+              }
+              test "$seedListRefused" = "true" || {
+                echo "fail: a non-list settings.seed_images beside services.msksd.seedImages was not refused"
                 exit 1
               }
               # #1260: the virtiofsd pin — a stand-in package set

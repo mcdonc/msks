@@ -739,6 +739,17 @@ in
           '';
         }
         {
+          assertion =
+            (cfg.seedImages != [ ]) -> builtins.isList (serverSettings.seed_images or [ ]);
+          message = ''
+            settings.seed_images must be a list while services.msksd.seedImages is set.
+            The option's store paths join the layer's own entries — spell each
+            archive path as one list entry
+            (seed_images = [ "/var/lib/msksd/seeds/debian.tar" ]), not a bare
+            string.
+          '';
+        }
+        {
           assertion = cfg.socket.enable -> config.security.enableWrappers;
           message = "services.msksd.socket.enable needs security.enableWrappers — the msks-virtiofsd-as wrapper the generated virtiofsd_as points at is never installed, and a share owned by another account cannot start.";
         }

@@ -501,12 +501,12 @@ services.msksd.seedImages = [ msks.packages.x86_64-linux.guest-image-debian ];
 
 The archive is part of the host's system closure. A bump of the flake
 input carries the new build, and the next start imports it. An
-archive that leaves the closure on upgrade stays in the catalog;
+archive that leaves the closure on upgrade stays in the catalog.
 `msks image rm` removes it.
 
 A seeded image never takes the default designation by itself. A
 catalog with exactly one image answers a bare `msks create` with
-that image, so one seeded archive is a whole first-workspace setup.
+that image. One seeded archive is a whole first-workspace setup.
 Seed several, and set the image a bare create boots:
 
 ```nix
@@ -609,7 +609,7 @@ compares both with the module's own values. One branch sets
 stand-in's binary from the generated file and from the helper's
 `--print-target` answer, so a pin that misses either side fails.
 One branch seeds through `services.msksd.seedImages` beside the
-settings layer's own `seed_images`; the check reads the composed
+settings layer's own `seed_images`. The check reads the composed
 list and the option's `default_image` from the generated file, and
 the refusal a `settings.default_image` beside the option draws.
 `checks.host` boots four NixOS VMs. The first starts the module's

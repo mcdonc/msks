@@ -15,8 +15,7 @@ tagged `vX.Y.Z`.
   seeds its catalog in one line from the flake input and reaches
   `msks create` with no hand-built tar, over any of three paved
   paths: the options, an import from the published image channel,
-  or the TUI's import picker. The host check seeds through the
-  module and asserts the catalog at the unit's first start. See
+  or the TUI's import picker. See
   [docs/nixos.md](nixos.md#seed-images-and-storage).
 
 - **The host check's egress uplink resolver nodes (#1270).**

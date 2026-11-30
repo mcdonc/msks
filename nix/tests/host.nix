@@ -34,8 +34,8 @@
 #     without nested KVM fails the KVM subtest's assertion by
 #     name — the runner's /dev/kvm posture, not the module's.
 #
-# The guest archive rides the test VM's closure (environment.etc)
-# twice over: seeded through the module on `machine`
+# The guest archive is in the test VM's closure twice over:
+# seeded through the module on `machine`
 # (services.msksd.seedImages and defaultImage, #1274 — the paved
 # path a fresh host takes, asserted at the unit's first start
 # before any import the test types), and imported through the
@@ -322,9 +322,12 @@ pkgs.testers.runNixOSTest {
         # daemon imported it at startup, and defaultImage designated
         # it as the image a bare create boots. The row and the
         # designation read back through the client, with no import
-        # typed by the test. The wait rides the first start's
-        # import: the socket binds before the lifespan's seed
-        # sweep finishes, so the row is the wait's own signal.
+        # typed by the test. The listing's own answer is the
+        # synchronization: the unit binds the socket before the
+        # lifespan's seed sweep finishes, and the first ls that
+        # answers arrives after it (the member subtest above sat
+        # ~48s in the import on the verified run); the wait below is
+        # belt-and-braces over that ordering.
         machine.wait_until_succeeds(
             "su - alice -c 'msks image ls' | grep -w debian"
         )
@@ -335,6 +338,18 @@ pkgs.testers.runNixOSTest {
         assert rows[0]["name"] == "debian", rows[0]
         assert rows[0]["default"] is True, (
             "the seeded image holds no default designation"
+        )
+        # The designation itself, not the sole-entry fallback the
+        # listing's default flag also answers to: the daemon's
+        # bootstrap_default_image wrote the pointer file, and its
+        # content is the row's hash. Without defaultImage reaching
+        # the yaml the file is absent and a sole row still reads
+        # default — this is the assertion that tells them apart.
+        pointer = machine.succeed(
+            "cat /var/lib/msksd/images/default"
+        ).strip()
+        assert pointer == rows[0]["hash"], (
+            f"the default pointer holds {pointer!r}, not the row's hash"
         )
 
     with subtest("a non-member cannot connect"):
