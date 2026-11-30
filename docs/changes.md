@@ -8,6 +8,19 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The NixOS module's TCP host check (#1269).**
+  `nix build .#checks.x86_64-linux.host-tcp` boots two NixOS VMs:
+  the module's daemon on one, serving the TCP listener alone with
+  the CA it generates, and a client-only host on the other,
+  connecting over `programs.msks` with a token file. The lane
+  asserts the unit's fail-closed wait for its secrets file, the
+  port open through the host firewall, a token-authenticated
+  client, a wrong token refused with the daemon's own message, and
+  a client that does not trust the daemon's CA refused at the
+  handshake. The check boots no workspace, so it runs without
+  nested KVM. See
+  [docs/nixos.md](nixos.md#the-modules-own-checks).
+
 - **The NixOS module's host check (#1256).**
   `nix build .#checks.x86_64-linux.host` boots a NixOS VM, starts
   the module's unit, imports the Debian guest archive, and boots a
