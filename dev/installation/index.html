@@ -1330,6 +1330,18 @@ area. Its <a href="../nixos/#seed-images-and-storage">Seed images and storage</a
 section walks a fresh host to its first <code>msks create</code>: one image,
 seeded from the flake, imported from the published channel, or picked
 in the TUI.</p>
+<p>The module runs on <code>x86_64-linux</code> and <code>aarch64-linux</code> hosts. The flake
+builds every package for both systems, so a host of either
+architecture pins <code>msks.packages.&lt;system&gt;.msksd</code>. The
+module's default package builds against the host's own nixpkgs
+instead, which must carry <code>python314</code> (<a href="../nixos/#the-package-the-module-runs">the package the module
+runs</a>). The guest images come
+in both architectures (<a href="../images/">Workspace images</a>).</p>
+<p>The flake's checks key by system too. CI runs the module's evaluation
+check on both architectures. The VM checks (<code>host</code> and <code>host-tcp</code>)
+exist for both systems, and CI runs them on x86_64 runners. The <code>host</code>
+check boots its workspace microvm over nested KVM, and the hosted
+arm64 runners expose no <code>/dev/kvm</code> (#1287).</p>
 <h2 id="what-the-setup-lands">What the setup lands<a class="headerlink" href="#what-the-setup-lands" title="Permanent link">&para;</a></h2>
 <p>Each phase runs in order, and the first refusal stops the run with an
 error. On Apple Silicon, everything except the msks client is

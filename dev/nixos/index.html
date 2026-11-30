@@ -1357,6 +1357,8 @@ set, and the closure compiles on the host the first time. To run the
 flake's own build instead, pin the package:</p>
 <div class="language-nix highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">package</span> <span class="o">=</span> msks<span class="o">.</span>packages<span class="o">.</span>x86_64-linux<span class="o">.</span>msksd<span class="p">;</span>
 </span></code></pre></div>
+<p>An aarch64 host pins <code>msks.packages.aarch64-linux.msksd</code> the same
+way.</p>
 <p>The pinned build comes from the flake's nixpkgs revision. Under the
 daemon, <code>programs.msks.package</code> defaults to <code>services.msksd.package</code>,
 so the pin above covers the PATH binaries too, and the unit and the
@@ -1800,6 +1802,10 @@ before a switch:</p>
 </span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
 </span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp</span>
 </span></code></pre></div>
+<p>The three checks exist for <code>aarch64-linux</code> too. CI runs the module's
+evaluation check there, on an arm64 runner. The VM lanes stay on
+x86_64. The hosted arm64 runners expose no <code>/dev/kvm</code> (#1287), and
+the <code>host</code> check's workspace microvm needs nested KVM.</p>
 <p>The host check needs <code>/dev/kvm</code> on the machine that builds it: the
 workspace's microvm runs first-level inside the test VM, over nested
 KVM. The check is verified on Intel hosts. It is not verified on
