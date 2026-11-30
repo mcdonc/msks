@@ -575,21 +575,31 @@ def base_guard_shape(settings) -> tuple[str, int] | None:
 
 
 async def apply_base(settings) -> None:
-    """Install the shared NAT table (idempotent by content).
+    """Install the shared NAT table, replacing any prior one whole.
 
     Runs once at manager start and again from the manager's attach
     path whenever the loopback guard's shape drifted from the live
     settings (a SIGHUP that configured a model list — see the
-    manager's ensure_base_guard); a re-apply merges, so a retired
-    shape's guard lingers as a dead rule that binds nothing. The
-    proxy's loopback guard rides with it when a model list is
-    configured (#483); an unconfigured daemon serves no proxy, so
-    the guard names no port."""
+    manager's ensure_base_guard). A re-apply replaces the table in
+    one delete-and-add transaction — the same shape the per-VM
+    install uses — so a daemon restart leaves one masquerade rule
+    and one guard instead of merging a second copy of each (#1278;
+    the observed duplicate after a unit restart), and a retired
+    shape's guard leaves with the table instead of lingering as a
+    dead rule. The proxy's loopback guard rides with it when a
+    model list is configured (#483); an unconfigured daemon serves
+    no proxy, so the guard names no port."""
+    prior = b""
+    if await table_exists(settings, BASE_TABLE):
+        prior = f"delete table inet {BASE_TABLE}\n".encode()
     await nft_run(
         settings,
-        input_text=base_ruleset(
-            settings.net.uplink, base_guard_shape(settings)
-        ).encode(),
+        input_text=(
+            prior
+            + base_ruleset(
+                settings.net.uplink, base_guard_shape(settings)
+            ).encode()
+        ),
         what="nft base ruleset apply",
     )
 
@@ -763,16 +773,15 @@ async def dump_consent_elements(
     return dumped
 
 
-async def table_exists(settings, workspace_id: str) -> bool:
-    """Whether this workspace's table is installed (the swap's
-    probe)."""
+async def table_exists(settings, table: str) -> bool:
+    """Whether one named table is installed (the swap's probe)."""
     try:
         proc = await asyncio.create_subprocess_exec(
             settings.net.nft_tool,
             "list",
             "table",
             "inet",
-            table_name(workspace_id),
+            table,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
         )
@@ -827,7 +836,7 @@ async def install_vm(
         llm_port=settings.llm.port if settings.llm.models else None,
     )
     prior = ""
-    if await table_exists(settings, workspace_id):
+    if await table_exists(settings, table_name(workspace_id)):
         prior = f"delete table inet {table_name(workspace_id)}\n"
     await nft_run(
         settings,

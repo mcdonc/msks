@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>#1278 — Task order and ownership (plan)</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 920px;
+        padding: 1.5rem;
+        font:
+          16px/1.55 ui-sans-serif,
+          system-ui,
+          sans-serif;
+      }
+      h1 {
+        font-size: 1.3rem;
+        line-height: 1.25;
+      }
+      h1 small {
+        display: block;
+        font-size: 0.85rem;
+        font-weight: 400;
+        opacity: 0.75;
+        margin-top: 0.4rem;
+      }
+      ol.tasks {
+        list-style: none;
+        counter-reset: t;
+        padding: 0;
+        margin-top: 1.2rem;
+        display: grid;
+        gap: 0.9rem;
+      }
+      ol.tasks > li {
+        counter-increment: t;
+        position: relative;
+        border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+        border-radius: 10px;
+        padding: 0.8rem 1rem 0.8rem 3.4rem;
+      }
+      ol.tasks > li::before {
+        content: "Task " counter(t);
+        position: absolute;
+        left: 1rem;
+        top: 0.8rem;
+        font:
+          0.8rem ui-monospace,
+          monospace;
+        opacity: 0.8;
+      }
+      .own {
+        font:
+          0.85rem ui-monospace,
+          monospace;
+        opacity: 0.8;
+        margin-top: 0.35rem;
+      }
+      .gate {
+        margin-top: 1.1rem;
+        border-left: 4px solid #1565c0;
+        padding: 0.6rem 1rem;
+        background: color-mix(in srgb, #1565c0 8%, transparent);
+      }
+      code {
+        font:
+          0.9em ui-monospace,
+          monospace;
+      }
+      .esc {
+        border-left-color: #c62828;
+        background: color-mix(in srgb, #c62828 8%, transparent);
+      }
+    </style>
+  </head>
+  <body>
+    <h1>
+      Task order and ownership
+      <small
+        >Issue #1278 — owner:
+        docs/plans/2026-11-30-issue-1278-a-workspace-started-again-after-a-daemon-restart-plan.md</small
+      >
+    </h1>
+
+    <ol class="tasks">
+      <li>
+        <strong>Pin the stall point</strong> — one diagnostic lane run: console
+        drain, <code>systemctl list-jobs</code>, CPU samples, clock check.
+        <div class="own">
+          /tmp/spike-1278/run9.py against the built driver · no repo change ·
+          the finding becomes the PR's root cause
+        </div>
+      </li>
+      <li>
+        <strong>Repair the stall</strong> — the red assertion lands first, then
+        the fix in the file the stall names.
+        <div class="own">
+          src/msks/msks/spec/mounts.py · nix/guest-debian.nix ·
+          src/msks/msks/persist.py
+        </div>
+      </li>
+      <li>
+        <strong>Idempotent base-table re-apply</strong> — failing unit test,
+        then the replace-not-merge apply.
+        <div class="own">
+          src/msks/msks/net/nft.py · src/msks/tests/test_net_nft.py
+        </div>
+      </li>
+      <li>
+        <strong>The subtest's read and the docs</strong> — the deferred
+        assertion returns; nixos.md and changes.md follow.
+        <div class="own">
+          nix/tests/host.nix · docs/nixos.md · docs/changes.md
+        </div>
+      </li>
+    </ol>
+
+    <div class="gate">
+      <strong>Task 1's gate.</strong> A named stalled job goes to Task 2. A
+      guest clock running slower than wall time — dmesg timestamps crawling
+      while ping answers in ~1 ms — escalates to the maintainer with the
+      evidence, per the spec's open assumption. Neither signal returns to
+      planning with the capture.
+    </div>
+    <div class="gate esc">
+      <strong>Task 2's renewal concern.</strong> The seed's mount-set
+      fingerprint does not cover unit text: a changed mount unit must renew an
+      existing workspace's seed, or that workspace keeps the old, stalling unit.
+    </div>
+
+    <p style="margin-top: 1.1rem">
+      Every command runs through
+      <code>devenv --quiet -O dotenv.enable:bool false shell --</code>;
+      <code>msks-preflight</code> gates each commit; the lane is the
+      verification for the guest-side fix.
+    </p>
+  </body>
+</html>

@@ -2,7 +2,9 @@
 create, list, read, the ssh identity row, and
 start/stop/reset/delete."""
 
+import asyncio
 import json
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -54,6 +56,123 @@ async def announce_status(
         {"id": workspace_id, "status": status},
         owner=owner,
     )
+
+
+LOG = logging.getLogger(__name__)
+
+
+def local_running_rows(app, rows: list[dict]) -> list[dict]:
+    """The rows this exit stops: running, and owned here — a
+    foreign host's VMM is not this daemon's to reach, and a local
+    stop would wedge its row at ``stopped``.
+
+    A row mid-start or mid-stop when the exit lands is left alone:
+    its launch or stop lives in a request the shutdown already
+    waited out, and the next daemon's scan reconciles the row the
+    same way it reconciles a crashed one."""
+    return [
+        row
+        for row in rows
+        if row["status"] == "running" and not host_mismatch(app, row)
+    ]
+
+
+def log_exit_outcomes(rows: list[dict], outcomes) -> None:
+    """Name every exit stop that did not return cleanly: the
+    gather captured the outcome instead of letting it unwind the
+    teardown, so the log is where the failure surfaces. Every
+    exception shape counts — a cancellation is a stop that never
+    finished, not silence."""
+    for row, outcome in zip(rows, outcomes, strict=True):
+        if isinstance(outcome, BaseException):
+            LOG.error("exit stop for %s raised: %s", row["id"], outcome)
+
+
+async def stop_running_workspaces(app) -> None:
+    """Stop every locally-owned running workspace at daemon exit
+    (#1278): the same graceful shutdown the stop route runs.
+
+    The exit used to leave the VMs to the unit's cgroup kill — a
+    hard stop that drops the guest's unflushed page-cache writes
+    (the #14 lesson the boot smoke test names: its power-button
+    shutdown exists so a hard stop never happens). A first boot's
+    writes — the ssh host keys sshd-keygen generates, the seed's
+    mount units, cloud-init's state — sit in the guest's dirty
+    cache for tens of seconds, and a unit restart inside that
+    window boots a root that predates them: sshd fails its
+    ExecStartPre on missing host keys, exhausts its restarts, and
+    the workspace's forward stays refused forever. The unit's
+    KillMode=mixed keeps the signal phase off the VMMs while this
+    stop runs; pressing the guest's power button gives logind the
+    clean poweroff that lands those writes, so a started-again
+    workspace boots a root that carries them. The contract is
+    unchanged — the workspaces still stop at daemon exit, now
+    cleanly, and their rows land ``stopped``.
+
+    One workspace's failed stop contains itself: the row returns
+    to the status it carried, the rest proceed, and the SIGKILL
+    the unit sends after the daemon exits still bounds the exit;
+    the next daemon's scan reconciles any row the window left
+    behind.
+    """
+    rows = await app.state.model.list_workspaces()
+    local = local_running_rows(app, rows)
+    outcomes = await asyncio.gather(
+        *(stop_workspace_at_exit(app, row) for row in local),
+        return_exceptions=True,
+    )
+    log_exit_outcomes(local, outcomes)
+
+
+async def best_effort_announce(
+    app, workspace_id: str, status: str, owner
+) -> None:
+    """One exit-path status write. The row is bookkeeping around
+    the shutdown, not the shutdown itself, so a write that cannot
+    land is logged and the flow continues: the next daemon's scan
+    reconciles whatever the row was left with, the same way it
+    reconciles a crashed stop."""
+    try:
+        await announce_status(app, workspace_id, status, owner)
+    except Exception as exc:
+        LOG.warning(
+            "exit stop could not mark %s %s (%r); the row waits for "
+            "the next daemon's scan",
+            workspace_id,
+            status,
+            exc,
+        )
+
+
+async def stop_workspace_at_exit(app, row: dict) -> None:
+    """One workspace's exit stop: the stop route's flow without
+    the route — announce ``stopping``, shut the guest down, and
+    land ``stopped``; a failed shutdown restores the row the
+    request-path stop would restore. The in-flight marker the
+    watcher honors during the graceful window is taken and
+    released the same way the route takes it (#789), so a
+    ``stopping`` row under a live VMM reads as the mark it is
+    whatever scans it."""
+    workspace_id = row["id"]
+    owner = row["owner_uid"]
+    in_flight = stopping_workspaces(app)
+    in_flight.add(workspace_id)
+    try:
+        await best_effort_announce(app, workspace_id, "stopping", owner)
+        try:
+            await app.state.microvm.shutdown(workspace_id)
+        except MicrovmError as exc:
+            LOG.warning(
+                "exit stop for %s failed (%s); row stays %s",
+                workspace_id,
+                exc,
+                row["status"],
+            )
+            await best_effort_announce(app, workspace_id, row["status"], owner)
+            return
+        await best_effort_announce(app, workspace_id, "stopped", owner)
+    finally:
+        in_flight.discard(workspace_id)
 
 
 def image_ref(images, image_hash: str | None) -> str | None:

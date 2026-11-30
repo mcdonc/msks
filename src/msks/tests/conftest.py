@@ -169,6 +169,12 @@ def devenv_shell_presets(monkeypatch: pytest.MonkeyPatch) -> None:
     # pin, and the per-test isolation below points it at a
     # throwaway tree anyway.
     monkeypatch.delenv("MSKSC_STATE_DIR", raising=False)
+    # MSKSC_SCREENSHOT_COMMAND (#1194) joins them: a host
+    # configured for screenshots exports it, and the start path
+    # would read the bridge holder as owed on that ambient state
+    # alone — the no-spawn arms of the start tests would fail
+    # only on such hosts.
+    monkeypatch.delenv("MSKSC_SCREENSHOT_COMMAND", raising=False)
 
 
 @pytest.fixture(autouse=True)

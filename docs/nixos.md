@@ -353,9 +353,16 @@ no file in the store carries at all.
 
 **Applying a change.** The unit runs the daemon against the generated file's
 store path, so a changed list is a new file and a new unit, and
-`nixos-rebuild switch` restarts the daemon. The daemon stops its running
-workspaces on the way down, and they stay stopped after the switch. Plan the
-switch for a quiet moment, and start the workspaces again afterwards. The
+`nixos-rebuild switch` restarts the daemon. The stop's signal goes
+to the daemon alone: the unit's `KillMode` is `mixed`, and the
+workspace VMs the daemon spawned are not signalled while the daemon
+shuts down. The daemon stops its running workspaces on the way down
+by pressing each guest's power button, and the guest's own shutdown
+writes its unsaved data to its disks. The workspaces stay stopped
+after the switch. Plan the
+switch for a quiet moment, and start the workspaces again afterwards. A
+guest that refuses to power off is killed once the daemon exits,
+inside the unit's stop timeout. The
 [LLM proxy](llm.md#sighup) chapter's `SIGHUP` reload reads a changed file
 into a running daemon, but the unit's file is a store path, so on NixOS the
 new list arrives through the restart.
@@ -549,8 +556,9 @@ refused, the share's `virtiofsd` running as the workspace's owner,
 and the share readable from the guest. A restart of the unit while
 the workspace runs stops the workspace. Every `nixos-rebuild switch`
 takes this path. `msks start` afterwards brings the workspace back
-to running. A second VM runs the module with `egress.enable = false`:
-the socket on, no egress machinery. The unit holds no ambient egress
+to running, and its share reads again through the forward. A second
+VM runs the module with `egress.enable = false`: the socket on, no
+egress machinery. The unit holds no ambient egress
 capability, the host loads no egress kernel module and arms no tap
 rule, and a workspace created with `--no-egress` boots without a
 NIC. `checks.host-tcp` boots two
