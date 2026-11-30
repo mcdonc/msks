@@ -2892,6 +2892,19 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>Workspace rename (#1284).</strong> <code>msks rename &lt;workspace&gt; &lt;name&gt;</code>
+  rewrites a workspace's label through <code>POST
+/api/v1/workspaces/{ref}/rename</code>; the TUI and GUI edit dialogs
+  gained a Name field that sends the same route. The workspace
+  stays the same machine: the id, disks, ssh identity, mounts,
+  and egress posture are untouched, and a running workspace
+  renames like a stopped one. The old name stops resolving, and
+  the guest's hostname keeps its creation name until a seed
+  renewal re-bakes it with the row's current name. See
+  <a href="../cli/#msks-rename">docs/cli.md</a> and
+  <a href="../api/#workspaces">docs/api.md</a>.</p>
+</li>
+<li>
 <p><strong><code>services.msksd.seedImages</code> and <code>services.msksd.defaultImage</code>
   (#1274).</strong> New NixOS module options typed as image-archive
   packages, writing the archives' store paths into the generated

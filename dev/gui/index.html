@@ -1648,13 +1648,17 @@ line beside the size summary: <code>Key ~/.ssh/id_ed25519</code>.</p>
 <p>You may need to <a href="../first-run/#importing-a-guest-vm-image">import an
 image</a> before the first
 create.</p>
-<p><strong>Edit</strong> opens a dialog seeded with the workspace's sizes and
-topology: VCPUs, memory, and the root and home volumes. The size
-fields take the same forms as the create dialog. Each one opens
-with the workspace's current size. <code>8G</code>, <code>1.5G</code>, and <code>1000M</code> are
-the usual spellings, and a size those spellings would round opens
-in plain MiB (<code>8193M</code>). Apply posts to the same endpoint
-<code>msks resize</code> uses, with the sizes as MiB counts.</p>
+<p><strong>Edit</strong> opens a dialog seeded with the workspace's name, sizes,
+and topology: the name beside VCPUs, memory, and the root and
+home volumes. The size fields take the same forms as the create
+dialog. Each one opens with the workspace's current size. <code>8G</code>,
+<code>1.5G</code>, and <code>1000M</code> are the usual spellings, and a size those
+spellings would round opens in plain MiB (<code>8193M</code>). A changed
+name posts first, to the same endpoint <code>msks rename</code> uses. The
+changed sizes post after the rename lands, to the same endpoint
+<code>msks resize</code> uses, as MiB counts. A refusal (a taken name among
+them) keeps the dialog standing with the reason on its note
+line, and the sizes waiting with it.</p>
 <h2 id="the-workspace-page">The workspace page<a class="headerlink" href="#the-workspace-page" title="Permanent link">&para;</a></h2>
 <p><img alt="The workspace page: the back arrow, the tab strip with one shell tab titled by its program and one renamed, the consent panel, the terminal" src="../screens/gui-shells.png" /></p>
 <p>Enter on a row opens the workspace's page. The back arrow (or

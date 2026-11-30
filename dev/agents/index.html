@@ -1107,7 +1107,8 @@ exits, the status it reports is the workspace's status.</p>
 </span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>msks<span class="w"> </span>start<span class="w"> </span>ws
 </span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>msks<span class="w"> </span>stop<span class="w"> </span>ws
 </span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>msks<span class="w"> </span>clone<span class="w"> </span>ws<span class="w"> </span>fork
-</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>msks<span class="w"> </span>rm<span class="w"> </span>ws<span class="w">           </span><span class="c1"># takes several workspaces, removed in order</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>msks<span class="w"> </span>rename<span class="w"> </span>ws<span class="w"> </span>task<span class="w">  </span><span class="c1"># the label alone: the id, disks, identity stay</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>msks<span class="w"> </span>rm<span class="w"> </span>ws<span class="w">           </span><span class="c1"># takes several workspaces, removed in order</span>
 </span></code></pre></div>
 <p><code>create</code> plants an ssh identity into the workspace. msks generates
 no key: pass <code>--pubkey</code> with your public key file, or configure
@@ -1121,7 +1122,7 @@ root's namespace spans every owner.</p>
 <p>Two owners may hold the same workspace name. Root addressing a
 bare name two or more owners hold exits 6 with every owner named.
 <code>--user OWNER</code> on a workspace verb (<code>start</code>, <code>stop</code>, <code>rm</code>,
-<code>clone</code>, <code>key</code>, <code>resize</code>, <code>mount</code>, <code>umount</code>) resolves the name
+<code>clone</code>, <code>rename</code>, <code>key</code>, <code>resize</code>, <code>mount</code>, <code>umount</code>) resolves the name
 against that owner's rows alone. The selector is root only: a
 non-root caller passing it is refused. OWNER is the account name,
 or the bare uid the error printed for a dead owner. A listing that
