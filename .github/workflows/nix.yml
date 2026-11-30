@@ -97,12 +97,14 @@ jobs:
   # aarch64-linux on the arm64 runner — native, never emulated,
   # so the wheel's runtime-deps check runs against the aarch64
   # package set and the check's build runs the helper's
-  # --print-target probe on an aarch64 binary. Evaluation cost
-  # alone (#1273): no VM boots on this lane. The host check's
-  # arm64 posture is a recorded blocker (#1287): the hosted
-  # arm64 runners carry no /dev/kvm, which the test framework's
-  # QEMU needs at the first level, so this lane stays the
-  # module's whole arm64 CI surface.
+  # --print-target probe on an aarch64 binary. No VM boots on
+  # this lane, and the builds are real: the check's closure
+  # pulls the wheel, the helper, and the settings-file tools,
+  # compiled natively on the runner when the aarch64 channel
+  # lacks them. The host check's arm64 posture is a recorded
+  # blocker (#1287): the hosted arm64 runners carry no /dev/kvm,
+  # which the test framework's QEMU needs at the first level,
+  # so this lane stays the module's whole arm64 CI surface.
   module-eval-aarch64:
     runs-on: ubuntu-24.04-arm
     # The x86_64 job's 30-minute ceiling covers a closure
