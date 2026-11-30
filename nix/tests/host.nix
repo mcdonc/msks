@@ -1,18 +1,23 @@
 # The NixOS-host module test (#1256): the module run, not just
 # evaluated. `checks.module` reads a configuration; this check boots
-# one — a NixOS VM under the test framework's QEMU, the module's
-# unit running inside it, and a workspace with a host share started
+# two — NixOS VMs under the test framework's QEMU, the module's
+# unit running inside them, and a workspace with a host share started
 # by the module's own client. It is the lane that would have caught
 # #1254 (a module whose generated msksd.yaml could not start a
 # share, on a green tree): the share's start is the assertion.
 #
 # The shapes it covers, and the lanes they stay with:
 #
-#   - the module's default posture — the shared socket on, egress
-#     on, the uplink the test network's eth0 provides. The forward
-#     the client's ssh rides needs the NIC, so egress-off is not
-#     this lane's shape; the egress verdicts stay with
-#     smoke-egress.yml, which runs them against the dev daemon.
+#   - the module's default posture on `machine` — the shared socket on,
+#     egress on, the uplink the test network's eth0 provides. The forward
+#     the client's ssh uses needs the NIC.
+#   - the egress-off branch on `egressoff` — the socket on, no egress
+#     machinery at all: the unit carries no ambient egress capability,
+#     the host loads no egress kernel module and arms no tap rule, and a
+#     workspace created with --no-egress boots NIC-less over the
+#     virtio-serial console. The egress stack's own runtime verdicts (the
+#     consent chain, NAT, the resolver) stay with smoke-egress.yml, which
+#     runs the dev daemon.
 #   - nested KVM: the workspace's microvm runs first-level inside
 #     the test VM, over the guest's own /dev/kvm. The framework's
 #     QEMU passes the host CPU through (-cpu max, KVM acceleration
@@ -99,6 +104,54 @@ pkgs.testers.runNixOSTest {
       # workspace's volumes.
       virtualisation.memorySize = 6144;
       virtualisation.cores = 4;
+      virtualisation.diskSize = 12288;
+    };
+
+  nodes.egressoff =
+    { ... }:
+    {
+      imports = [ ../module.nix ];
+
+      # The branch under test: the socket on (the module's default
+      # listener) and egress off — no capability, no kernel modules,
+      # no ip_forward, no tap rules, and the direct ExecStart. The
+      # operator list joins the socket's access group; the module's
+      # generated client config fills the socket listener in, so
+      # alice's msks needs no environment.
+      services.msksd = {
+        enable = true;
+        egress.enable = false;
+        operators = [ "alice" ];
+      };
+
+      users.users.alice = {
+        isNormalUser = true;
+        # No share is configured, so the home keeps its default mode:
+        # the share paths stay with the machine's egress-on posture.
+        description = "the egress-off module test operator";
+      };
+
+      # The workspace's microvm needs nested KVM; the egress queue
+      # modules the machine carries beside kvm stay off — the branch's
+      # own posture. The vendor module (kvm-intel/kvm-amd) is loaded by
+      # the script, whichever the host CPU carries.
+      boot.kernelModules = [ "kvm" ];
+
+      # The operator's key pair: the create plants it as the
+      # workspace's identity, the same shape the machine's create uses.
+      environment.systemPackages = [ pkgs.openssh ];
+
+      # This VM's closure carries the guest archive too, imported
+      # through the module's client at the path an operator would
+      # name.
+      environment.etc."msks/guest-debian.tar".source = guestArchive;
+
+      # The workspace's microvm without a share: 2 GiB of 4 for the
+      # guest, the daemon, and the imported image; no virtiofsd to
+      # share memory with. The disk mirrors the machine's for the same
+      # reasons: the store, the imported image, and the volumes.
+      virtualisation.memorySize = 4096;
+      virtualisation.cores = 2;
       virtualisation.diskSize = 12288;
     };
 
@@ -256,5 +309,118 @@ pkgs.testers.runNixOSTest {
         rows = [line.split() for line in ps.splitlines() if line.strip()]
         owners = {row[0] for row in rows if row[-1] == "virtiofsd"}
         assert "alice" not in owners, f"a virtiofsd survived the stop:\n{ps}"
+
+    # --- the egress-off branch (#1272) --------------------------------
+    # The second posture: the module with egress off, the socket on,
+    # and a workspace that boots without a NIC. The daemon's console
+    # serves over virtio-serial, which needs no net machinery, so the
+    # row's `running` is the whole boot verdict; the share and forward
+    # paths stay with the machine's egress-on posture.
+
+    egressoff.wait_for_unit("msksd.service")
+    egressoff.wait_for_file("/run/msks/msksd.sock")
+
+    with subtest("the egress-off unit serves the socket"):
+        # Over the socket, peer-credential authentication: the msks
+        # group is the whole configuration, no token involved.
+        egressoff.succeed("su - alice -c 'msks image ls'")
+
+    with subtest("the egress-off branch carries no egress capability"):
+        # The branch's set is empty: with the socket on and no TCP
+        # listener, nothing arms CAP_NET_ADMIN or
+        # CAP_NET_BIND_SERVICE. systemd prints the property with an
+        # empty value (the bounding set, by contrast, prints
+        # lowercased and reordered — the ambient property is the one
+        # with a stable spelling).
+        caps = egressoff.succeed(
+            "systemctl show msksd -p AmbientCapabilities"
+        ).strip()
+        assert caps == "AmbientCapabilities=", (
+            f"the branch's ambient set is {caps!r}, not empty"
+        )
+
+    with subtest("the egress-off branch loads no egress kernel module"):
+        # tun is the tap module: loaded by nothing else in this VM, so
+        # its absence is the branch's unarmed posture. A module that
+        # arms the egress module list under the branch fails here.
+        egressoff.fail("lsmod | grep -w tun")
+
+    with subtest("the egress-off branch arms no forwarding"):
+        # The module sets ip_forward only with egress on; the kernel
+        # default and the branch both read 0.
+        fwd = egressoff.succeed(
+            "cat /proc/sys/net/ipv4/ip_forward"
+        ).strip()
+        assert fwd == "0", f"ip_forward reads {fwd!r}"
+
+    with subtest("the egress-off branch adds no firewall rule"):
+        # The landed ruleset view: with egress off the module trusts
+        # no tap prefix, so iptables-save holds no msks- string. The
+        # nftables backend cannot be pinned on a framework node (its
+        # NAT defaults trip the backend's own assertion), so the
+        # evaluated nftables branch stays with checks.module.
+        rules = egressoff.succeed("iptables-save")
+        assert "msks-" not in rules, (
+            "a msks- rule landed in the host firewall"
+        )
+
+    with subtest("the egress-off workspace VM's KVM"):
+        # Nested KVM, the machine's own check: the framework's QEMU
+        # exposed VMX/SVM to the guest. A failure here is the host's
+        # /dev/kvm posture, not the module's.
+        egressoff.succeed(
+            "grep -Eq 'vmx|svm' /proc/cpuinfo"
+            " || { echo 'the test VM CPU carries no VMX/SVM: nested KVM"
+            " is unavailable (this host /dev/kvm does not nest)'; exit 1; }"
+        )
+        egressoff.succeed("modprobe kvm-intel || modprobe kvm-amd")
+        egressoff.succeed("test -e /dev/kvm")
+
+    egressoff.succeed("su - alice -c 'mkdir -p ~/.ssh'")
+    egressoff.succeed(
+        "su - alice -c 'ssh-keygen -t ed25519 -N \"\" "
+        "-C module-host-egress-off -f ~/.ssh/id_msks >/dev/null'"
+    )
+
+    with subtest("the egress-off guest image import"):
+        egressoff.succeed(
+            "su - alice -c 'msks image import /etc/msks/guest-debian.tar'"
+        )
+
+    with subtest("a workspace boots without a NIC"):
+        # --no-egress: the client defaults to a networked workspace,
+        # and the daemon refuses that ask under the branch (the
+        # egress manager is disabled). The NIC-less boot is the
+        # branch's own posture; the console and the row's running
+        # need no tap.
+        egressoff.succeed(
+            "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
+            "msks create --start --no-egress --cpus 2 --mem-mib 2048 "
+            "--root-mib 1024 --home-mib 128 module-ws-off'"
+        )
+        try:
+            egressoff.wait_until_succeeds(
+                "su - alice -c 'msks ls' | grep -w running"
+            )
+        except Exception:
+            egressoff.succeed(
+                "journalctl -u msksd --no-pager -n 100 || true"
+            )
+            egressoff.succeed("su - alice -c 'msks ls' || true")
+            raise
+
+    with subtest("the host holds no msks tap"):
+        # The daemon armed no tap for the NIC-less workspace: no
+        # interface matching the module's tap prefix exists.
+        egressoff.fail("ip -o link show | grep 'msks-'")
+
+    with subtest("the NIC-less workspace stops clean"):
+        # The stop path under the branch: the row reads stopped,
+        # and the teardown armed nothing to leave behind.
+        egressoff.succeed("su - alice -c 'msks stop module-ws-off'")
+        egressoff.wait_until_succeeds(
+            "su - alice -c 'msks ls' | grep -w stopped"
+        )
+        egressoff.fail("ip -o link show | grep 'msks-'")
   '';
 }
