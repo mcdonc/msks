@@ -239,16 +239,18 @@ curl -X POST "$MSKSC_URL/api/v1/workspaces/ws1/rename" \
 
 The name is row state alone: the immutable id, the disks, the
 ssh identity, the mounts, and the egress posture stay exactly
-as they are, no byte moves, and a running workspace renames the
-same as a stopped one. The old name stops resolving the moment
-the rename lands; the new one resolves to the same row. The new
-name follows the create grammar (the create route's own
-charset and length bound), and a name any workspace's id or the
-row's owner view already holds answers the 409 `workspace
-exists` the create answers — the row keeps its label. A rename
-to the name the row already answers is a no-op: the row stands
-and nothing is published. The rename serves the `owner` scope
-like every workspace-ref route.
+as they are. No byte moves, and a running workspace renames the
+same as a stopped one. The guest's hostname keeps its creation
+name: the seed baked it at create, and a rename never re-bakes
+it. The old name stops resolving the moment the rename lands.
+The new one resolves to the same row. The new name follows the
+create grammar (the create route's own charset and length
+bound), and a name any workspace's id or the row's owner view
+already holds answers the 409 `workspace exists` the create
+answers. The row keeps its label. A rename to the name the row
+already answers is a no-op: the row stands and nothing is
+published. The rename serves the `owner` scope like every
+workspace-ref route.
 
 The behaviors each verb drives are the CLI chapter's subjects:
 [create](cli.md#msks-create) and its fields, [resize](cli.md#msks-resize),

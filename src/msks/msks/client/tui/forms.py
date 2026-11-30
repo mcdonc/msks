@@ -174,8 +174,7 @@ CREATE_TIME_FIELDS = frozenset({"image", "user"})
 
 #: The name's charset (#1284, the daemon's create rule mirrored,
 #: ``WORKSPACE_ID_PATTERN`` in the server's schemas): lowercase
-#: letters, digits, and inner hyphens, an honest letter or digit
-#: first.
+#: letters, digits, and hyphens, an honest letter or digit first.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 #: The name's length bound (#1284, the daemon's own): at most 64

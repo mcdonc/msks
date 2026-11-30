@@ -66,8 +66,7 @@ RENAME_SUPPORTED = True
 
 #: The name's charset (#986, the daemon's create rule mirrored,
 #: ``WORKSPACE_ID_PATTERN`` in the server's schemas): lowercase
-#: letters, digits, and inner hyphens, an honest letter or
-#: digit first.
+#: letters, digits, and hyphens, an honest letter or digit first.
 NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 #: The name's length bound (#986, the daemon's own): at most
@@ -310,13 +309,17 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
 
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:
-        """One answered call (#986, #1284): a landed rename sends
-        the sizes waiting behind it, or closes the dialog when
-        none waited (the name-only edit's own close); a landed
-        resize closes the dialog — the list behind it refreshes
-        through the accepted signal the screen connected.
-        Another key's answer is not this dialog's to take."""
+        """One answered call (#986, #1284): a landed rename seeds
+        the field's new name (a resize the operator retries from
+        the standing dialog reads the field as its own seed, and
+        reverting it renames back) and sends the sizes waiting
+        behind it, or closes the dialog when none waited (the
+        name-only edit's own close); a landed resize closes the
+        dialog — the list behind it refreshes through the
+        accepted signal the screen connected. Another key's
+        answer is not this dialog's to take."""
         if key == RENAME_KEY:
+            self.seeds[NAME_FIELD] = (self.fields[NAME_FIELD].text()).strip()
             if self.pending_sizes is not None:
                 body, self.pending_sizes = self.pending_sizes, None
                 self.note.setText("resizing …")

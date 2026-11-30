@@ -10,6 +10,7 @@ absent workspace), and the namespace rules (per-owner
 uniqueness, the owner scope, a nameless row gaining a name).
 """
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -224,8 +225,6 @@ async def test_a_rename_publishes_the_frame(rename_api) -> None:
     """The rename announces itself (#1019): the workspace family
     frame carrying the id and the new name, to the row's owner —
     the audience the listing and the row page re-read on."""
-    import json as json_mod
-
     row = await make_workspace(rename_api, "seed")
     queue = rename_api.app.state.hub.subscribe()
     try:
@@ -233,7 +232,7 @@ async def test_a_rename_publishes_the_frame(rename_api) -> None:
     finally:
         frames = []
         while not queue.empty():
-            frames.append(json_mod.loads(await queue.get()))
+            frames.append(json.loads(await queue.get()))
     assert reply.status_code == 200, reply.text
     renamed = [
         frame for frame in frames if frame["event"] == "workspace.renamed"
@@ -249,8 +248,6 @@ async def test_a_rename_publishes_the_frame(rename_api) -> None:
 async def test_a_no_op_rename_publishes_nothing(rename_api) -> None:
     """The idempotent retry stays quiet: no frame, the row
     standing as it was."""
-    import json as json_mod
-
     await make_workspace(rename_api, "seed")
     queue = rename_api.app.state.hub.subscribe()
     try:
@@ -258,7 +255,7 @@ async def test_a_no_op_rename_publishes_nothing(rename_api) -> None:
     finally:
         frames = []
         while not queue.empty():
-            frames.append(json_mod.loads(await queue.get()))
+            frames.append(json.loads(await queue.get()))
     assert reply.status_code == 200
     assert frames == []
 
@@ -387,6 +384,34 @@ async def test_the_405_names_the_rename_route(rename_api) -> None:
     )
     assert reply.status_code == 405
     assert "/rename" in reply.json()["detail"]
+
+
+async def test_root_renames_another_owners_row_into_a_foreign_name(
+    peers,
+) -> None:
+    """The namespace the rename writes is the row's owner's
+    (#1284, #1082): root renaming alice's workspace into a name
+    bob holds succeeds — the name lands on alice's row, and
+    alice's view holds no other row by it — where a create of
+    that name by root answers the 409, root's view spanning
+    every owner."""
+    alice_row = await peer_create(peers(ALICE), "mine")
+    await peer_create(peers(BOB), "build")
+    reply = await peers(ROOT).post(
+        f"/api/v1/workspaces/{alice_row['id']}/rename",
+        json={"name": "build"},
+        headers=auth(),
+    )
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["name"] == "build"
+    # Root's own create of the same name is the 409 the
+    # asymmetry names: root's namespace spans every owner.
+    created = await peers(ROOT).post(
+        "/api/v1/workspaces",
+        json={"name": "build", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    assert created.status_code == 409
 
 
 async def test_two_owners_renaming_into_one_name(peers) -> None:

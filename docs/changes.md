@@ -13,8 +13,9 @@ tagged `vX.Y.Z`.
 /api/v1/workspaces/{ref}/rename`; the TUI and GUI edit dialogs
   gained a Name field that sends the same route. The workspace
   stays the same machine: the id, disks, ssh identity, mounts,
-  and egress posture are untouched, a running workspace renames
-  like a stopped one, and the old name stops resolving. See
+  and egress posture are untouched, and a running workspace
+  renames like a stopped one. The old name stops resolving, and
+  the guest's hostname keeps its creation name. See
   [docs/cli.md](cli.md#msks-rename) and
   [docs/api.md](api.md#workspaces).
 

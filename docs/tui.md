@@ -423,7 +423,7 @@ A workspace that is running when you press Apply with a size
 change asks first: confirm and the page stops the workspace,
 then applies the resize. Decline, and the workspace keeps
 running with its sizes unchanged. A name-only edit on a running
-workspace never asks — the rename serves any status. Home size
+workspace never asks: the rename serves any status. Home size
 changes apply immediately. Root growth and the new topology
 apply at the next boot.
 

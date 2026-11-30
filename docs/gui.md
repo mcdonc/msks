@@ -139,12 +139,11 @@ home volumes. The size fields take the same forms as the create
 dialog. Each one opens with the workspace's current size. `8G`,
 `1.5G`, and `1000M` are the usual spellings, and a size those
 spellings would round opens in plain MiB (`8193M`). A changed
-name posts to the same endpoint `msks rename` uses first — it
-serves any status — and the changed sizes post to the same
-endpoint `msks resize` uses after it lands, with the sizes as
-MiB counts. A refusal (a taken name among them) keeps the
-dialog standing with the reason on its note line, and the sizes
-waiting with it.
+name posts first, to the same endpoint `msks rename` uses. The
+changed sizes post after the rename lands, to the same endpoint
+`msks resize` uses, as MiB counts. A refusal (a taken name among
+them) keeps the dialog standing with the reason on its note
+line, and the sizes waiting with it.
 
 ## The workspace page
 

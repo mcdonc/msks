@@ -47,8 +47,9 @@ def router(app) -> APIRouter:
         workspace_id = row["id"]
         # A rename to the name the row already answers is a no-op
         # (#1284): the row stands, nothing is published, and a
-        # retry after a lost reply reads the same 200 the first
-        # call answered.
+        # retry by id or by the new name reads the same 200 the
+        # first call answered — the old name is gone the moment
+        # the first one landed.
         if body.name != row.get("name"):
             # The rename's namespace is the row's owner's (#1284):
             # the label the row will hold must stay free in the

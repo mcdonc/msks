@@ -392,6 +392,28 @@ def test_a_name_and_sizes_rename_first_then_resize(qt) -> None:
     assert closed == [True]
 
 
+def test_a_landed_rename_reseeds_the_standing_dialog(qt) -> None:
+    """The standing dialog after a landed rename and a refused
+    resize (#1284): the field's new name is the dialog's own
+    seed, so a retry reads the field as unchanged and reverting
+    it renames back — the operator is never stuck unable to
+    undo the label from the dialog they still hold."""
+    dialog, bridge = make_dialog(qt)
+    fill(dialog, {"name": "beta", "cpus": "4"})
+    dialog.submit()
+    bridge.succeeded.emit(RENAME_KEY, {"id": "ws-1", "name": "beta"})
+    bridge.failed.emit(
+        EDIT_KEY, failure("workspace ws-1's VMM reports running")
+    )
+    assert dialog.seeds["name"] == "beta"
+    # Reverting the field renames back: the seed no longer masks
+    # the old name as "unchanged".
+    bridge.calls.clear()
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert bridge.calls == [(RENAME_KEY, "rename", ("ws-1", "alpha"))]
+
+
 def test_a_refused_rename_keeps_the_dialog_and_the_sizes(qt) -> None:
     """A refused rename (#1284) — the daemon's taken-name 409
     among them — keeps the dialog standing with the failure on
