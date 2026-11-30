@@ -515,7 +515,9 @@ services.msksd.defaultImage = msks.packages.x86_64-linux.guest-image-debian;
 
 The settings layer holds the same keys for archives the store does
 not carry. Spell the tar's path as a plain string. The option's
-store paths join the layer's own list. The module refuses a
+store paths join the layer's own list, which stays a list: a
+scalar `seed_images` beside the option fails evaluation, with both
+spellings in the error. The module refuses a
 `settings.default_image` beside `defaultImage`: one designation,
 one owner.
 
@@ -610,8 +612,9 @@ stand-in's binary from the generated file and from the helper's
 `--print-target` answer, so a pin that misses either side fails.
 One branch seeds through `services.msksd.seedImages` beside the
 settings layer's own `seed_images`. The check reads the composed
-list and the option's `default_image` from the generated file, and
-the refusal a `settings.default_image` beside the option draws.
+list and the option's `default_image` from the generated file. It
+also pins both refusals: a `settings.default_image` beside the
+option, and a non-list `seed_images` beside it.
 `checks.host` boots four NixOS VMs. The first starts the module's
 unit with the Debian guest archive seeded through
 `services.msksd.seedImages`, asserts the seeded catalog at the
