@@ -546,7 +546,10 @@ Debian guest archive, and boots a workspace with a host share over
 the shared socket. The unit must be active, the socket shared with
 the `msks` group, a member connecting with no token, a non-member
 refused, the share's `virtiofsd` running as the workspace's owner,
-and the share readable from the guest. `checks.host-tcp` boots two
+and the share readable from the guest. A restart of the unit while
+the workspace runs stops the workspace. Every `nixos-rebuild switch`
+takes this path. `msks start` afterwards brings the workspace back
+to running. `checks.host-tcp` boots two
 VMs: the module's daemon on one, serving the TCP listener alone,
 and a client host on the other, running `programs.msks` with no
 daemon. The unit waits for its secrets file before it starts, the
