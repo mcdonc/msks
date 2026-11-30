@@ -548,11 +548,12 @@ compares both with the module's own values. One branch sets
 `services.msksd.virtiofsd` to a stand-in package. The check reads the
 stand-in's binary from the generated file and from the helper's
 `--print-target` answer, so a pin that misses either side fails.
-`checks.host` boots a NixOS VM, starts the module's unit, imports the
-Debian guest archive, and boots a workspace with a host share over
-the shared socket. The unit must be active, the socket shared with
-the `msks` group, a member connecting with no token, a non-member
-refused, the share's `virtiofsd` running as the workspace's owner,
+`checks.host` boots four NixOS VMs. The first starts the module's
+unit, imports the Debian guest archive, and boots a workspace with
+a host share over the shared socket. The unit must be active, the
+socket shared with the `msks` group, a member connecting with no
+token, a non-member refused, the share's `virtiofsd` running as the
+workspace's owner,
 and the share readable from the guest. A restart of the unit while
 the workspace runs stops the workspace. Every `nixos-rebuild switch`
 takes this path. `msks start` afterwards brings the workspace back
@@ -561,7 +562,13 @@ VM runs the module with `egress.enable = false`: the socket on, no
 egress machinery. The unit holds no ambient egress
 capability, the host loads no egress kernel module and arms no tap
 rule, and a workspace created with `--no-egress` boots without a
-NIC. `checks.host-tcp` boots two
+NIC. Two more VMs run the bare enable with no `egress.uplink`, the
+branch the resolver serves. One boots with a default route: the
+unit reaches active, and the host's nftables ruleset carries the
+masquerade rule behind the device the resolver read off the route.
+The other boots with no default route: the unit fails with the
+resolver's journal sentence, keeps restarting, and comes up when
+the route arrives. `checks.host-tcp` boots two
 VMs: the module's daemon on one, serving the TCP listener alone,
 and a client host on the other, running `programs.msks` with no
 daemon. The unit waits for its secrets file before it starts, the
