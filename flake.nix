@@ -140,8 +140,8 @@
             # files) and the strings they compare, so the derivation's
             # inputs are those files plus the packages the strings
             # point at. The helper is no longer among them (#1294): no
-            # frame reads its path, and the host checks own its build
-            # and its execution.
+            # frame carries its path, the host checks own its build,
+            # and checks.host's cross-owner share boot runs it.
             module =
               pkgs.runCommand "msks-module-eval-check"
                 {

@@ -9,9 +9,10 @@
 #     host's package set, pinning virtiofsd's store path as the
 #     exec target, into security.wrappers.msks-virtiofsd-as;
 #
-#   - the release workflow compiles the static musl binaries — one
-#     per architecture, with each runner's native gcc — and attaches
-#     them to the release with their checksums in SHASUMS;
+#   - the release workflow compiles the source with each
+#     runner's native gcc — static glibc, one binary per
+#     architecture — and ships each inside its manylinux wheel
+#     as msks/bin/virtiofsd-as, which SHASUMS covers;
 #
 #   - CI compiles the source (lint.yml, plain cc -Werror) so the
 #     C cannot rot between releases; the build below carries the
