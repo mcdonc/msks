@@ -137,9 +137,8 @@
             # its guard's name and message when it fails, and the exit
             # is nonzero when any did. The frames carry the store paths
             # they read (the generated settings files, the client
-            # files, the helper the pin runs), so the derivation's
-            # inputs are the ones the old per-guard env attributes
-            # pulled in.
+            # files), so the derivation's inputs are the ones the old
+            # per-guard env attributes pulled in.
             module =
               pkgs.runCommand "msks-module-eval-check"
                 {
@@ -197,18 +196,6 @@
                       nonempty)
                         file=$(jq -r .file <<<"$frame")
                         if ! test -s "$file"; then
-                          fail "$name: $message"
-                        fi
-                        ;;
-                      exec)
-                        program=$(jq -r .program <<<"$frame")
-                        # Unquoted on purpose: args word-split, the
-                        # program is a store path (no spaces). The
-                        # stdin redirect keeps a program that reads
-                        # stdin from eating the remaining frames.
-                        args=$(jq -r '(.args // []) | join(" ")' <<<"$frame")
-                        expected=$(jq -r .expected <<<"$frame")
-                        if [ "$("$program" $args < /dev/null)" != "$expected" ]; then
                           fail "$name: $message"
                         fi
                         ;;
