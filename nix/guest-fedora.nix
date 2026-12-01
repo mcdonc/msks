@@ -78,15 +78,16 @@
 }:
 
 let
-  # The per-arch surface (#637): Fedora's own artifact names, the
-  # dated pins and their hashes, and the boot facts that differ —
-  # the console device (cloud-hypervisor's aarch64 machine presents
-  # a PL011 UART, which Linux names ttyAMA0; x86_64's 8250 is
-  # ttyS0) and the kernel format (arm64's vmlinuz is a flat Image,
-  # not a bzImage). The x86_64 pins are the ones this build has
-  # actually carried; the aarch64 facts mirror Debian's (the
-  # compose is pinned, and the arch guard in the initramfs keeps a
-  # cross-eval from shipping a foreign-arch busybox).
+  # The per-arch surface (#637): Fedora's own artifact names,
+  # the dated pins and their hashes, and the kernel format that
+  # differs (arm64's vmlinuz is a flat Image, not a bzImage) —
+  # the facts that vary by flavor and stay here. The console
+  # device does not vary, so it comes from the shared module's
+  # table (#1314, sharedFacts below). The x86_64 pins are the
+  # ones this build has actually carried; the aarch64 facts
+  # mirror Debian's (the compose is pinned, and the arch guard in
+  # the initramfs keeps a cross-eval from shipping a foreign-arch
+  # busybox).
   archFacts = {
     x86_64 = {
       imageSuffix = "x86_64";
@@ -97,7 +98,6 @@ let
       rgHash = "sha256:fc31651b27814d7860cd14124e0e1db3c4b6c2d43b46c2463ad440fb8626e099";
       jemallocRpm = "jemalloc-5.3.0-14.fc44.x86_64.rpm";
       jemallocHash = "sha256:32c49c3f26c24f0e2fc0968f483d31d52ba4543e0da25a4ef0773cff662090fe";
-      console = "ttyS0";
       kernelFormat = "bzImage";
       ociArch = "amd64";
       nodeTar = "x64";
@@ -112,7 +112,6 @@ let
       rgHash = "sha256:92b40484c2e3c92884b64b9fbd0e6893e0762fcb7ab8c1fe06199c21ccc982a3";
       jemallocRpm = "jemalloc-5.3.0-14.fc44.aarch64.rpm";
       jemallocHash = "sha256:e8f25a060e1c7aa638414f70105464bf701a95850b328289c9514884610c94a3";
-      console = "ttyAMA0";
       kernelFormat = "Image";
       ociArch = "arm64";
       nodeTar = "arm64";
@@ -127,6 +126,12 @@ let
   # output — one module instead of the three drifting copies the
   # flavor files carried. Fedora hands it the record below.
   guestCommon = pkgs.callPackage ./guest-common.nix { };
+
+  # The per-arch facts the shared module owns (#1314): the
+  # console device, the loader path, and the KVM modprobe line —
+  # identical in every cloud-image flavor, so one table serves
+  # them all (guest-common.nix's archFacts).
+  sharedFacts = guestCommon.archFacts.${arch};
 
   # The per-arch entries of the runtime-module closure that
   # survived the kernel's built-ins: Fedora's x86_64 kernel builds
@@ -146,24 +151,6 @@ let
     }
     .${arch};
 
-  # The nested-KVM unit's modprobe line (#637): the x86 pair with
-  # its fallbacks; the arm64 module alone.
-  kvmModprobe =
-    {
-      x86_64 = "modprobe kvm-intel || modprobe kvm-amd || true";
-      aarch64 = "modprobe kvm || true";
-    }
-    .${arch};
-
-  # The dynamic loader's path inside the tree: Fedora's x86_64
-  # keeps it under /lib64, arm64 under /lib.
-  elfLoader =
-    {
-      x86_64 = "/lib64/ld-linux-x86-64.so.2";
-      aarch64 = "/lib/ld-linux-aarch64.so.1";
-    }
-    .${arch};
-
   # Fedora's shared-library directories (no multiarch triplet):
   # /usr/lib64 carries the 64-bit libraries on both arches, and
   # aarch64's dynamic loader additionally lives in /usr/lib
@@ -171,6 +158,8 @@ let
   # the loader soname itself, which is how the split surfaced).
   # The staged-rpm soname guards resolve against the list; the
   # 64-bit staging path (jemalloc) stays usr/lib64 everywhere.
+  # The loader's own path does not vary by flavor and comes from
+  # the shared table (#1314, sharedFacts above).
   libDirs =
     {
       x86_64 = "usr/lib64";
@@ -208,7 +197,7 @@ let
   # enforcing policy freezes PID 1 before the first getty — the
   # same posture as the Debian and NixOS images, which carry no
   # MAC: the workspace's isolation boundary is the VM itself.
-  kernelCmdline = "console=${facts.console} root=/dev/vda rootfstype=ext4 rw selinux=0";
+  kernelCmdline = "console=${sharedFacts.console} root=/dev/vda rootfstype=ext4 rw selinux=0";
 
   # Fedora's own fd-find and ripgrep (#272): pi resolves its fd and
   # rg tools from PATH (fd, fdfind, or rg) and downloads them from
@@ -336,8 +325,8 @@ let
   # boots with selinux=0 on its cmdline (#651), so nothing sits
   # between the rule's RUN and systemctl.
   guestOverlay = (pkgs.callPackage ./guest-overlay.nix { }).mkGuestOverlay {
-    inherit toolchain agentNodeTarball kvmModprobe;
-    console = facts.console;
+    inherit toolchain agentNodeTarball;
+    inherit (sharedFacts) console kvmModprobe;
     sshUnit = "sshd";
     networkService = "NetworkManager.service";
     networkComment = "# msks: NetworkManager owns the NIC; no renderer runs.";
@@ -960,7 +949,7 @@ let
     npmcli="$tree"/usr/local/lib/node_modules/npm/bin/npm-cli.js
     [ "$(head -n 1 "$npmcli")" = '#!/usr/bin/env node' ] \
       || { echo "npm-cli.js lost its env-node shebang" >&2; exit 1; }
-    ldso="$tree"${elfLoader}
+    ldso="$tree"${sharedFacts.elfLoader}
     libpath=""
     for d in ${libDirs}; do
       libpath="$libpath:$tree"/"$d"
@@ -1009,7 +998,7 @@ let
     # the base image ships only symlinks and wants directories).
     # Three name shapes never sit in a search path as a file and
     # resolve their own way: an instance name (serial-getty@
-    # ttyS0.service) through its @.template file, an
+    # <device>.service) through its @.template file, an
     # fstab-generated .mount through the fstab line itself, and
     # a udev .device — minted at runtime, invisible to a tree. A
     # % specifier resolves per instance and is skipped for the

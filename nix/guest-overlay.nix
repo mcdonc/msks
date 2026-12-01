@@ -33,8 +33,8 @@
 # A cloud-image flavor builds its overlay with mkGuestOverlay:
 #
 #   (pkgs.callPackage ./guest-overlay.nix { }).mkGuestOverlay {
-#     inherit toolchain agentNodeTarball kvmModprobe flavorLeg;
-#     console = facts.console;
+#     inherit toolchain agentNodeTarball flavorLeg;
+#     inherit (sharedFacts) console kvmModprobe;
 #     sshUnit = "ssh";
 #     networkService = "systemd-networkd.service";
 #     networkComment = "# msks: networkd (see 80-msks-egress.network) owns the NIC.";
@@ -48,7 +48,10 @@
   # derivations (nix/agent-toolchain.nix) and the flavor's pinned
   # official Node tarball. console: the console device
   # (ttyS0/ttyAMA0) the getty dropin targets. kvmModprobe: the
-  # nested-KVM unit's per-arch modprobe line. sshUnit: the
+  # nested-KVM unit's per-arch modprobe line. Both are facts that
+  # do not vary by flavor (#1314): every caller passes them from
+  # guest-common.nix's archFacts table (sharedFacts), never from
+  # a table of its own. sshUnit: the
   # flavor's sshd unit stem — the service, the socket, and the
   # dropin directory all derive from it. networkService: the
   # network manager unit the address-wait orders after.
