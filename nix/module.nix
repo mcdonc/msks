@@ -407,8 +407,9 @@ in
         derivation, and the host's own nixpkgs carries none of the
         daemon's dependencies. A host that wants the wheel built
         against its own nixpkgs sets this option to its own
-        composition; the flake's wheel-build expression beside
-        nix/msks-pkg.nix is the reference. programs.msks.package,
+        composition; the `nix/msks-pkg.nix` callPackage shape
+        (with the textual and litellm pins beside it) is the
+        reference. programs.msks.package,
         the client on the host's PATH, defaults to this package.
       '';
     };

@@ -116,7 +116,7 @@ set below the floor. The host's nixpkgs must carry `python314`
 for that composition (nixos-26.05 does).
 
 Under the daemon, `programs.msks.package` defaults to
-`services.msksd.package`, so the PATH binaries ride the same
+`services.msksd.package`, so the PATH binaries come from the same
 derivation. Pinning `programs.msks.package` alone changes only
 the PATH binaries. A host that runs the client alone pins
 `programs.msks.package` the same way.

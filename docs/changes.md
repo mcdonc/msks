@@ -186,10 +186,7 @@ tagged `vX.Y.Z`.
   closure are one derivation, and the host's own nixpkgs needs no
   `python314`. On upgrade, an unchanged host switches from the
   self-built wheel to the flake's closure with no config change.
-  A host that wants the wheel built against its own nixpkgs sets
-  the option to its own composition (the flake's
-  `nix/msks-pkg.nix` callPackage shape is the reference). See
-  [docs/nixos.md](nixos.md#the-package-the-module-runs).
+  See [docs/nixos.md](nixos.md#the-package-the-module-runs).
 
 - **The NixOS module's default listener is the socket (#1255).**
   A bare `services.msksd.enable = true` serves
