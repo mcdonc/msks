@@ -1275,7 +1275,11 @@ def test_build_args_injects_the_workspace_user() -> None:
         "-i",
         "/id.pub",
     ]
-    assert argv[14:] == ["-l", "alice", "alpha"]
+    assert argv[14:16] == [
+        "-o",
+        "SendEnv=" + " ".join(ssh.FORWARDED_ENV),
+    ]
+    assert argv[16:] == ["-l", "alice", "alpha"]
 
 
 def test_build_args_leaves_the_user_to_ssh() -> None:
@@ -1311,6 +1315,27 @@ def test_build_args_lets_an_explicit_override_win() -> None:
         "StrictHostKeyChecking=no",
     ]
     assert argv[5] == "-o"  # the injected defaults follow, not precede
+
+
+def test_build_args_forwards_the_terminal_identity_env() -> None:
+    """#1302: the session argv carries SendEnv for the
+    terminal-identity names, beside the TERM the pty request
+    crosses on its own. The GUI's terminal tab sets the values
+    for its emulator; the guest's sshd accepts the names (the
+    guest builders mirror the list, and the mirror test in
+    test_guestassets.py pins the two together). SendEnv sends
+    only the names the client environment answers, so a shell
+    from a terminal that sets none of them forwards nothing."""
+    argv = ssh.build_args(
+        "alpha", "/agent.sock", "/id.pub", "/kh", [], "alice"
+    )
+    directive = "SendEnv=" + " ".join(ssh.FORWARDED_ENV)
+    assert argv[argv.index(directive) - 1] == "-o"
+    assert ssh.FORWARDED_ENV == (
+        "TERM_PROGRAM",
+        "COLORTERM",
+        "PI_IMAGE_PROTOCOL",
+    )
 
 
 def test_build_args_carries_a_remote_command_after_the_host() -> None:
@@ -2327,13 +2352,20 @@ def test_probe_args_carries_the_attached_login_spelling() -> None:
 def test_probe_args_shares_the_sessions_transport_options() -> None:
     # The probe authenticates through the same ProxyCommand,
     # known_hosts, host-key policy, agent, and identity — the
-    # injected option block is the session's own, verbatim.
+    # injected option block is the session's own, verbatim. The
+    # terminal-identity SendEnv (#1302) is session luggage like
+    # the forwards: the probe asks one question and carries no
+    # environment.
     session = ssh.build_args(
         "alpha", "/faked/agent.sock", "/faked/identity.pub", "/kh", [], "alice"
     )
     probe = probe_argv_of([])
-    injected = session[1:-2]  # no passthrough options: the whole tail
-    assert probe[2 : 2 + len(injected)] == injected
+    directive = "SendEnv=" + " ".join(ssh.FORWARDED_ENV)
+    # ssh + the transport options, up to the session-only luggage
+    transport = session[1 : session.index(directive) - 1]
+    assert probe[2 : 2 + len(transport)] == transport
+    assert directive in session
+    assert directive not in probe
 
 
 def test_probe_args_refuses_a_session_no_probe_can_mirror() -> None:
