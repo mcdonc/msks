@@ -1765,9 +1765,11 @@ the socket path and <code>socket_group: msks</code>, an empty <code>host</code>,
 with <code>/run/msks</code> and the <code>msks</code> group beside <code>kvm</code>. On every branch it
 reads <code>virtiofsd</code> and <code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and
 compares both with the module's own values. One branch sets
-<code>services.msksd.virtiofsd</code> to a stand-in package. The check reads the
-stand-in's binary from the generated file and from the helper's
-<code>--print-target</code> answer, so a pin that misses either side fails.
+<code>services.msksd.virtiofsd</code> to a stand-in package. The helper derivation
+the module builds against the pin carries the stand-in's binary in
+its <code>passthru</code>, and the generated file's <code>virtiofsd</code> takes it. The
+check reads both keys from the file, so a pin that misses either
+side fails.
 One branch seeds through <code>services.msksd.seedImages</code> beside the
 settings layer's own <code>seed_images</code>. The check reads the composed
 list and the option's <code>default_image</code> from the generated file. It
