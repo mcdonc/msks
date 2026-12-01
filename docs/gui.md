@@ -447,15 +447,26 @@ to the same endpoint `msks rename` uses. The changed sizes post
 after the rename lands, to the same endpoint `msks resize`
 uses. The local rules refuse before the daemon sees them: VCPUs
 read as a whole number, sizes read as MiB or with a `G` or `M`
-suffix, and the root only grows. A refusal keeps the form
-standing with the reason on the note line: a taken name, or a
-resize of a running workspace. The operator keeps the edit they
-made.
+suffix, and the root only grows.
+
+A workspace the row reads as running opens a question before
+its sizes post: the tab would otherwise send a flight the
+daemon refuses. **Yes** stops the workspace, applies the edit
+behind the stop, and starts the workspace again. **No** sends
+nothing; the note says the workspace keeps its sizes, and the
+form keeps the edit for a later Apply. A stale row can still
+meet the daemon's refusal (the row read stopped, the daemon
+reads running), and the refusal asks the same question.
+
+Any other refusal keeps the form standing with the reason on
+the note line, and the operator keeps the edit they made.
 
 A landed edit reseeds the fields from the answer's row. The
 note line carries the same outcome the `msks rename` and `msks
 resize` commands print, including what waits for the next
-boot. The page behind the tab refreshes with the row.
+boot. A restart ends on the same line with nothing waiting:
+the start the restart made already read the new facts. The
+page behind the tab refreshes with the row.
 
 The fields reseed whenever the page re-reads the row. A field
 you changed keeps your edit through the refresh. A field left

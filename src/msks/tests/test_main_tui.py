@@ -24,6 +24,7 @@ from msks.client import cli
 from msks.client import data as clientdata
 from msks.client.bridge import ReHolder
 from msks.client.data import RestFailure
+from msks.client.resize import EDIT_FREE_STATUSES
 from msks.client.tui import data as data_mod
 from msks.client.tui import detail as detail_mod
 from msks.client.tui import follow as follow_mod
@@ -42,7 +43,6 @@ from msks.client.tui.consent_ui import (
 )
 from msks.client.tui.follow import FLOW_SHELL, TuiFollow, run_follow_up
 from msks.client.tui.forms import (
-    EDIT_FREE_STATUSES,
     FORM_FIELDS,
     CreateScreen,
     EditScreen,

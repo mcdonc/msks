@@ -212,12 +212,6 @@ EDIT_SIZE_FIELDS = tuple(
     if field not in CREATE_TIME_FIELDS and field != "name"
 )
 
-#: The statuses the resize route serves (#380) — the daemon's own
-#: allow-list, mirrored here for the ask: a workspace in any other
-#: status may keep a live volume attached, so its edit takes the
-#: stop-and-resize question before the route can refuse it.
-EDIT_FREE_STATUSES = frozenset({"created", "stopped", "absent"})
-
 
 def whole_number(value: str) -> bool:
     """Whether a form value is a whole number (the sizes and counts

@@ -24,6 +24,9 @@ from msks.client.gui.edittab import (  # noqa: E402
     NOTHING_NOTE,
     RENAMING,
     RESIZING,
+    RESTART_TITLE,
+    STARTING,
+    STOPPING,
     merged_row,
     renamed_note,
 )
@@ -133,6 +136,26 @@ def fill(tab, values: dict) -> None:
 def texts(tab) -> dict:
     """The fields' texts, by field key."""
     return {field: edit.text() for field, edit in tab.fields.items()}
+
+
+def running_row() -> dict:
+    """The row a running workspace reads (#1323): the edit's
+    sizes half cannot post while it stands."""
+    return {**daemon_row(), "status": "running"}
+
+
+def fake_confirm(monkeypatch, qt, answer: bool) -> list:
+    """The restart question's stub (#1323): the box never opens
+    — the recorded asks say the parent, the title, and the text
+    — and the answer handed in decides the arm the tab takes."""
+    asks: list[tuple] = []
+
+    def ask(parent, title: str, text: str) -> bool:
+        asks.append((parent, title, text))
+        return answer
+
+    monkeypatch.setattr(qt.tab_mod, "confirm", ask)
+    return asks
 
 
 def test_the_tab_opens_seeded(qt) -> None:
@@ -328,8 +351,12 @@ def test_a_refused_resize_after_the_rename_lands(qt) -> None:
     tab.submit()
     bridge.succeeded.emit(tab.flight_key, {**daemon_row(), "name": "beta"})
     assert tab.note.text() == RESIZING
-    bridge.failed.emit(tab.flight_key, "409: stop it before resizing it")
-    assert tab.note.text() == "refused: 409: stop it before resizing it"
+    bridge.failed.emit(
+        tab.flight_key, "409: the shrink refused; free data in /home"
+    )
+    assert tab.note.text() == (
+        "refused: 409: the shrink refused; free data in /home"
+    )
     assert tab.apply_button.isEnabled()
     assert tab.seeds["name"] == "beta"
     assert tab.fields["name"].text() == "beta"
@@ -500,3 +527,233 @@ def test_the_rename_note_words() -> None:
     bare = {k: v for k, v in row.items() if k != "name"}
     assert renamed_note("", bare) == "renamed ws-1 into ws-1 (id ws-1)"
     assert renamed_note("alpha", bare) == "renamed alpha into ws-1 (id ws-1)"
+
+
+def test_a_running_row_asks_before_the_sizes_post(qt, monkeypatch) -> None:
+    """The pre-send check (#1323): a sizes edit on a workspace
+    the row reads as running opens the restart question instead
+    of sending a flight the daemon refuses — nothing posts
+    while the ask stands."""
+    tab, bridge = make_tab(qt)
+    asks = fake_confirm(monkeypatch, qt, False)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    assert asks == [
+        (tab, RESTART_TITLE, "Stop alpha, apply the edit, and start it again?")
+    ]
+    assert bridge.calls == []
+
+
+def test_a_yes_restarts_the_workspace_around_the_edit(qt, monkeypatch) -> None:
+    """The restart (#1323): a yes stops the workspace, applies
+    the edit behind the stop, and starts the workspace again —
+    one flight at a time, each under the tab's own key. The
+    partial rows the stop and start answer never reach the page
+    behind (the frames the routes announce refresh it); the
+    edit's own row does. The last note names the outcome with
+    nothing waiting for a next boot: the boot the restart made
+    read the new facts."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    seen: list[dict] = []
+    tab.row_updated.connect(seen.append)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    assert [call[1:] for call in bridge.calls] == [("stop", ("ws-1",))]
+    assert tab.note.text() == STOPPING
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "stopped"})
+    assert [call[1:] for call in bridge.calls] == [
+        ("stop", ("ws-1",)),
+        ("resize", ("ws-1", {"cpus": 4})),
+    ]
+    assert tab.note.text() == RESIZING
+    resized = {**daemon_row(), "cpus": 4, "changes": ["cpus set to 4"]}
+    bridge.succeeded.emit(tab.flight_key, resized)
+    assert [call[1:] for call in bridge.calls][-1] == ("start", ("ws-1",))
+    assert tab.note.text() == STARTING
+    assert seen == [resized]
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "running"})
+    assert tab.note.text() == (
+        "resized alpha: root 8192 MiB, home 16384 MiB, cpus 4, mem 8192 MiB"
+    )
+    assert tab.apply_button.isEnabled()
+    assert tab.fields["cpus"].text() == "4"
+
+
+def test_a_no_sends_nothing_and_keeps_the_edit(qt, monkeypatch) -> None:
+    """The question's no (#1323): nothing sends — the sizes half
+    rides nothing until a later Apply — and the note says the
+    workspace keeps its sizes, the operator's edit standing in
+    the fields."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, False)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    assert bridge.calls == []
+    assert tab.note.text() == "edit skipped — alpha keeps its sizes"
+    assert tab.fields["cpus"].text() == "4"
+    assert tab.apply_button.isEnabled()
+
+
+def test_a_mixed_edit_on_a_running_row_renames_then_asks(
+    qt, monkeypatch
+) -> None:
+    """The mixed edit's order (#1323 over #1284): the rename —
+    it serves any status — sends and lands first, the question
+    opening behind it before the sizes' flight, and the yes then
+    walking stop, resize, start to the same outcome line."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    tab.host("ws-1", running_row())
+    fill(tab, {"name": "beta", "cpus": "4"})
+    tab.submit()
+    assert [call[1:] for call in bridge.calls] == [
+        ("rename", ("ws-1", "beta"))
+    ]
+    bridge.succeeded.emit(tab.flight_key, {**running_row(), "name": "beta"})
+    assert [call[1:] for call in bridge.calls] == [
+        ("rename", ("ws-1", "beta")),
+        ("stop", ("ws-1",)),
+    ]
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "stopped"})
+    bridge.succeeded.emit(
+        tab.flight_key,
+        {
+            **daemon_row(),
+            "name": "beta",
+            "cpus": 4,
+            "changes": ["cpus set to 4"],
+        },
+    )
+    assert [call[1:] for call in bridge.calls][-1] == ("start", ("ws-1",))
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "running"})
+    assert tab.note.text() == (
+        "resized beta: root 8192 MiB, home 16384 MiB, cpus 4, mem 8192 MiB"
+    )
+
+
+def test_the_stale_row_refusal_asks_the_same_question(qt, monkeypatch) -> None:
+    """The stale-row arm (#1323): the row read stopped, the
+    daemon's guard refused — the refusal's own words carrying
+    the marker — and the refusal asks the question instead of
+    only naming itself, a yes walking the restart behind it."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    assert [call[1:] for call in bridge.calls] == [
+        ("resize", ("ws-1", {"cpus": 4}))
+    ]
+    bridge.failed.emit(
+        tab.flight_key,
+        "409: workspace ws-1 is running; stop it before resizing it",
+    )
+    assert [call[1:] for call in bridge.calls] == [
+        ("resize", ("ws-1", {"cpus": 4})),
+        ("stop", ("ws-1",)),
+    ]
+    assert tab.note.text() == STOPPING
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "stopped"})
+    bridge.succeeded.emit(
+        tab.flight_key,
+        {**daemon_row(), "cpus": 4, "changes": ["cpus set to 4"]},
+    )
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "running"})
+    assert tab.note.text() == (
+        "resized alpha: root 8192 MiB, home 16384 MiB, cpus 4, mem 8192 MiB"
+    )
+    assert tab.apply_button.isEnabled()
+
+
+def test_a_no_on_the_stale_refusal_keeps_the_refusals_words(
+    qt, monkeypatch
+) -> None:
+    """The stale-row no (#1323): the daemon refused and the
+    operator declined the restart — the note carries the
+    refusal's own words, not the skipped note, and the form
+    stands for a retry."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, False)
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    refusal = "409: workspace ws-1 is running; stop it before resizing it"
+    bridge.failed.emit(tab.flight_key, refusal)
+    assert tab.note.text() == f"refused: {refusal}"
+    assert tab.note.kind == "error"
+    assert tab.apply_button.isEnabled()
+    assert [call[1] for call in bridge.calls] == ["resize"]
+
+
+def test_a_non_running_refusal_never_asks(qt, monkeypatch) -> None:
+    """The marker's selectivity (#1323): a resize refusal without
+    the running tail — a refused shrink — stays the plain
+    refusal, and the rename's taken-name refusal does too: only
+    the running guard's own words open the question."""
+    tab, bridge = make_tab(qt)
+    asks = fake_confirm(monkeypatch, qt, True)
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    bridge.failed.emit(
+        tab.flight_key, "409: the shrink refused; free data in /home"
+    )
+    assert asks == []
+    assert tab.note.text() == (
+        "refused: 409: the shrink refused; free data in /home"
+    )
+    fill(tab, {"name": "beta"})
+    tab.submit()
+    bridge.failed.emit(tab.flight_key, "409: workspace exists")
+    assert asks == []
+    assert tab.note.text() == "refused: 409: workspace exists"
+
+
+def test_a_refused_resize_inside_the_restart_answers_plain(
+    qt, monkeypatch
+) -> None:
+    """The loop's end (#1323): a restart the operator answered
+    holds its ground — a resize that still refuses inside it
+    answers the plain refusal, never the question again, and the
+    form stands for the operator's next move."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "stopped"})
+    refusal = "409: workspace ws-1 is running; stop it before resizing it"
+    bridge.failed.emit(tab.flight_key, refusal)
+    assert tab.note.text() == f"refused: {refusal}"
+    assert tab.apply_button.isEnabled()
+    assert [call[1] for call in bridge.calls] == ["stop", "resize"]
+
+
+def test_a_switch_mid_restart_leaves_no_stale_arm(qt, monkeypatch) -> None:
+    """The switch's reset (#1323): a restart left standing — its
+    stop still out — leaves nothing behind on the next workspace:
+    a plain resize there lands plain, with no start riding a
+    stale arm."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    assert [call[1] for call in bridge.calls] == ["stop"]
+    tab.host("ws-2", {})  # the switch cancels the stop mid-restart
+    tab.host("ws-2", {**daemon_row(), "id": "ws-2", "name": "gamma"})
+    fill(tab, {"cpus": "8"})
+    tab.submit()
+    bridge.succeeded.emit(
+        tab.flight_key,
+        {
+            **daemon_row(),
+            "id": "ws-2",
+            "name": "gamma",
+            "cpus": 8,
+            "changes": ["cpus set to 8"],
+        },
+    )
+    assert [call[1] for call in bridge.calls] == ["stop", "resize"]
+    assert tab.note.text().startswith("resized gamma")
