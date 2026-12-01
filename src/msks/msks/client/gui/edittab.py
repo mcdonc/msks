@@ -194,10 +194,15 @@ class EditTab(QtWidgets.QWidget):
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
         buttons.addStretch(1)
+        # The action row rides the pane's foot (#1323): the
+        # Mounts and Proxies shape — the content above, the
+        # buttons and the note line pinned to the bottom — with
+        # the stretch between standing in for the table those
+        # tabs fill the pane with.
         layout = QtWidgets.QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addLayout(buttons)
         layout.addStretch(1)
+        layout.addLayout(buttons)
         layout.addWidget(self.note)
         bridge.succeeded.connect(self.on_succeeded)
         bridge.failed.connect(self.on_failed)

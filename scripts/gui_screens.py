@@ -512,6 +512,7 @@ def capture() -> None:
 
     from msks.client import ages as ages_mod
     from msks.client.gui import consent as consent_mod
+    from msks.client.gui import events as events_mod
     from msks.client.gui import secretrows as secretrows_mod
     from msks.client.gui import workspace as workspace_mod
     from msks.client.gui import workspaces as workspaces_mod
@@ -529,6 +530,25 @@ def capture() -> None:
 
     ages_mod.clock_now = lambda: PINNED
     secretrows_mod.clock_now = lambda: PINNED
+    # The events tab stamps each row at the frame's arrival
+    # (#989): the local clock's own reading, so a capture that
+    # runs now and one that runs an hour later render different
+    # pixels for the same frames. The tab's ``time`` seam answers
+    # the pinned moment — strftime and localtime pass through —
+    # and the events screenshot joins the deterministic set.
+    real_time = events_mod.time
+
+    class PinnedClock:
+        """The events tab's time seam over the pinned moment."""
+
+        @staticmethod
+        def time() -> float:
+            return PINNED.timestamp()
+
+        localtime = staticmethod(real_time.localtime)
+        strftime = staticmethod(real_time.strftime)
+
+    events_mod.time = PinnedClock
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-screens"]

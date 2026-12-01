@@ -432,7 +432,7 @@ allowlist, and the verdicts cover.
 
 ### The Edit tab
 
-![The Edit tab: the form seeded from the row, the Apply button under it](screens/gui-edit.png)
+![The Edit tab: the form seeded from the row, the Apply button at the pane's foot, the note line under it](screens/gui-edit.png)
 
 The tab edits the workspace itself: the name, VCPUs, memory,
 and the root and home disks. These are the same fields the
