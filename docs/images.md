@@ -258,9 +258,9 @@ container-image tar with byte-stable tar flags (`--sort=name
 identically, so the same image deduplicates across hosts.
 
 The output is written under `.devenv/state/guest/` (`GUEST_DIR`
-relocates it); `scripts/build-guest.sh` and
-`nix/guest-debian.nix` document every step and are the reference
-for what an image build does.
+relocates it); `scripts/build-guest.sh`, `nix/guest-debian.nix`,
+and the shared pack tail `nix/guest-common.nix` document every
+step and are the reference for what an image build does.
 
 Both images bake the agent toolchain: pinned Node, the pinned pi
 coding agent, and the pinned herdr terminal workspace manager
