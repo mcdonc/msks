@@ -307,12 +307,18 @@ def host_mount_issues(app, mounts: tuple) -> tuple:
     return tuple(issues)
 
 
-def home_volume_guard(app, row: dict) -> tuple[int, str] | None:
-    """(status, refusal) when this daemon cannot move the volume.
+def home_volume_guard(
+    app, row: dict, action: str = "moving its home volume"
+) -> tuple[int, str] | None:
+    """(status, refusal) when the workspace's disks are not free
+    to move or resize.
 
     Placement (the artifacts live on one host) and a possibly-live
     attachment are the two facts that block a move: the free
-    statuses are named, everything else refuses.
+    statuses are named, everything else refuses. The refusal
+    names the caller's action — the home endpoints move the
+    volume, the resize route resizes the workspace — so a
+    refused request never claims a move it did not make (#1319).
     """
     mismatch = host_mismatch(app, row)
     if mismatch is not None:
@@ -320,18 +326,20 @@ def home_volume_guard(app, row: dict) -> tuple[int, str] | None:
     if row["status"] not in HOME_FREE_STATUSES:
         return 409, (
             f"workspace {row['id']} is {row['status']}; "
-            f"stop it before moving its home volume"
+            f"stop it before {action}"
         )
     return None
 
 
-async def rechecked_row(app, workspace_id: str, caller: int) -> dict:
+async def rechecked_row(
+    app, workspace_id: str, caller: int, action: str = "moving its home volume"
+) -> dict:
     """The row re-read under the move-lock, with both guards applied.
 
     The owner filter (#1082) rides the re-read: the caller is the
     one the route's first resolve proved, and the re-read answers
     the same mask — a delete landing between the two reads cannot
-    widen the view.
+    widen the view. The refusal names the caller's action (#1319).
 
     The row's status is the cheap guard; the live seam is the
     truth-guard: a watcher scan that probed a launch's spawn window
@@ -341,7 +349,7 @@ async def rechecked_row(app, workspace_id: str, caller: int) -> dict:
     row = await app.state.model.get_workspace(workspace_id, viewer=caller)
     if row is None:
         raise HTTPException(status_code=404, detail="no such workspace")
-    guard = home_volume_guard(app, row)
+    guard = home_volume_guard(app, row, action)
     if guard is not None:
         raise HTTPException(*guard)
     info = await app.state.microvm.info(workspace_id)
@@ -350,7 +358,7 @@ async def rechecked_row(app, workspace_id: str, caller: int) -> dict:
             status_code=409,
             detail=(
                 f"workspace {workspace_id}'s VMM reports {info.status.value}; "
-                f"stop it before moving its home volume"
+                f"stop it before {action}"
             ),
         )
     return row

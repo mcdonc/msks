@@ -150,10 +150,12 @@ async def test_move_refused_while_the_vm_is_attached(home_api) -> None:
                 headers=auth(),
             )
             assert response.status_code == 409, (status, method)
-            assert (
-                f"workspace {wid_ws_live['id']} is {status}"
-                in response.json()["detail"]
-            )
+            detail = response.json()["detail"]
+            assert f"workspace {wid_ws_live['id']} is {status}" in detail
+            # The home endpoints' own tail, pinned (#1319): these
+            # routes really do move the volume's bytes, so their
+            # refusal names the move.
+            assert "stop it before moving its home volume" in detail
     # Stopped again, the same pair answers 200.
     await model.set_status(wid_ws_live["id"], "stopped")
     ok = await home_api.http.get(
@@ -562,7 +564,12 @@ async def test_the_live_seam_refuses_where_the_row_lies(home_api) -> None:
             headers=auth(),
         )
         assert response.status_code == 409
-        assert "VMM reports running" in response.json()["detail"]
+        # The seam branch carries the home endpoints' own tail too
+        # (#1319 review): the pin at the status guard above covers
+        # the route-level call; this one covers rechecked_row's.
+        detail = response.json()["detail"]
+        assert "VMM reports running" in detail
+        assert "stop it before moving its home volume" in detail
     # The refused import installed nothing.
     assert volume_path(home_api, wid_ws_seam["id"]).read_bytes() == IMAGE
 

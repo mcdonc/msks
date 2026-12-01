@@ -712,7 +712,7 @@ async def test_resize_refuses_a_stopping_workspace(client) -> None:
         headers=auth(),
     )
     assert refused.status_code == 409
-    assert "stop it before" in refused.json()["detail"]
+    assert "stop it before resizing it" in refused.json()["detail"]
 
 
 async def test_create_defaults_to_the_real_use_sizes(client) -> None:
@@ -2477,11 +2477,40 @@ async def test_resize_refuses_a_running_workspace(client) -> None:
     await app.state.model.set_status(wid, "running")
     refused = await http.post(
         "/api/v1/workspaces/ws-run/resize",
-        json={"home_mib": 128},
+        json={"cpus": 4},
         headers=auth(),
     )
     assert refused.status_code == 409
-    assert "stop it before" in refused.json()["detail"]
+    detail = refused.json()["detail"]
+    assert "stop it before resizing it" in detail
+    # The status refusal's own scope: the placement refusal the
+    # host_mismatch guard answers does say "home volume", and it
+    # is a fact about the workspace, not a claim about the request.
+    assert "home volume" not in detail
+
+
+async def test_resize_seam_refusal_names_the_resize(client) -> None:
+    """The live seam's truth-guard carries the resize's own
+    wording (#1319): a row that reads stopped while the VMM still
+    holds the VM refuses, and the refusal says "resizing it" — not
+    the home-volume move the export/import endpoints name."""
+    http, app, stub = client
+    created = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-cpu", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    assert created.status_code == 201
+    wid = created.json()["id"]
+    await app.state.model.set_status(wid, "stopped")
+    stub.statuses[wid] = VmStatus.RUNNING
+    seam_refused = await http.post(
+        "/api/v1/workspaces/ws-cpu/resize",
+        json={"cpus": 4},
+        headers=auth(),
+    )
+    assert seam_refused.status_code == 409
+    assert "stop it before resizing it" in seam_refused.json()["detail"]
 
 
 async def test_resize_refuses_overlay_shrink(client) -> None:
