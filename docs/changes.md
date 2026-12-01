@@ -179,6 +179,15 @@ tagged `vX.Y.Z`.
 
 ### Breaking
 
+- **The NixOS module's default package is the flake's pinned
+  build (#1289).** `services.msksd.package` defaults to
+  `msks.packages.<system>.msksd`, built against the nixpkgs the
+  msks flake pins: the unit, the PATH binaries, and the daemon
+  closure are one derivation, and the host's own nixpkgs needs no
+  `python314`. On upgrade, an unchanged host switches from the
+  self-built wheel to the flake's closure with no config change.
+  See [docs/nixos.md](nixos.md#the-package-the-module-runs).
+
 - **The NixOS module's default listener is the socket (#1255).**
   A bare `services.msksd.enable = true` serves
   `/run/msks/msksd.sock`, shared with the `msks` access group, and

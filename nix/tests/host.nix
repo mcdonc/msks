@@ -44,8 +44,15 @@
 # content; `msks create --share`, `msks ssh`).
 {
   pkgs,
+  packages,
   guestArchive,
 }:
+let
+  # #1289: the module the way a consumer's host imports it — the
+  # flake's package set applied, so the daemon the VMs run is the
+  # flake's pinned build, the default every consumer gets.
+  module = import ../module.nix { inherit packages; };
+in
 pkgs.testers.runNixOSTest {
   name = "msks-host";
 
@@ -56,7 +63,7 @@ pkgs.testers.runNixOSTest {
   nodes.machine =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       # The module under its default listener (the socket) with one
       # operator: alice creates workspaces over it, bob is the
@@ -133,7 +140,7 @@ pkgs.testers.runNixOSTest {
   nodes.egressoff =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       # The branch under test: the socket on (the module's default
       # listener) and egress off — no capability, no kernel modules,
@@ -196,7 +203,7 @@ pkgs.testers.runNixOSTest {
   nodes.routed =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       services.msksd.enable = true;
 
@@ -235,7 +242,7 @@ pkgs.testers.runNixOSTest {
   nodes.unrouted =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       services.msksd.enable = true;
 

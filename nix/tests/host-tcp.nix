@@ -42,7 +42,14 @@
 # client's url must match.
 {
   pkgs,
+  packages,
 }:
+let
+  # #1289: the module the way a consumer's host imports it — the
+  # flake's package set applied, so the daemon the VMs run is the
+  # flake's pinned build, the default every consumer gets.
+  module = import ../module.nix { inherit packages; };
+in
 pkgs.testers.runNixOSTest {
   name = "msks-host-tcp";
 
@@ -54,7 +61,7 @@ pkgs.testers.runNixOSTest {
   nodes.server =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       services.msksd = {
         enable = true;
@@ -89,7 +96,7 @@ pkgs.testers.runNixOSTest {
   nodes.client =
     { ... }:
     {
-      imports = [ ../module.nix ];
+      imports = [ module ];
 
       # The client-only host: programs.msks with no daemon — the
       # system file the module generates (url, cafile, token_file),

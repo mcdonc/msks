@@ -36,9 +36,10 @@
 #   ceiling; litellm reads it for entry points, nothing more.
 # - aiohttp and pydantic-settings sit INSIDE the pinned set's
 #   ranges now (3.14.5 over the >=3.14.2 floor, 2.14.2 over the
-#   >=2.14.1 floor) — the relaxes stay for nix/module.nix, which
-#   builds this package against a consuming host's nixpkgs, where
-#   an older set can sit below either floor. aiohttp is litellm's
+#   >=2.14.1 floor) — the relaxes stay for a self-composed host
+#   build (#1289: a host that overrides services.msksd.package
+#   builds this package against its own nixpkgs, where an older
+#   set can sit below either floor). aiohttp is litellm's
 #   DEFAULT async transport — but msks.llm's build_litellm_router
 #   sets litellm.disable_aiohttp_transport, so the daemon's
 #   completions ride plain httpx and a below-floor aiohttp never

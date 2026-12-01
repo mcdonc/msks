@@ -91,11 +91,10 @@ seeded from the flake, imported from the published channel, or picked
 in the TUI.
 
 The module runs on `x86_64-linux` and `aarch64-linux` hosts. The flake
-builds every package for both systems, so a host of either
-architecture pins `msks.packages.<system>.msksd`. The
-module's default package builds against the host's own nixpkgs
-instead, which must carry `python314` ([the package the module
-runs](nixos.md#the-package-the-module-runs)). The guest images come
+builds every package for both systems, and the module's default
+package is that pinned build for the host's system
+([the package the module runs](nixos.md#the-package-the-module-runs)).
+The guest images come
 in both architectures ([Workspace images](images.md)).
 
 The flake's checks key by system too. CI runs the module's evaluation
