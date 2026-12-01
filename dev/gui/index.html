@@ -550,6 +550,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-edit-tab" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The Edit tab
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-events-tab" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1359,6 +1370,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-edit-tab" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The Edit tab
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-events-tab" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1565,7 +1587,8 @@ change, the page holds clear until its refresh has landed and the
 layout is quiet. It then shows at once, and the rows of its tables
 rise into place from the top down. The workspace page's own tabs
 (Mounts, Proxies, Egress, Events) give their tables the same rise.
-A page's live terminals blank for the same spell and repaint when it
+The Edit tab carries a form, so no table rises there. A page's live
+terminals blank for the same spell and repaint when it
 shows.</p>
 <h2 id="the-workspace-list">The workspace list<a class="headerlink" href="#the-workspace-list" title="Permanent link">&para;</a></h2>
 <p><img alt="The workspaces list: three rows, the action buttons at each row's end, the connection picker at the bottom bar's right end" src="../screens/gui-list.png" /></p>
@@ -1668,7 +1691,7 @@ header lives.</p>
 <p>The page's top row holds the back arrow, the tab strip, a status
 line, the external-terminal button, and the terminal-only button
 at the right end. The tab strip holds <strong>Shells</strong> (the default),
-<strong>Mounts</strong>, <strong>Proxies</strong>, <strong>Egress</strong>, and <strong>Events</strong>. The footer strip
+<strong>Mounts</strong>, <strong>Proxies</strong>, <strong>Egress</strong>, <strong>Edit</strong>, and <strong>Events</strong>. The footer strip
 at the bottom repeats the list's quick-facts line for this
 workspace.</p>
 <p>The page re-reads the daemon at its open, when the events
@@ -1716,17 +1739,17 @@ tab forward.</p>
 <td>the Nth shell</td>
 </tr>
 <tr>
-<td><code>Alt+1</code> to <code>Alt+5</code></td>
-<td>the page's tab: Shells, Mounts, Proxies, Egress, Events</td>
+<td><code>Alt+1</code> to <code>Alt+6</code></td>
+<td>the page's tab: Shells, Mounts, Proxies, Egress, Edit, Events</td>
 </tr>
 </tbody>
 </table>
 <p>The keys belong to the workspace page. A window torn off it answers
-the same keys, except <code>Alt+1</code> to <code>Alt+5</code>, which name the page's tabs.
+the same keys, except <code>Alt+1</code> to <code>Alt+6</code>, which name the page's tabs.
 The Workspaces list and the Images and Secrets pages do not answer
 them.</p>
 <p>The keys take precedence over the same keys inside the shell. A
-program that binds <code>Ctrl+Tab</code> or <code>Alt+1</code> to <code>Alt+5</code>, such as tmux
+program that binds <code>Ctrl+Tab</code> or <code>Alt+1</code> to <code>Alt+6</code>, such as tmux
 or WeeChat, does not receive them from the GUI. Bind such a program
 to other keys.</p>
 <p>The terminal has keys of its own. Linux and Windows spell them
@@ -1938,6 +1961,35 @@ the last entry under <code>static</code> asks the same offline question
 the mode switch asks. The <a href="../egress-consent/">egress consent
 chapter</a> explains what the modes, the
 allowlist, and the verdicts cover.</p>
+<h3 id="the-edit-tab">The Edit tab<a class="headerlink" href="#the-edit-tab" title="Permanent link">&para;</a></h3>
+<p><img alt="The Edit tab: the form seeded from the row, the Apply button under it" src="../screens/gui-edit.png" /></p>
+<p>The tab edits the workspace itself: the name, VCPUs, memory,
+and the root and home disks. These are the same fields the
+list's <strong>Edit</strong> dialog carries, opened as a form on the page.
+Each field opens with the workspace's current value, the sizes
+in the same spellings the create dialog reads. The list's
+dialog stays where it is. The tab is the page's own surface
+for editing in place.</p>
+<p><strong>Apply</strong> sends the changed fields. A changed name posts first,
+to the same endpoint <code>msks rename</code> uses. The changed sizes post
+after the rename lands, to the same endpoint <code>msks resize</code>
+uses. The local rules refuse before the daemon sees them: VCPUs
+read as a whole number, sizes read as MiB or with a <code>G</code> or <code>M</code>
+suffix, and the root only grows. A refusal keeps the form
+standing with the reason on the note line: a taken name, or a
+resize of a running workspace. The operator keeps the edit they
+made.</p>
+<p>A landed edit reseeds the fields from the answer's row. The
+note line carries the same outcome the <code>msks rename</code> and <code>msks
+resize</code> commands print, including what waits for the next
+boot. The page behind the tab refreshes with the row.</p>
+<p>The fields reseed whenever the page re-reads the row. A field
+you changed keeps your edit through the refresh. A field left
+at its value follows the row, so a change made at the CLI or
+by another operator appears here without a click. Back returns
+you to the list, and opening the workspace again seeds the form
+fresh. A page hidden behind another of the window's tabs keeps
+its edits: only the page's open resets the form.</p>
 <h3 id="the-events-tab">The Events tab<a class="headerlink" href="#the-events-tab" title="Permanent link">&para;</a></h3>
 <p><img alt="The Events tab: three rows, newest last" src="../screens/gui-events.png" /></p>
 <p>The tab is the workspace's recent-events window. Each row is one
