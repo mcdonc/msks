@@ -156,6 +156,19 @@ def test_a_resize_after_close_answers_nothing() -> None:
     session.close()  # idempotent: both fds and child already gone
 
 
+def reap_until(session, want: int) -> None:
+    """Poll :meth:`PtySession.reap` until the child answers the
+    status it died with: the slave's fds can close before the
+    kernel makes the child waitable, so one non-blocking reap
+    may read no status while the exit is already marked (#951,
+    the CI race this closes)."""
+    deadline = time.monotonic() + 5.0
+    while session.exit_status is None and time.monotonic() < deadline:
+        session.reap()
+        time.sleep(0.02)
+    assert session.exit_status == want
+
+
 def test_the_child_exit_is_visible() -> None:
     """The exit's visibility (#951): a child that quits on its
     own delivers its last output, EOF marks the session exited,
@@ -171,8 +184,7 @@ def test_the_child_exit_is_visible() -> None:
         session.drain()
         time.sleep(0.02)
     assert session.exited
-    session.reap()
-    assert session.exit_status == 7
+    reap_until(session, 7)
     # The end released the master: an explicit close is now a
     # no-op, not an fd leak.
     assert session.master_fd is None
@@ -190,8 +202,7 @@ def test_the_child_exit_is_visible() -> None:
         while not killed.exited and time.monotonic() < deadline:
             killed.drain()
             time.sleep(0.02)
-        killed.reap()
-        assert killed.exit_status == 128 + signal.SIGTERM
+        reap_until(killed, 128 + signal.SIGTERM)
     finally:
         killed.close()
 

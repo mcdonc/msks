@@ -218,6 +218,14 @@ Command, as Terminal.app and iTerm2 do, and answers the
 | `Shift+PgUp`, `Shift+PgDn`                  | page the scrollback          |
 | `Ctrl+Click` on a link (macOS: `Cmd+Click`) | open the link in the browser |
 
+The `Ctrl+Click` row works while a program inside owns the
+mouse too: the modifier-click is the one gesture the terminal
+keeps for itself, and the program reads neither the press nor
+the release of it. Every other click, drag, and wheel event
+belongs to the program while its mouse reporting is on, and
+the pointing hand stays off there — the modifier-click is the
+affordance.
+
 `Ctrl+Shift+X` copies on Linux and Windows. `Cmd+X` is not a copy
 key on macOS, so the program inside the terminal receives it.
 
