@@ -513,6 +513,7 @@ def test_the_merge_fills_a_reply_that_predates_a_fact() -> None:
     short = merged_row({"root_mib": 16384}, standing)
     assert short["id"] == "ws-1"  # the identity pair filled too
     assert short["name"] == "alpha"
+    assert short["status"] == "stopped"  # the gate's read filled too
 
 
 def test_the_rename_note_words() -> None:
@@ -793,10 +794,11 @@ def test_a_refused_stop_inside_the_restart_keeps_the_edit(
 ) -> None:
     """The restart's failed stop (#1323): the workspace still
     runs, the edit stands in the form, and the refusal names
-    itself — a retry takes the question again on the row the
-    tab still reads as running."""
+    itself. A retry takes the question again on the row the
+    tab still reads as running, and its yes walks the restart
+    from the top."""
     tab, bridge = make_tab(qt)
-    fake_confirm(monkeypatch, qt, True)
+    asks = fake_confirm(monkeypatch, qt, True)
     tab.host("ws-1", running_row())
     fill(tab, {"cpus": "4"})
     tab.submit()
@@ -805,3 +807,8 @@ def test_a_refused_stop_inside_the_restart_keeps_the_edit(
     assert tab.fields["cpus"].text() == "4"
     assert tab.apply_button.isEnabled()
     assert [call[1] for call in bridge.calls] == ["stop"]
+    # The retry: the row still reads running, so the question
+    # stands again and its yes stops once more.
+    tab.submit()
+    assert len(asks) == 2
+    assert [call[1] for call in bridge.calls] == ["stop", "stop"]
