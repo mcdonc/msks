@@ -712,7 +712,7 @@ async def test_resize_refuses_a_stopping_workspace(client) -> None:
         headers=auth(),
     )
     assert refused.status_code == 409
-    assert "stop it before" in refused.json()["detail"]
+    assert "stop it before resizing it" in refused.json()["detail"]
 
 
 async def test_create_defaults_to_the_real_use_sizes(client) -> None:
@@ -2481,7 +2481,46 @@ async def test_resize_refuses_a_running_workspace(client) -> None:
         headers=auth(),
     )
     assert refused.status_code == 409
-    assert "stop it before" in refused.json()["detail"]
+    assert "stop it before resizing it" in refused.json()["detail"]
+
+
+async def test_resize_refusal_names_the_resize_not_a_home_move(
+    client,
+) -> None:
+    """A refused resize says "resizing it" (#1319): the request may
+    hold no home-volume fact at all (a topology-only edit through
+    the TUI's dialog), so the refusal never claims a home-volume
+    move. Both guards carry the wording — the row's status, and
+    the live seam's truth where the row lies."""
+    http, app, stub = client
+    created = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-cpu", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    assert created.status_code == 201
+    wid = created.json()["id"]
+    await app.state.model.set_status(wid, "running")
+    refused = await http.post(
+        "/api/v1/workspaces/ws-cpu/resize",
+        json={"cpus": 4},
+        headers=auth(),
+    )
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert "stop it before resizing it" in detail
+    assert "home volume" not in detail
+    # The seam's truth-guard, the same wording: the row reads
+    # stopped while the VMM still holds the VM.
+    await app.state.model.set_status(wid, "stopped")
+    stub.statuses[wid] = VmStatus.RUNNING
+    seam_refused = await http.post(
+        "/api/v1/workspaces/ws-cpu/resize",
+        json={"cpus": 4},
+        headers=auth(),
+    )
+    assert seam_refused.status_code == 409
+    assert "stop it before resizing it" in seam_refused.json()["detail"]
 
 
 async def test_resize_refuses_overlay_shrink(client) -> None:

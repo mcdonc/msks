@@ -251,9 +251,11 @@ def router(app, hub) -> APIRouter:
 
         The same guards a home-volume move carries: free lifecycle
         statuses, the placement check, the move-lock against a
-        concurrent boot, and the live seam re-check. The floor never
-        speaks here — a resize writes MiBs of filesystem metadata,
-        and a shrink gives bytes back.
+        concurrent boot, and the live seam re-check. Their refusal
+        says "resizing it" — the request may hold no home-volume
+        fact at all (#1319). The floor never speaks here — a resize
+        writes MiBs of filesystem metadata, and a shrink gives
+        bytes back.
         """
         row = await workspace_or_404(app, workspace_id, caller)
         # The ref (name or id) resolved: everything keyed below uses
@@ -275,7 +277,9 @@ def router(app, hub) -> APIRouter:
                 ),
             )
         async with move_lock(app, workspace_id):
-            row = await rechecked_row(app, workspace_id, caller)
+            row = await rechecked_row(
+                app, workspace_id, caller, action="resizing it"
+            )
             vmm = app.state.settings.vmm
             state_dir = vmm.state_dir
             home = home_volume_path(state_dir, workspace_id)
