@@ -3081,7 +3081,18 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>The NixOS module's default listener is the socket (#1255).</strong>
+<li>
+<p><strong>The NixOS module's default package is the flake's pinned
+  build (#1289).</strong> <code>services.msksd.package</code> defaults to
+  <code>msks.packages.&lt;system&gt;.msksd</code>, built against the nixpkgs the
+  msks flake pins: the unit, the PATH binaries, and the daemon
+  closure are one derivation, and the host's own nixpkgs needs no
+  <code>python314</code>. On upgrade, an unchanged host switches from the
+  self-built wheel to the flake's closure with no config change.
+  See <a href="../nixos/#the-package-the-module-runs">docs/nixos.md</a>.</p>
+</li>
+<li>
+<p><strong>The NixOS module's default listener is the socket (#1255).</strong>
   A bare <code>services.msksd.enable = true</code> serves
   <code>/run/msks/msksd.sock</code>, shared with the <code>msks</code> access group, and
   resolves no TLS material. The accounts in <code>services.msksd.operators</code>
@@ -3094,7 +3105,8 @@ tagged <code>vX.Y.Z</code>.</p>
   accounts into <code>services.msksd.operators</code>, and drops <code>token_file</code>
   from <code>programs.msks.settings</code> or keeps the file readable by every
   <code>msks</code> user (the client reads it on every path). See
-  <a href="../nixos/#the-listener">docs/nixos.md</a>.</li>
+  <a href="../nixos/#the-listener">docs/nixos.md</a>.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
