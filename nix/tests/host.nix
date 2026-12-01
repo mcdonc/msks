@@ -21,10 +21,10 @@
 #     stay with smoke-egress.yml, which runs the dev daemon.
 #   - the egress uplink resolver on `routed` and `unrouted` — the
 #     bare enable's branch a pinned egress.uplink never reaches.
-#     `routed` boots with a default route: the wrapper resolves the
-#     route's device into MSKSD_EGRESS_UPLINK and the daemon's NAT
-#     masquerade names it. `unrouted` boots without one: the
-#     wrapper's refusal loops (the journal sentence, NRestarts
+#     `routed` boots with a default route: the unit's ExecStartPre
+#     resolves the route's device into MSKSD_EGRESS_UPLINK and the
+#     daemon's NAT masquerade names it. `unrouted` boots without one:
+#     the pre-start's refusal loops (the journal sentence, NRestarts
 #     climbing) until the route the test adds brings the unit up.
 #   - nested KVM: the workspace's microvm runs first-level inside
 #     the test VM, over the guest's own /dev/kvm. The framework's
@@ -144,7 +144,7 @@ pkgs.testers.runNixOSTest {
 
       # The branch under test: the socket on (the module's default
       # listener) and egress off — no capability, no kernel modules,
-      # no ip_forward, no tap rules, and the direct ExecStart. The
+      # no ip_forward, no tap rules, and no uplink resolver. The
       # operator list joins the socket's access group; the module's
       # generated client config fills the socket listener in, so
       # alice's msks needs no environment.
@@ -193,13 +193,14 @@ pkgs.testers.runNixOSTest {
   # installs) never lands, and the only default route is the one
   # declared here, over the second vlan's eth2. The route's device
   # is not eth0 on purpose: the settings layer's own fallback
-  # uplink is eth0, so a resolver whose export no longer lands
-  # masquerades behind eth0 and the lane's oifname assertion
-  # fails — the mutation the pinned egress.uplink on `machine` can
-  # never catch. The gateway address answers nothing (no node holds it,
-  # nothing routes through it): the resolver reads the entry, and
-  # the NAT rule it drives is the assertion. No workspace boots, so
-  # the node carries no operator, no guest archive, and no KVM.
+  # uplink is eth0, so a resolver whose environment line no longer
+  # reaches the daemon masquerades behind eth0 and the lane's
+  # oifname assertion fails — the mutation the pinned egress.uplink
+  # on `machine` can never catch. The gateway address answers
+  # nothing (no node holds it, nothing routes through it): the
+  # resolver reads the entry, and the NAT rule it drives is the
+  # assertion. No workspace boots, so the node carries no operator,
+  # no guest archive, and no KVM.
   nodes.routed =
     { ... }:
     {
@@ -477,30 +478,38 @@ pkgs.testers.runNixOSTest {
         assert "alice" not in owners, f"a virtiofsd survived the stop:\n{ps}"
 
     # --- the egress uplink resolver (#1270) --------------------------
-    # The bare enable's branch (#801): egress on with no
-    # egress.uplink, the unit's ExecStart runs the daemon through
-    # the resolver wrapper that reads the default route's device off
-    # ip(8) and exports it as MSKSD_EGRESS_UPLINK. Both nodes keep
-    # the DHCP client off, so the user-mode NIC the framework's QEMU
-    # serves at eth0 installs no default route: the routes below are
-    # the whole routing story. The settings layer's own fallback
-    # uplink is eth0, so the routes name the second vlan NIC: a
-    # wrapper whose export no longer lands masquerades behind eth0
-    # and the oifname assertions below fail — the mutation the
-    # pinned egress.uplink on `machine` can never catch. Neither
-    # node boots a workspace: the daemon and its shared NAT table
-    # are the whole subject.
+    # The bare enable's branch (#801, #1295): egress on with no
+    # egress.uplink, the unit's ExecStart names the daemon directly
+    # and its ExecStartPre reads the default route's device off
+    # ip(8) into an environment file the unit reads as
+    # MSKSD_EGRESS_UPLINK. Both nodes keep the DHCP client off, so
+    # the user-mode NIC the framework's QEMU serves at eth0
+    # installs no default route: the routes below are the whole
+    # routing story. The settings layer's own fallback uplink is
+    # eth0, so the routes name the second vlan NIC: a resolver whose
+    # environment line no longer reaches the daemon masquerades
+    # behind eth0 and the oifname assertions below fail — the
+    # mutation the pinned egress.uplink on `machine` can never
+    # catch. Neither node boots a workspace: the daemon and its
+    # shared NAT table are the whole subject.
 
     with subtest("the resolver starts the daemon behind the route's device"):
-        # routed boots with its default route installed: the wrapper
-        # resolves eth2, execs the daemon, and the shared NAT table
-        # the daemon arms at startup masquerades out the device the
-        # wrapper picked — an oifname only the exported
-        # MSKSD_EGRESS_UPLINK can spell.
+        # routed boots with its default route installed: the
+        # pre-start resolves eth2, the daemon reads it as
+        # MSKSD_EGRESS_UPLINK, and the shared NAT table the daemon
+        # arms at startup masquerades out the device the pre-start
+        # picked — an oifname only that variable can spell.
         routed.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
         routed.wait_for_file(
             "/run/msks/msksd.sock",
             timeout=dt.timedelta(seconds=300),
+        )
+        # The pre-start's own output, the file the unit read: the
+        # device the resolver found off the route, as the
+        # environment line the daemon's start consumed (#1295).
+        line = routed.succeed("cat /run/msks/egress-uplink").strip()
+        assert line == "MSKSD_EGRESS_UPLINK=eth2", (
+            f"the resolver wrote {line!r}, not 'MSKSD_EGRESS_UPLINK=eth2'"
         )
         routed.wait_until_succeeds(
             "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
@@ -508,8 +517,8 @@ pkgs.testers.runNixOSTest {
         )
 
     with subtest("a missing route fails the start with the resolver's sentence"):
-        # unrouted holds no default route: the wrapper exits 1 with
-        # the sentence naming the setting, and Restart=always
+        # unrouted holds no default route: the pre-start exits 1
+        # with the sentence naming the setting, and Restart=always
         # (StartLimitIntervalSec=0) keeps the retry loop running —
         # the same auto-restart shape the TCP lane's fail-closed
         # secrets contract holds. The wait spans the VM's boot.
@@ -542,10 +551,10 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the route's arrival brings the unit up"):
         # The retry loop's documented payoff: the next restart
-        # re-runs the wrapper, the route now resolves, and the daemon
-        # comes up masquerading behind the device it found. The
-        # gateway is on-link through eth2 and answers nothing — the
-        # wrapper reads the entry, no traffic routes through it.
+        # re-runs the pre-start, the route now resolves, and the
+        # daemon comes up masquerading behind the device it found.
+        # The gateway is on-link through eth2 and answers nothing —
+        # the resolver reads the entry, no traffic routes through it.
         unrouted.succeed("ip route add default via 192.168.2.1 dev eth2")
         unrouted.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
         unrouted.wait_for_file(

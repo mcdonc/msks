@@ -154,6 +154,17 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- **The NixOS module unit resolves the egress uplink through an
+  environment file (#1295).** With egress on and no
+  `services.msksd.egress.uplink`, `ExecStart` now names the daemon
+  directly, and an `ExecStartPre` reads the default route's device
+  into `MSKSD_EGRESS_UPLINK` through an `EnvironmentFile` under
+  `/run/msks`, read fresh at each start. The behavior is unchanged:
+  a default route that moved between boots needs no config change,
+  a start with no route fails naming the option and retries until
+  one appears, and a named `egress.uplink` still bypasses the
+  resolver.
+
 - **The vendored nix pins for certifi and textual are retired
   (#1290).** The nixpkgs revision the flake pins already carries
   both exactly at the floors `pyproject.toml` declares, so every

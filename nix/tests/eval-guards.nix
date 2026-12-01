@@ -125,8 +125,9 @@ let
   };
   # #801: a private socket beside TCP — socket.group null shares
   # it with no group — and the uplink left to the unit (the bare
-  # enable: egress on by default, no egress.uplink, the daemon
-  # runs through the resolver script).
+  # enable: egress on by default, no egress.uplink, the unit's
+  # pre-start resolves the route's device into an environment
+  # file).
   bothPrivate = evalConfig {
     services.msksd = {
       enable = true;
@@ -136,6 +137,25 @@ let
     };
   };
   auto = evalConfig { services.msksd.enable = true; };
+  # #1295: the resolver's TCP-alone shape — the socket off, egress
+  # on, no egress.uplink — the branch where the runtime directory
+  # the environment file lives under is claimed by the resolver
+  # alone, and the operator's secrets file composes beside the
+  # resolver's: both files on the unit, the secrets file first, a
+  # later file's setting wins.
+  resolverAlone = evalConfig {
+    services.msksd = {
+      enable = true;
+      socket.enable = false;
+      tcp.enable = true;
+    };
+  };
+  envfiled = evalConfig {
+    services.msksd = {
+      enable = true;
+      environmentFile = "/etc/msks/env";
+    };
+  };
   # #801, #1255: the access group — the operators named under the
   # daemon join msks, the socket shared with it by default.
   shared = evalConfig {
@@ -342,6 +362,10 @@ let
   # by its store path, so a regression that swaps the default
   # back to a host-composed wheel fails the guard.
   execOf = c: toString c.systemd.services.msksd.serviceConfig.ExecStart;
+  execPreOf =
+    c: toString (c.systemd.services.msksd.serviceConfig.ExecStartPre or "");
+  envFilesOf =
+    c: toString (c.systemd.services.msksd.serviceConfig.EnvironmentFile or "");
   cfgOf = c: lib.last (lib.splitString " --config " (execOf c));
   clientCfgOf = c: toString (c.environment.etc."msks/msks.yaml".source or "");
   cfgDirOf = c: c.environment.sessionVariables.MSKSC_CONFIG_DIR or "";
@@ -916,35 +940,58 @@ let
       ];
     }
     {
-      # #801: the uplink left to the unit. The bare enable runs
-      # the resolver: the ExecStart's first word is the script,
-      # and its command line is the daemon against the generated
-      # file — which carries no egress_uplink key (the layer's
-      # own fallback is the appliance's eth0). The script exports
-      # MSKSD_EGRESS_UPLINK and execs its command line. The
-      # operator's name keeps the direct ExecStart and the file
-      # carries it; egress off keeps the direct ExecStart.
+      # #801, #1295: the uplink left to the unit. The bare enable
+      # resolves it at each start: ExecStart names the daemon
+      # directly (the same line every branch carries), ExecStartPre
+      # writes the environment file the unit reads — the leading
+      # dash tolerates the file's absence at the pre-start's own
+      # spawn, before it has written it — and the generated file
+      # carries no egress_uplink key (the layer's own fallback is
+      # the appliance's eth0). The operator's name and egress off
+      # keep the bare unit (no ExecStartPre, no generated
+      # EnvironmentFile), and the yaml carries the name in the
+      # first case. The socket-off shape claims the runtime
+      # directory by the resolver alone, and the operator's own
+      # environmentFile composes before the resolver's — a later
+      # file's setting wins, so the resolved device keeps the
+      # precedence the resolver's export held.
       name = "uplink-resolver";
       checks = [
-        (ok "egress.uplink null execs the daemon directly, not the resolver" (
-          lib.hasSuffix "-msksd-uplink-exec" (
-            lib.head (lib.splitString " " (execOf auto))
-          )
+        (ok "egress.uplink null execs the daemon through a wrapper, not directly" (
+          lib.hasPrefix "${pinnedOut}/bin/msksd " (execOf auto)
         ))
-        (line "the resolver does not export MSKSD_EGRESS_UPLINK" (lib.head (
-          lib.splitString " " (execOf auto)
-        )) "export MSKSD_EGRESS_UPLINK=\"$dev\"")
-        (line "the resolver does not exec its command line" (lib.head (
-          lib.splitString " " (execOf auto)
-        )) "exec \"$@\"")
+        (ok "the bare enable's ExecStartPre is not the uplink resolver" (
+          lib.hasSuffix "-msksd-uplink-resolver /run/msks/egress-uplink" (execPreOf auto)
+        ))
+        (line "the resolver does not write the MSKSD_EGRESS_UPLINK line" (lib.head (
+          lib.splitString " " (execPreOf auto)
+        )) "printf 'MSKSD_EGRESS_UPLINK=%s\\n' \"$dev\" > \"$1\"")
+        (ok "the unit does not read the resolver's environment file" (
+          envFilesOf auto == "-/run/msks/egress-uplink"
+        ))
         (line "the operator's egress.uplink never reached msksd.yaml" (cfgOf on)
           "egress_uplink: eno4"
         )
         (ok "an explicit egress.uplink still runs the resolver" (
-          !(lib.hasInfix "-msksd-uplink-exec " (execOf on))
+          execPreOf on == "" && envFilesOf on == ""
         ))
         (ok "egress off runs the resolver" (
-          !(lib.hasInfix "-msksd-uplink-exec " (execOf off))
+          execPreOf off == "" && envFilesOf off == ""
+        ))
+        (ok "the socket-off bare enable runs no uplink ExecStartPre" (
+          lib.hasSuffix "-msksd-uplink-resolver /run/msks/egress-uplink" (
+            execPreOf resolverAlone
+          )
+        ))
+        (ok
+          "the socket-off bare enable claims no runtime directory for the environment file"
+          (runtimeDirOf resolverAlone == "msks")
+        )
+        (ok "the socket-off bare enable reads no environment file" (
+          envFilesOf resolverAlone == "-/run/msks/egress-uplink"
+        ))
+        (ok "the resolver's environment file displaced the operator's secrets file" (
+          envFilesOf envfiled == "/etc/msks/env -/run/msks/egress-uplink"
         ))
       ];
     }
