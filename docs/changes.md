@@ -8,11 +8,11 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
-- **Resize refusals on an unfree workspace (#1319).** A resize
-  refused because the workspace is running (or otherwise not
-  stopped) now says "stop it before resizing it". The old wording
-  claimed a home-volume move, which misled on a CPU- or
-  memory-only edit that touches no volume.
+- **Resize refusals on a running workspace (#1319).** A resize
+  refused because the workspace is running (or stopping, or
+  otherwise not stopped) now says "stop it before resizing it".
+  The old wording claimed a home-volume move, which misled on a
+  CPU- or memory-only edit that touches no volume.
 
 ## \[v0.13.0] - 2026-12-01
 

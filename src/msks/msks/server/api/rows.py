@@ -310,7 +310,8 @@ def host_mount_issues(app, mounts: tuple) -> tuple:
 def home_volume_guard(
     app, row: dict, action: str = "moving its home volume"
 ) -> tuple[int, str] | None:
-    """(status, refusal) when this daemon cannot move the volume.
+    """(status, refusal) when the workspace's disks are not free
+    to move or resize.
 
     Placement (the artifacts live on one host) and a possibly-live
     attachment are the two facts that block a move: the free
@@ -338,8 +339,8 @@ async def rechecked_row(
     The owner filter (#1082) rides the re-read: the caller is the
     one the route's first resolve proved, and the re-read answers
     the same mask — a delete landing between the two reads cannot
-    widen the view. The refusal names the caller's action, the
-    guard's own rule (#1319).
+    widen the view. The refusal names the caller's action (#1319),
+    the guard's own rule.
 
     The row's status is the cheap guard; the live seam is the
     truth-guard: a watcher scan that probed a launch's spawn window
