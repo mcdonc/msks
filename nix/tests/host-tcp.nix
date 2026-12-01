@@ -77,7 +77,7 @@ pkgs.testers.runNixOSTest {
         # The listener is the subject: egress and the workspace
         # boots stay with checks.host, and the unit here runs the
         # module's egress-off branch (no capabilities, no kernel
-        # modules, the direct ExecStart).
+        # modules, no uplink resolver).
         egress.enable = false;
         # The secrets file the fail-closed contract waits for:
         # written by the test at runtime, root-only, the way a

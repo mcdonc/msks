@@ -319,18 +319,20 @@ let
     "CAP_SETUID"
   ];
 
-  # The uplink resolved at each start (#801): with egress on and no
-  # egress.uplink, the unit runs the daemon through this script. It
-  # reads the default route's device off ip(8) — the lookup the
-  # Debian and Fedora setup tools run at install time
-  # (hostsetup/users.py) — exports it as the MSKSD_EGRESS_UPLINK the
-  # settings layer reads over its own default, and execs the command
-  # line the ExecStart hands it. Eval cannot see a host's routes, and
-  # the daemon's own fallback is the appliance's eth0, so the lookup
-  # belongs at start, not in the store. A start that finds no default
-  # route fails saying so, and the unit's restart loop picks the route
-  # up when it arrives.
-  uplinkExec = pkgs.writeShellScript "msksd-uplink-exec" ''
+  # The uplink resolved at each start (#801, #1295): with egress
+  # on and no egress.uplink, the unit's ExecStartPre runs this
+  # script. It reads the default route's device off ip(8) — the
+  # lookup the Debian and Fedora setup tools run at install time
+  # (hostsetup/users.py) — and writes it as the MSKSD_EGRESS_UPLINK
+  # line of the environment file whose path the unit's command line
+  # hands it (EnvironmentFile below reads the same path after the
+  # pre-start, and the settings layer reads the variable over its
+  # own default). Eval cannot see a host's routes, and the daemon's
+  # own fallback is the appliance's eth0, so the lookup belongs at
+  # start, not in the store. A start that finds no default route
+  # fails saying so, and the unit's restart loop picks the route up
+  # when it arrives.
+  uplinkResolver = pkgs.writeShellScript "msksd-uplink-resolver" ''
     set -euo pipefail
     dev=$(${pkgs.iproute2}/sbin/ip -4 route show default \
       | ${pkgs.gawk}/bin/awk '{
@@ -340,9 +342,21 @@ let
       echo "msksd: no default route to NAT egress behind; set services.msksd.egress.uplink" >&2
       exit 1
     fi
-    export MSKSD_EGRESS_UPLINK="$dev"
-    exec "$@"
+    printf 'MSKSD_EGRESS_UPLINK=%s\n' "$dev" > "$1"
   '';
+
+  # #1295: the resolver's condition and the file it writes. The
+  # file lives under the unit's runtime directory (/run/msks, the
+  # socket's home — claimed by the resolver alone when the socket is
+  # off), and the unit reads it with a leading dash: systemd reads
+  # the environment files fresh for each command it spawns, so the
+  # dash tolerates the file's absence at the ExecStartPre's own
+  # spawn (the runtime directory is emptied at each stop, so the
+  # first spawn of every start finds no file), the ExecStart reads
+  # what the ExecStartPre wrote, and the pre-start's exit 1 — no
+  # default route — is what fails the start.
+  resolveUplink = cfg.egress.enable && cfg.egress.uplink == null;
+  uplinkEnvFile = "/run/msks/egress-uplink";
 in
 {
   options.programs.msks = {
@@ -881,16 +895,15 @@ in
         environment.LD_LIBRARY_PATH = lib.mkDefault "${pkgs.libnetfilter_queue}/lib:${pkgs.libnfnetlink}/lib";
         unitConfig.StartLimitIntervalSec = 0;
         serviceConfig = {
-          # #801: egress on with no egress.uplink runs the daemon
-          # through the resolver (uplinkExec); an operator's name,
-          # or egress off, keeps the direct exec — the yaml carries
-          # the name in the first case, and there is nothing to NAT
+          # #801, #1295: the ExecStart names the daemon directly on
+          # every branch. Egress on with no egress.uplink resolves
+          # the uplink at each start: the ExecStartPre below writes
+          # the environment file the unit reads. An operator's name,
+          # or egress off, keeps the bare unit — the yaml carries the
+          # name in the first case, and there is nothing to NAT
           # behind in the second.
-          ExecStart =
-            if cfg.egress.enable && cfg.egress.uplink == null then
-              "${uplinkExec} ${cfg.package}/bin/msksd --config ${settingsFile}"
-            else
-              "${cfg.package}/bin/msksd --config ${settingsFile}";
+          ExecStart = "${cfg.package}/bin/msksd --config ${settingsFile}";
+          ExecStartPre = lib.mkIf resolveUplink "${uplinkResolver} ${uplinkEnvFile}";
           User = "msksd";
           Group = "msksd";
           SupplementaryGroups = lib.concatStringsSep " " (
@@ -901,8 +914,12 @@ in
           StateDirectory = "msksd";
           # The socket's home (#799): the unit's runtime directory,
           # /run/msks, owned by the daemon user — the socket binds
-          # inside it.
-          RuntimeDirectory = lib.mkIf cfg.socket.enable "msks";
+          # inside it, and the resolver's environment file lives
+          # there while no egress.uplink names the interface
+          # (#1295): the pre-start writes it before the daemon reads
+          # it, and the directory leaves with the unit at stop, so
+          # each start resolves the route fresh.
+          RuntimeDirectory = lib.mkIf (cfg.socket.enable || resolveUplink) "msks";
           # #1278: the stop's signal phase targets the daemon alone.
           # The default control-group sweep SIGTERMs every process in
           # the unit's cgroup at once — the daemon and every
@@ -923,9 +940,18 @@ in
           StandardOutput = "journal";
           StandardError = "journal";
         }
-        // lib.optionalAttrs (cfg.environmentFile != null) {
-          EnvironmentFile = cfg.environmentFile;
-        };
+        // (lib.optionalAttrs (cfg.environmentFile != null || resolveUplink) {
+          # The resolver's file last: a later file's setting wins, so
+          # the resolved device overrides a MSKSD_EGRESS_UPLINK an
+          # operator's own file spells — the precedence the
+          # resolver's export always held. The operator's secrets
+          # file keeps no dash: its absence still fails the start,
+          # fail-closed for secrets, while the resolver's file is
+          # written by the pre-start of the same start that reads it.
+          EnvironmentFile =
+            lib.optional (cfg.environmentFile != null) cfg.environmentFile
+            ++ lib.optional resolveUplink "-${uplinkEnvFile}";
+        });
       };
     })
   ];
