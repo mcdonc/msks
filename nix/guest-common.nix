@@ -36,8 +36,8 @@
 #     modes come from the faked stat, never from these real modes,
 #     so the wider pass is invisible to the output.
 #   * `/bin/sh -e` (Debian, NixOS) against bash -e (Fedora) under
-#     fakeroot: unified to /bin/sh. The pack script is POSIX, and
-#     the build sandbox's /bin/sh is bash.
+#     fakeroot: unified to /bin/sh. The pack script is POSIX, so
+#     the host's own /bin/sh runs it unmodified.
 #   * `PACK_TREE=work` against `PACK_TREE="$PWD"/work`: unified to
 #     the absolute form, so the applier and mke2fs resolve the
 #     tree identically whatever the working directory.

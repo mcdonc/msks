@@ -1014,10 +1014,34 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
     assert "metaApplier = inodeMeta;" in builds["guest-debian.nix"]
     assert "metaApplier = treeMeta;" in builds["guest-fedora.nix"]
     assert "metaApplier = null;" in builds["guest-nixos.nix"]
+    # The fixups stay on for the distro trees: nothing else forces
+    # the sudoers dropin's 0440 — the dropin is overlay-added, so
+    # no manifest carries its mode, and Fedora's session manifest
+    # records it at 0644 (the u+rw pass ran before the find).
+    assert "etcModeFixups = true;" in builds["guest-debian.nix"]
+    assert "etcModeFixups = true;" in builds["guest-fedora.nix"]
     assert "etcModeFixups = false;" in builds["guest-nixos.nix"]
     assert "versionGuard = null;" in builds["guest-nixos.nix"]
     assert "versionGuard = ''" in builds["guest-debian.nix"]
     assert "versionGuard = ''" in builds["guest-fedora.nix"]
+    # The module owns the tail, so every guest lane must key on it
+    # — a pack-tail change that skips the lanes (path filters) or
+    # reuses a stale cached image (hashFiles key) would test
+    # nothing or test an input set no build ever produced
+    # (#1312 review).
+    for lane in (
+        "smoke-debian",
+        "smoke-fedora",
+        "smoke-nixos",
+        "smoke-egress",
+        "guest-assets",
+    ):
+        workflow = (
+            REPO_ROOT / ".github" / "workflows" / f"{lane}.yml"
+        ).read_text()
+        assert "- nix/guest-common.nix" in workflow, lane
+        if lane != "guest-assets":  # the smoke lanes cache the image by it
+            assert "'nix/guest-common.nix'" in workflow, lane
 
 
 def test_the_extension_bounds_its_single_fetch() -> None:
