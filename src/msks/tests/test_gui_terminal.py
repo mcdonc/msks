@@ -3878,7 +3878,8 @@ def test_the_link_release_drops_through_a_tracking_flip(
             Qt.MouseButton.LeftButton,
         )
     )
-    assert drain_until(screen, b"M")  # the later press reached the child
+    seen = drain_until(screen, b"M")  # the later press reached the child
+    assert b"\x1b[<0;6;4M" in seen
     screen.mouseReleaseEvent(
         mouse_event(
             qt,
@@ -3888,7 +3889,8 @@ def test_the_link_release_drops_through_a_tracking_flip(
             Qt.MouseButton.NoButton,
         )
     )
-    assert drain_until(screen, b"m")  # its release reached the child too
+    seen = drain_until(screen, b"m")  # its release reached the child too
+    assert b"\x1b[<0;6;4m" in seen
 
 
 def test_a_modifier_click_off_a_link_forwards_under_tracking(screen, qt):
