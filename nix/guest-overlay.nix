@@ -18,8 +18,9 @@
 # unit-name mapping — sshd's service and socket names (#819:
 # Debian's openssh names them ssh.service/ssh.socket, Fedora's
 # sshd.service/sshd.socket), the network manager the address-wait
-# orders after, and the NIC owner the cloud-init network dropin
-# names — plus its own leg (flavorLeg), the network staging:
+# orders after, and the comment line the cloud-init network
+# dropin carries — plus its own leg (flavorLeg), the network
+# staging:
 # Debian stages systemd-networkd's units, enablement, and the
 # boot-diet masks; Fedora's image runs NetworkManager, whose
 # default policy already takes a DHCP address on any ethernet it
@@ -36,7 +37,7 @@
 #     console = facts.console;
 #     sshUnit = "ssh";
 #     networkService = "systemd-networkd.service";
-#     networkOwner = "networkd (see 80-msks-egress.network)";
+#     networkComment = "# msks: networkd (see 80-msks-egress.network) owns the NIC.";
 #   }
 {
   pkgs,
@@ -51,8 +52,10 @@
   # flavor's sshd unit stem — the service, the socket, and the
   # dropin directory all derive from it. networkService: the
   # network manager unit the address-wait orders after.
-  # networkOwner: the NIC manager the cloud-init network dropin
-  # names. flavorLeg: the flavor's own staging, run after the
+  # networkComment: the comment line the cloud-init network dropin
+  # carries — the flavor's own naming of the NIC manager that
+  # owns whatever NIC appears. flavorLeg: the flavor's own
+  # staging, run after the
   # shared set ("" when the flavor stages nothing — Fedora's
   # NetworkManager). name: the derivation's name.
   mkGuestOverlay =
@@ -63,7 +66,7 @@
       kvmModprobe,
       sshUnit,
       networkService,
-      networkOwner,
+      networkComment,
       flavorLeg ? "",
       name ? "msks-guest-overlay",
     }:
@@ -142,9 +145,11 @@
       done
 
       # The sshd posture (#110): every login is a key login. The
-      # image ships sshd enabled; the dropin states the full
-      # contract where sshd reads it first (Include is the config's
-      # opening line, and first match wins). Root may log in with a
+      # image ships sshd enabled — Debian's genericcloud base
+      # already carries its own PasswordAuthentication no — and
+      # the dropin states the full contract where sshd reads it
+      # first (Include is the config's opening line, and first
+      # match wins). Root may log in with a
       # key — the console-planted identity of #110's tests, the
       # msksd-minted key of #111 — and never with a password.
       #
@@ -243,7 +248,7 @@
         'datasource_list: [ NoCloud, None ]' \
         > $out/etc/cloud/cloud.cfg.d/99-msks-datasources.cfg
       printf '%s\n' \
-        '# msks: ${networkOwner} owns the NIC.' \
+        '${networkComment}' \
         'network: {config: disabled}' \
         > $out/etc/cloud/cloud.cfg.d/99-msks-network.cfg
       # /etc/hosts carries the workspace's name (#376):

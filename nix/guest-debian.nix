@@ -520,7 +520,7 @@ let
     console = facts.console;
     sshUnit = "ssh";
     networkService = "systemd-networkd.service";
-    networkOwner = "networkd (see 80-msks-egress.network)";
+    networkComment = "# msks: networkd (see 80-msks-egress.network) owns the NIC.";
   };
 
   # The inode-metadata restoration data (#169, #179): unprivileged

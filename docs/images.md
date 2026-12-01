@@ -258,9 +258,12 @@ container-image tar with byte-stable tar flags (`--sort=name
 identically, so the same image deduplicates across hosts.
 
 The output is written under `.devenv/state/guest/` (`GUEST_DIR`
-relocates it); `scripts/build-guest.sh`, `nix/guest-debian.nix`,
-and the shared pack tail `nix/guest-common.nix` document every
-step and are the reference for what an image build does.
+relocates it); `scripts/build-guest.sh`, `nix/guest-debian.nix`, the shared pack tail
+`nix/guest-common.nix`, and the shared overlay staging
+`nix/guest-overlay.nix` (#1313) document every step and are
+the reference for what an image build does. Each flavor file
+keeps its own pins, its network leg, and its build-time sanity
+battery.
 
 Both images bake the agent toolchain: pinned Node, the pinned pi
 coding agent, and the pinned herdr terminal workspace manager
@@ -503,7 +506,10 @@ The output is written under `.devenv/state/guest-fedora/`
 documents every step. The image stages the same agent toolchain
 as the Debian one (the official Node tarball and the shared pins
 under `/usr/local`) and the same fd/rg staging described above,
-from the distro's own rpm.
+from the distro's own rpm. The shared additions both flavors
+stage come from `nix/guest-overlay.nix`; this file owns the
+Fedora-specific legs (btrfs extraction, the in-image kernel, the
+NetworkManager posture).
 
 ### Building your own
 

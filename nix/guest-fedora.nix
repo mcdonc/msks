@@ -331,13 +331,16 @@ let
   # network rendering stays off the same way so NM's default
   # stands. The unit-name mapping is Fedora's own (#819):
   # openssh names the daemon sshd.service with sshd.socket beside
-  # it, and Fedora ships no ssh alias.
+  # it, and Fedora ships no ssh alias. The home-mount udev rule
+  # the shared staging ships runs unmediated here: this guest
+  # boots with selinux=0 on its cmdline (#651), so nothing sits
+  # between the rule's RUN and systemctl.
   guestOverlay = (pkgs.callPackage ./guest-overlay.nix { }).mkGuestOverlay {
     inherit toolchain agentNodeTarball kvmModprobe;
     console = facts.console;
     sshUnit = "sshd";
     networkService = "NetworkManager.service";
-    networkOwner = "NetworkManager";
+    networkComment = "# msks: NetworkManager owns the NIC; no renderer runs.";
     name = "msks-guest-overlay-fedora";
   };
 

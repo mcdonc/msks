@@ -1055,6 +1055,7 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         if lane != "guest-assets":  # the smoke lanes cache the image by it
             assert "'nix/guest-common.nix'" in workflow, lane
 
+
 def test_the_cloud_flavors_share_the_overlay_staging() -> None:
     """#1313: the Debian and Fedora overlays build through one
     shared staging module — the toolchain, the pi configuration,
@@ -1074,8 +1075,15 @@ def test_the_cloud_flavors_share_the_overlay_staging() -> None:
     call = "(pkgs.callPackage ./guest-overlay.nix { }).mkGuestOverlay {"
     assert call in debian
     assert call in fedora
-    assert 'networkOwner = "networkd (see 80-msks-egress.network)";' in debian
-    assert 'networkOwner = "NetworkManager";' in fedora
+    debian_comment = (
+        "# msks: networkd (see 80-msks-egress.network) owns the NIC."
+    )
+    fedora_comment = "# msks: NetworkManager owns the NIC; no renderer runs."
+    # The dropin's comment line is the flavor's own bytes: the
+    # string literal survives nixfmt's wrapping intact, so the
+    # full line is pinned, not a fragment.
+    assert debian_comment in debian
+    assert fedora_comment in fedora
     # The shared set: one staging of the toolchain, the pi
     # configuration, and the shared posture files, with the
     # flavor's leg interpolated last.
@@ -1088,7 +1096,7 @@ def test_the_cloud_flavors_share_the_overlay_staging() -> None:
         "msks-kvm.service",
         "serial-getty@${console}.service.d/autologin.conf",
         "After=${networkService}",
-        "# msks: ${networkOwner} owns the NIC.",
+        "'${networkComment}'",
         "${flavorLeg}",
     ):
         assert marker in overlay, marker
