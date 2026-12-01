@@ -3181,17 +3181,18 @@ def underline_row(screen) -> int:
 def test_sgr_underline_paints_in_the_foreground(screen, qt):
     """SGR 4 paints a line under the baseline across each
     underlined cell, in the cell's foreground color — a link a
-    program underlines reads as one at last (#1300). Cells
-    past the styled text keep the row's background."""
+    program underlines reads as one at last (#1300). The line
+    ends at the last styled cell's last pixel, and the cell
+    after the styled text keeps the row's background."""
     QColor = qt.QtGui.QColor
-    vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[4mabc")
+    vt(screen, b"\x1b[2J\x1b[H\x1b[?25l\x1b[38;2;255;0;0m\x1b[4mabc")
     image = screen.grab().toImage()
     uy = underline_row(screen)
     cw = screen.metrics.cell_width
     for x in range(cw * 3):
         assert image.pixelColor(x, uy) == QColor(255, 0, 0)
     background = qt.paint.palette(screen).background
-    assert image.pixelColor(cw * 4, uy) == QColor(
+    assert image.pixelColor(cw * 3, uy) == QColor(
         background.r, background.g, background.b
     )
 
@@ -3250,8 +3251,8 @@ def test_sgr_dotted_and_dashed_underlines_pattern(screen, qt):
 
 def test_the_underline_color_sgr_reaches_the_line(screen, qt):
     """SGR 58 colors the underline its own (#1300): an RGB
-    triple direct, and a palette index resolved to the entry
-    the program set with OSC 4."""
+    triple direct, and a palette index through the entry the
+    program set with OSC 4."""
     QColor = qt.QtGui.QColor
     uy = underline_row(screen)
     cw = screen.metrics.cell_width
@@ -3261,8 +3262,8 @@ def test_the_underline_color_sgr_reaches_the_line(screen, qt):
         assert image.pixelColor(x, uy) == QColor(0, 255, 0)
     vt(
         screen,
-        b"\x1b[2J\x1b[H\x1b]4;2;rgb:00/ff/00\x07"
-        b"\x1b[38;2;255;0;0m\x1b[58;5;2\x1b[4mab",
+        b"\x1b[2J\x1b[H\x1b[m\x1b]4;2;rgb:00/ff/00\x07"
+        b"\x1b[38;2;255;0;0m\x1b[58;5;2m\x1b[4mab",
     )
     image = screen.grab().toImage()
     for x in range(cw * 2):
@@ -3782,9 +3783,56 @@ def test_command_click_opens_a_link_on_macos(screen, qt, monkeypatch):
 def test_ctrl_click_opens_a_link_under_mouse_tracking(screen, qt, monkeypatch):
     """A program that owns the mouse keeps its clicks, except
     the link modifier-click (#1300): Ctrl+Click over a
-    plain-text URL opens it, the press never reaches the
-    program, and the release drops with the press so the
-    program reads neither half of the click."""
+    plain-text URL opens it, the program reads neither half of
+    the click — the terminal writes no bytes for the press or
+    the release — and no selection begins."""
+    from msks.client.gui.terminal import links
+
+    Qt = qt.QtCore.Qt
+    vt(screen, b"\x1b[2J\x1b[Hhttps://example.com/click")
+    screen.grab().toImage()  # the paint pass fills the URL scan
+    vt(screen, b"\x1b[?1000h\x1b[?1006h")  # the program takes the mouse
+    opened = []
+    monkeypatch.setattr(
+        links.QDesktopServices,
+        "openUrl",
+        lambda url: opened.append(url.toString()) or True,
+    )
+    written = []
+    monkeypatch.setattr(screen, "write", lambda data: written.append(data))
+    cw, ch = screen.metrics.cell_width, screen.metrics.cell_height
+    screen.mousePressEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonPress,
+            (cw * 2, ch // 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    screen.mouseReleaseEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonRelease,
+            (cw * 2, ch // 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    assert opened == ["https://example.com/click"]
+    assert written == []  # neither half of the click reached the child
+    assert screen.press_count == 0  # no selection began
+
+
+def test_the_link_release_drops_through_a_tracking_flip(
+    screen, qt, monkeypatch
+):
+    """A link press consumed under tracking drops its release
+    whichever way the tracking sits by then, and the flag
+    stands no longer: a later plain click delivers both halves
+    to the program (#1300)."""
     from msks.client.gui.terminal import links
 
     Qt = qt.QtCore.Qt
@@ -3808,6 +3856,7 @@ def test_ctrl_click_opens_a_link_under_mouse_tracking(screen, qt, monkeypatch):
             Qt.KeyboardModifier.ControlModifier,
         )
     )
+    vt(screen, b"\x1b[?1000l")  # the program gives the mouse back mid-click
     screen.mouseReleaseEvent(
         mouse_event(
             qt,
@@ -3815,12 +3864,31 @@ def test_ctrl_click_opens_a_link_under_mouse_tracking(screen, qt, monkeypatch):
             (cw * 2, ch // 2),
             Qt.MouseButton.LeftButton,
             Qt.MouseButton.NoButton,
-            Qt.KeyboardModifier.ControlModifier,
         )
     )
     assert opened == ["https://example.com/click"]
-    assert screen.session.read_available() in (None, b"")
-    assert screen.press_count == 0  # no selection began
+    vt(screen, b"\x1b[?1000h\x1b[?1006h")  # and takes it again
+    cell = (cw * 5, ch * 3)
+    screen.mousePressEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonPress,
+            cell,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+        )
+    )
+    assert drain_until(screen, b"M")  # the later press reached the child
+    screen.mouseReleaseEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonRelease,
+            cell,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+        )
+    )
+    assert drain_until(screen, b"m")  # its release reached the child too
 
 
 def test_a_modifier_click_off_a_link_forwards_under_tracking(screen, qt):

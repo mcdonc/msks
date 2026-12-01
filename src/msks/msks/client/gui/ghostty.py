@@ -155,11 +155,12 @@ CELLS_BG_COLOR = 5
 CELLS_FG_COLOR = 6
 CELLS_SELECTED = 7
 
-# GhosttyStyleColorTag's RGB value: how a style's direct
-# color names itself. The unset tag answers no pen of its
-# own, and a palette index (SGR 58;5) never arrives — the
-# library resolves it to the RGB its palette holds before
-# the render state answers.
+# GhosttyStyleColorTag values: how a style's color names
+# itself — unset, a palette index, or a direct RGB triple.
+# The render state carries the palette an index resolves
+# through.
+STYLE_COLOR_NONE = 0
+STYLE_COLOR_PALETTE = 1
 STYLE_COLOR_RGB = 2
 
 # GhosttySGRUnderline values: the underline styles SGR 4

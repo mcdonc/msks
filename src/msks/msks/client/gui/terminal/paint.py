@@ -569,7 +569,9 @@ def cell_swap(scratch, colors, n, has_bg, has_fg, selected):
     return foreground, background, any((has_bg, selected, inverse))
 
 
-def draw_cell(screen, painter, scratch, foreground, text, x, y, drawn) -> None:
+def draw_cell(
+    screen, painter, scratch, colors, foreground, text, x, y, drawn
+) -> None:
     """The cell's glyphs, baseline-anchored at the cell's left
     edge in the style's variant of the one face, its
     faintness, and its underline (#1300) — a line under the
@@ -596,7 +598,7 @@ def draw_cell(screen, painter, scratch, foreground, text, x, y, drawn) -> None:
         draw_underline(
             screen,
             painter,
-            underline_pen(style, pen, kind),
+            underline_pen(scratch, colors, style, pen, kind),
             x,
             y,
             kind,
@@ -604,19 +606,15 @@ def draw_cell(screen, painter, scratch, foreground, text, x, y, drawn) -> None:
         drawn[1] = None
 
 
-def underline_pen(style, text_pen, kind) -> QPen:
+def underline_pen(scratch, colors, style, text_pen, kind) -> QPen:
     """The pen the cell's underline draws with: the style's own
-    underline color where the program set one (SGR 58 — a
-    resolved RGB triple; a palette index never arrives, the
-    library resolves it to the RGB its palette holds), the
-    text's pen otherwise, the faintness included. The dotted
-    and dashed underline styles pattern it."""
-    pen = QPen(text_pen)
-    color = style.underline_color
-    if color.tag == gt.STYLE_COLOR_RGB:
-        pen.setColor(
-            QColor(color.value.rgb.r, color.value.rgb.g, color.value.rgb.b)
-        )
+    underline color where the program set one — SGR 58's RGB
+    triple direct, its palette index through the render
+    state's palette — the text's pen otherwise, the faintness
+    included. The dotted and dashed underline styles pattern
+    it."""
+    color = style_color(scratch, colors, style.underline_color)
+    pen = QPen(color if color is not None else text_pen)
     if kind == gt.UNDERLINE_DOTTED:
         pen.setStyle(Qt.PenStyle.DotLine)
     elif kind == gt.UNDERLINE_DASHED:
@@ -624,29 +622,43 @@ def underline_pen(style, text_pen, kind) -> QPen:
     return pen
 
 
+def style_color(scratch, colors, color) -> QColor | None:
+    """A style's color as a Qt color, resolved through the
+    render state's palette: a direct RGB triple answers at
+    once, a palette index answers its entry, and an unset
+    color answers ``None``."""
+    if color.tag == gt.STYLE_COLOR_RGB:
+        return QColor(color.value.rgb.r, color.value.rgb.g, color.value.rgb.b)
+    if color.tag == gt.STYLE_COLOR_PALETTE:
+        return scratch.qcolor(colors.palette[color.value.palette])
+    return None
+
+
 def draw_underline(screen, painter, pen, x: int, y: int, kind) -> None:
     """One cell's underline, a line under the baseline in the
     style SGR 4 named (#1300): single and double draw solid
     lines, dotted and dashed take the pen's pattern, and curly
-    draws a wave that keeps its crest and trough inside the
-    cell."""
+    draws a wave. The lines end at the cell's last pixel: a
+    line drawn to the next cell's first pixel paints it, and
+    the next cell draws its own."""
     cell_h = screen.metrics.cell_height
     uy = y + min(screen.metrics.ascent + 1, cell_h - 1)
-    width = screen.metrics.cell_width
+    end = x + screen.metrics.cell_width - 1
+    span = end - x
     bottom = y + cell_h - 1
     painter.setPen(pen)
     if kind == gt.UNDERLINE_DOUBLE:
         second = min(uy + 2, bottom)
-        painter.drawLine(x, uy, x + width, uy)
-        painter.drawLine(x, second, x + width, second)
+        painter.drawLine(x, uy, end, uy)
+        painter.drawLine(x, second, end, second)
     elif kind == gt.UNDERLINE_CURLY:
         painter.setBrush(Qt.BrushStyle.NoBrush)
         wave = QPainterPath(QPointF(x, uy))
-        wave.quadTo(QPointF(x + width / 4, uy - 2), QPointF(x + width / 2, uy))
-        wave.quadTo(QPointF(x + 3 * width / 4, uy + 2), QPointF(x + width, uy))
+        wave.quadTo(QPointF(x + span / 4, uy - 2), QPointF(x + span / 2, uy))
+        wave.quadTo(QPointF(x + 3 * span / 4, uy + 2), QPointF(end, uy))
         painter.drawPath(wave)
     else:
-        painter.drawLine(x, uy, x + width, uy)
+        painter.drawLine(x, uy, end, uy)
 
 
 def paint_row(screen, painter, colors, scratch, cells, y):
@@ -673,7 +685,17 @@ def paint_row(screen, painter, colors, scratch, cells, y):
         text = cluster_text(screen.lib, cells, scratch, n)
         row_chars.append(text or " ")
         if text:
-            draw_cell(screen, painter, scratch, foreground, text, x, y, drawn)
+            draw_cell(
+                screen,
+                painter,
+                scratch,
+                colors,
+                foreground,
+                text,
+                x,
+                y,
+                drawn,
+            )
         x += cell_w
     return row_chars
 

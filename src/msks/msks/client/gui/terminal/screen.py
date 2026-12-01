@@ -837,16 +837,19 @@ class TerminalWidget(QWidget):
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.link_press_consumed:
+                # The press opened a link (#1300): the release
+                # drops with it whichever way the tracking sits
+                # by now — a mode flip mid-click must not leave
+                # the flag standing to eat a later, unrelated
+                # release. Motions between the two still
+                # forward: the drag the program reads is the
+                # user's own.
+                self.link_press_consumed = False
+                return
             if not input.mouse_tracking(self):
                 self.autoscroll.stop()
                 select.gesture(self, gt.SEL_RELEASE, event.position())
-            elif self.link_press_consumed:
-                # The press opened a link under tracking
-                # (#1300): the release drops with it, and the
-                # program inside sees neither half of the
-                # click.
-                self.link_press_consumed = False
-                return
         input.send_mouse(
             self,
             gt.MOUSE_RELEASE,
