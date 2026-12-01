@@ -465,6 +465,13 @@
           # inputs stay the handful the ExecStart strings already
           # pulled in.
           pkgOn = on.services.msksd.package.name;
+          # #1289: the provenance pin — the ExecStart names the flake's
+          # pinned build by its store path, so a regression that swaps
+          # the default back to a host-composed wheel fails here. The
+          # toString carries the derivation into this check's inputs,
+          # which execOn already did (the ExecStart string interpolates
+          # the same derivation).
+          pinnedOut = toString self.packages.${system}.msksd;
           pathOn = pkgs.lib.concatStringsSep " " (
             map (p: p.name) on.environment.systemPackages
           );
@@ -673,7 +680,12 @@
                   groupExists = pkgs.lib.boolToString (socketed.users.groups ? msksops);
                   suppGroups = socketed.systemd.services.msksd.serviceConfig.SupplementaryGroups;
                   clientPkgOn = on.programs.msks.package.name;
-                  inherit pkgOn pathOn pathInert;
+                  inherit
+                    pkgOn
+                    pathOn
+                    pathInert
+                    pinnedOut
+                    ;
                   # The owner-exec wrapper (#1087): setuid-root and
                   # root:msksd, the exact privilege contract the daemon's
                   # owner-tracked shares exec through.
@@ -719,6 +731,15 @@
                     echo "fail: msksd unit missing in an egress branch";
                     exit 1;
                   }
+                  # #1289: the default package's provenance — the unit
+                  # execs the flake's pinned build, by store path.
+                  case "$execOn" in
+                    "$pinnedOut"/bin/msksd\ *) ;;
+                    *)
+                      echo "fail: the default package is not the flake's pinned build (execStart: $execOn)"
+                      exit 1
+                      ;;
+                  esac
                   case "$capsOn" in
                     *CAP_NET_ADMIN*) ;;
                     *) echo "fail: egress branch lost CAP_NET_ADMIN"; exit 1 ;;

@@ -99,11 +99,12 @@ Setting `services.msksd.enable = true` does five things:
 
 The default `services.msksd.package` is the flake's own pinned
 build: `msks.packages.<system>.msksd`, built against the nixpkgs
-revision the msks flake pins. The host's own nixpkgs needs nothing
-for the daemon — no `python314`, no certifi floor — and the unit,
-the PATH binaries, and the daemon closure are one derivation. The
-tools the generated settings file pins (qemu-img, virtiofsd,
-cloud-hypervisor, the rest) still come from the host's own nixpkgs.
+revision the msks flake pins. The daemon's dependencies come from
+that pin, so the host's own nixpkgs carries none of them. The
+unit, the PATH binaries, and the daemon closure are one
+derivation. The tools the generated settings file pins (qemu-img,
+virtiofsd, cloud-hypervisor, the rest) still come from the host's
+own nixpkgs.
 An aarch64 host gets `msks.packages.aarch64-linux.msksd` by the
 same default.
 

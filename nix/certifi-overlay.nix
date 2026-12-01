@@ -26,10 +26,12 @@
 # newer — the pinned wheel is the one every python 3.14 dependent
 # resolves.
 #
-# Applied by flake.nix (the nix build path), devenv.nix (the release
-# outputs' twin path), and module.nix (a consuming host's own
-# nixpkgs) — each only while its set's own certifi sits below the
-# floor.
+# Applied by flake.nix (the nix build path) and devenv.nix (the
+# release outputs' twin path) — each only while its set's own
+# certifi sits below the floor. A consuming host no longer
+# composes the wheel (#1289: the module's default package is the
+# flake's pinned build, and a self-composed override owns its own
+# gate).
 final: prev: {
   python314 = prev.python314.override (old: {
     packageOverrides =

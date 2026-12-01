@@ -137,7 +137,9 @@ let
   # (#542): the wheel needs no compiled dependency, and the module
   # loads the platform's libnetfilter_queue at runtime (the
   # service's environment carries it).
-  msksd = packages.${pkgs.stdenv.hostPlatform.system}.msksd;
+  msksd =
+    packages.${pkgs.stdenv.hostPlatform.system}.msksd
+      or (throw "msks: no pinned build for system ${pkgs.stdenv.hostPlatform.system} — set services.msksd.package to your own composition");
 
   # The owner-exec helper (#1087, #1080 phase 2a), built from the
   # in-repo source against a musl static stdenv (a setuid binary
@@ -352,12 +354,12 @@ in
         The msks package the client comes from. One wheel carries
         every console script (msks, msksd, msks-term-popup, the
         msks-setup-* tools; #793), so this is the daemon's package
-        too: the default is the flake's own pinned build (#1289),
-        and a host that composes its own wheel sets the daemon's
-        package option — this one follows it.
+        too: the default is the flake's own pinned build (#1289).
         Under services.msksd.enable this defaults to the daemon's
         package, so the PATH binaries and the unit stay one
-        derivation.
+        derivation. A client-only host pins this option; a daemon
+        host that composes its own wheel sets the daemon's package
+        option, and this one follows it.
       '';
     };
 
@@ -402,13 +404,12 @@ in
         pinned build — the `packages.<system>.msksd` output, built
         against the nixpkgs revision the msks flake pins — so the
         unit, the PATH binaries, and the daemon closure are one
-        derivation, and the host's own nixpkgs needs nothing: no
-        python314, no certifi floor. A host that wants the wheel
-        built against its own nixpkgs sets this option to its own
-        composition (the flake's `nix/msks-pkg.nix` callPackage shape
-        is the reference, with its textual and litellm pins and its
-        certifi gate). programs.msks.package, the client on the
-        host's PATH, defaults to this package.
+        derivation, and the host's own nixpkgs carries none of the
+        daemon's dependencies. A host that wants the wheel built
+        against its own nixpkgs sets this option to its own
+        composition; the flake's wheel-build expression beside
+        nix/msks-pkg.nix is the reference. programs.msks.package,
+        the client on the host's PATH, defaults to this package.
       '';
     };
 

@@ -154,16 +154,6 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
-- **The NixOS module's default package is the flake's pinned
-  build (#1289).** `services.msksd.package` defaults to
-  `msks.packages.<system>.msksd`, built against the nixpkgs the
-  msks flake pins: the unit, the PATH binaries, and the daemon
-  closure are one derivation, and the host's own nixpkgs needs no
-  `python314`. The module composes no python itself. A host that
-  wants the wheel built against its own nixpkgs sets the option to
-  its own composition. See
-  [docs/nixos.md](nixos.md#the-package-the-module-runs).
-
 - **A bare `virtiofsd_as` resolves the setuid install before the
   bundled wheel copy (#1261).** The resolution order is now the
   PATH names, then `/usr/local/libexec/msks/virtiofsd-as`, then
@@ -188,6 +178,18 @@ tagged `vX.Y.Z`.
   [docs/nixos.md](nixos.md#installing-the-module).
 
 ### Breaking
+
+- **The NixOS module's default package is the flake's pinned
+  build (#1289).** `services.msksd.package` defaults to
+  `msks.packages.<system>.msksd`, built against the nixpkgs the
+  msks flake pins: the unit, the PATH binaries, and the daemon
+  closure are one derivation, and the host's own nixpkgs needs no
+  `python314`. On upgrade, an unchanged host switches from the
+  self-built wheel to the flake's closure with no config change.
+  A host that wants the wheel built against its own nixpkgs sets
+  the option to its own composition (the flake's
+  `nix/msks-pkg.nix` callPackage shape is the reference). See
+  [docs/nixos.md](nixos.md#the-package-the-module-runs).
 
 - **The NixOS module's default listener is the socket (#1255).**
   A bare `services.msksd.enable = true` serves
