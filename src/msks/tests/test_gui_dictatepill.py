@@ -442,6 +442,7 @@ def test_the_terminal_only_corner_parks_clear_of_the_pill(qt):
     Without a pill the corner takes the row's whole width."""
     from msks.client.gui import workspace as workspace_mod
     from msks.client.gui.dictatepill import DictationPill, pill_in
+    from msks.client.gui.shells import ShellHub
     from msks.client.gui.terminal import fonts as faces
     from PySide6 import QtWidgets
     from test_gui_terminalonly import StubBridge, enter
@@ -449,7 +450,7 @@ def test_the_terminal_only_corner_parks_clear_of_the_pill(qt):
     faces.register_faces()
     qt.page_mod = workspace_mod
     held, _fake = controller(qt)
-    hub = workspace_mod.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
+    hub = ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
     qt.hubs.append(hub)
     page = workspace_mod.WorkspaceDetail(StubBridge(), hub)
     window = QtWidgets.QMainWindow()
@@ -1211,7 +1212,7 @@ def test_one_pill_holds_through_every_page_round_trip(qt):
     from msks.client.gui.dictatepill import PillHost, pill_in
     from msks.client.gui.shells import ShellHub
     from msks.client.gui.tabs import MainTabs
-    from msks.client.gui.workspace import WorkspaceShell
+    from msks.client.gui.workspace.shell import WorkspaceShell
     from PySide6 import QtWidgets
     from test_gui_workspace import StubBridge
 

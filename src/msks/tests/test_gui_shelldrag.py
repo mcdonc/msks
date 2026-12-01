@@ -1367,7 +1367,7 @@ def test_the_window_close_reaches_the_shells_under_the_main_strip(qt):
     event, not at a parent change taken before the window
     existed."""
     from msks.client.gui.tabs import MainTabs
-    from msks.client.gui.workspace import WorkspaceShell
+    from msks.client.gui.workspace.shell import WorkspaceShell
 
     hub = qt.shells.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
     shell = WorkspaceShell(StubBridge(), None, hub)
