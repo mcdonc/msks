@@ -50,6 +50,11 @@
 #
 # Evaluate through the msks-build-guest script (`msks-build-guest
 # nixos`); it pins nixpkgs to the devenv.lock revision.
+#
+# The pack tail — the fakeroot ext4 pack, the boot tree, the
+# containerDisk archive, and the final output — is shared with the
+# Debian and Fedora builds: nix/guest-common.nix (#1312) owns it,
+# and this file hands it the extraction's record.
 {
   lib,
   pkgs,
@@ -81,6 +86,12 @@ let
   facts =
     archFacts.${system}
       or (throw "guest system '${system}' carries no NixOS fact set");
+
+  # The shared pack tail (#1312): the fakeroot ext4 pack, the
+  # boot tree, the containerDisk archive, and the final guest
+  # output — one module instead of the three drifting copies the
+  # flavor files carried. NixOS hands it the record below.
+  guestCommon = pkgs.callPackage ./guest-common.nix { };
   # First-boot provisioning (#41): the seed-disk consumer is
   # NixOS's own cloud-init (nixpkgs builds it) — the declared
   # provisioner stays cloud-init, and the create-time contract
@@ -549,148 +560,46 @@ let
           --numeric-owner -C "$root" -cf "$out"/root.tar .
       '';
 
-  # mke2fs -d packs the tree into an ext4 image without mounting
-  # anything — the build stays unprivileged and host-independent
-  # (see the Debian build's rootfs for the fakeroot mechanics).
-  # One fakeroot session owns the tree: chown -R 0:0 is the whole
-  # metadata story (no inode manifest — see the header).
-  packScript = pkgs.writeText "msks-nixos-rootfs-pack.sh" ''
-    set -eu
-    tree="''${PACK_TREE:?}"
-    img="''${PACK_IMG:?}"
-    blocks="''${PACK_BLOCKS:?}"
-    fake_epoch="''${PACK_FAKE_EPOCH:?}"
-    chown -R 0:0 "$tree"
-    E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
-      -L msks-rootfs \
-      -E hash_seed=00000000-0000-0000-0000-000000000000 \
-      -d "$tree" "$img" "$blocks"
-    E2FSPROGS_FAKE_TIME="$fake_epoch" tune2fs -U clear "$img" >/dev/null
-  '';
-
-  rootfs =
-    pkgs.runCommand "msks-guest-nixos-rootfs"
-      {
-        inherit
-          nixosRoot
-          packScript
-          ;
-        nativeBuildInputs = [
-          pkgs.e2fsprogs
-          pkgs.fakeroot
-          pkgs.gnutar
-        ];
-        fakeEpoch = 1262304000;
-      }
-      ''
-        set -eu
-        mkdir -p "$out"
-        mkdir work
-        tar -C work -xf "$nixosRoot"/root.tar
-        chmod -R u+w work
-        # Content plus 1G of slack, like the Debian image: the
-        # base keeps room for activation writes, and the
-        # per-workspace overlay (#14) carries whatever the guest
-        # writes beyond it — a rebuild's new store paths included.
-        PACK_TREE=work \
-          PACK_IMG="$out/rootfs.ext4" \
-          PACK_BLOCKS=$(( $(cat "$nixosRoot"/tree-blocks) + 262144 )) \
-          PACK_FAKE_EPOCH="$fakeEpoch" \
-          fakeroot -- /bin/sh -e "$packScript"
-      '';
-
-  bootTree =
-    pkgs.runCommand "msks-image-nixos-boot-tree"
-      {
-        inherit
-          rootfs
-          initrd
-          imageName
-          imageVersion
-          kernelCmdline
-          kernelVersion
-          ;
-        vmlinuz = "${kernel}/${kernelFile}";
-      }
-      ''
-        set -eu
-        mkdir -p "$out"/boot "$out"/disk
-        cp "$vmlinuz" "$out"/boot/vmlinuz
-        cp "$initrd" "$out"/boot/initrd.img
-        cp "${rootfs}/rootfs.ext4" "$out"/disk/rootfs.ext4
-        # Self-describing (#40): the archive alone builds a boot
-        # spec. The capabilities carry the whole NixOS-vs-Debian
-        # difference the daemon acts on — the same declared
-        # cloud-init provisioner, the same direct kernel boot
-        # (bzImage on x86_64, Image on aarch64 — nixpkgs' own
-        # per-platform pick, kernelFile above).
-        cat > "$out"/disk/image.json <<EOF
-        {
-          "schema": 2,
-          "arch": "${facts.arch}",
-          "name": "${imageName}",
-          "version": "${imageVersion}",
-          "cmdline": "${kernelCmdline}",
-          "kernel_version": "${kernelVersion}",
-          "kernel_format": "${kernelFile}",
-          "description": "NixOS ${imageVersion}, kernel ${kernelVersion}, cloud-init, the egress module set and consent stack",
-          "capabilities": {"provisioner": "${imageProvisioner}"}
-        }
-        EOF
-      '';
-
-  imageArchive = (pkgs.callPackage ./image-archive.nix { }).mkImageArchive {
-    inherit
-      bootTree
-      imageName
-      imageVersion
-      ;
-    architecture = facts.containerArch;
-  };
-
 in
-pkgs.runCommand "msks-guest-nixos"
-  {
-    inherit
-      nixosRoot
-      rootfs
-      imageArchive
-      imageName
-      imageVersion
-      initrd
-      kernelVersion
-      ;
-    vmlinuz = "${kernel}/${kernelFile}";
-    passthru = {
-      inherit
-        imageArchive
-        toplevel
-        ;
-      inherit
-        kernelCmdline
-        ;
-    };
-  }
-  ''
-    set -eu
-    mkdir -p "$out"
-    cp "$vmlinuz" "$out"/vmlinux
-    cp "$initrd" "$out"/initrd
-    cp "${rootfs}/rootfs.ext4" "$out"/rootfs.ext4
-    # The canonical artifact: named by name-version, OCI layout inside.
-    cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar"
-    printf '%s' "workspace-''${imageName}-''${imageVersion}.tar" > "$out"/image-archive-name
-    printf '%s' "${kernelVersion}" > "$out"/kernel-version
-    cat > "$out"/guest-manifest.json <<EOF
-    {
-      "schema": 1,
-      "arch": "${facts.arch}",
-      "kernel_version": "${kernelVersion}",
-      "kernel_format": "${kernelFile}",
-      "cmdline": "${kernelCmdline}",
-      "vmlinux": "vmlinux",
-      "initrd": "initrd",
-      "rootfs": "rootfs.ext4"
-    }
-    EOF
-  ''
+# The shared pack tail (#1312): the fakeroot ext4 pack, the boot
+# tree, the containerDisk archive, and the final output —
+# nix/guest-common.nix, handed this extraction's record.
+guestCommon.mkGuestTail {
+  name = "msks-guest-nixos";
+  inherit
+    imageName
+    imageVersion
+    kernelCmdline
+    imageProvisioner
+    ;
+  arch = facts.arch;
+  architecture = facts.containerArch;
+  kernelFormat = kernelFile;
+  root = nixosRoot;
+  # The NixOS kernel record: the closure's own kernel and stage-1
+  # initrd, with the version known at eval time (the kernel's
+  # modDirVersion) written out in the file shape the module reads.
+  vmlinuz = "${kernel}/${kernelFile}";
+  inherit initrd;
+  kernelVersionFile = pkgs.writeText "msks-nixos-kernel-version" kernelVersion;
+  # The metadata verdict (#1312): no manifest at all. Activation
+  # materializes /etc, /var, and the setuid wrappers on each
+  # workspace's own overlay at boot, so the image ships root:root
+  # everywhere and carries no setuid bits — the baseline chown IS
+  # the metadata story.
+  metaApplier = null;
+  metaManifest = null;
+  chownBaseline = true;
+  # The password-file fixups are off: the tree carries no
+  # /etc/shadow at all (activation materializes /etc at boot), and
+  # the chmods would fail on the missing file.
+  etcModeFixups = false;
+  # No drift guard: imageVersion derives from the toplevel being
+  # packed itself — there is no external catalog label to drift
+  # from.
+  versionGuard = null;
+  passthru = {
+    inherit toplevel;
+  };
+  description = "NixOS ${imageVersion}, kernel $kernel_version, cloud-init, the egress module set and consent stack";
+}

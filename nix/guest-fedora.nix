@@ -60,6 +60,11 @@
 # to the devenv.lock revision); `nix-build nix/guest.nix -A
 # guest-fedora` with plain NIX_PATH also works when the pinned
 # channel is acceptable.
+#
+# The pack tail — the fakeroot ext4 pack, the boot tree, the
+# containerDisk archive, and the final output — is shared with the
+# Debian and NixOS builds: nix/guest-common.nix (#1312) owns it,
+# and this file hands it the extraction's record.
 {
   lib,
   pkgs,
@@ -116,6 +121,12 @@ let
   };
   facts =
     archFacts.${arch} or (throw "guest arch '${arch}' carries no Fedora pin set");
+
+  # The shared pack tail (#1312): the fakeroot ext4 pack, the
+  # boot tree, the containerDisk archive, and the final guest
+  # output — one module instead of the three drifting copies the
+  # flavor files carried. Fedora hands it the record below.
+  guestCommon = pkgs.callPackage ./guest-common.nix { };
 
   # The per-arch entries of the runtime-module closure that
   # survived the kernel's built-ins: Fedora's x86_64 kernel builds
@@ -641,33 +652,6 @@ let
           > $out/etc/systemd/system/serial-getty@${facts.console}.service.d/autologin.conf
 
       '';
-
-  # Parse sfdisk --json: print the byte offset of the Linux root
-  # partition. Fedora's cloud images type the root partition with
-  # the same per-arch Linux-root GPT GUIDs Debian's do, so the
-  # parser is the Debian one verbatim. A separate file (not
-  # inline) because nix ''-string de-indentation would mangle a
-  # python block.
-  partitionOffset = pkgs.writeText "msks-root-partition-offset.py" ''
-    import json
-    import sys
-
-    table = json.load(sys.stdin)["partitiontable"]
-    # The cloud images type the root partition by CPU: the x86-64
-    # and ARM64 root GUIDs (GPT's own per-arch "Linux root" types)
-    # — either names this image's root.
-    root_types = {
-        "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",  # Linux root (x86-64)
-        "B921B045-1DF0-41C3-AF44-4C6F280D3FAE",  # Linux root (ARM64)
-    }
-    root = None
-    for part in table["partitions"]:
-        if part["type"].upper() in root_types:
-            root = part
-            break
-    assert root is not None, "no Linux root partition found"
-    print(root["start"] * table.get("sectorsize", 512))
-  '';
 
   # The inode-metadata restoration data, the btrfs cut of #169/
   # #179: the fakeroot session around `btrfs restore -m` holds
@@ -1521,7 +1505,7 @@ let
         # root for the arch (the cloud image keeps EFI + BIOS boot
         # partitions around it, which direct kernel boot does not
         # need).
-        offset=$(sfdisk --json fedora.raw | python3 ${partitionOffset})
+        offset=$(sfdisk --json fedora.raw | python3 ${guestCommon.partitionOffset})
         dd if=fedora.raw of=root.part bs=512 skip=$((offset / 512)) status=none
 
         # Everything else happens inside the fakeroot session
@@ -1537,188 +1521,59 @@ let
         cp kver-out "$out"/kernel-version
       '';
 
-  # mke2fs -d packs a directory into an ext4 image without mounting
-  # anything — the whole build stays unprivileged and
-  # host-independent. The untar runs OUTSIDE fakeroot and the
-  # chmod -R u+rw relaxes the real modes (the tarball's stored
-  # modes can land unreadable setuid binaries for real — the
-  # build user owns them, so tar's chmods pass through — and
-  # mke2fs -d's open() reads the real mode); the fakeroot session
-  # then re-applies the session view the manifest carries, and
-  # mke2fs -d's stat() reads the fakes — content readable,
-  # metadata authoritative, exactly the deb path's two halves.
-  packScript = pkgs.writeText "msks-rootfs-pack-fedora.sh" ''
-    set -eu
-    tree="''${PACK_TREE:?}"
-    img="''${PACK_IMG:?}"
-    blocks="''${PACK_BLOCKS:?}"
-    fake_epoch="''${PACK_FAKE_EPOCH:?}"
-    meta="''${PACK_META:?}"
-    applier="''${PACK_APPLIER:?}"
-    python3 "$applier" apply "$meta" "$tree"
-    chmod 0640 "$tree"/etc/shadow "$tree"/etc/gshadow
-    chmod 0440 "$tree"/etc/sudoers.d/msks
-    E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
-      -L msks-rootfs \
-      -E hash_seed=00000000-0000-0000-0000-000000000000 \
-      -d "$tree" "$img" "$blocks"
-    E2FSPROGS_FAKE_TIME="$fake_epoch" tune2fs -U clear "$img" >/dev/null
+  # The drift guard the shared boot tree runs: the catalog label
+  # must match the Fedora tree this image actually wraps.
+  # /etc/fedora-release is a symlink (../usr/lib/fedora-release);
+  # tar -xOf names members, so the regular file behind it is the
+  # one to read.
+  versionGuard = ''
+    shipped=$(tar -xOf "$root"/root.tar ./usr/lib/fedora-release \
+      | awk '{print $3}')
+    if [ "$shipped" != "${imageVersion}" ]; then
+      echo "imageVersion ${imageVersion} != /etc/fedora-release $shipped" >&2
+      exit 1
+    fi
   '';
 
-  rootfs =
-    pkgs.runCommand "msks-guest-rootfs-fedora"
-      {
-        inherit fedoraRoot packScript treeMeta;
-        nativeBuildInputs = [
-          pkgs.e2fsprogs
-          pkgs.fakeroot
-          pkgs.gnutar
-          pkgs.python3
-        ];
-        fakeEpoch = 1262304000;
-      }
-      ''
-        set -eu
-        mkdir -p "$out"
-        # The tree arrives as one opaque tarball (see fedoraRoot):
-        # every path untars to its own inode, and the store cannot
-        # dedup inside a blob — so mke2fs -d can never pack a
-        # fabricated shared inode for the guest's runtime writes to
-        # collide in. The untar runs as the build user (no
-        # --same-owner: ownership rides the manifest), and u+rw
-        # keeps every real file readable for mke2fs -d's open();
-        # the fakeroot session below restores the metadata the
-        # manifest carries. Content plus 1G of slack: the base
-        # keeps room for image updates, and the per-workspace
-        # overlay (#14) carries whatever the guest writes beyond
-        # it.
-        mkdir work
-        tar -C work -xf "$fedoraRoot/root.tar"
-        chmod -R u+rw work
-        PACK_TREE="$PWD"/work \
-          PACK_IMG="$out/rootfs.ext4" \
-          PACK_BLOCKS=$(( $(cat "$fedoraRoot"/tree-blocks) + 262144 )) \
-          PACK_FAKE_EPOCH="$fakeEpoch" \
-          PACK_META="$fedoraRoot/inode-meta" \
-          PACK_APPLIER="${treeMeta}" \
-          fakeroot -- ${pkgs.bash}/bin/bash -e "$packScript"
-      '';
-
-  # The canonical image artifact (#40): a container-image tar
-  # (`podman load` compatible) in the containerDisk convention — one
-  # layer carrying boot/ (kernel, initrd) and disk/ (rootfs.ext4,
-  # image.json schema 2). Importable with podman/skopeo/plain tar.
-  bootTree =
-    pkgs.runCommand "msks-image-boot-tree-fedora"
-      {
-        inherit
-          fedoraRoot
-          rootfs
-          minimalInitrd
-          ;
-        inherit
-          imageName
-          imageVersion
-          kernelCmdline
-          ;
-      }
-      ''
-        set -eu
-        vmlinuz="${fedoraRoot}/vmlinuz"
-        initrd="${minimalInitrd}/initrd"
-        mkdir -p "$out"/boot "$out"/disk
-        cp "$vmlinuz" "$out"/boot/vmlinuz
-        cp "$initrd" "$out"/boot/initrd.img
-        cp "${rootfs}/rootfs.ext4" "$out"/disk/rootfs.ext4
-        kernel_version=$(cat "${fedoraRoot}/kernel-version")
-        # Guard against version drift: the catalog label must match
-        # the Fedora tree this image actually wraps. /etc/fedora-
-        # release is a symlink (../usr/lib/fedora-release); tar -xOf
-        # names members, so the regular file behind it is the one
-        # to read.
-        shipped=$(tar -xOf "$fedoraRoot/root.tar" ./usr/lib/fedora-release \
-          | awk '{print $3}')
-        if [ "$shipped" != "${imageVersion}" ]; then
-          echo "imageVersion ${imageVersion} != /etc/fedora-release $shipped" >&2
-          exit 1
-        fi
-        # Self-describing (#40 review): the archive alone builds a boot
-        # spec — no sidecar metadata for foreign imports to miss.
-        cat > "$out"/disk/image.json <<EOF
-        {
-          "schema": 2,
-          "arch": "${arch}",
-          "name": "${imageName}",
-          "version": "${imageVersion}",
-          "cmdline": "${kernelCmdline}",
-          "kernel_version": "$kernel_version",
-          "kernel_format": "${facts.kernelFormat}",
-          "description": "Fedora ${imageVersion} cloud image (compose 1.7), kernel $kernel_version, cloud-init, the egress module set and consent stack",
-          "capabilities": {"provisioner": "${imageProvisioner}"}
-        }
-        EOF
-      '';
-
-  # The image archive: the shared containerDisk packer (#40
-  # review, shared since #250 — nix/image-archive.nix owns the
-  # format: the podman-save layout, the uncompressed byte-stable
-  # layer, the per-name:version image id).
-  imageArchive = (pkgs.callPackage ./image-archive.nix { }).mkImageArchive {
-    inherit
-      bootTree
-      imageName
-      imageVersion
-      ;
-    architecture = facts.ociArch;
-  };
-
 in
-pkgs.runCommand "msks-guest-fedora"
-  {
+# The shared pack tail (#1312): the fakeroot ext4 pack, the boot
+# tree, the containerDisk archive, and the final output —
+# nix/guest-common.nix, handed this extraction's record.
+guestCommon.mkGuestTail {
+  name = "msks-guest-fedora";
+  inherit
+    arch
+    imageName
+    imageVersion
+    kernelCmdline
+    imageProvisioner
+    ;
+  architecture = facts.ociArch;
+  kernelFormat = facts.kernelFormat;
+  root = fedoraRoot;
+  # Fedora's in-image kernel (#651: no separate artifact — the
+  # vmlinuz and its version ride in the extraction output, the
+  # kernel-record shape the module consumes) plus the minimal
+  # initramfs.
+  vmlinuz = "${fedoraRoot}/vmlinuz";
+  initrd = "${minimalInitrd}/initrd";
+  kernelVersionFile = "${fedoraRoot}/kernel-version";
+  metaApplier = treeMeta;
+  metaManifest = "${fedoraRoot}/inode-meta";
+  # The baseline verdict (#1312): OFF — the manifest is the
+  # fakeroot session's own final view, recorded after the overlay
+  # and the staged rpms landed, so every path in the tree is
+  # covered; the chown -R 0:0 baseline would only re-state what
+  # the apply restores.
+  chownBaseline = false;
+  # Real distro /etc files whose modes need the last word after
+  # the manifest apply.
+  etcModeFixups = true;
+  inherit versionGuard;
+  passthru = {
     inherit
-      fedoraRoot
-      rootfs
-      imageArchive
-      imageName
-      imageVersion
+      fedoraImage
       ;
-    passthru = {
-      inherit
-        fedoraImage
-        imageArchive
-        ;
-      inherit
-        kernelCmdline
-        ;
-    };
-  }
-  ''
-    set -eu
-    mkdir -p "$out"
-    # Fedora's in-image kernel (#651: no separate artifact — the
-    # vmlinuz rides in /usr/lib/modules) plus the minimal
-    # initramfs; the version string names the kernel the guest
-    # actually boots.
-    version=$(cat "${fedoraRoot}/kernel-version")
-    cp "${fedoraRoot}/vmlinuz" "$out/vmlinux"
-    cp "${minimalInitrd}/initrd" "$out/initrd"
-    cp "${rootfs}/rootfs.ext4" "$out/rootfs.ext4"
-    # The canonical artifact: named by name-version, OCI layout inside.
-    cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar"
-    printf '%s' "workspace-''${imageName}-''${imageVersion}.tar" > "$out"/image-archive-name
-    printf '%s' "$version" > "$out"/kernel-version
-    # An unquoted heredoc: $version expands in the shell; the
-    # cmdline was interpolated by nix at eval time.
-    cat > "$out"/guest-manifest.json <<EOF
-    {
-      "schema": 1,
-      "arch": "${arch}",
-      "kernel_version": "$version",
-      "kernel_format": "${facts.kernelFormat}",
-      "cmdline": "${kernelCmdline}",
-      "vmlinux": "vmlinux",
-      "initrd": "initrd",
-      "rootfs": "rootfs.ext4"
-    }
-    EOF
-  ''
+  };
+  description = "Fedora ${imageVersion} cloud image (compose 1.7), kernel $kernel_version, cloud-init, the egress module set and consent stack";
+}
