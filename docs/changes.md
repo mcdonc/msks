@@ -30,7 +30,9 @@ tagged `vX.Y.Z`.
   `COLORTERM=truecolor` into the workspace (ssh `SendEnv`, the
   guests' sshd accepting the names). pi and other programs that
   feature-detect by environment answer with their hyperlink and
-  truecolor paths. pi's markdown links render as OSC 8 hyperlinks.
+  truecolor paths. pi's markdown links render as OSC 8 hyperlinks,
+  and `Ctrl+Click` opens them in the browser (#1301's reserved
+  gesture, now over OSC 8 links instead of plain-text spans).
   The terminal draws no inline images, so the session sets pi's
   `PI_IMAGE_PROTOCOL=none` and pi stays on its text fallback.
   Existing workspaces keep the plain-text links: a workspace

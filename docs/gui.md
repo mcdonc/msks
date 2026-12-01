@@ -246,10 +246,9 @@ says the emulator behind the tab is ghostty's VT core. The second
 says the terminal resolves every cell color to RGB. Programs that
 feature-detect by environment answer with their hyperlink and
 truecolor paths. pi renders its markdown links as OSC 8
-hyperlinks, and they paint as links in the terminal. `Ctrl+Click`
-opens a link when the program inside does not report the mouse.
-A program that reports the mouse receives the click itself. pi
-reports the mouse, and pi's own link opening runs inside the
+hyperlinks, and they paint as links in the terminal.
+`Ctrl+Click` opens one in the browser, with the program inside
+owning the mouse or not. pi's own link opening runs inside the
 workspace, where no browser runs. The terminal draws no inline
 images. The session sets pi's `PI_IMAGE_PROTOCOL=none` answer, so
 pi stays on its text fallback for images.
