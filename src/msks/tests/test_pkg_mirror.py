@@ -214,7 +214,7 @@ def test_the_retired_machinery_stays_retired() -> None:
 
 
 def test_the_module_composes_no_python() -> None:
-    """nix/module.nix runs the flake's pinned build and composes no
+   """nix/module.nix runs the flake's pinned build and composes no
     python of its own (#1289): no python package set, no certifi
     composition, no vendored pins. A regression that rebuilds the
     module's default against the host's nixpkgs drags that machinery
