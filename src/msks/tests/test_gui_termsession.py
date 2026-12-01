@@ -96,6 +96,56 @@ def test_a_session_spawns_and_exposes_the_master() -> None:
         session.close()
 
 
+def test_the_child_carries_the_terminal_advertisement() -> None:
+    """The session's advertisement (#1302): the child sees TERM —
+    the xterm-256color vocabulary the emulator answers — beside
+    the emulator's name and the color-depth claim, with pi's
+    image answer pinned to none because the painter draws no
+    images. The ssh child forwards the names into the workspace
+    (:data:`msks.client.ssh.FORWARDED_ENV`), so the programs
+    inside feature-detect the terminal they render through."""
+    session = ts.PtySession(
+        [
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['TERM'], os.isatty(0)); "
+            "print(os.environ['TERM_PROGRAM']); "
+            "print(os.environ['COLORTERM']); "
+            "print(os.environ['PI_IMAGE_PROTOCOL'])",
+        ]
+    )
+    try:
+        out = drain_until(session, b"none")
+        assert out.split() == [
+            b"xterm-256color",
+            b"True",
+            b"ghostty",
+            b"truecolor",
+            b"none",
+        ]
+    finally:
+        session.close()
+
+
+def test_the_advertisement_names_are_the_forwarded_names() -> None:
+    """The names the session advertises (#1302) are the names the
+    ssh child forwards into the workspace
+    (:data:`msks.client.ssh.FORWARDED_ENV`): a name forwarded but
+    never set crosses as nothing, and a name set but never
+    forwarded stays inside the child. The names read off the
+    module's own string constants, TERM excepted — it crosses
+    through the pty request on its own — and the child-env test
+    above pins the values."""
+    from msks.client.ssh import FORWARDED_ENV
+
+    advertised = {
+        name
+        for name, value in vars(ts).items()
+        if isinstance(value, str) and name.isupper() and name != "TERM"
+    }
+    assert advertised == set(FORWARDED_ENV)
+
+
 def test_the_exec_failure_answers_127() -> None:
     """A child that cannot exec (#951): a missing binary, an
     empty argv, and a NUL inside the argv all answer the
