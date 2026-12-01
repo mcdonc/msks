@@ -1360,12 +1360,12 @@ virtiofsd, cloud-hypervisor, the rest) still come from the host's
 own nixpkgs.
 An aarch64 host gets <code>msks.packages.aarch64-linux.msksd</code> by the
 same default.</p>
-<p>A host that wants the wheel built against its own nixpkgs sets
-<code>services.msksd.package</code> to its own composition. The flake's
-<code>nix/msks-pkg.nix</code> callPackage shape is the reference: the textual
-and litellm pins beside it, and the certifi gate that refuses a
-set below the floor. The host's nixpkgs must carry <code>python314</code>
-for that composition (nixos-26.05 does).</p>
+<p>A host that overrides <code>services.msksd.package</code> owns the
+composition it points at. The module verifies nothing about it,
+and this chapter documents no recipe for building one. The
+wheel's dependency floors in <code>pyproject.toml</code> are the contract
+an override must satisfy. A miss fails the wheel's runtime-deps
+check at build time.</p>
 <p>Under the daemon, <code>programs.msks.package</code> defaults to
 <code>services.msksd.package</code>, so the PATH binaries come from the same
 derivation. Pinning <code>programs.msks.package</code> alone changes only

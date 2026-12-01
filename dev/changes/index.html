@@ -3053,6 +3053,17 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The vendored nix pins for certifi and textual are retired
+  (#1290).</strong> The nixpkgs revision the flake pins already carries
+  both exactly at the floors <code>pyproject.toml</code> declares, so every
+  python closure the repo composes builds straight from that pin
+  and substitutes from the binary cache. An eval-time tripwire
+  (<code>nix/certifi-floor.nix</code>) still names a future pin that lands
+  below the floor. A host that overrides <code>services.msksd.package</code>
+  now owns satisfying the wheel's dependency floors itself. The
+  docs no longer carry a recipe for that composition.</p>
+</li>
+<li>
 <p><strong>A bare <code>virtiofsd_as</code> resolves the setuid install before the
   bundled wheel copy (#1261).</strong> The resolution order is now the
   PATH names, then <code>/usr/local/libexec/msks/virtiofsd-as</code>, then
