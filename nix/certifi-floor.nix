@@ -2,11 +2,11 @@
 # `certifi>=X.Y.Z` line, read at eval time, plus the eval-time
 # tripwire that guards the repo's own compositions against it. The
 # overlay machinery that used to patch around a below-floor pin is
-# retired (#1290, #1296): the pinned nixpkgs carries a
-# certifi at the floor, so the
-# nix side cannot drift from the floor the wheel's runtime-deps
-# check enforces — this file is the tripwire that names a drift
-# instead of failing deep in that check.
+# retired (#1290, #1296): the pinned nixpkgs carries a certifi
+# at the floor. This file stays as the tripwire: a future pin
+# below the floor, or a floor above the pin, aborts at eval time
+# here instead of failing deep in the wheel's runtime-deps
+# check.
 rec {
   # The floor pyproject declares, e.g. "2026.10.23". The
   # specifier's shape is "certifi>=X.Y.Z" — the version's digits

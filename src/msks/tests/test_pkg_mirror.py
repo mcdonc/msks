@@ -175,11 +175,16 @@ def test_the_floor_tripwire_stays_wired() -> None:
             f"a pin below the floor fails the build's runtime deps "
             f"check without it (#785, #1290)"
         )
+        assert "asserted" in stripped, (
+            f"{path} reads the floor but applies no tripwire — the "
+            f"set must pass through certifi-floor.nix's `asserted` "
+            f"or a below-floor pin is silent (#1290)"
+        )
 
 
 def test_the_retired_machinery_stays_retired() -> None:
     """The certifi overlay, the pinned wheel, the eval gate, and the
-    vendored textual pin are gone (#1290, #1296): the pinned
+    vendored textual pin are gone (#1290, #1296): the
     pinned set carries a certifi and a textual exactly at the
     floors pyproject declares, so the machinery that patched a
     below-floor pin builds nothing. A re-introduction means a pin
@@ -188,8 +193,8 @@ def test_the_retired_machinery_stays_retired() -> None:
     subjects = [
         REPO_ROOT / "flake.nix",
         REPO_ROOT / "devenv.nix",
-        REPO_ROOT / "nix/module.nix",
         *sorted((REPO_ROOT / "nix").glob("*.nix")),
+        *sorted((REPO_ROOT / "nix" / "tests").glob("*.nix")),
     ]
     retired = (
         "certifi-overlay.nix",
@@ -202,7 +207,7 @@ def test_the_retired_machinery_stays_retired() -> None:
         for gone in retired:
             assert gone not in stripped, (
                 f"{path} composes {gone} again — the pinned "
-                "pinned set clears the floors and the retired "
+                "set clears the floors and the retired "
                 "machinery builds nothing (#1290, #1296); reconcile "
                 "the pin and the floors instead"
             )

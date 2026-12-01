@@ -33,7 +33,7 @@
   # test_pkg_mirror.py keeps the name set honest against
   # pyproject.toml.
   mitmproxy,
-  # The consent decider TUI framework (#195), from the pinned
+  # The consent decider TUI framework (#195), from the
   # pinned set — its 8.2.8 sits exactly at the >=8.2.8 floor
   # pyproject declares. The ListView focus semantics the floor
   # exists for are pinned at 8.2.8; a set below the floor fails

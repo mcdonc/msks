@@ -161,8 +161,8 @@ tagged `vX.Y.Z`.
   and substitutes from the binary cache. An eval-time tripwire
   (`nix/certifi-floor.nix`) still names a future pin that lands
   below the floor. A host that overrides `services.msksd.package`
-  now owns satisfying the wheel's dependency floors itself — the
-  docs carry no recipe for that composition.
+  now owns satisfying the wheel's dependency floors itself. The
+  docs no longer carry a recipe for that composition.
 
 - **A bare `virtiofsd_as` resolves the setuid install before the
   bundled wheel copy (#1261).** The resolution order is now the

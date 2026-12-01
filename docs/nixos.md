@@ -109,11 +109,11 @@ An aarch64 host gets `msks.packages.aarch64-linux.msksd` by the
 same default.
 
 A host that overrides `services.msksd.package` owns the
-composition it points at: the module verifies nothing about it,
+composition it points at. The module verifies nothing about it,
 and this chapter documents no recipe for building one. The
-wheel's own dependency floors (`pyproject.toml`) are the contract
-an override must satisfy; the failure mode is the wheel's
-runtime-deps check at build time.
+wheel's dependency floors in `pyproject.toml` are the contract
+an override must satisfy. A miss fails the wheel's runtime-deps
+check at build time.
 
 Under the daemon, `programs.msks.package` defaults to
 `services.msksd.package`, so the PATH binaries come from the same
