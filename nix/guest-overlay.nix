@@ -51,9 +51,9 @@
   # nested-KVM unit's per-arch modprobe line. Both are facts that
   # do not vary by flavor (#1314): every caller passes them from
   # guest-common.nix's archFacts table (sharedFacts), never from
-  # a table of its own. sshUnit: the
-  # flavor's sshd unit stem — the service, the socket, and the
-  # dropin directory all derive from it. networkService: the
+  # a table of its own. sshUnit: the flavor's sshd unit stem —
+  # the service, the socket, and the dropin directory all derive
+  # from it. networkService: the
   # network manager unit the address-wait orders after.
   # networkComment: the comment line the cloud-init network dropin
   # carries — the flavor's own naming of the NIC manager that

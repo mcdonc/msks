@@ -97,6 +97,7 @@ let
   # guest-common.nix serves them all (this flavor reads its uname
   # arch through facts above).
   sharedFacts = guestCommon.archFacts.${facts.arch};
+
   # First-boot provisioning (#41): the seed-disk consumer is
   # NixOS's own cloud-init (nixpkgs builds it) — the declared
   # provisioner stays cloud-init, and the create-time contract

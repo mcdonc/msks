@@ -1060,12 +1060,15 @@ def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
     """#1314: the per-arch facts that do not vary by flavor — the
     console device, the dynamic loader's path, and the nested-KVM
     modprobe line — live once in guest-common.nix's archFacts table,
-    and every flavor reads the table instead of re-declaring its
-    own copy. The end state of the guest-pipeline dedup: a flavor
-    file holds its pins, its genuine arch facts, and its extraction
-    stage, and a new flavor is one extraction stage plus its pins
-    (the console, the loader, and the KVM modprobe come with the
-    shared module)."""
+    and every flavor file reads the table instead of re-declaring
+    its own copy. The end state of the guest-pipeline dedup for
+    the three flavor files: a flavor holds its pins, its genuine
+    arch facts, and its extraction stage, and a new flavor is one
+    extraction stage plus its pins (the console, the loader, and
+    the KVM modprobe come with the shared module). The NixOS
+    module's own arch splits (guest-nixos-configuration.nix)
+    are the rebuild-side mechanism inside the guest, not flavor
+    files — they are out of this table's scope."""
     common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
     flavors = {
         flavor: (REPO_ROOT / "nix" / flavor).read_text()
@@ -1100,9 +1103,16 @@ def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
     # And every flavor actually reads the shared table — a flavor
     # that dropped the binding would hand mkGuestTail and
     # mkGuestOverlay an unset reference and fail at eval, but the
-    # pin keeps the read visible here.
+    # pin keeps the read visible here. The NixOS flavor maps its
+    # system triple to the table's uname arch key — a flipped
+    # mapping silently looks up the WRONG arch's facts (ttyAMA0
+    # baked into an x86_64 image boots with no getty), so the
+    # mapping is pinned too.
     for flavor, build in flavors.items():
         assert "guestCommon.archFacts" in build, flavor
+    nixos = flavors["guest-nixos.nix"]
+    assert 'arch = "x86_64";' in nixos
+    assert 'arch = "aarch64";' in nixos
 
 
 def test_the_cloud_flavors_share_the_overlay_staging() -> None:

@@ -72,9 +72,10 @@ let
   # The per-arch surface (#637): Debian's own artifact names,
   # the dated pins and their hashes, and the kernel format that
   # differs (arm64's deb carries an Image, not a bzImage) — the
-  # facts that vary by flavor and stay here. The console device
-  # and the loader path do not vary, so they come from the shared
-  # module's table (#1314, sharedFacts below). The aarch64
+  # facts that vary by flavor and stay here. The console device,
+  # the loader path, and the KVM modprobe line do not vary, so
+  # they come from the shared module's table (#1314,
+  # sharedFacts below). The aarch64
   # kernel is Debian's own 16K
   # flavour: the image boots flat on any arm64 host (a flat
   # guest's page size is stage-1, guest-internal) and its nested
