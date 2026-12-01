@@ -1,7 +1,7 @@
 """The workspace detail screen (phase 4 of #924, #945): the
 page the workspace list opens on one row — the tab strip's
-surfaces (the shells, the editable mounts, the workspace's own
-editable facts, the proxies, the eegress posture, the events
+surfaces (the shells, the editable mounts, the proxies, the
+egress posture, the workspace's own editable facts, the events
 window) refreshed on the listing's
 own cadence through the bridge: the row out of the workspaces
 listing, the footer's storage fact out of the capacity report.
@@ -115,10 +115,11 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
     """One workspace's page (#945, #954, #971, #974): the tab
     row beside the back arrow — Shells, the default (#974),
     with the workspace's terminal sessions as subtabs (#954),
-    Mounts (#987), the workspace's own facts editable in place
-    (#1321, :mod:`msks.client.gui.edittab`), Proxies (#988), Egress (#1042,
-    the posture surface with its in-place mode switch, #1049),
-    and Events (#989), the Info pane gone with its duplicated
+    Mounts (#987), Proxies (#988), Egress (#1042, the posture
+    surface with its in-place mode switch, #1049), the
+    workspace's own facts editable in place (#1321,
+    :mod:`msks.client.gui.edittab`), and Events (#989), the Info
+    pane gone with its duplicated
     sections (#1017), over the
     footer strip, the same one-line read the listing's own
     bottom strip gives (#971). The page registers as the

@@ -317,6 +317,29 @@ def test_a_refused_resize_keeps_the_form_standing(qt) -> None:
     assert bridge.calls == [(tab.flight_key, "resize", ("ws-1", {"cpus": 4}))]
 
 
+def test_a_refused_resize_after_the_rename_lands(qt) -> None:
+    """The composed path's refusal (#1321, #1284): the rename
+    lands and the resize behind it refuses — the form stands
+    with the reason on the note line, the name's seed already
+    at the new name, so a retry sends the resize alone instead
+    of renaming again."""
+    tab, bridge = make_tab(qt)
+    fill(tab, {"name": "beta", "cpus": "4"})
+    tab.submit()
+    bridge.succeeded.emit(tab.flight_key, {**daemon_row(), "name": "beta"})
+    assert tab.note.text() == RESIZING
+    bridge.failed.emit(tab.flight_key, "409: stop it before resizing it")
+    assert tab.note.text() == "refused: 409: stop it before resizing it"
+    assert tab.apply_button.isEnabled()
+    assert tab.seeds["name"] == "beta"
+    assert tab.fields["name"].text() == "beta"
+    bridge.calls.clear()
+    tab.submit()
+    assert [call[1:] for call in bridge.calls] == [
+        ("resize", ("ws-1", {"cpus": 4}))
+    ]
+
+
 def test_a_local_refusal_sends_nothing(qt) -> None:
     """A local refusal (#1321): the note carries it in the error
     tint and the bridge hears no call — a shrink of the root

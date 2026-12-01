@@ -26,7 +26,7 @@ workspace page (itself lazily imported) owns the import.
 
 from PySide6 import QtCore, QtWidgets
 
-from ..resize import resize_message
+from ..resize import SIZE_FACTS, resize_message
 from .edit import NAME_FIELD, edit_ask, edit_seeds, editor_fields
 from .kinds import ERROR
 from .tintedlabel import TintedLabel
@@ -54,19 +54,20 @@ RESIZING = "resizing …"
 #: carry.
 NOTHING_NOTE = "nothing to edit — change the name or a size"
 
-#: The row's size facts the outcome line reads (#1321): the
-#: resize route's reply carries them all; a daemon older than
-#: a fact answers a reply without it.
-SIZE_ROW_FIELDS = ("root_mib", "home_mib", "cpus", "mem_mib")
+#: The identity facts the rename's landing note reads (#1321):
+#: every row the routes answer carries them; a broken reply
+#: keeps the standing row's pair.
+NOTE_IDENTITY = ("id", "name")
 
 
 def merged_row(reply: dict, standing: dict | None) -> dict:
     """The flight's reply as a whole row (#1321, the TUI page's
     own merge rule): a reply that predates a size fact keeps the
-    standing row's value for it, so the outcome line and the
-    seeds read whole instead of dying on the missing key."""
+    standing row's value for it, and a reply short of the
+    identity the notes read keeps that pair — so the outcome
+    lines print whole instead of dying on the missing key."""
     merged = dict(reply)
-    for field in SIZE_ROW_FIELDS:
+    for field in (*NOTE_IDENTITY, *SIZE_FACTS):
         if field not in merged and standing and field in standing:
             merged[field] = standing[field]
     return merged
@@ -174,10 +175,12 @@ class EditTab(QtWidgets.QWidget):
         self.sync_buttons()
 
     def blank_fields(self) -> None:
-        """The fields cleared (#1321): the reset's own hard blank,
-        the operator's unsubmitted edits leaving with the page —
-        the reseed never blanks a field, it only follows or
-        keeps."""
+        """The fields cleared (#1321): the reset's own hard blank
+        — the reseed never blanks a field, it only follows or
+        keeps. The reset runs at the page's open, so the
+        operator's unsubmitted edits leave with the open, not
+        with the hide: a page the window's strip covers keeps
+        them until Back returns through the list."""
         for edit in self.fields.values():
             edit.setText("")
 
@@ -187,11 +190,11 @@ class EditTab(QtWidgets.QWidget):
         predates a fact keeping the standing value), the seeds
         re-take from it, and the fields reseed — the ones the
         operator left at their seeds following, the ones they
-        changed keeping their own text. A row with nothing in it
-        is the open's blank, not a landing: the Apply stays
-        gated until a real row arrives."""
-        self.landed = bool(row)
+        changed keeping their own text. The Apply gate reads the
+        merged row: a broken answer keeps the standing facts the
+        form already holds, so a landed save never un-lands it."""
         self.row = merged_row(row, self.row)
+        self.landed = bool(self.row)
         self.reseed(edit_seeds(self.row) if row else {})
         self.sync_buttons()
 
@@ -290,7 +293,7 @@ class EditTab(QtWidgets.QWidget):
         self.flight = None
         self.flight_key = ""
         self.sync_buttons()
-        self.note.say(renamed_note(old, fresh))
+        self.note.say(renamed_note(old, self.row))
         self.row_updated.emit(self.row)
 
     def resize_landed(self, fresh: dict) -> None:
@@ -306,8 +309,9 @@ class EditTab(QtWidgets.QWidget):
         self.sync_buttons()
         # The merged row, not the bare reply (#1321): the merge's
         # whole point — an older daemon's answer still names its
-        # sizes whole.
-        self.note.say(resize_message(self.row or {}, body))
+        # sizes whole, and a reply short of the identity keeps the
+        # pair the standing row holds.
+        self.note.say(resize_message(self.row, body))
         self.row_updated.emit(self.row)
 
     @QtCore.Slot(str, object)

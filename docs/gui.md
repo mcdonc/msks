@@ -34,7 +34,8 @@ change, the page holds clear until its refresh has landed and the
 layout is quiet. It then shows at once, and the rows of its tables
 rise into place from the top down. The workspace page's own tabs
 (Mounts, Proxies, Egress, Events) give their tables the same rise.
-A page's live terminals blank for the same spell and repaint when it
+The Edit tab carries a form, so no table rises there. A page's live
+terminals blank for the same spell and repaint when it
 shows.
 
 ## The workspace list
@@ -459,8 +460,10 @@ boot. The page behind the tab refreshes with the row.
 The fields reseed whenever the page re-reads the row. A field
 you changed keeps your edit through the refresh. A field left
 at its value follows the row, so a change made at the CLI or
-by another operator appears here without a click. Leaving the
-page and returning seeds the form fresh from the row.
+by another operator appears here without a click. Back returns
+you to the list, and opening the workspace again seeds the form
+fresh. A page hidden behind another of the window's tabs keeps
+its edits: only the page's open resets the form.
 
 ### The Events tab
 
