@@ -20,9 +20,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 PKG_NIX = REPO_ROOT / "nix" / "msks-pkg.nix"
-TEXTUAL_PKG = REPO_ROOT / "nix" / "textual-pkg.nix"
 LITELLM_PKG = REPO_ROOT / "nix" / "litellm-pkg.nix"
-CERTIFI_PKG = REPO_ROOT / "nix" / "certifi-pkg.nix"
 DEVENV_LOCK = REPO_ROOT / "devenv.lock"
 FLAKE_LOCK = REPO_ROOT / "flake.lock"
 
@@ -159,37 +157,60 @@ COMPOSITIONS = {
 }
 
 
-def test_the_certifi_overlay_and_gate_stay_wired() -> None:
-    """flake.nix and devenv.nix compose both halves
-    of the conditional certifi overlay (#785): the overlay itself,
-    the floor its condition reads, and the eval-time gate. Dropping
-    any of those lines while a supported pin sits below the floor
-    fails deep in the build's runtime-deps check — this test fails
-    at pytest time instead, naming the file. The greps run over
-    comment-stripped lines, so a commented-out line counts as
-    dropped. The module left the composition list with #1289: its
-    default package is the flake's pinned build, and the module's
-    own contract is the test below."""
+def test_the_floor_tripwire_stays_wired() -> None:
+    """flake.nix and devenv.nix — the two compositions that build
+    the wheel — apply nix/certifi-floor.nix's tripwire (#785, #1290):
+    the pinned set clears the floor, and a future pin
+    below a raised floor aborts at eval time instead of failing
+    deep in the build's runtime-deps check. Dropping the tripwire
+    while the pin sits above the floor is silent today — this test
+    fails at pytest time instead, naming the file. The greps run
+    over comment-stripped lines, so a commented-out line counts as
+    dropped."""
     for path, prefix in COMPOSITIONS.items():
         stripped = strip_comments((REPO_ROOT / path).read_text())
-        overlay = f"{prefix}certifi-overlay.nix"
-        gate = f"{prefix}certifi-gate.nix"
         floor = f"{prefix}certifi-floor.nix"
-        assert overlay in stripped, (
-            f"{path} dropped the certifi overlay ({overlay}) — a pin "
-            f"below the pyproject floor fails the build's runtime "
-            f"deps check without it (#785)"
-        )
-        assert gate in stripped, (
-            f"{path} dropped the certifi gate ({gate}) — a composed "
-            f"set below the floor loses its named eval-time check "
-            f"(#785)"
-        )
         assert floor in stripped, (
-            f"{path} dropped the floor read ({floor}) — the overlay "
-            f"condition and the gate lose the one pyproject floor "
-            f"definition (#785)"
+            f"{path} dropped the certifi floor tripwire ({floor}) — "
+            f"a pin below the floor fails the build's runtime deps "
+            f"check without it (#785, #1290)"
         )
+        assert "asserted" in stripped, (
+            f"{path} reads the floor but applies no tripwire — the "
+            f"set must pass through certifi-floor.nix's `asserted` "
+            f"or a below-floor pin is silent (#1290)"
+        )
+
+
+def test_the_retired_machinery_stays_retired() -> None:
+    """The certifi overlay, the pinned wheel, the eval gate, and the
+    vendored textual pin are gone (#1290, #1296): the
+    pinned set carries a certifi and a textual exactly at the
+    floors pyproject declares, so the machinery that patched a
+    below-floor pin builds nothing. A re-introduction means a pin
+    or a floor moved without this test's say-so — it fails at
+    pytest time, naming the file that composed the retired piece."""
+    subjects = [
+        REPO_ROOT / "flake.nix",
+        REPO_ROOT / "devenv.nix",
+        *sorted((REPO_ROOT / "nix").glob("*.nix")),
+        *sorted((REPO_ROOT / "nix" / "tests").glob("*.nix")),
+    ]
+    retired = (
+        "certifi-overlay.nix",
+        "certifi-pkg.nix",
+        "certifi-gate.nix",
+        "textual-pkg.nix",
+    )
+    for path in subjects:
+        stripped = strip_comments(path.read_text())
+        for gone in retired:
+            assert gone not in stripped, (
+                f"{path} composes {gone} again — the pinned "
+                "set clears the floors and the retired "
+                "machinery builds nothing (#1290, #1296); reconcile "
+                "the pin and the floors instead"
+            )
 
 
 def test_the_module_composes_no_python() -> None:
@@ -244,40 +265,6 @@ def assert_hand_pinned_floor_covers_pyproject(
         f"nix/{pkg_nix.name} pins {pin.group(1)} — {bump_hint}, or "
         f"the closure runs on a {name} older than its declared "
         f"floor, past {stake}"
-    )
-
-
-def test_the_hand_pinned_textual_floor_covers_pyproject() -> None:
-    """pyproject's textual floor stays within what textual-pkg.nix
-    pins. textual is a dependency this repo builds by hand from an
-    exact wheel, so a floor bump in pyproject that the nix pin
-    misses cannot fail the runtime check (8.2.9 required, 8.2.8
-    shipped) and no smoke covers the TUI focus semantics the floor
-    exists for — this test is that net."""
-    assert_hand_pinned_floor_covers_pyproject(
-        TEXTUAL_PKG,
-        "textual",
-        "the TUI focus semantics the floor exists for",
-        "bump the pin per the file's bump-workflow header (wheel "
-        "URL, hash, and propagatedBuildInputs from the new wheel's "
-        "METADATA)",
-    )
-
-
-def test_the_hand_pinned_certifi_floor_covers_pyproject() -> None:
-    """pyproject's certifi floor stays within what certifi-pkg.nix
-    pins (#606). The overlay applies that wheel only while a set's
-    own certifi sits below the floor (#785) — the NixOS module's
-    composition still can, on a host nixpkgs below it — and the
-    root-store refreshes the floor names (the emSign root removals)
-    are exactly what a stale pin would silently drop: the nix-built
-    daemon would keep verifying upstream TLS against roots the
-    floor retired."""
-    assert_hand_pinned_floor_covers_pyproject(
-        CERTIFI_PKG,
-        "certifi",
-        "the root-store refreshes the floor names",
-        "bump the pin (wheel URL and hash from the new uv.lock entry)",
     )
 
 

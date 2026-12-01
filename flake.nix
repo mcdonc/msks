@@ -18,8 +18,9 @@
       # module evals, the checks) evaluates once per system, and
       # a flake output forces only the system it is addressed
       # by. The guests, the wheel, and the release assets already
-      # build per arch (#821, #635, #537), and the certifi gate
-      # resolves against each system's package set the same way.
+      # build per arch (#821, #635, #537), and the certifi
+      # tripwire resolves against each system's package set the
+      # same way.
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -28,29 +29,18 @@
       perSystem =
         system:
         let
-          floor = import ./nix/certifi-floor.nix;
-          basePkgs = import nixpkgs {
-            inherit system;
-            config = { };
-          };
-          # certifi above the pinned nixpkgs while the pin sits below
-          # the pyproject floor (#606): the overlay applies only while
-          # the pinned set needs it (#785) — a set that already clears
-          # the floor keeps its own certifi, and the python closure
-          # comes from the binary cache — and nix/certifi-gate.nix
-          # names a composed set that misses the floor at eval time.
-          pkgs = import ./nix/certifi-gate.nix (
-            if floor.metBy basePkgs then
-              basePkgs
-            else
-              import nixpkgs {
-                inherit system;
-                config = { };
-                overlays = [ (import ./nix/certifi-overlay.nix) ];
-              }
+          # The certifi floor tripwire (#785 → #1290): the pinned
+          # set carries a certifi that clears the
+          # floor pyproject declares, and a pin below it aborts at
+          # eval time instead of failing deep in the wheel's
+          # runtime-deps check.
+          pkgs = (import ./nix/certifi-floor.nix).asserted (
+            import nixpkgs {
+              inherit system;
+              config = { };
+            }
           );
           msksd = pkgs.python314.pkgs.callPackage ./nix/msks-pkg.nix {
-            textual = pkgs.python314.pkgs.callPackage ./nix/textual-pkg.nix { };
             litellm = pkgs.python314.pkgs.callPackage ./nix/litellm-pkg.nix { };
           };
 

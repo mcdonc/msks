@@ -11,9 +11,10 @@ dependencies = [
   # verification loads a bundle file when the option is set, so
   # the probe CA is appended to certifi's platform roots. The
   # floor holds the Mozilla root store past the emSign root
-  # removals (#606, GHSA-6q48-6c7w-9gw2); nix/certifi-pkg.nix
-  # builds the wheel the floor names for every nix closure — the
-  # pinned nixpkgs still carries an older one.
+  # removals (#606, GHSA-6q48-6c7w-9gw2); the pinned
+  # nixpkgs carries a certifi at the floor, and
+  # nix/certifi-floor.nix is the eval-time tripwire that names a
+  # pin below it.
   "certifi>=2026.10.23",
   "cryptography>=44",
   "fastapi>=0.115",

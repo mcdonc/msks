@@ -16,8 +16,9 @@
   httpx,
   # The platform CA bundle (#424): the interceptor's upstream
   # verification loads the probe CA appended to certifi's platform
-  # roots. Resolved through nix/certifi-overlay.nix while a set's
-  # own certifi sits below the pyproject floor (#606, #785).
+  # roots. Resolved from the pinned set, which carries
+  # the floor (#1290); nix/certifi-floor.nix is the eval-time
+  # tripwire that names a pin below it.
   certifi,
   pydantic,
   pyyaml,
@@ -32,9 +33,11 @@
   # test_pkg_mirror.py keeps the name set honest against
   # pyproject.toml.
   mitmproxy,
-  # The consent decider TUI framework (#195), pinned to the
-  # >=8.2.8 floor pyproject declares — nixpkgs' 8.2.6 predates the
-  # ListView focus semantics it relies on (nix/textual-pkg.nix).
+  # The consent decider TUI framework (#195), from the
+  # pinned set — its 8.2.8 sits exactly at the >=8.2.8 floor
+  # pyproject declares. The ListView focus semantics the floor
+  # exists for are pinned at 8.2.8; a set below the floor fails
+  # the runtime-deps check at build time.
   textual,
   # The listings' and help's measured columns (#271): textual
   # already ships it, and the CLI imports it directly on every
