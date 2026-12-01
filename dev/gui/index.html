@@ -1779,6 +1779,21 @@ The terminal keeps the keys in the table above for itself. The
 program inside receives neither the press nor the release.</p>
 <p>A right-click opens a menu with Copy and Paste. The menu shows
 the keys of the platform.</p>
+<p>A shell's environment tells the programs inside which terminal
+they render through. <code>TERM</code> is <code>xterm-256color</code>, the entry every
+terminfo consumer resolves, and ssh carries it through the pty
+request on its own. The session forwards two more names beside
+it: <code>TERM_PROGRAM=ghostty</code> and <code>COLORTERM=truecolor</code>. The first
+says the emulator behind the tab is ghostty's VT core. The second
+says the terminal resolves every cell color to RGB. Programs that
+feature-detect by environment answer with their hyperlink and
+truecolor paths. pi renders its markdown links as OSC 8
+hyperlinks, and they paint as links in the terminal.
+<code>Ctrl+Click</code> opens one in the browser, with the program inside
+owning the mouse or not. pi's own link opening runs inside the
+workspace, where no browser runs. The terminal draws no inline
+images. The session sets pi's <code>PI_IMAGE_PROTOCOL=none</code> answer, so
+pi stays on its text fallback for images.</p>
 <p>Output wrapped in a synchronized-output block (mode 2026) holds
 its presentation until the block closes. The terminal then
 paints the block's whole change once, as the mode specifies.

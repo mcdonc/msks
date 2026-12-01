@@ -2909,6 +2909,24 @@ tagged <code>vX.Y.Z</code>.</p>
   See <a href="../gui/#the-shells-tab">docs/gui.md</a>.</p>
 </li>
 <li>
+<p><strong>The GUI terminal session's emulator advertisement (#1302).</strong>
+  A GUI shell's environment now tells the programs inside which
+  terminal they render through: <code>TERM</code> stays <code>xterm-256color</code>, and
+  the session forwards <code>TERM_PROGRAM=ghostty</code> and
+  <code>COLORTERM=truecolor</code> into the workspace (ssh <code>SendEnv</code>, the
+  guests' sshd accepting the names). pi and other programs that
+  feature-detect by environment answer with their hyperlink and
+  truecolor paths. pi's markdown links render as OSC 8 hyperlinks,
+  and <code>Ctrl+Click</code> opens them in the browser (#1301's reserved
+  gesture, now over OSC 8 links instead of plain-text spans).
+  The terminal draws no inline images, so the session sets pi's
+  <code>PI_IMAGE_PROTOCOL=none</code> and pi stays on its text fallback.
+  Existing workspaces keep the plain-text links: a workspace
+  boots the rootfs it was created from. A workspace created from
+  a rebuilt image renders the hyperlinks. See
+  <a href="../gui/#the-shells-tab">docs/gui.md</a>.</p>
+</li>
+<li>
 <p><strong>Workspace rename (#1284).</strong> <code>msks rename &lt;workspace&gt; &lt;name&gt;</code>
   rewrites a workspace's label through <code>POST
 /api/v1/workspaces/{ref}/rename</code>; the TUI and GUI edit dialogs
