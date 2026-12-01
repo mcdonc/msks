@@ -96,6 +96,37 @@ def test_a_session_spawns_and_exposes_the_master() -> None:
         session.close()
 
 
+def test_the_child_carries_the_terminal_advertisement() -> None:
+    """The session's advertisement (#1302): the child sees TERM —
+    the xterm-256color vocabulary the emulator answers — beside
+    the emulator's name and the color-depth claim, with pi's
+    image answer pinned to none because the painter draws no
+    images. The ssh child forwards the names into the workspace
+    (:data:`msks.client.ssh.FORWARDED_ENV`), so the programs
+    inside feature-detect the terminal they render through."""
+    session = ts.PtySession(
+        [
+            sys.executable,
+            "-c",
+            "import os; print(os.environ['TERM'], os.isatty(0)); "
+            "print(os.environ['TERM_PROGRAM']); "
+            "print(os.environ['COLORTERM']); "
+            "print(os.environ['PI_IMAGE_PROTOCOL'])",
+        ]
+    )
+    try:
+        out = drain_until(session, b"none")
+        assert out.split() == [
+            b"xterm-256color",
+            b"True",
+            b"ghostty",
+            b"truecolor",
+            b"none",
+        ]
+    finally:
+        session.close()
+
+
 def test_the_exec_failure_answers_127() -> None:
     """A child that cannot exec (#951): a missing binary, an
     empty argv, and a NUL inside the argv all answer the

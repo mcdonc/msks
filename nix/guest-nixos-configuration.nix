@@ -417,6 +417,19 @@ in
         # #1194: the screenshot pipe asks sshd to bind a loopback
         # listener; the default says yes, this pins the contract.
         AllowTcpForwarding = true;
+        # #1302: the session's terminal-identity environment
+        # crosses (TERM rides the pty request; these names ride
+        # SendEnv), so programs inside feature-detect the
+        # terminal they render through. Display-capability names
+        # only — nothing a restricted environment cares about.
+        # The list mirrors msks.client.ssh's FORWARDED_ENV; the
+        # mirror test in test_guestassets.py pins the two
+        # together.
+        AcceptEnv = [
+          "TERM_PROGRAM"
+          "COLORTERM"
+          "PI_IMAGE_PROTOCOL"
+        ];
       };
     };
 

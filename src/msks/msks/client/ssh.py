@@ -165,6 +165,17 @@ SSH_OPTIONS_ENV = "MSKSC_SSH_OPTIONS"
 #: The guest port sshd listens on (#110).
 SSH_PORT = 22
 
+#: The environment names an ssh session forwards into the
+#: workspace (#1302): the terminal-identity words programs
+#: feature-detect by. TERM crosses on its own — the pty request
+#: carries it — while these names need ``SendEnv`` on the client
+#: and ``AcceptEnv`` on the guest (the guest builders mirror this
+#: list; the mirror test pins them together). The GUI's terminal
+#: tab sets the values for its emulator; a shell opened from the
+#: operator's own terminal answers the same names with that
+#: terminal's values, which ride the same way.
+FORWARDED_ENV = ("TERM_PROGRAM", "COLORTERM", "PI_IMAGE_PROTOCOL")
+
 
 #: How long a just-booted workspace's first ssh attempt keeps
 #: retrying (#168): the daemon reports ``running`` when the VM
@@ -413,7 +424,10 @@ def build_args(
     one key and nothing else. ``user`` is the workspace's login
     user (:func:`workspace_user`) — injected as ``-l`` only when
     neither the passthrough nor the config's remembered options
-    name a user.
+    name a user. The session carries ``SendEnv`` for
+    :data:`FORWARDED_ENV` — the terminal-identity environment
+    crosses into the workspace beside the TERM the pty request
+    carries.
     """
     options, command = split_command(passthrough)
     options = forward_agent_args(with_config_options(options))
@@ -423,6 +437,8 @@ def build_args(
         *session_options(
             workspace_id, agent_socket, identity_pub, known_hosts
         ),
+        "-o",
+        "SendEnv=" + " ".join(FORWARDED_ENV),
     ]
     if not wants_user(options):
         argv += ["-l", user]

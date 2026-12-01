@@ -540,6 +540,28 @@ def test_the_nixos_guest_enables_the_experimental_nix_features() -> None:
     assert '"flakes"' in nixos
 
 
+def test_the_guests_accept_the_forwarded_terminal_env() -> None:
+    """#1302: the ssh session forwards the terminal-identity
+    environment into the workspace — SendEnv on the client,
+    AcceptEnv on the guest — so a program inside a GUI shell
+    feature-detects the terminal it renders through. Every guest
+    builder mirrors the client's :data:`msks.client.ssh`
+    list; a name added on one side fails here instead of silently
+    not crossing (TERM rides the pty request and needs no
+    AcceptEnv)."""
+    from msks.client.ssh import FORWARDED_ENV
+
+    debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
+    fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    nixos = (REPO_ROOT / "nix" / "guest-nixos-configuration.nix").read_text()
+    directive = "AcceptEnv " + " ".join(FORWARDED_ENV)
+    assert directive in debian
+    assert directive in fedora
+    for name in FORWARDED_ENV:
+        assert f'"{name}"' in nixos
+    assert "AcceptEnv = [" in nixos
+
+
 def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     """The NixOS flavor's toolchain parity (#268): nixpkgs' own
     Node (the platform's packaging, floor-checked against pi's

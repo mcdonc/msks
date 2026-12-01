@@ -23,6 +23,17 @@ tagged `vX.Y.Z`.
   its fullscreen mode) no longer leaves every URL dead.
   See [docs/gui.md](gui.md#the-shells-tab).
 
+- **The GUI terminal session's emulator advertisement (#1302).**
+  A GUI shell's environment now tells the programs inside which
+  terminal they render through: `TERM` stays `xterm-256color`, and
+  the session forwards `TERM_PROGRAM=ghostty` and
+  `COLORTERM=truecolor` into the workspace (ssh `SendEnv`, with the
+  guests' sshd accepting the names). pi and other programs that
+  feature-detect by environment answer with their hyperlink and
+  truecolor paths — pi's markdown links render as OSC 8 hyperlinks
+  and open on a click. The terminal draws no inline images, so the
+  session sets pi's `PI_IMAGE_PROTOCOL=none` and pi stays on its
+  text fallback. See [docs/gui.md](gui.md#the-shells-tab).
 - **Workspace rename (#1284).** `msks rename <workspace> <name>`
   rewrites a workspace's label through `POST
 /api/v1/workspaces/{ref}/rename`; the TUI and GUI edit dialogs

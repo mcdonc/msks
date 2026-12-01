@@ -4,7 +4,11 @@ behind a GUI terminal tab, ported from the spike (#935).
 The session is pure stdlib — no Qt, no msks imports. The owning
 tab (a later issue) drives :meth:`PtySession.drain` from a
 ``QSocketNotifier`` and writes through :meth:`PtySession.write`;
-nothing here knows the GUI exists.
+nothing here knows the GUI exists. The child's environment
+carries the terminal's advertisement (#1302): ``TERM`` for the
+vocabulary, the emulator's name and color depth for the programs
+that feature-detect by environment, and pi's image-protocol
+override — the ssh child forwards those names into the workspace.
 
 Production spawns the ssh argv the TUI builds — this client again
 (:func:`msks.client.reinvoke.module_argv`, #1252) running ``msks
@@ -26,8 +30,30 @@ import termios
 import time
 
 #: The terminal type the child sees. The emulator the tab renders
-#: through (#950) answers the 256-color xterm vocabulary.
+#: through (#950) answers the 256-color xterm vocabulary, the
+#: entry every terminfo consumer resolves.
 TERM = "xterm-256color"
+
+#: The emulator's name, claimed beside TERM (#1302): the
+#: programs that feature-detect by environment (pi among them)
+#: read TERM_PROGRAM and answer with their hyperlink and
+#: truecolor paths, which the emulator also answers. The name
+#: names the emulator without replacing the TERM entry — the
+#: claim ``xterm-ghostty`` would need the terminfo entry in
+#: every guest and would promise kitty images the painter never
+#: draws.
+TERM_PROGRAM = "ghostty"
+
+#: The color-depth claim (#1302): the library resolves every
+#: cell color to RGB, and COLORTERM is the standard word for
+#: that answer.
+COLORTERM = "truecolor"
+
+#: pi's image-protocol answer (#1302): none. The ghostty VT core
+#: parses the kitty image protocol but the Qt painter draws no
+#: images, and pi infers them from the ``TERM_PROGRAM`` claim —
+#: its own override keeps it on the text fallback.
+PI_IMAGE_PROTOCOL = "none"
 
 #: How long the close waits for the SIGKILLed child to become
 #: collectable before abandoning it (#951): SIGKILL lands at
@@ -86,6 +112,9 @@ class PtySession:
                 if slave > 2:
                     os.close(slave)
                 os.environ["TERM"] = TERM
+                os.environ["TERM_PROGRAM"] = TERM_PROGRAM
+                os.environ["COLORTERM"] = COLORTERM
+                os.environ["PI_IMAGE_PROTOCOL"] = PI_IMAGE_PROTOCOL
                 os.execvp(self.argv[0], self.argv)
             except OSError, ValueError, IndexError:
                 # exec failures and argv shapes Python rejects
