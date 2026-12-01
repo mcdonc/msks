@@ -241,15 +241,18 @@ A shell's environment tells the programs inside which terminal
 they render through. `TERM` is `xterm-256color`, the entry every
 terminfo consumer resolves, and ssh carries it through the pty
 request on its own. The session forwards two more names beside
-it: `TERM_PROGRAM=ghostty`, because the emulator behind the tab
-is ghostty's VT core, and `COLORTERM=truecolor`, because the
-terminal resolves every cell color to RGB. Programs that
+it: `TERM_PROGRAM=ghostty` and `COLORTERM=truecolor`. The first
+says the emulator behind the tab is ghostty's VT core. The second
+says the terminal resolves every cell color to RGB. Programs that
 feature-detect by environment answer with their hyperlink and
 truecolor paths. pi renders its markdown links as OSC 8
-hyperlinks, opens them on a plain click, and the terminal's
-Ctrl+Click opens them too. The terminal draws no inline images,
-and the session sets pi's `PI_IMAGE_PROTOCOL=none` answer, so pi
-stays on its text fallback for images.
+hyperlinks, and they paint as links in the terminal. `Ctrl+Click`
+opens a link when the program inside does not report the mouse.
+A program that reports the mouse receives the click itself: pi
+reports the mouse, and pi's own link opening runs inside the
+workspace, where no browser runs. The terminal draws no inline
+images. The session sets pi's `PI_IMAGE_PROTOCOL=none` answer, so
+pi stays on its text fallback for images.
 
 Output wrapped in a synchronized-output block (mode 2026) holds
 its presentation until the block closes. The terminal then

@@ -425,9 +425,11 @@ let
           '# #1302: the session terminal-identity environment crosses' \
           '# (TERM rides the pty request; these names ride SendEnv),' \
           '# so programs inside feature-detect the terminal they' \
-          '# render through. Display-capability names only. The list' \
-          '# mirrors msks.client.ssh FORWARDED_ENV, pinned together' \
-          '# by test_guestassets.py.' \
+          '# render through. Capability words a program reads to' \
+          '# pick its rendering, nothing a restricted environment' \
+          '# cares about; the directive adds to any list the stock' \
+          '# config carries. The list mirrors msks.client.ssh' \
+          '# FORWARDED_ENV, pinned together by test_guestassets.py.' \
           'AcceptEnv TERM_PROGRAM COLORTERM PI_IMAGE_PROTOCOL' \
           > $out/etc/ssh/sshd_config.d/00-msks.conf
 

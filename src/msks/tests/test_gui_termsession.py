@@ -127,6 +127,25 @@ def test_the_child_carries_the_terminal_advertisement() -> None:
         session.close()
 
 
+def test_the_advertisement_names_are_the_forwarded_names() -> None:
+    """The names the session advertises (#1302) are the names the
+    ssh child forwards into the workspace
+    (:data:`msks.client.ssh.FORWARDED_ENV`): a name forwarded but
+    never set crosses as nothing, and a name set but never
+    forwarded stays inside the child. The names read off the
+    module's own string constants, TERM excepted — it crosses
+    through the pty request on its own — and the child-env test
+    above pins the values."""
+    from msks.client.ssh import FORWARDED_ENV
+
+    advertised = {
+        name
+        for name, value in vars(ts).items()
+        if isinstance(value, str) and name.isupper() and name != "TERM"
+    }
+    assert advertised == set(FORWARDED_ENV)
+
+
 def test_the_exec_failure_answers_127() -> None:
     """A child that cannot exec (#951): a missing binary, an
     empty argv, and a NUL inside the argv all answer the

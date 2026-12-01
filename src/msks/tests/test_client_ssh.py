@@ -2360,9 +2360,10 @@ def test_probe_args_shares_the_sessions_transport_options() -> None:
         "alpha", "/faked/agent.sock", "/faked/identity.pub", "/kh", [], "alice"
     )
     probe = probe_argv_of([])
-    injected = session[1:13]  # no passthrough: the transport block
-    assert probe[2 : 2 + len(injected)] == injected
     directive = "SendEnv=" + " ".join(ssh.FORWARDED_ENV)
+    # ssh + the transport options, up to the session-only luggage
+    transport = session[1 : session.index(directive) - 1]
+    assert probe[2 : 2 + len(transport)] == transport
     assert directive in session
     assert directive not in probe
 
