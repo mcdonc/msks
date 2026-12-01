@@ -9,10 +9,10 @@
 #     host's package set, pinning virtiofsd's store path as the
 #     exec target, into security.wrappers.msks-virtiofsd-as;
 #
-#   - the release workflow builds the static musl binaries — one
-#     per architecture — through the flake's virtiofsd-as-static
-#     and virtiofsd-as-aarch64-static attributes, attached to the
-#     release with their checksums in SHASUMS;
+#   - the release workflow compiles the source with each
+#     runner's native gcc — static glibc, one binary per
+#     architecture — and ships each inside its manylinux wheel
+#     as msks/bin/virtiofsd-as, which SHASUMS covers;
 #
 #   - CI compiles the source (lint.yml, plain cc -Werror) so the
 #     C cannot rot between releases; the build below carries the
@@ -23,23 +23,36 @@
   stdenv,
   virtiofsd ? null,
 }:
+let
+  # The fixed virtiofsd path the helper execs — compile-time, so
+  # no caller can point the exec at a binary of its choosing. The
+  # consuming platform's virtiofsd when given (the NixOS module);
+  # the distro install location otherwise (where Debian's and
+  # Fedora's virtiofsd packages put it, and where the setup tools
+  # find it). One string feeds the compiled constant and the
+  # passthru below, so a consumer reading the passthru names the
+  # exact binary the helper embeds.
+  virtiofsdBin =
+    if virtiofsd == null then
+      "/usr/libexec/virtiofsd"
+    else
+      "${virtiofsd}/bin/virtiofsd";
+in
 stdenv.mkDerivation {
   pname = "virtiofsd-as";
   version = "1.0.0";
 
   src = ./virtiofsd-as.c;
 
-  # The fixed virtiofsd path the helper execs — compile-time, so
-  # no caller can point the exec at a binary of its choosing. The
-  # consuming platform's virtiofsd when given (the NixOS module);
-  # the distro install location otherwise (where Debian's and
-  # Fedora's virtiofsd packages put it, and where the setup tools
-  # find it).
-  virtiofsdPath =
-    if virtiofsd == null then
-      "/usr/libexec/virtiofsd"
-    else
-      "${virtiofsd}/bin/virtiofsd";
+  virtiofsdPath = virtiofsdBin;
+
+  # The binary this derivation execs, named for the NixOS
+  # module's generated settings (#1260): msksd.yaml's virtiofsd
+  # key reads it, so one derivation is the single source both
+  # mount keys trace to — the file's virtiofsd through this
+  # attribute, virtiofsd_as through the wrapper that installs
+  # this derivation's binary.
+  passthru.virtiofsdBin = virtiofsdBin;
 
   dontUnpack = true;
 
