@@ -473,8 +473,9 @@ def test_another_keys_answer_is_not_the_tabs_to_take(qt) -> None:
 def test_the_merge_fills_a_reply_that_predates_a_fact() -> None:
     """The reply's merge (#1321, the TUI page's own rule): a
     reply that predates a size fact keeps the standing row's
-    value for it, so the outcome line prints whole instead of
-    dying on the missing key."""
+    value for it, and one short of the identity pair keeps that
+    too — so the outcome lines read whole instead of dying on
+    the missing key."""
     standing = daemon_row()
     reply = {"id": "ws-1", "name": "alpha", "root_mib": 16384}
     merged = merged_row(reply, standing)
@@ -482,6 +483,9 @@ def test_the_merge_fills_a_reply_that_predates_a_fact() -> None:
     assert merged["cpus"] == 2  # the standing row's value
     assert merged == merged_row(merged, standing)  # idempotent
     assert merged_row({}, None) == {}
+    short = merged_row({"root_mib": 16384}, standing)
+    assert short["id"] == "ws-1"  # the identity pair filled too
+    assert short["name"] == "alpha"
 
 
 def test_the_rename_note_words() -> None:

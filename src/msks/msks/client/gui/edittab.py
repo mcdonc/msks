@@ -54,18 +54,21 @@ RESIZING = "resizing …"
 #: carry.
 NOTHING_NOTE = "nothing to edit — change the name or a size"
 
-#: The identity facts the rename's landing note reads (#1321):
-#: every row the routes answer carries them; a broken reply
-#: keeps the standing row's pair.
+#: The identity facts the landing notes read (#1321): every
+#: row the routes answer carries the pair — the rename's note
+#: and the resize line's label both read it — and a reply short
+#: of it keeps the standing row's pair.
 NOTE_IDENTITY = ("id", "name")
 
 
 def merged_row(reply: dict, standing: dict | None) -> dict:
     """The flight's reply as a whole row (#1321, the TUI page's
-    own merge rule): a reply that predates a size fact keeps the
-    standing row's value for it, and a reply short of the
-    identity the notes read keeps that pair — so the outcome
-    lines print whole instead of dying on the missing key."""
+    own merge rule): a reply that predates a fact keeps the
+    standing row's value for it — the size facts the outcome
+    line reads and the identity pair the notes read. A fact
+    absent from both sides still raises in the outcome line,
+    the TUI's merge carrying the same shape: no route answers a
+    row that short."""
     merged = dict(reply)
     for field in (*NOTE_IDENTITY, *SIZE_FACTS):
         if field not in merged and standing and field in standing:
