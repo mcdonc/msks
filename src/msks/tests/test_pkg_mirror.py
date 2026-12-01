@@ -156,19 +156,20 @@ def test_both_locks_pin_the_same_nixpkgs_revision() -> None:
 COMPOSITIONS = {
     "flake.nix": "./nix/",
     "devenv.nix": "./nix/",
-    "nix/module.nix": "./",
 }
 
 
 def test_the_certifi_overlay_and_gate_stay_wired() -> None:
-    """flake.nix, devenv.nix, and nix/module.nix compose both halves
+    """flake.nix and devenv.nix compose both halves
     of the conditional certifi overlay (#785): the overlay itself,
     the floor its condition reads, and the eval-time gate. Dropping
     any of those lines while a supported pin sits below the floor
     fails deep in the build's runtime-deps check — this test fails
     at pytest time instead, naming the file. The greps run over
     comment-stripped lines, so a commented-out line counts as
-    dropped."""
+    dropped. The module left the composition list with #1289: its
+    default package is the flake's pinned build, and the module's
+    own contract is the test below."""
     for path, prefix in COMPOSITIONS.items():
         stripped = strip_comments((REPO_ROOT / path).read_text())
         overlay = f"{prefix}certifi-overlay.nix"
@@ -188,6 +189,28 @@ def test_the_certifi_overlay_and_gate_stay_wired() -> None:
             f"{path} dropped the floor read ({floor}) — the overlay "
             f"condition and the gate lose the one pyproject floor "
             f"definition (#785)"
+        )
+
+
+def test_the_module_composes_no_python() -> None:
+    """nix/module.nix runs the flake's pinned build and composes no
+    python of its own (#1289): no python package set, no certifi
+    composition, no vendored pins. A regression that rebuilds the
+    module's default against the host's nixpkgs drags that machinery
+    back with it — this test fails at pytest time instead, naming
+    what came back. The greps run over comment-stripped lines."""
+    stripped = strip_comments((REPO_ROOT / "nix/module.nix").read_text())
+    for came_back in (
+        "python314",
+        "import ./certifi",
+        "textual-pkg.nix",
+        "litellm-pkg.nix",
+    ):
+        assert came_back not in stripped, (
+            f"nix/module.nix composes {came_back!r} again — the "
+            "module's default package is the flake's pinned build, "
+            "and a host that wants its own composition sets "
+            "services.msksd.package (#1289)"
         )
 
 
