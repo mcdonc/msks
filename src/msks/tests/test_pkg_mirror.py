@@ -195,6 +195,7 @@ def test_the_retired_machinery_stays_retired() -> None:
         REPO_ROOT / "devenv.nix",
         *sorted((REPO_ROOT / "nix").glob("*.nix")),
         *sorted((REPO_ROOT / "nix" / "tests").glob("*.nix")),
+        *sorted((REPO_ROOT / "nix" / "module").glob("*.nix")),
     ]
     retired = (
         "certifi-overlay.nix",
@@ -214,25 +215,32 @@ def test_the_retired_machinery_stays_retired() -> None:
 
 
 def test_the_module_composes_no_python() -> None:
-   """nix/module.nix runs the flake's pinned build and composes no
-    python of its own (#1289): no python package set, no certifi
-    composition, no vendored pins. A regression that rebuilds the
-    module's default against the host's nixpkgs drags that machinery
-    back with it — this test fails at pytest time instead, naming
-    what came back. The greps run over comment-stripped lines."""
-    stripped = strip_comments((REPO_ROOT / "nix/module.nix").read_text())
-    for came_back in (
-        "python314",
-        "import ./certifi",
-        "textual-pkg.nix",
-        "litellm-pkg.nix",
-    ):
-        assert came_back not in stripped, (
-            f"nix/module.nix composes {came_back!r} again — the "
-            "module's default package is the flake's pinned build, "
-            "and a host that wants its own composition sets "
-            "services.msksd.package (#1289)"
-        )
+    """The module — the facade and every half it imports — runs
+    the flake's pinned build and composes no python of its own
+    (#1289): no python package set, no certifi composition, no
+    vendored pins. A regression that rebuilds the module's default
+    against the host's nixpkgs drags that machinery back with it —
+    this test fails at pytest time instead, naming what came
+    back. The greps run over comment-stripped lines."""
+    module_files = [
+        REPO_ROOT / "nix/module.nix",
+        *sorted((REPO_ROOT / "nix/module").glob("*.nix")),
+    ]
+    for module_file in module_files:
+        stripped = strip_comments(module_file.read_text())
+        for came_back in (
+            "python314",
+            "import ./certifi",
+            "import ../certifi",
+            "textual-pkg.nix",
+            "litellm-pkg.nix",
+        ):
+            assert came_back not in stripped, (
+                f"{module_file.name} composes {came_back!r} again "
+                "— the module's default package is the flake's "
+                "pinned build, and a host that wants its own "
+                "composition sets services.msksd.package (#1289)"
+            )
 
 
 def assert_hand_pinned_floor_covers_pyproject(
