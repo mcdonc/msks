@@ -8,6 +8,21 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **Underlines in the GUI terminal (#1300).** Cells styled
+  with SGR 4 now paint their underline — single and double as
+  solid lines, curly as a wave, dotted and dashed as pen
+  patterns, in the program's own underline color where SGR 58
+  set one. A link a program underlines reads as a link at
+  last; the styles painted nothing before.
+
+- **Ctrl+Click keeps opening links under mouse reporting
+  (#1300).** A program that owns the mouse keeps its clicks,
+  drags, and wheel, except the link modifier-click: the
+  terminal opens the link under it and the program reads
+  neither the press nor the release. A fullscreen TUI (pi in
+  its fullscreen mode) no longer leaves every URL dead.
+  See [docs/gui.md](gui.md#the-shells-tab).
+
 - **Workspace rename (#1284).** `msks rename <workspace> <name>`
   rewrites a workspace's label through `POST
 /api/v1/workspaces/{ref}/rename`; the TUI and GUI edit dialogs

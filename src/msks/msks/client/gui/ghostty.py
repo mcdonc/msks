@@ -155,6 +155,22 @@ CELLS_BG_COLOR = 5
 CELLS_FG_COLOR = 6
 CELLS_SELECTED = 7
 
+# GhosttyStyleColorTag's RGB value: how a style's direct
+# color names itself. The unset tag answers no pen of its
+# own, and a palette index (SGR 58;5) never arrives — the
+# library resolves it to the RGB its palette holds before
+# the render state answers.
+STYLE_COLOR_RGB = 2
+
+# GhosttySGRUnderline values: the underline styles SGR 4
+# names. Zero (none) never reaches the painter — the style
+# flags the cell's underline with this alone.
+UNDERLINE_SINGLE = 1
+UNDERLINE_DOUBLE = 2
+UNDERLINE_CURLY = 3
+UNDERLINE_DOTTED = 4
+UNDERLINE_DASHED = 5
+
 # Selection gesture event types, options, and data.
 SEL_PRESS, SEL_RELEASE, SEL_DRAG = 0, 1, 2
 SEL_EVENT_OPT_REF = 0

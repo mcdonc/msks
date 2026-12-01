@@ -3169,6 +3169,106 @@ def test_the_context_menu_offers_copy_paste_and_links(screen, qt):
     assert menu.actions()[0].text() == "Copy Link Address"
 
 
+# --- underline painting (#1300) -------------------------------------------
+
+
+def underline_row(screen) -> int:
+    """The y pixel a cell's underline paints on, from the same
+    metrics the painter anchors its line with."""
+    return min(screen.metrics.ascent + 1, screen.metrics.cell_height - 1)
+
+
+def test_sgr_underline_paints_in_the_foreground(screen, qt):
+    """SGR 4 paints a line under the baseline across each
+    underlined cell, in the cell's foreground color — a link a
+    program underlines reads as one at last (#1300). Cells
+    past the styled text keep the row's background."""
+    QColor = qt.QtGui.QColor
+    vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[4mabc")
+    image = screen.grab().toImage()
+    uy = underline_row(screen)
+    cw = screen.metrics.cell_width
+    for x in range(cw * 3):
+        assert image.pixelColor(x, uy) == QColor(255, 0, 0)
+    background = qt.paint.palette(screen).background
+    assert image.pixelColor(cw * 4, uy) == QColor(
+        background.r, background.g, background.b
+    )
+
+
+def test_sgr_double_underline_paints_two_lines(screen, qt):
+    """SGR 4:2 paints two lines with the row between left to
+    the background."""
+    QColor = qt.QtGui.QColor
+    vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[4:2mab")
+    image = screen.grab().toImage()
+    uy = underline_row(screen)
+    cw = screen.metrics.cell_width
+    second = min(uy + 2, screen.metrics.cell_height - 1)
+    for x in range(cw * 2):
+        assert image.pixelColor(x, uy) == QColor(255, 0, 0)
+        assert image.pixelColor(x, second) == QColor(255, 0, 0)
+    if second > uy + 1:
+        assert image.pixelColor(cw, uy + 1) != QColor(255, 0, 0)
+
+
+def test_sgr_curly_underline_paints_a_wave(screen, qt):
+    """SGR 4:3 paints a wave: red above and below the line's
+    base row, where the straight styles keep to their rows."""
+    red = qt.QtGui.QColor(255, 0, 0)
+    vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[4:3mab")
+    image = screen.grab().toImage()
+    uy = underline_row(screen)
+    cw = screen.metrics.cell_width
+    bottom = min(screen.metrics.cell_height - 1, uy + 3)
+    above = any(
+        image.pixelColor(x, yy) == red
+        for x in range(cw * 2)
+        for yy in range(max(0, uy - 2), uy)
+    )
+    below = any(
+        image.pixelColor(x, yy) == red
+        for x in range(cw * 2)
+        for yy in range(uy + 1, bottom)
+    )
+    assert above and below
+
+
+def test_sgr_dotted_and_dashed_underlines_pattern(screen, qt):
+    """SGR 4:4 and 4:5 paint patterned lines: red and
+    background pixels share the line's row."""
+    red = qt.QtGui.QColor(255, 0, 0)
+    uy = underline_row(screen)
+    cw = screen.metrics.cell_width
+    for params in (b"4:4", b"4:5"):
+        vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[" + params + b"mab")
+        image = screen.grab().toImage()
+        row = [image.pixelColor(x, uy) for x in range(cw * 2)]
+        assert any(px == red for px in row)
+        assert any(px != red for px in row)
+
+
+def test_the_underline_color_sgr_reaches_the_line(screen, qt):
+    """SGR 58 colors the underline its own (#1300): an RGB
+    triple direct, and a palette index resolved to the entry
+    the program set with OSC 4."""
+    QColor = qt.QtGui.QColor
+    uy = underline_row(screen)
+    cw = screen.metrics.cell_width
+    vt(screen, b"\x1b[2J\x1b[H\x1b[38;2;255;0;0m\x1b[58;2;0;255;0m\x1b[4mab")
+    image = screen.grab().toImage()
+    for x in range(cw * 2):
+        assert image.pixelColor(x, uy) == QColor(0, 255, 0)
+    vt(
+        screen,
+        b"\x1b[2J\x1b[H\x1b]4;2;rgb:00/ff/00\x07"
+        b"\x1b[38;2;255;0;0m\x1b[58;5;2\x1b[4mab",
+    )
+    image = screen.grab().toImage()
+    for x in range(cw * 2):
+        assert image.pixelColor(x, uy) == QColor(0, 255, 0)
+
+
 def test_the_menu_spells_the_keys_per_platform(screen, qt, monkeypatch):
     """The menu's Copy and Paste labels carry the platform's
     keys (#1184): Command's on macOS, Ctrl+Shift elsewhere. The
@@ -3677,6 +3777,70 @@ def test_command_click_opens_a_link_on_macos(screen, qt, monkeypatch):
     press(mac_modifiers(qt, MAC_CONTROL))
     assert opened == []
     assert screen.press_count == 1  # the gesture began: the key is Ctrl's
+
+
+def test_ctrl_click_opens_a_link_under_mouse_tracking(screen, qt, monkeypatch):
+    """A program that owns the mouse keeps its clicks, except
+    the link modifier-click (#1300): Ctrl+Click over a
+    plain-text URL opens it, the press never reaches the
+    program, and the release drops with the press so the
+    program reads neither half of the click."""
+    from msks.client.gui.terminal import links
+
+    Qt = qt.QtCore.Qt
+    vt(screen, b"\x1b[2J\x1b[Hhttps://example.com/click")
+    screen.grab().toImage()  # the paint pass fills the URL scan
+    vt(screen, b"\x1b[?1000h\x1b[?1006h")  # the program takes the mouse
+    opened = []
+    monkeypatch.setattr(
+        links.QDesktopServices,
+        "openUrl",
+        lambda url: opened.append(url.toString()) or True,
+    )
+    cw, ch = screen.metrics.cell_width, screen.metrics.cell_height
+    screen.mousePressEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonPress,
+            (cw * 2, ch // 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    screen.mouseReleaseEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonRelease,
+            (cw * 2, ch // 2),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    assert opened == ["https://example.com/click"]
+    assert screen.session.read_available() in (None, b"")
+    assert screen.press_count == 0  # no selection began
+
+
+def test_a_modifier_click_off_a_link_forwards_under_tracking(screen, qt):
+    """A Ctrl+Click away from any link stays the program's
+    under mouse reporting (#1300): the press encodes to the
+    child."""
+    Qt = qt.QtCore.Qt
+    vt(screen, b"\x1b[2J\x1b[H\x1b[?1000h\x1b[?1006h")
+    cw, ch = screen.metrics.cell_width, screen.metrics.cell_height
+    screen.mousePressEvent(
+        mouse_event(
+            qt,
+            qt.QtGui.QMouseEvent.Type.MouseButtonPress,
+            (cw * 5, ch * 3),
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.ControlModifier,
+        )
+    )
+    assert drain_until(screen, b"M")  # the press reached the child
 
 
 def test_a_drag_turns_the_hand_off(screen, qt):

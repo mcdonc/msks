@@ -26,7 +26,7 @@ from __future__ import annotations
 import ctypes
 
 from PySide6.QtCore import QPointF, QRect, Qt
-from PySide6.QtGui import QColor, QPainter, QRegion
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRegion
 
 from .. import ghostty as gt
 from . import find, links, select
@@ -571,11 +571,15 @@ def cell_swap(scratch, colors, n, has_bg, has_fg, selected):
 
 def draw_cell(screen, painter, scratch, foreground, text, x, y, drawn) -> None:
     """The cell's glyphs, baseline-anchored at the cell's left
-    edge in the style's variant of the one face and its
-    faintness. The painter's font and pen move only when the
-    cell's style or color changes — ``drawn`` carries the pair
-    the last cell drew with, and answers the pair this one
-    did."""
+    edge in the style's variant of the one face, its
+    faintness, and its underline (#1300) — a line under the
+    baseline in the style SGR 4 named, the program's own
+    underline color where it set one. The painter's font and
+    pen move only when the cell's style or color changes —
+    ``drawn`` carries the pair the last cell drew with, and
+    answers the pair this one did. An underlined cell draws
+    its line with its own pen, so the pair the next cell
+    inherits is spent: its glyphs set the pen again."""
     style = scratch.style
     key = font_key(style.bold, style.italic)
     pen = scratch.qcolor(foreground)
@@ -587,6 +591,62 @@ def draw_cell(screen, painter, scratch, foreground, text, x, y, drawn) -> None:
         painter.setPen(pen)
         drawn[0], drawn[1] = key, pen
     painter.drawText(QPointF(x, y + screen.metrics.ascent), text)
+    if style.underline:
+        kind = style.underline
+        draw_underline(
+            screen,
+            painter,
+            underline_pen(style, pen, kind),
+            x,
+            y,
+            kind,
+        )
+        drawn[1] = None
+
+
+def underline_pen(style, text_pen, kind) -> QPen:
+    """The pen the cell's underline draws with: the style's own
+    underline color where the program set one (SGR 58 — a
+    resolved RGB triple; a palette index never arrives, the
+    library resolves it to the RGB its palette holds), the
+    text's pen otherwise, the faintness included. The dotted
+    and dashed underline styles pattern it."""
+    pen = QPen(text_pen)
+    color = style.underline_color
+    if color.tag == gt.STYLE_COLOR_RGB:
+        pen.setColor(
+            QColor(color.value.rgb.r, color.value.rgb.g, color.value.rgb.b)
+        )
+    if kind == gt.UNDERLINE_DOTTED:
+        pen.setStyle(Qt.PenStyle.DotLine)
+    elif kind == gt.UNDERLINE_DASHED:
+        pen.setStyle(Qt.PenStyle.DashLine)
+    return pen
+
+
+def draw_underline(screen, painter, pen, x: int, y: int, kind) -> None:
+    """One cell's underline, a line under the baseline in the
+    style SGR 4 named (#1300): single and double draw solid
+    lines, dotted and dashed take the pen's pattern, and curly
+    draws a wave that keeps its crest and trough inside the
+    cell."""
+    cell_h = screen.metrics.cell_height
+    uy = y + min(screen.metrics.ascent + 1, cell_h - 1)
+    width = screen.metrics.cell_width
+    bottom = y + cell_h - 1
+    painter.setPen(pen)
+    if kind == gt.UNDERLINE_DOUBLE:
+        second = min(uy + 2, bottom)
+        painter.drawLine(x, uy, x + width, uy)
+        painter.drawLine(x, second, x + width, second)
+    elif kind == gt.UNDERLINE_CURLY:
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        wave = QPainterPath(QPointF(x, uy))
+        wave.quadTo(QPointF(x + width / 4, uy - 2), QPointF(x + width / 2, uy))
+        wave.quadTo(QPointF(x + 3 * width / 4, uy + 2), QPointF(x + width, uy))
+        painter.drawPath(wave)
+    else:
+        painter.drawLine(x, uy, x + width, uy)
 
 
 def paint_row(screen, painter, colors, scratch, cells, y):

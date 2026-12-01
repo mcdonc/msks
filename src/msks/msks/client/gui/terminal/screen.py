@@ -216,6 +216,10 @@ class TerminalWidget(QWidget):
         self.press_count = 0
         self.last_press_ms = 0
         self.last_press_cell: tuple[int, int] | None = None
+        # A link press consumed under mouse reporting (#1300):
+        # its release drops with it, or the program inside
+        # would read a release whose press never arrived.
+        self.link_press_consumed = False
         # Set by any motion with the button held and by a word or
         # line select: it gates autoscroll. The library's gesture
         # judges click against drag.
@@ -755,9 +759,15 @@ class TerminalWidget(QWidget):
     # --- mouse --------------------------------------------------------
 
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if not input.mouse_tracking(self) and self.press_without_tracking(
-            event
-        ):
+        tracking = input.mouse_tracking(self)
+        if not tracking and self.press_without_tracking(event):
+            return
+        if tracking and self.link_press(event):
+            # #1300: the link modifier-click stays the
+            # terminal's under mouse reporting too — the one
+            # reserved gesture — and the program inside loses
+            # this one press, its release with it.
+            self.link_press_consumed = True
             return
         input.send_mouse(
             self,
@@ -788,7 +798,9 @@ class TerminalWidget(QWidget):
         """A Ctrl+Click (Cmd+Click on macOS, #1184) over a link
         opens it through the desktop handler; answers whether a
         link opened. The check is Qt's Control bit, which is
-        Command on a Mac."""
+        Command on a Mac. The press runs with and without
+        mouse reporting (#1300): the modifier-click is the
+        gesture every terminal keeps for itself."""
         return (
             event.button() == Qt.MouseButton.LeftButton
             and input.link_modifier_held(event.modifiers())
@@ -824,12 +836,17 @@ class TerminalWidget(QWidget):
         return True
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if (
-            event.button() == Qt.MouseButton.LeftButton
-            and not input.mouse_tracking(self)
-        ):
-            self.autoscroll.stop()
-            select.gesture(self, gt.SEL_RELEASE, event.position())
+        if event.button() == Qt.MouseButton.LeftButton:
+            if not input.mouse_tracking(self):
+                self.autoscroll.stop()
+                select.gesture(self, gt.SEL_RELEASE, event.position())
+            elif self.link_press_consumed:
+                # The press opened a link under tracking
+                # (#1300): the release drops with it, and the
+                # program inside sees neither half of the
+                # click.
+                self.link_press_consumed = False
+                return
         input.send_mouse(
             self,
             gt.MOUSE_RELEASE,
