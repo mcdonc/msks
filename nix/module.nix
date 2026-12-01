@@ -405,11 +405,10 @@ in
         against the nixpkgs revision the msks flake pins — so the
         unit, the PATH binaries, and the daemon closure are one
         derivation, and the host's own nixpkgs carries none of the
-        daemon's dependencies. A host that wants the wheel built
-        against its own nixpkgs sets this option to its own
-        composition; the `nix/msks-pkg.nix` callPackage shape
-        (with the textual and litellm pins beside it) is the
-        reference. programs.msks.package,
+        daemon's dependencies. An override is the operator's own
+        composition: the module verifies nothing about it, and the
+        wheel's dependency floors in `pyproject.toml` are the
+        contract it must satisfy. programs.msks.package,
         the client on the host's PATH, defaults to this package.
       '';
     };
