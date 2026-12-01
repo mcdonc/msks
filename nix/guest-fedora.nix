@@ -366,43 +366,33 @@ let
           ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe \
           $out/usr/local/bin/claude
 
-        # The model-discovery extension (#266): into /etc/skel — every
-        # account the identity seed provisions copies the skeleton —
-        # and into root's own home, since root seeds no skeleton. pi
-        # discovers extensions from per-user directories only, so this
-        # is the image-side home of the file each login user ends up
-        # with; a user's later edits are theirs (nothing ever
-        # re-overwrites it).
-        install -D -m 0644 ${./guest-pi-extension.ts} \
-          $out/etc/skel/.pi/agent/extensions/llm-models.ts
-        install -D -m 0644 ${./guest-pi-extension.ts} \
-          $out/root/.pi/agent/extensions/llm-models.ts
-        # The screenshot extension (#1197): the same two homes, as a
-        # directory — pi discovers index.ts and leaves the capture
-        # module beside it alone (plain node runs that module: the
-        # smoke test's probe). The package.json marks the directory
-        # an ES module and declares no manifest.
-        install -D -m 0644 ${./guest-pi-screenshot/index.ts} \
-          $out/etc/skel/.pi/agent/extensions/msks-screenshot/index.ts
-        install -D -m 0644 ${./guest-pi-screenshot/capture.ts} \
-          $out/etc/skel/.pi/agent/extensions/msks-screenshot/capture.ts
-        install -D -m 0644 ${./guest-pi-screenshot/package.json} \
-          $out/etc/skel/.pi/agent/extensions/msks-screenshot/package.json
-        install -D -m 0644 ${./guest-pi-screenshot/index.ts} \
-          $out/root/.pi/agent/extensions/msks-screenshot/index.ts
-        install -D -m 0644 ${./guest-pi-screenshot/capture.ts} \
-          $out/root/.pi/agent/extensions/msks-screenshot/capture.ts
-        install -D -m 0644 ${./guest-pi-screenshot/package.json} \
-          $out/root/.pi/agent/extensions/msks-screenshot/package.json
-        # The default user settings (#616, #1204): pi hides the
-        # model's thinking blocks in the transcript and runs in
-        # regular mode, which keeps the transcript in the
-        # terminal's scrollback. Copy-once like the extension: a
-        # user's later edits are theirs.
-        install -D -m 0644 ${./guest-pi-settings.json} \
-          $out/etc/skel/.pi/agent/settings.json
-        install -D -m 0644 ${./guest-pi-settings.json} \
-          $out/root/.pi/agent/settings.json
+        # The pi seeds (#266, #1197, #616, #1204): staged into
+        # the two homes — /etc/skel, which every account the
+        # identity seed provisions copies the skeleton from, and
+        # root's own home, since root seeds no skeleton. pi
+        # discovers extensions from per-user directories only, so
+        # these are the image-side homes of the files each login
+        # user ends up with; a user's later edits are theirs
+        # (nothing ever re-overwrites them). The screenshot
+        # extension is a directory — pi discovers index.ts and
+        # leaves the capture module beside it alone (plain node
+        # runs that module: the smoke test's probe), and its
+        # package.json marks it an ES module and declares no
+        # manifest. The settings hide the model's thinking blocks
+        # in the transcript and run regular mode, keeping the
+        # transcript in the terminal's scrollback.
+        for home in $out/etc/skel $out/root; do
+          install -D -m 0644 ${./guest-pi-extension.ts} \
+            "$home"/.pi/agent/extensions/llm-models.ts
+          install -D -m 0644 ${./guest-pi-screenshot/index.ts} \
+            "$home"/.pi/agent/extensions/msks-screenshot/index.ts
+          install -D -m 0644 ${./guest-pi-screenshot/capture.ts} \
+            "$home"/.pi/agent/extensions/msks-screenshot/capture.ts
+          install -D -m 0644 ${./guest-pi-screenshot/package.json} \
+            "$home"/.pi/agent/extensions/msks-screenshot/package.json
+          install -D -m 0644 ${./guest-pi-settings.json} \
+            "$home"/.pi/agent/settings.json
+        done
 
         # The sshd posture (#110): every login is a key login. The
         # image ships sshd enabled; the dropin states the full
@@ -1098,20 +1088,20 @@ let
     # fd-find and ripgrep (#272): the distro's own binaries from
     # the pinned rpms (see fdFindRpm/ripgrepRpm) — Fedora's fd
     # binary is named fd, the name pi probes first — staged
-    # binaries-only, with the same linkage guard the Debian
-    # image's deb-staged tools get: every NEEDED soname resolves
-    # inside the tree, the ELF interpreter resolvable, and every
-    # version symbol the binary requires defined by the tree's
-    # copy of that library (a rebase onto newer symbols than the
-    # image ships is the #36 bug class). Only the "Version needs"
-    # section is parsed: a binary that also defines versioned
-    # symbols would otherwise feed its own definitions back in as
-    # needs. The strip regex must be a bracket expression
-    # ([\[\]], the set of both brackets) — the two-character
-    # escape would match only adjacent [], the unstripped [libx.so]
-    # word is a glob, and stdenv's nullglob then deletes it from
-    # the `for` word list — the loop silently checks nothing.
-    rpm_elf_guard() {
+    # binaries-only, through elf_guard below: every NEEDED soname
+    # resolves inside the tree, the ELF interpreter resolvable,
+    # and every version symbol the binary requires defined by the
+    # tree's copy of that library (a rebase onto newer symbols
+    # than the image ships is the #36 bug class). Only the
+    # "Version needs" section is parsed: a binary that also
+    # defines versioned symbols would otherwise feed its own
+    # definitions back in as needs. The strip regex must be a
+    # bracket expression ([\[\]], the set of both brackets) — the
+    # two-character escape would match only adjacent [], the
+    # unstripped [libx.so] word is a glob, and stdenv's nullglob
+    # then deletes it from the `for` word list — the loop
+    # silently checks nothing.
+    elf_guard() {
       bin=$1
       name=$(basename "$bin")
       for so in $(readelf -d "$bin" \
@@ -1124,10 +1114,10 @@ let
       interp=$(readelf -l "$bin" \
         | awk '/interpreter/{gsub(/[\[\]]/,"",$NF); print $NF}')
       # A static pin would leave interp empty and pass the check
-      # below vacuously — the rpm's shape changed, fail the build
+      # below vacuously — the pin's shape changed, fail the build
       # and restage deliberately.
       [ -n "$interp" ] \
-        || { echo "$name has no interpreter; the rpm went static" \
+        || { echo "$name has no interpreter; the pin went static" \
              >&2; exit 1; }
       test -e "$tree""$interp" \
         || { echo "$name loader $interp absent from the tree" >&2; \
@@ -1165,8 +1155,8 @@ let
       "$tree"/usr/lib64/libjemalloc.so.2
     test -x "$tree"/usr/bin/fd
     test -x "$tree"/usr/bin/rg
-    rpm_elf_guard "$tree"/usr/bin/fd
-    rpm_elf_guard "$tree"/usr/bin/rg
+    elf_guard "$tree"/usr/bin/fd
+    elf_guard "$tree"/usr/bin/rg
 
     # The metadata pins (#169's class, the btrfs cut): restore -m
     # carries the special bits into the fakeroot session's view,
@@ -1251,69 +1241,27 @@ let
     test -x "$tree"/usr/local/bin/claude
     test -x \
       "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude
-    test -f \
-      "$tree"/etc/skel/.pi/agent/extensions/llm-models.ts
-    test -f "$tree"/root/.pi/agent/extensions/llm-models.ts
-    test -f \
-      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/index.ts
-    test -f \
-      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/capture.ts
-    test -f \
-      "$tree"/root/.pi/agent/extensions/msks-screenshot/index.ts
-    test -f \
-      "$tree"/root/.pi/agent/extensions/msks-screenshot/capture.ts
-    test -f \
-      "$tree"/etc/skel/.pi/agent/extensions/msks-screenshot/package.json
-    test -f \
-      "$tree"/root/.pi/agent/extensions/msks-screenshot/package.json
-    test -f "$tree"/etc/skel/.pi/agent/settings.json
-    test -f "$tree"/root/.pi/agent/settings.json
-    # The toolchain linkage guard (#267 review): the same checks
-    # the staged rpms get, for the two dynamically linked tools —
-    # every NEEDED soname resolves in the tree, the interpreter
-    # exists, and every version symbol the binary asks a library
-    # for is defined by the tree's copy of it. A future pin bump
-    # onto a newer libc or a musl build fails here, not at the
-    # workspace's first launch. herdr is asserted static: it
-    # needs nothing from the tree.
-    for bin in "$tree"/usr/local/bin/node \
-      "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude; do
-      for so in $(readelf -d "$bin" \
-        | awk '/NEEDED/{gsub(/[\[\]]/,"",$NF); print $NF}'); do
-        resolve_lib "$tree" "$so"
-        [ -n "$found" ] \
-          || { echo "$bin needs $so, absent from the tree" >&2; \
-               exit 1; }
-      done
-      interp=$(readelf -l "$bin" \
-        | awk '/interpreter/{gsub(/[\[\]]/,"",$NF); print $NF}')
-      test -e "$tree""$interp" \
-        || { echo "$bin loader $interp absent from the tree" >&2; \
-             exit 1; }
-      # Only the "Version needs" section: the toolchain binaries
-      # also carry version *definitions* (bun-profile, BUN_1.2)
-      # whose lines would masquerade as needs.
-      reqs=$(readelf --version-info "$bin" \
-        | awk '/Version needs section/{need=1} \
-            /Version definition section/{need=0} \
-            need && /File: /{f=$5} \
-            need && /  Name: /{print f, $3}')
-      while read -r so ver; do
-        [ -n "$so" ] || continue
-        resolve_lib "$tree" "$so"
-        lib=$found
-        [ -n "$lib" ] \
-          || { echo "$bin needs $so, absent from the tree" >&2; \
-               exit 1; }
-        # Capture then grep — no pipe (the SIGPIPE-under-pipefail
-        # race the deb guard hit; same class, same fix).
-        readelf --version-info "$lib" > verinfo.tmp || {
-          echo "readelf failed on $lib" >&2; exit 1; }
-        grep -q "Name: $ver" < verinfo.tmp \
-          || { echo "$bin needs $ver from $so; the tree's copy is older" \
-               >&2; exit 1; }
-      done <<<"$reqs"
+    # Sanity: the pi seeds landed in both homes (the overlay
+    # loops the same pair).
+    for home in etc/skel root; do
+      test -f "$tree"/"$home"/.pi/agent/extensions/llm-models.ts
+      test -f \
+        "$tree"/"$home"/.pi/agent/extensions/msks-screenshot/index.ts
+      test -f \
+        "$tree"/"$home"/.pi/agent/extensions/msks-screenshot/capture.ts
+      test -f \
+        "$tree"/"$home"/.pi/agent/extensions/msks-screenshot/package.json
+      test -f "$tree"/"$home"/.pi/agent/settings.json
     done
+    # The toolchain linkage guard (#267 review): the same
+    # elf_guard the staged rpms get, for the two dynamically
+    # linked tools. A future pin bump onto a newer libc or a
+    # musl build fails here, not at the workspace's first
+    # launch. herdr is asserted static below: it needs nothing
+    # from the tree.
+    elf_guard "$tree"/usr/local/bin/node
+    elf_guard \
+      "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude
     ! readelf -l "$tree"/usr/local/bin/herdr | grep -q interpreter \
       || { echo "herdr is not static; the pin changed shape" >&2; \
            exit 1; }
