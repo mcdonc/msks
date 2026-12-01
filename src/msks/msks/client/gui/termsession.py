@@ -40,10 +40,11 @@ TERM = "xterm-256color"
 #: truecolor paths, which the emulator also answers. The name
 #: carries ghostty's image claim too — the VT core parses the
 #: kitty protocol while the painter draws no images — so pi,
-#: the one env reader the guests ship, is capped by its own
-#: override below. TERM ``xterm-ghostty`` would promise the
-#: same images to every terminfo reader besides, and would
-#: need the entry shipped in every guest.
+#: the one shipped program known to answer the name with kitty
+#: images, is capped by its own override below. TERM
+#: ``xterm-ghostty`` would promise the same images to every
+#: terminfo reader besides, and would need the entry shipped in
+#: every guest.
 TERM_PROGRAM = "ghostty"
 
 #: The color-depth claim (#1302): the library resolves every

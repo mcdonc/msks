@@ -30,11 +30,12 @@ tagged `vX.Y.Z`.
   `COLORTERM=truecolor` into the workspace (ssh `SendEnv`, the
   guests' sshd accepting the names). pi and other programs that
   feature-detect by environment answer with their hyperlink and
-  truecolor paths; pi's markdown links render as OSC 8 hyperlinks.
+  truecolor paths. pi's markdown links render as OSC 8 hyperlinks.
   The terminal draws no inline images, so the session sets pi's
   `PI_IMAGE_PROTOCOL=none` and pi stays on its text fallback.
-  Workspaces on already-built guest images keep the plain-text
-  links until the image is rebuilt. See
+  Existing workspaces keep the plain-text links: a workspace
+  boots the rootfs it was created from. A workspace created from
+  a rebuilt image renders the hyperlinks. See
   [docs/gui.md](gui.md#the-shells-tab).
 
 - **Workspace rename (#1284).** `msks rename <workspace> <name>`
