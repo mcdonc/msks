@@ -33,6 +33,7 @@ on:
       - nix/pi-shrinkwrap-integrity.json
       - nix/guest-debian.nix
       - nix/guest-fedora.nix
+      - nix/guest-overlay.nix
       - nix/guest-nixos.nix
       - nix/guest-nixos-configuration.nix
       - nix/image-archive.nix
@@ -53,6 +54,7 @@ on:
       - nix/pi-shrinkwrap-integrity.json
       - nix/guest-debian.nix
       - nix/guest-fedora.nix
+      - nix/guest-overlay.nix
       - nix/guest-nixos.nix
       - nix/guest-nixos-configuration.nix
       - nix/image-archive.nix

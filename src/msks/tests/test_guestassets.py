@@ -351,21 +351,24 @@ def test_the_image_ships_the_screenshot_extension() -> None:
 
     debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
     fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    # The shared overlay staging (#1313): one module stages the
+    # extension for both cloud flavors; each flavor's root build
+    # asserts the files landed in its tree.
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
     configuration = (
         REPO_ROOT / "nix" / "guest-nixos-configuration.nix"
     ).read_text()
     build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
     for name in ("index.ts", "capture.ts", "package.json"):
+        # The homes loop stages each file once into both
+        # destinations, and the sanity loop below walks the
+        # same pair: /etc/skel and root.
+        assert f"${{./guest-pi-screenshot/{name}}}" in overlay
+        assert "for home in $out/etc/skel $out/root; do" in overlay
+        assert (
+            f'"$home"/.pi/agent/extensions/msks-screenshot/{name}' in overlay
+        )
         for build_text, tree in ((debian, "$root"), (fedora, "$tree")):
-            assert f"${{./guest-pi-screenshot/{name}}}" in build_text
-            # The homes loop stages each file once into both
-            # destinations, and the sanity loop below walks the
-            # same pair: /etc/skel and root.
-            assert "for home in $out/etc/skel $out/root; do" in build_text
-            assert (
-                f'"$home"/.pi/agent/extensions/msks-screenshot/{name}'
-                in build_text
-            )
             assert "for home in etc/skel root; do" in build_text
             assert (
                 f'"{tree}"/"$home"/.pi/agent/extensions/'
@@ -418,11 +421,14 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     """The toolchain pins and their staging (#266, #616): the shared
     build fetches the pinned pi package by digest, builds it
     offline against the install lock, and stages it with pinned
-    herdr and Claude Code into the overlay's /usr/local beside the
-    Debian-only Node tarball, with the extension and the default
-    settings planted for root and in the skeleton every
-    seed-provisioned account copies."""
+    herdr and Claude Code into the shared overlay staging's
+    /usr/local beside each flavor's Node tarball pin, with the
+    extension and the default settings planted for root and in
+    the skeleton every seed-provisioned account copies."""
     build = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
+    # The staging itself lives in the shared overlay module
+    # (#1313); the pins and the sanity battery stay per flavor.
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
     pins = (REPO_ROOT / "nix" / "agent-toolchain.nix").read_text()
     # String fragments, not joined URLs: nixfmt reflows the
     # concatenation layout, and the fragments are the stable atoms.
@@ -446,20 +452,20 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # herdr's Apache-2.0 notice travels with the binary, pinned to
     # the same tag.
     assert '"v0.9.5/LICENSE"' in pins
-    assert "$out/usr/local/share/doc/herdr/LICENSE" in build
+    assert "$out/usr/local/share/doc/herdr/LICENSE" in overlay
     assert '"claude-code-2.1.332.tgz"' in pins
     assert 'package = "claude-code-linux-x64"' in pins
     assert 'package = "claude-code-linux-arm64"' in pins
     assert '"${claudePin.package}-2.1.332.tgz"' in pins
-    assert "$out/usr/local/bin/claude" in build
+    assert "$out/usr/local/bin/claude" in overlay
     # The seeds land in both homes through the overlay's homes
     # loop: the skeleton every seed-provisioned account copies,
     # and root's own home.
-    assert "for home in $out/etc/skel $out/root; do" in build
-    assert '"$home"/.pi/agent/extensions/llm-models.ts' in build
+    assert "for home in $out/etc/skel $out/root; do" in overlay
+    assert '"$home"/.pi/agent/extensions/llm-models.ts' in overlay
     # The default user settings (#616): pi starts with its
     # thinking blocks hidden, for the skeleton and root alike.
-    assert '"$home"/.pi/agent/settings.json' in build
+    assert '"$home"/.pi/agent/settings.json' in overlay
     # Parsed, not substring-matched: a key removal that leaves a
     # trailing comma still satisfies every `in settings` check
     # while pi, finding no valid file, falls back to its defaults.
@@ -474,13 +480,13 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert settings["tuiMode"] == "regular"
     # pi links at its published bin (dist/bundle/cli.js), and the
     # package builds the tree bin-less — each image links it
-    # itself (the Debian overlay's /usr/local symlink, the NixOS
+    # itself (the shared overlay's /usr/local symlink, the NixOS
     # profile's $out/bin in the shared module).
-    assert "pi-coding-agent/dist/bundle/cli.js" in build
-    assert "$out/usr/local/bin/pi" in build
-    assert "$out/usr/local/bin/herdr" in build
-    # The Debian image stages the shared derivations, not its own
-    # pins: one file owns every pin, so a bump moves both images.
+    assert "pi-coding-agent/dist/bundle/cli.js" in overlay
+    assert "$out/usr/local/bin/pi" in overlay
+    assert "$out/usr/local/bin/herdr" in overlay
+    # The flavor stages the shared derivations, not its own
+    # pins: one file owns every pin, so a bump moves all images.
     assert "pkgs.callPackage ./agent-toolchain.nix" in build
     assert "agentPiPackage" not in build
     # #272: pi's fd and rg come from Debian's own debs — pinned by
@@ -550,12 +556,13 @@ def test_the_guests_accept_the_forwarded_terminal_env() -> None:
     AcceptEnv)."""
     from msks.client.ssh import FORWARDED_ENV
 
-    debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
-    fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    # Both cloud flavors stage the directive through the shared
+    # overlay (#1313); the NixOS flavor declares it in its
+    # configuration.
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
     nixos = (REPO_ROOT / "nix" / "guest-nixos-configuration.nix").read_text()
     directive = "AcceptEnv " + " ".join(FORWARDED_ENV)
-    assert directive in debian
-    assert directive in fedora
+    assert directive in overlay
     for name in FORWARDED_ENV:
         assert f'"{name}"' in nixos
     assert "AcceptEnv = [" in nixos
@@ -868,27 +875,28 @@ def test_the_images_retry_the_home_volume_mount() -> None:
     itself never retries a dependency failure, and the seed's
     #686 retry rides first boot only (the seed is per-instance),
     so a RESTARTED workspace that loses the same race relied on
-    this rule to mount at all. Debian and Fedora stage the same
-    rule in their overlays (absolute /usr/bin/systemctl); NixOS
-    declares it through extraRules (a store path, the form
+    this rule to mount at all. Both cloud flavors stage the same
+    rule through the shared overlay (absolute /usr/bin/systemctl);
+    NixOS declares it through extraRules (a store path, the form
     nixpkgs' own udev-rules check accepts); each build fails on
     a rule whose match or verb drifted."""
     debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
     fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
     nixos = (REPO_ROOT / "nix" / "guest-nixos-configuration.nix").read_text()
     nixos_build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
-    # The rule's load-bearing line, both deb/rpm overlays: the
-    # label match (the value blkid's 60-persistent-storage import
-    # sets, which the 99- sort puts behind), the start verb, and
-    # the no-block ask that keeps the RUN the short-lived
-    # foreground task udev rules are limited to.
-    for build in (debian, fedora):
-        assert "99-msks-home-mount.rules" in build
-        assert (
-            'ACTION=="add|change", SUBSYSTEM=="block", '
-            'ENV{ID_FS_LABEL}=="msks-home"' in build
-        )
-        assert 'RUN+="/usr/bin/systemctl --no-block start home.mount"' in build
+    # The rule's load-bearing line, staged once for both cloud
+    # flavors: the label match (the value blkid's
+    # 60-persistent-storage import sets, which the 99- sort puts
+    # behind), the start verb, and the no-block ask that keeps
+    # the RUN the short-lived foreground task udev rules are
+    # limited to.
+    assert "99-msks-home-mount.rules" in overlay
+    assert (
+        'ACTION=="add|change", SUBSYSTEM=="block", '
+        'ENV{ID_FS_LABEL}=="msks-home"' in overlay
+    )
+    assert 'RUN+="/usr/bin/systemctl --no-block start home.mount"' in overlay
     # NixOS declares the same match and verb; a store path for
     # systemctl, never /usr/bin (nixpkgs' rules check refuses a
     # RUN target outside the store that does not exist at build
@@ -911,28 +919,32 @@ def test_the_images_retry_the_home_volume_mount() -> None:
 
 
 def test_the_images_wire_the_sshd_address_wait_under_their_own_names() -> None:
-    """The sshd address-wait ordering (#110, #819): each overlay
-    attaches msks-wait-address.service to the sshd unit its own
-    distro names — Debian's openssh package names the unit
-    ssh.service, Fedora's names it sshd.service (with sshd.socket
-    beside it, and no ssh alias) — and the Fedora build fails when
-    the wiring names a unit the extracted tree does not carry."""
+    """The sshd address-wait ordering (#110, #819): the shared
+    overlay staging (#1313) attaches msks-wait-address.service to
+    the sshd unit each flavor names — Debian's openssh package
+    names the unit ssh.service, Fedora's names it sshd.service
+    (with sshd.socket beside it, and no ssh alias) — and each
+    flavor's build fails when the wiring names a unit the
+    extracted tree does not carry."""
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
     debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
     fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
-    # The wait unit orders itself ahead of the image's own names
-    # for the sshd service and socket.
-    assert "Before=ssh.service ssh.socket" in debian
-    assert "Before=sshd.service sshd.socket" in fedora
+    # The wait unit orders itself ahead of the flavor's own names
+    # for the sshd service and socket, parameterized by the unit
+    # stem each flavor passes.
+    assert "Before=${sshUnit}.service ${sshUnit}.socket" in overlay
     # The dropin that pulls the wait unit in lands beside the unit
-    # it modifies, under the distro's own name for it.
+    # it modifies, under the flavor's own name for it.
     assert (
-        "> $out/etc/systemd/system/ssh.service.d/10-after-address.conf"
-        in debian
+        "> $out/etc/systemd/system/${sshUnit}.service.d/10-after-address.conf"
+        in overlay
     )
-    assert (
-        "> $out/etc/systemd/system/sshd.service.d/10-after-address.conf"
-        in fedora
-    )
+    # The flavor passes its own unit-name mapping: the sshd stem
+    # and the network manager the wait unit orders after.
+    assert 'sshUnit = "ssh";' in debian
+    assert 'networkService = "systemd-networkd.service";' in debian
+    assert 'sshUnit = "sshd";' in fedora
+    assert 'networkService = "NetworkManager.service";' in fedora
     # The Fedora build asserts the named units exist in the
     # extracted tree (#819): the wiring cannot again attach to a
     # unit the image does not ship. The Debian tree carries its
@@ -1042,6 +1054,56 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         assert "- nix/guest-common.nix" in workflow, lane
         if lane != "guest-assets":  # the smoke lanes cache the image by it
             assert "'nix/guest-common.nix'" in workflow, lane
+
+def test_the_cloud_flavors_share_the_overlay_staging() -> None:
+    """#1313: the Debian and Fedora overlays build through one
+    shared staging module — the toolchain, the pi configuration,
+    and the posture files the two overlay bodies carried
+    byte-identical — while the genuine deltas stay flavor-owned:
+    the unit-name mapping, and the network leg (Debian stages
+    systemd-networkd's units and the boot-diet masks; Fedora's
+    NetworkManager image needs no leg at all). The NixOS flavor
+    reaches the same posture through its configuration, not
+    through this module."""
+    overlay = (REPO_ROOT / "nix" / "guest-overlay.nix").read_text()
+    debian = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
+    fedora = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
+    nixos_build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
+    # Both cloud flavors build their overlay through the shared
+    # staging, each passing its own facts and unit-name mapping.
+    call = "(pkgs.callPackage ./guest-overlay.nix { }).mkGuestOverlay {"
+    assert call in debian
+    assert call in fedora
+    assert 'networkOwner = "networkd (see 80-msks-egress.network)";' in debian
+    assert 'networkOwner = "NetworkManager";' in fedora
+    # The shared set: one staging of the toolchain, the pi
+    # configuration, and the shared posture files, with the
+    # flavor's leg interpolated last.
+    for marker in (
+        "printf 'msks-guest\\n' > $out/etc/hostname",
+        "tar -xzf ${agentNodeTarball}",
+        "for home in $out/etc/skel $out/root; do",
+        "msks-wait-address.service",
+        "99-msks-home-mount.rules",
+        "msks-kvm.service",
+        "serial-getty@${console}.service.d/autologin.conf",
+        "After=${networkService}",
+        "# msks: ${networkOwner} owns the NIC.",
+        "${flavorLeg}",
+    ):
+        assert marker in overlay, marker
+    # The network leg stays flavor-owned: Debian stages
+    # systemd-networkd's .network unit, its enablement symlinks,
+    # and the boot-diet masks; Fedora stages no leg (the module's
+    # default empty flavorLeg).
+    assert "flavorLeg = ''" in debian
+    assert "80-msks-egress.network" in debian
+    assert "systemd-networkd.socket" in debian
+    assert "apparmor.service" in debian
+    assert "flavorLeg" not in fedora
+    # The NixOS flavor is not a caller: its posture comes from its
+    # own configuration, never through an overlay stage.
+    assert "guest-overlay.nix" not in nixos_build
 
 
 def test_the_extension_bounds_its_single_fetch() -> None:
