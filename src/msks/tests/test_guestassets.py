@@ -358,20 +358,17 @@ def test_the_image_ships_the_screenshot_extension() -> None:
     for name in ("index.ts", "capture.ts", "package.json"):
         for build_text, tree in ((debian, "$root"), (fedora, "$tree")):
             assert f"${{./guest-pi-screenshot/{name}}}" in build_text
+            # The homes loop stages each file once into both
+            # destinations, and the sanity loop below walks the
+            # same pair: /etc/skel and root.
+            assert "for home in $out/etc/skel $out/root; do" in build_text
             assert (
-                f"$out/etc/skel/.pi/agent/extensions/msks-screenshot/{name}"
+                f'"$home"/.pi/agent/extensions/msks-screenshot/{name}'
                 in build_text
             )
+            assert "for home in etc/skel root; do" in build_text
             assert (
-                f"$out/root/.pi/agent/extensions/msks-screenshot/{name}"
-                in build_text
-            )
-            assert (
-                f'"{tree}"/etc/skel/.pi/agent/extensions/'
-                f"msks-screenshot/{name}" in build_text
-            )
-            assert (
-                f'"{tree}"/root/.pi/agent/extensions/'
+                f'"{tree}"/"$home"/.pi/agent/extensions/'
                 f"msks-screenshot/{name}" in build_text
             )
         assert f"${{piScreenshot}}/{name}" in configuration
@@ -455,12 +452,14 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert 'package = "claude-code-linux-arm64"' in pins
     assert '"${claudePin.package}-2.1.332.tgz"' in pins
     assert "$out/usr/local/bin/claude" in build
-    assert "$out/etc/skel/.pi/agent/extensions/llm-models.ts" in build
-    assert "$out/root/.pi/agent/extensions/llm-models.ts" in build
+    # The seeds land in both homes through the overlay's homes
+    # loop: the skeleton every seed-provisioned account copies,
+    # and root's own home.
+    assert "for home in $out/etc/skel $out/root; do" in build
+    assert '"$home"/.pi/agent/extensions/llm-models.ts' in build
     # The default user settings (#616): pi starts with its
     # thinking blocks hidden, for the skeleton and root alike.
-    assert "$out/etc/skel/.pi/agent/settings.json" in build
-    assert "$out/root/.pi/agent/settings.json" in build
+    assert '"$home"/.pi/agent/settings.json' in build
     # Parsed, not substring-matched: a key removal that leaves a
     # trailing comma still satisfies every `in settings` check
     # while pi, finding no valid file, falls back to its defaults.
