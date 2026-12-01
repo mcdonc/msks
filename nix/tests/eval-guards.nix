@@ -361,7 +361,6 @@ let
   virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
   helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
   virtiofsdBinPinned = "${pkgs.hello}/bin/virtiofsd";
-  seededPkg = toString pkgs.hello;
   # The unit-carrying evals whose generated files must spell the
   # share daemon's two keys (#1254, #1260): the host's virtiofsd
   # binary — the same package the wrapper's helper compiles in as

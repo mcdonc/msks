@@ -137,8 +137,11 @@
             # its guard's name and message when it fails, and the exit
             # is nonzero when any did. The frames carry the store paths
             # they read (the generated settings files, the client
-            # files), so the derivation's inputs are the ones the old
-            # per-guard env attributes pulled in.
+            # files) and the strings they compare, so the derivation's
+            # inputs are those files plus the packages the strings
+            # point at. The helper is no longer among them (#1294): no
+            # frame reads its path, and the host checks own its build
+            # and its execution.
             module =
               pkgs.runCommand "msks-module-eval-check"
                 {

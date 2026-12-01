@@ -9,10 +9,9 @@
 #     host's package set, pinning virtiofsd's store path as the
 #     exec target, into security.wrappers.msks-virtiofsd-as;
 #
-#   - the release workflow builds the static musl binaries — one
-#     per architecture — through the flake's virtiofsd-as-static
-#     and virtiofsd-as-aarch64-static attributes, attached to the
-#     release with their checksums in SHASUMS;
+#   - the release workflow compiles the static musl binaries — one
+#     per architecture, with each runner's native gcc — and attaches
+#     them to the release with their checksums in SHASUMS;
 #
 #   - CI compiles the source (lint.yml, plain cc -Werror) so the
 #     C cannot rot between releases; the build below carries the

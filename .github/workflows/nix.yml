@@ -96,15 +96,18 @@ jobs:
   # check the x86_64 job builds, evaluated and built for
   # aarch64-linux on the arm64 runner — native, never emulated,
   # so the wheel's runtime-deps check runs against the aarch64
-  # package set and the check's build runs the helper's
-  # --print-target probe on an aarch64 binary. No VM boots on
-  # this lane, and the builds are real: the check's closure
-  # pulls the wheel, the helper, and the settings-file tools,
-  # compiled natively on the runner when the aarch64 channel
-  # lacks them. The host check's arm64 posture is a recorded
-  # blocker (#1287): the hosted arm64 runners carry no /dev/kvm,
-  # which the test framework's QEMU needs at the first level,
-  # so this lane stays the module's whole arm64 CI surface.
+  # package set. The check builds no helper and runs none
+  # (#1294): its frames read the generated files alone. The
+  # builds are real: the check's closure pulls the wheel, the
+  # virtiofsd pin, and the settings-file tools, compiled natively
+  # on the runner when the aarch64 channel lacks them. The host
+  # check's arm64 posture is a recorded blocker (#1287): the
+  # hosted arm64 runners carry no /dev/kvm, which the test
+  # framework's QEMU needs at the first level, so this lane stays
+  # the module's whole arm64 CI surface. No helper executes on
+  # arm64 CI; the x86_64 host check's cross-owner share boot is
+  # the lane that runs it, and the step below still builds the
+  # helper's derivation natively.
   module-eval-aarch64:
     runs-on: ubuntu-24.04-arm
     # The x86_64 job's 30-minute ceiling covers a closure
@@ -122,17 +125,20 @@ jobs:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
       # The module eval guard for aarch64 (#1273): the evals
-      # below force the whole aarch64 package set the module
-      # composes — the wheel, the helper, the settings-file
-      # tools — through the check's build inputs.
+      # below force the aarch64 package set the module composes —
+      # the wheel, the virtiofsd pin, the settings-file tools —
+      # through the check's build inputs. The helper is not among
+      # them (#1294): no frame reads its path, so the step below
+      # builds it instead.
       - name: Build the module eval check
         run: nix build -L .#checks.aarch64-linux.module
 
       # The acceptance pair (#1273): the flake's aarch64 package
-      # outputs build. The module check already pulled both
-      # derivations in (the ExecStart's context carries the wheel,
-      # the wrapper's source the helper), so this step names the
-      # criteria and fails legibly if a later change drops one
-      # from the check's closure.
+      # outputs build. The module check still pulls the wheel in
+      # (its provenance message embeds the ExecStart's store
+      # path), but no frame reads the helper's path, so this step
+      # is the lane's only build of the helper (#1294). It names
+      # the criteria and fails legibly if either output stops
+      # building.
       - name: Build the daemon wheel and the owner-exec helper
         run: nix build -L .#msksd .#virtiofsd-as
