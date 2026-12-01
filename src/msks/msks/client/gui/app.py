@@ -501,7 +501,7 @@ class Landing:
         # allow-deferred-import — the screen module brings
         # PySide6 with it (module scope there, like the bridge);
         # the window path loads it after the guards.
-        from .workspace import WorkspaceShell
+        from .workspace.shell import WorkspaceShell
 
         conf = self.conf
         bridge = Bridge(GuiData(), feed_factory=EventsFeed)

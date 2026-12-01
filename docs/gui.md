@@ -34,7 +34,8 @@ change, the page holds clear until its refresh has landed and the
 layout is quiet. It then shows at once, and the rows of its tables
 rise into place from the top down. The workspace page's own tabs
 (Mounts, Proxies, Egress, Events) give their tables the same rise.
-A page's live terminals blank for the same spell and repaint when it
+The Edit tab carries a form, so no table rises there. A page's live
+terminals blank for the same spell and repaint when it
 shows.
 
 ## The workspace list
@@ -157,7 +158,7 @@ header lives.
 The page's top row holds the back arrow, the tab strip, a status
 line, the external-terminal button, and the terminal-only button
 at the right end. The tab strip holds **Shells** (the default),
-**Mounts**, **Proxies**, **Egress**, and **Events**. The footer strip
+**Mounts**, **Proxies**, **Egress**, **Edit**, and **Events**. The footer strip
 at the bottom repeats the list's quick-facts line for this
 workspace.
 
@@ -186,21 +187,21 @@ reaches the program inside the terminal. They answer from the
 page's other tabs too, and a shell action first brings the Shells
 tab forward.
 
-| Key                          | Action                                                  |
-| ---------------------------- | ------------------------------------------------------- |
-| `Ctrl+Shift+T`               | open a shell                                            |
-| `Ctrl+Shift+W`               | close the current shell                                 |
-| `Ctrl+Tab`, `Ctrl+Shift+Tab` | the next shell, the previous shell                      |
-| `Ctrl+1` to `Ctrl+9`         | the Nth shell                                           |
-| `Alt+1` to `Alt+5`           | the page's tab: Shells, Mounts, Proxies, Egress, Events |
+| Key                          | Action                                                        |
+| ---------------------------- | ------------------------------------------------------------- |
+| `Ctrl+Shift+T`               | open a shell                                                  |
+| `Ctrl+Shift+W`               | close the current shell                                       |
+| `Ctrl+Tab`, `Ctrl+Shift+Tab` | the next shell, the previous shell                            |
+| `Ctrl+1` to `Ctrl+9`         | the Nth shell                                                 |
+| `Alt+1` to `Alt+6`           | the page's tab: Shells, Mounts, Proxies, Egress, Edit, Events |
 
 The keys belong to the workspace page. A window torn off it answers
-the same keys, except `Alt+1` to `Alt+5`, which name the page's tabs.
+the same keys, except `Alt+1` to `Alt+6`, which name the page's tabs.
 The Workspaces list and the Images and Secrets pages do not answer
 them.
 
 The keys take precedence over the same keys inside the shell. A
-program that binds `Ctrl+Tab` or `Alt+1` to `Alt+5`, such as tmux
+program that binds `Ctrl+Tab` or `Alt+1` to `Alt+6`, such as tmux
 or WeeChat, does not receive them from the GUI. Bind such a program
 to other keys.
 
@@ -428,6 +429,41 @@ the last entry under `static` asks the same offline question
 the mode switch asks. The [egress consent
 chapter](egress-consent.md) explains what the modes, the
 allowlist, and the verdicts cover.
+
+### The Edit tab
+
+![The Edit tab: the form seeded from the row, the Apply button under it](screens/gui-edit.png)
+
+The tab edits the workspace itself: the name, VCPUs, memory,
+and the root and home disks. These are the same fields the
+list's **Edit** dialog carries, opened as a form on the page.
+Each field opens with the workspace's current value, the sizes
+in the same spellings the create dialog reads. The list's
+dialog stays where it is. The tab is the page's own surface
+for editing in place.
+
+**Apply** sends the changed fields. A changed name posts first,
+to the same endpoint `msks rename` uses. The changed sizes post
+after the rename lands, to the same endpoint `msks resize`
+uses. The local rules refuse before the daemon sees them: VCPUs
+read as a whole number, sizes read as MiB or with a `G` or `M`
+suffix, and the root only grows. A refusal keeps the form
+standing with the reason on the note line: a taken name, or a
+resize of a running workspace. The operator keeps the edit they
+made.
+
+A landed edit reseeds the fields from the answer's row. The
+note line carries the same outcome the `msks rename` and `msks
+resize` commands print, including what waits for the next
+boot. The page behind the tab refreshes with the row.
+
+The fields reseed whenever the page re-reads the row. A field
+you changed keeps your edit through the refresh. A field left
+at its value follows the row, so a change made at the CLI or
+by another operator appears here without a click. Back returns
+you to the list, and opening the workspace again seeds the form
+fresh. A page hidden behind another of the window's tabs keeps
+its edits: only the page's open resets the form.
 
 ### The Events tab
 

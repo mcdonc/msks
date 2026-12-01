@@ -49,7 +49,7 @@ def qt(tmp_path: Path):
     os.environ["FONTCONFIG_FILE"] = str(fonts)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from msks.client.gui import shells as shells_mod
-    from msks.client.gui.workspace import WorkspaceShell
+    from msks.client.gui.workspace.shell import WorkspaceShell
     from PySide6 import QtCore, QtGui, QtWidgets
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
@@ -1254,7 +1254,7 @@ def test_the_shell_keys_stand_on_the_page_in_the_toggle_keys_scope(
         ["Ctrl+Tab"],
         ["Ctrl+Shift+Tab", "Ctrl+Backtab"],
         *[[f"Ctrl+{n}"] for n in range(1, 10)],
-        *[[f"Alt+{n}"] for n in range(1, 6)],
+        *[[f"Alt+{n}"] for n in range(1, 7)],
     ]
     for shortcut in keys.shortcuts:
         assert shortcut.context() == (
@@ -1483,11 +1483,11 @@ def test_the_number_keys_jump_to_the_nth_shell(qt, window_shell):
 
 
 def test_the_alt_keys_jump_to_the_page_tabs(qt, window_shell):
-    """Alt+1 through Alt+5 (#1163): the page's Nth tab current.
-    Shells anchors the keyboard on the current shell (#974);
-    another tab hands the keyboard from the hidden terminal to
-    the new tab's first stop, so no hidden terminal holds it.
-    The digit never reaches the program inside."""
+    """Alt+1 through Alt+6 (#1163, #1321): the page's Nth tab
+    current. Shells anchors the keyboard on the current shell
+    (#974); another tab hands the keyboard from the hidden
+    terminal to the new tab's first stop, so no hidden terminal
+    holds it. The digit never reaches the program inside."""
     shell, hub, _window = window_shell
     page = open_page(qt, shell)
     terminal = page.shells.currentWidget()
@@ -1499,11 +1499,15 @@ def test_the_alt_keys_jump_to_the_page_tabs(qt, window_shell):
     assert page.mounts_tab.isAncestorOf(qt.app.focusWidget())
     press(qt, qt.app.focusWidget(), "Key_5", "alt")
     assert page.bar.currentIndex() == 4
+    assert page.stack.currentWidget() is page.edit_tab
+    assert page.edit_tab.isAncestorOf(qt.app.focusWidget())
+    press(qt, qt.app.focusWidget(), "Key_6", "alt")
+    assert page.bar.currentIndex() == 5
     assert page.stack.currentWidget() is page.events_tab
     press(qt, qt.app.focusWidget(), "Key_1", "alt")
     assert page.bar.currentIndex() == 0
     assert qt.app.focusWidget() is terminal
-    press(qt, terminal, "Key_6", "alt")
+    press(qt, terminal, "Key_7", "alt")
     assert page.bar.currentIndex() == 0
     assert qt.QtCore.Qt.Key.Key_2 not in seen
 

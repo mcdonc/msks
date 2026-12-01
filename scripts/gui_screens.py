@@ -330,11 +330,26 @@ def capacity_report() -> dict:
 
 def detail_row() -> dict:
     """The row the detail page reads: two mounts, one skipped,
-    with a pending mounts change waiting."""
+    the disks sized beside the topology, with a pending mounts
+    change waiting."""
     return daemon_rows()[0] | {
         "created_at": utc_stamp(timedelta(days=-2)),
+        "root_mib": 8192,
+        "home_mib": 32768,
         "mounts_pending": True,
     }
+
+
+def tab_index(page, label: str) -> int:
+    """The tab's index on the detail page's bar, by its label:
+    the bar's own order is the page's business, and a capture
+    that counted positions showed the Egress tab as the Events
+    one from the day Egress joined the strip (#1042's landing
+    never updated the count)."""
+    for index in range(page.bar.count()):
+        if page.bar.tabText(index) == label:
+            return index
+    raise AssertionError(f"no {label} tab on the page's bar")
 
 
 def settle(app, rounds: int = 12) -> None:
@@ -508,6 +523,7 @@ def capture() -> None:
     )
     from msks.client.gui.images import tab as images_mod
     from msks.client.gui.secrets import tab as secrets_mod
+    from msks.client.gui.shells import ShellHub
     from msks.client.gui.terminal.fonts import DEFAULT_PT
     from PySide6 import QtWidgets
 
@@ -611,9 +627,7 @@ def capture() -> None:
     dialog.close()
 
     # --- the detail page: shells, mounts, proxies, events ----------
-    hub = workspace_mod.ShellHub(
-        lambda ws: [sys.executable, "-c", PROMPT_CHILD]
-    )
+    hub = ShellHub(lambda ws: [sys.executable, "-c", PROMPT_CHILD])
     HUBS.append(hub)
     detail_bridge = StubBridge()
     detail = workspace_mod.WorkspaceDetail(detail_bridge, hub)
@@ -657,11 +671,11 @@ def capture() -> None:
     shot(detail_window, "gui-terminal-only.png")
     detail.terminal_only.restore.click()
 
-    detail.bar.setCurrentIndex(1)
+    detail.bar.setCurrentIndex(tab_index(detail, "Mounts"))
     settle(app, rounds=4)
     shot(detail_window, "gui-mounts.png")
 
-    detail.bar.setCurrentIndex(2)
+    detail.bar.setCurrentIndex(tab_index(detail, "Proxies"))
     detail_bridge.succeeded.emit(
         detail.proxies_tab.list_key,
         [
@@ -691,7 +705,11 @@ def capture() -> None:
     settle(app, rounds=4)
     shot(detail_window, "gui-proxies.png")
 
-    detail.bar.setCurrentIndex(3)
+    detail.bar.setCurrentIndex(tab_index(detail, "Edit"))
+    settle(app, rounds=4)
+    shot(detail_window, "gui-edit.png")
+
+    detail.bar.setCurrentIndex(tab_index(detail, "Events"))
     for frame in (
         {
             "event": "workspace.status",

@@ -752,12 +752,12 @@ def test_open_window_reuses_an_existing_app(
     from msks.client.gui import settingspage as settings_mod
     from msks.client.gui import tabs as tabs_mod
     from msks.client.gui import unlock as unlock_mod
-    from msks.client.gui import workspace as workspace_mod
     from msks.client.gui import zoom as zoom_mod
     from msks.client.gui.bridge import Bridge
     from msks.client.gui.connection import ConnectionPreset
     from msks.client.gui.images import tab as images_tab_mod
     from msks.client.gui.secrets import tab as secrets_tab_mod
+    from msks.client.gui.workspace import shell as workspace_mod
 
     shown: list[str] = []
     stops: list[object] = []
@@ -1403,11 +1403,11 @@ def test_open_window_keeps_a_user_style_choice(
     from msks.client.gui import settingspage as settings_mod
     from msks.client.gui import tabs as tabs_mod
     from msks.client.gui import unlock as unlock_mod
-    from msks.client.gui import workspace as workspace_mod
     from msks.client.gui import zoom as zoom_mod
     from msks.client.gui.bridge import Bridge
     from msks.client.gui.images import tab as images_tab_mod
     from msks.client.gui.secrets import tab as secrets_tab_mod
+    from msks.client.gui.workspace import shell as workspace_mod
 
     # The stub window carries no menu bar (#1007): the bar's
     # install is stubbed the same way as the reuse test's, the

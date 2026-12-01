@@ -20,7 +20,7 @@ from textual.screen import Screen
 from textual.widgets import Footer, ListItem, ListView, Static
 
 from ...data import RestFailure
-from ...resize import resize_message
+from ...resize import SIZE_FACTS, resize_message
 from ...sshsessions import count_sessions
 from .. import follow
 from ..consent_ui import (
@@ -834,8 +834,10 @@ class WorkspaceScreen(HelpKeys, PageWatches, Screen):
         waiting for the tick's row refresh. A reply from a daemon
         older than a fact omits it; the row's own fact fills the
         gap — the page's row keeps a value and the outcome line
-        prints whole instead of dying on the missing key."""
-        for field in ("root_mib", "home_mib", "cpus", "mem_mib"):
+        prints whole instead of dying on the missing key. The
+        facts come from the resize domain's own list (#1321),
+        the one the GUI's Edit tab fills from too."""
+        for field in SIZE_FACTS:
             if field not in reply:
                 reply[field] = self.row[field]
             self.row[field] = reply[field]
