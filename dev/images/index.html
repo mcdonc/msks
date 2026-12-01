@@ -1586,9 +1586,9 @@ container-image tar with byte-stable tar flags (<code>--sort=name
 --mtime=@1 --numeric-owner</code>). Identical rebuilds hash
 identically, so the same image deduplicates across hosts.</p>
 <p>The output is written under <code>.devenv/state/guest/</code> (<code>GUEST_DIR</code>
-relocates it); <code>scripts/build-guest.sh</code> and
-<code>nix/guest-debian.nix</code> document every step and are the reference
-for what an image build does.</p>
+relocates it); <code>scripts/build-guest.sh</code>, <code>nix/guest-debian.nix</code>,
+and the shared pack tail <code>nix/guest-common.nix</code> document every
+step and are the reference for what an image build does.</p>
 <p>Both images bake the agent toolchain: pinned Node, the pinned pi
 coding agent, and the pinned herdr terminal workspace manager
 (herdr.dev, the release's static binary, with its license). They
