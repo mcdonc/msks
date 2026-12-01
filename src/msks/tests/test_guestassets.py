@@ -957,6 +957,69 @@ def test_the_images_wire_the_sshd_address_wait_under_their_own_names() -> None:
     )
 
 
+def test_the_pack_tail_is_shared_across_the_flavors() -> None:
+    """#1312: the three flavor files own their extraction stages and
+    hand one fixed record to nix/guest-common.nix, which builds the
+    rootfs, the boot tree, the archive, and the final output once.
+    The tail used to exist three times and drifted — the u+w/u+rw
+    chmod pass, the sh/bash pack shell, and the
+    relative/absolute PACK_TREE the issue lists as evidence. Every
+    drift point the unification judged is either folded into the
+    module or parameterized there, with the flavor's verdict stated
+    at its call site."""
+    common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
+    builds = {
+        flavor: (REPO_ROOT / "nix" / flavor).read_text()
+        for flavor in (
+            "guest-debian.nix",
+            "guest-fedora.nix",
+            "guest-nixos.nix",
+        )
+    }
+    # The module owns the tail once: the fakeroot pack (the POSIX
+    # /bin/sh verdict), the rootfs and boot tree derivations, the
+    # archive packer, and the final output surface.
+    for fragment in (
+        "mkGuestTail",
+        'fakeroot -- /bin/sh -e "$packScript"',
+        'runCommand "${name}-rootfs"',
+        'runCommand "${name}-boot-tree"',
+        "mkImageArchive",
+        "runCommand name",
+        "tune2fs -U clear",
+    ):
+        assert fragment in common, fragment
+    # Every flavor hands the module its record instead of its own
+    # tail: no ext4 pack survives outside the module (the
+    # partitionOffset parser both cloud-image flavors slice with
+    # rides the module too).
+    for flavor, build in builds.items():
+        assert "guestCommon.mkGuestTail {" in build, flavor
+        assert "tune2fs" not in build, flavor
+        assert "mke2fs -q -t ext4" not in build, flavor
+        assert "mkImageArchive" not in build, flavor
+    assert "guestCommon.partitionOffset" in builds["guest-debian.nix"]
+    assert "guestCommon.partitionOffset" in builds["guest-fedora.nix"]
+    # The drift verdicts, one stated reason per call site: Debian's
+    # manifest is walked before the overlay lands (the baseline
+    # covers what the manifest never knew), Fedora's is the
+    # fakeroot session's own final view (every path covered, the
+    # baseline off), and NixOS ships no manifest at all (the
+    # baseline is the whole metadata story) with no /etc/shadow to
+    # fix up and no external label a version guard could drift
+    # from.
+    assert "chownBaseline = true;" in builds["guest-debian.nix"]
+    assert "chownBaseline = false;" in builds["guest-fedora.nix"]
+    assert "chownBaseline = true;" in builds["guest-nixos.nix"]
+    assert "metaApplier = inodeMeta;" in builds["guest-debian.nix"]
+    assert "metaApplier = treeMeta;" in builds["guest-fedora.nix"]
+    assert "metaApplier = null;" in builds["guest-nixos.nix"]
+    assert "etcModeFixups = false;" in builds["guest-nixos.nix"]
+    assert "versionGuard = null;" in builds["guest-nixos.nix"]
+    assert "versionGuard = ''" in builds["guest-debian.nix"]
+    assert "versionGuard = ''" in builds["guest-fedora.nix"]
+
+
 def test_the_extension_bounds_its_single_fetch() -> None:
     """The startup fetch posture (#266 review): one attempt, bounded
     by an abort signal — no retry loop, no sleeps. The environment

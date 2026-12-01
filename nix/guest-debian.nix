@@ -47,6 +47,11 @@
 # ships no xattrs that matter (spot-checked), and the hardlink
 # flattening is deliberate (see the root.tar comment below).
 #
+# The pack tail — the fakeroot ext4 pack, the boot tree, the
+# containerDisk archive, and the final output — is shared with the
+# Fedora and NixOS builds: nix/guest-common.nix (#1312) owns it,
+# and this file hands it the extraction's record.
+#
 # Evaluate through the msks-build-guest script (it pins nixpkgs
 # to the devenv.lock revision); `nix-build nix/guest.nix -A guest`
 # with plain NIX_PATH also works when the pinned channel is
@@ -110,6 +115,12 @@ let
   };
   facts =
     archFacts.${arch} or (throw "guest arch '${arch}' carries no Debian pin set");
+
+  # The shared pack tail (#1312): the fakeroot ext4 pack, the
+  # boot tree, the containerDisk archive, and the final guest
+  # output — one module instead of the three drifting copies the
+  # flavor files carried. Debian hands it the record below.
+  guestCommon = pkgs.callPackage ./guest-common.nix { };
 
   # The per-arch entries of the runtime-module closure (#637): the
   # crc32c ext4's metadata_csum asks the crypto API for (x86's
@@ -212,6 +223,25 @@ let
       ''
         set -eu
         dpkg-deb -x ${genericKernelDeb} "$out"
+      '';
+
+  # The kernel record the shared pack tail consumes (#1312): the
+  # deb's own file name carries its version, resolved once here
+  # — the boot tree and the final output used to re-glob it
+  # separately — into the fixed shape every flavor hands the
+  # module (vmlinuz plus a kernel-version file).
+  kernelBits =
+    pkgs.runCommand "msks-debian-kernel-bits"
+      {
+        inherit genericKernel;
+      }
+      ''
+        set -eu
+        vmlinuz=$(ls "$genericKernel"/boot/vmlinuz-*)
+        version=$(basename "$vmlinuz" | sed 's/^vmlinuz-//')
+        mkdir -p "$out"
+        cp "$vmlinuz" "$out"/vmlinuz
+        printf '%s' "$version" > "$out"/kernel-version
       '';
 
   # Debian's own rsync (#110), pinned by pool URL and sha256 like the
@@ -823,30 +853,6 @@ let
 
       '';
 
-  # Parse sfdisk --json: print the byte offset of the Linux root
-  # partition. A separate file (not inline) because nix ''-string
-  # de-indentation would mangle a python block.
-  partitionOffset = pkgs.writeText "msks-root-partition-offset.py" ''
-    import json
-    import sys
-
-    table = json.load(sys.stdin)["partitiontable"]
-    # Debian's cloud images type the root partition by CPU: the
-    # x86-64 and ARM64 root GUIDs (GPT's own per-arch "Linux root"
-    # types) — either names this image's root.
-    root_types = {
-        "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",  # Linux root (x86-64)
-        "B921B045-1DF0-41C3-AF44-4C6F280D3FAE",  # Linux root (ARM64)
-    }
-    root = None
-    for part in table["partitions"]:
-        if part["type"].upper() in root_types:
-            root = part
-            break
-    assert root is not None, "no Linux root partition found"
-    print(root["start"] * table.get("sectorsize", 512))
-  '';
-
   # The inode-metadata restoration data (#169, #179): unprivileged
   # rdump lands every inode build-user owned with only the nine rwx
   # mode bits, and the build sandbox is a user namespace where the
@@ -857,8 +863,9 @@ let
   # widened it to full ownership after mandb lost its man:man cache);
   # the fakeroot pack stage runs `apply` on it — fakeroot records
   # the chmods/chowns without touching the kernel, and mke2fs -d
-  # bakes them into the image. A separate file (not inline) for the
-  # same de-indentation reason as partitionOffset above.
+  # bakes them into the image. A separate file (not inline) for
+  # the same de-indentation reason as guest-common.nix's
+  # partitionOffset.
   inodeMeta = pkgs.writeText "msks-inode-meta.py" ''
     import os
     import subprocess
@@ -1152,7 +1159,7 @@ let
         # "Linux filesystem" (the cloud image keeps EFI + BIOS grub
         # partitions around it, which direct kernel boot does not
         # need).
-        offset=$(sfdisk --json debian.raw | python3 ${partitionOffset})
+        offset=$(sfdisk --json debian.raw | python3 ${guestCommon.partitionOffset})
         dd if=debian.raw of=root.part bs=512 skip=$((offset / 512)) status=none
 
         # ext4 -> tree (ownership errors are expected unprivileged: the
@@ -1807,194 +1814,54 @@ let
           -C "$root" -cf "$out/root.tar" .
       '';
 
-  # mke2fs -d packs a directory into an ext4 image without mounting
-  # anything — the whole build stays unprivileged and host-independent.
-  # One fakeroot session owns the tree and builds the image: the
-  # extraction tree is owned by the build user (mke2fs -d bakes the
-  # builder's ownership view straight into the image — every inode
-  # would be nobody:nogroup). Under fakeroot the chown/chmod are
-  # recorded, not performed, and mke2fs -d's stat() reads the faked
-  # root ownership. This also restores sane permissions on the
-  # password files and the sudoers dropin's 0440 (the tar hop's
-  # u+w pass had widened both), and applies debianRoot's
-  # inode-metadata manifest (#169's special modes, #179's full
-  # ownership): the faked chmods/chowns put sudo and its setuid kin
-  # back as uid-0 inodes and every distro-owned path (the man
-  # cache, _apt's partial dirs) back under its own uid/gid.
-  packScript = pkgs.writeText "msks-rootfs-pack.sh" ''
-    set -eu
-    tree="''${PACK_TREE:?}"
-    img="''${PACK_IMG:?}"
-    blocks="''${PACK_BLOCKS:?}"
-    fake_epoch="''${PACK_FAKE_EPOCH:?}"
-    meta="''${PACK_META:?}"
-    applier="''${PACK_APPLIER:?}"
-    # The root:root baseline for overlay-added paths the manifest
-    # never knew; the manifest then restores the source image's own
-    # metadata wherever the path still exists.
-    chown -R 0:0 "$tree"
-    chmod 0640 "$tree"/etc/shadow "$tree"/etc/gshadow
-    chmod 0440 "$tree"/etc/sudoers.d/msks
-    python3 "$applier" apply "$meta" "$tree"
-    E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
-      -L msks-rootfs \
-      -E hash_seed=00000000-0000-0000-0000-000000000000 \
-      -d "$tree" "$img" "$blocks"
-    E2FSPROGS_FAKE_TIME="$fake_epoch" tune2fs -U clear "$img" >/dev/null
+  # The drift guard the shared boot tree runs: the catalog label
+  # must match the Debian tree this image actually wraps.
+  versionGuard = ''
+    shipped=$(tar -xOf "$root"/root.tar ./etc/debian_version)
+    if [ "$shipped" != "${imageVersion}" ]; then
+      echo "imageVersion ${imageVersion} != /etc/debian_version $shipped" >&2
+      exit 1
+    fi
   '';
 
-  rootfs =
-    pkgs.runCommand "msks-guest-rootfs"
-      {
-        inherit debianRoot packScript inodeMeta;
-        nativeBuildInputs = [
-          pkgs.e2fsprogs
-          pkgs.fakeroot
-          pkgs.gnutar
-          pkgs.python3
-        ];
-        fakeEpoch = 1262304000;
-      }
-      ''
-        set -eu
-        mkdir -p "$out"
-        # The tree arrives as one opaque tarball (see debianRoot):
-        # every path untars to its own inode — rdump flattened all
-        # hardlinks at extraction, and the store cannot dedup inside
-        # a blob — so mke2fs -d can never pack a fabricated shared
-        # inode for the guest's runtime writes to collide in.
-        mkdir work
-        tar -C work -xf "$debianRoot/root.tar"
-        # Extraction restores the recorded modes but cannot chown
-        # (unprivileged: files land build-user owned, which is why
-        # u+w works); fakeroot's faked chown/chmod below need the
-        # modes writable first.
-        chmod -R u+w work
-        # Content plus 1G of slack: the base keeps room for image
-        # updates, and the per-workspace overlay (#14) carries whatever
-        # the guest writes beyond it.
-        PACK_TREE=work \
-          PACK_IMG="$out/rootfs.ext4" \
-          PACK_BLOCKS=$(( $(cat "$debianRoot"/tree-blocks) + 262144 )) \
-          PACK_FAKE_EPOCH="$fakeEpoch" \
-          PACK_META="$debianRoot/inode-metadata" \
-          PACK_APPLIER="${inodeMeta}" \
-          fakeroot -- /bin/sh -e "$packScript"
-      '';
-
-  # The canonical image artifact (#40): a container-image tar
-  # (`podman load` compatible) in the containerDisk convention — one
-  # layer carrying boot/ (kernel, initrd) and disk/ (rootfs.ext4,
-  # image.json schema 2). Importable with podman/skopeo/plain tar.
-  bootTree =
-    pkgs.runCommand "msks-image-boot-tree"
-      {
-        inherit
-          debianRoot
-          rootfs
-          genericKernel
-          minimalInitrd
-          ;
-        inherit
-          imageName
-          imageVersion
-          kernelCmdline
-          ;
-      }
-      ''
-        set -eu
-        vmlinuz=$(ls "$genericKernel"/boot/vmlinuz-*)
-        initrd="${minimalInitrd}/initrd"
-        mkdir -p "$out"/boot "$out"/disk
-        cp "$vmlinuz" "$out"/boot/vmlinuz
-        cp "$initrd" "$out"/boot/initrd.img
-        cp "${rootfs}/rootfs.ext4" "$out"/disk/rootfs.ext4
-        kernel_version=$(basename "$vmlinuz" | sed 's/^vmlinuz-//')
-        # Guard against version drift: the catalog label must match the
-        # Debian tree this image actually wraps.
-        shipped=$(tar -xOf "$debianRoot/root.tar" ./etc/debian_version)
-        if [ "$shipped" != "${imageVersion}" ]; then
-          echo "imageVersion ${imageVersion} != /etc/debian_version $shipped" >&2
-          exit 1
-        fi
-        # Self-describing (#40 review): the archive alone builds a boot
-        # spec — no sidecar metadata for foreign imports to miss.
-        cat > "$out"/disk/image.json <<EOF
-        {
-          "schema": 2,
-          "arch": "${arch}",
-          "name": "${imageName}",
-          "version": "${imageVersion}",
-          "cmdline": "${kernelCmdline}",
-          "kernel_version": "$kernel_version",
-          "kernel_format": "${facts.kernelFormat}",
-          "description": "Debian ${imageVersion} cloud image, kernel $kernel_version, cloud-init, the egress module set and consent stack",
-          "capabilities": {"provisioner": "${imageProvisioner}"}
-        }
-        EOF
-      '';
-
-  # The image archive: the shared containerDisk packer (#40
-  # review, shared since #250 — nix/image-archive.nix owns the
-  # format: the podman-save layout, the uncompressed byte-stable
-  # layer, the per-name:version image id).
-  imageArchive = (pkgs.callPackage ./image-archive.nix { }).mkImageArchive {
-    inherit
-      bootTree
-      imageName
-      imageVersion
-      ;
-    architecture = facts.debianArch;
-  };
-
 in
-pkgs.runCommand "msks-guest"
-  {
+# The shared pack tail (#1312): the fakeroot ext4 pack, the boot
+# tree, the containerDisk archive, and the final output —
+# nix/guest-common.nix, handed this extraction's record.
+guestCommon.mkGuestTail {
+  name = "msks-guest";
+  inherit
+    arch
+    imageName
+    imageVersion
+    kernelCmdline
+    imageProvisioner
+    ;
+  architecture = facts.debianArch;
+  kernelFormat = facts.kernelFormat;
+  root = debianRoot;
+  # The kernel record: the deb's glob resolved once (kernelBits),
+  # the minimal initramfs, and the version file.
+  vmlinuz = "${kernelBits}/vmlinuz";
+  initrd = "${minimalInitrd}/initrd";
+  kernelVersionFile = "${kernelBits}/kernel-version";
+  metaApplier = inodeMeta;
+  metaManifest = "${debianRoot}/inode-metadata";
+  # The baseline verdict (#1312): the manifest is walked BEFORE
+  # the overlay lands, so overlay-added paths (the sudoers
+  # dropin, the toolchain under /usr/local, the skeleton) never
+  # appear in it — the chown -R 0:0 baseline covers exactly
+  # those.
+  chownBaseline = true;
+  # Real distro /etc files whose modes need the last word after
+  # the manifest apply.
+  etcModeFixups = true;
+  inherit versionGuard;
+  passthru = {
     inherit
-      debianRoot
-      rootfs
-      imageArchive
-      imageName
-      imageVersion
+      debianImage
+      genericKernel
       ;
-    passthru = {
-      inherit
-        debianImage
-        genericKernel
-        imageArchive
-        ;
-      inherit
-        kernelCmdline
-        ;
-    };
-  }
-  ''
-    set -eu
-    mkdir -p "$out"
-    # The generic kernel (#96's pin) plus the
-    # minimal initramfs; the version string names the flavor the
-    # guest actually boots.
-    vmlinuz=$(ls "${genericKernel}"/boot/vmlinuz-*)
-    version=$(basename "$vmlinuz" | sed 's/^vmlinuz-//')
-    cp "$vmlinuz" "$out/vmlinux"
-    cp "${minimalInitrd}/initrd" "$out/initrd"
-    cp "${rootfs}/rootfs.ext4" "$out/rootfs.ext4"
-    # The canonical artifact: named by name-version, OCI layout inside.
-    cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar"
-    printf '%s' "workspace-''${imageName}-''${imageVersion}.tar" > "$out"/image-archive-name
-    printf '%s' "$version" > "$out"/kernel-version
-    # An unquoted heredoc: $version expands in the shell; the
-    # cmdline was interpolated by nix at eval time.
-    cat > "$out"/guest-manifest.json <<EOF
-    {
-      "schema": 1,
-      "arch": "${arch}",
-      "kernel_version": "$version",
-      "kernel_format": "${facts.kernelFormat}",
-      "cmdline": "${kernelCmdline}",
-      "vmlinux": "vmlinux",
-      "initrd": "initrd",
-      "rootfs": "rootfs.ext4"
-    }
-    EOF
-  ''
+  };
+  description = "Debian ${imageVersion} cloud image, kernel $kernel_version, cloud-init, the egress module set and consent stack";
+}
