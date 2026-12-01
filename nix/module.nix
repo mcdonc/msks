@@ -145,25 +145,27 @@ let
   # in-repo source against a musl static stdenv (a setuid binary
   # ships best with no interpreter and no libraries at exec), the
   # services.msksd.virtiofsd package pinned as the exec target
-  # (#1260) — the same package the generated file's virtiofsd key
-  # names, the binary behind security.wrappers.msks-virtiofsd-as
-  # below.
+  # (#1260). Its passthru names the same binary, so this one
+  # derivation is the single source both mount keys read: the
+  # generated file's virtiofsd takes the passthru, and
+  # security.wrappers.msks-virtiofsd-as below installs this
+  # derivation's own binary as the virtiofsd_as key's target.
   virtiofsdAs = pkgs.pkgsStatic.callPackage ./virtiofsd-as.nix {
     virtiofsd = cfg.virtiofsd;
   };
 
   # The share daemon's two keys (#1254). virtiofsd is the binary
-  # of services.msksd.virtiofsd (#1260, the host's package by
-  # default): the daemon compares the helper's target with
-  # its own resolved binary at every cross-owner start and refuses
-  # a pair that differs, and one package behind both keys keeps the
-  # pair coherent on any pin. virtiofsd_as is the path
-  # security.wrappers installs the wrapper at (security.wrapperDir,
-  # /run/wrappers/bin by default). Both carry a slash, so the daemon
-  # uses each exactly as named: the unit's PATH has neither the
-  # store's bin directory nor the wrapper directory, and a bare name
-  # in either key fails a share's start.
-  virtiofsdBin = "${cfg.virtiofsd}/bin/virtiofsd";
+  # the helper derivation names (#1260, services.msksd.virtiofsd,
+  # the host's package by default): the daemon compares the
+  # helper's target with its own resolved binary at every
+  # cross-owner start and refuses a pair that differs, and one
+  # derivation behind both keys keeps the pair coherent on any
+  # pin. virtiofsd_as is the path security.wrappers installs the
+  # wrapper at (security.wrapperDir, /run/wrappers/bin by
+  # default). Both carry a slash, so the daemon uses each exactly
+  # as named: the unit's PATH has neither the store's bin
+  # directory nor the wrapper directory, and a bare name in
+  # either key fails a share's start.
   virtiofsdAsWrapper = "${config.security.wrapperDir}/msks-virtiofsd-as";
 
   # The generated msksd.yaml (docs/config.md is the key reference):
@@ -223,7 +225,7 @@ let
       egress_enabled = cfg.egress.enable;
       ip_tool = "${pkgs.iproute2}/sbin/ip";
       nft_tool = "${pkgs.nftables}/sbin/nft";
-      virtiofsd = virtiofsdBin;
+      virtiofsd = virtiofsdAs.passthru.virtiofsdBin;
       virtiofsd_as = virtiofsdAsWrapper;
     }
     // (lib.optionalAttrs (cfg.egress.uplink != null) {

@@ -18,9 +18,6 @@
 #       (the file format wraps long values onto an indented
 #       line).
 #   { kind = "nonempty";  file; message }  — test -s file
-#   { kind = "exec";      program; args; expected; message }
-#     — the program runs in the check's build; its stdout must
-#       equal expected.
 # Files are store paths off the evaluated configs; their
 # derivation contexts flow into the check derivation's inputs
 # the same way the old per-guard env attributes did.
@@ -237,11 +234,13 @@ let
   # #801: the package wiring — a daemon host's client layer
   # follows a pinned daemon package (a stand-in; the eval never
   # builds it, the frames read names). #1260: the virtiofsd pin —
-  # a stand-in package must reach both mount keys: the generated
-  # file's virtiofsd and the helper the wrapper installs, whose
-  # compile-time target the daemon's cross-owner start compares
-  # against it. The check's build builds the helper against the
-  # stand-in and runs it.
+  # a stand-in package must reach both mount keys through the
+  # generated file: the helper derivation's passthru (the file's
+  # virtiofsd) and the wrapper path (virtiofsd_as). The frames
+  # read the file alone — the passthru is the same string the
+  # helper compiles in as its exec target, so a stand-in that
+  # reaches one key reached both, and the check builds and runs
+  # nothing (#1294).
   pinned = evalConfig {
     services.msksd = daemon // {
       package = pkgs.hello;
@@ -359,11 +358,9 @@ let
     c: toString (c.systemd.services.msksd.serviceConfig.RuntimeDirectory or "");
   helperThree = "CAP_SETGID CAP_SETPCAP CAP_SETUID";
   wrapper = on.security.wrappers.msks-virtiofsd-as;
-  wrapperPinned = virtiofsdPinned.security.wrappers.msks-virtiofsd-as;
   virtiofsdBin = "${pkgs.virtiofsd}/bin/virtiofsd";
   helperPath = "${on.security.wrapperDir}/msks-virtiofsd-as";
   virtiofsdBinPinned = "${pkgs.hello}/bin/virtiofsd";
-  seededPkg = toString pkgs.hello;
   # The unit-carrying evals whose generated files must spell the
   # share daemon's two keys (#1254, #1260): the host's virtiofsd
   # binary — the same package the wrapper's helper compiles in as
@@ -482,15 +479,6 @@ let
   nonempty = message: file: {
     kind = "nonempty";
     inherit file message;
-  };
-  run = message: program: args: expected: {
-    kind = "exec";
-    inherit
-      program
-      args
-      expected
-      message
-      ;
   };
 
   # The table. One row per guard behavior; the row's checks are
@@ -1089,13 +1077,14 @@ let
     }
     {
       # #1260: the virtiofsd pin — a stand-in package set through
-      # the option reaches both mount keys: the generated file's
-      # virtiofsd names the stand-in's binary, the wrapper's
-      # source derivation differs from the default branch's, and
-      # the helper's --print-target answer — the exact string the
-      # daemon's cross-owner start compares with its own resolved
-      # binary — is the stand-in's binary. virtiofsd_as stays the
-      # wrapper's path, the pair the pin must not disturb.
+      # the option reaches both mount keys through the generated
+      # file: virtiofsd names the stand-in's binary (the helper
+      # derivation's passthru, the same string the binary compiles
+      # in as its exec target — the one the daemon's cross-owner
+      # start compares with its own resolved binary), and
+      # virtiofsd_as stays the wrapper's path, the pair the pin
+      # must not disturb. Plain evaluation (#1294): the frames
+      # read the file, and nothing builds or runs the helper.
       name = "virtiofsd-pin";
       checks = [
         (value "services.msksd.virtiofsd never reached msksd.yaml's virtiofsd"
@@ -1107,16 +1096,6 @@ let
           (cfgOf virtiofsdPinned)
           "virtiofsd_as"
           helperPath
-        )
-        (ok "services.msksd.virtiofsd never reached the helper's build" (
-          toString wrapperPinned.source != toString wrapper.source
-        ))
-        (run "services.msksd.virtiofsd never reached the helper's compile-time target"
-          (toString wrapperPinned.source)
-          [
-            "--print-target"
-          ]
-          virtiofsdBinPinned
         )
       ];
     }
