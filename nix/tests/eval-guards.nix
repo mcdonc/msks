@@ -963,6 +963,9 @@ let
         (ok "the bare enable's ExecStartPre is not the uplink resolver" (
           lib.hasSuffix "-msksd-uplink-resolver /run/msks/egress-uplink" (execPreOf auto)
         ))
+        (ok "the bare enable's ExecStartPre carries a command modifier (-, +, !, !!), not the plain script" (
+          lib.hasPrefix "/nix/store/" (execPreOf auto)
+        ))
         (line "the resolver does not write the MSKSD_EGRESS_UPLINK line" (lib.head (
           lib.splitString " " (execPreOf auto)
         )) "printf 'MSKSD_EGRESS_UPLINK=%s\\n' \"$dev\" > \"$1\"")
@@ -982,6 +985,9 @@ let
           lib.hasSuffix "-msksd-uplink-resolver /run/msks/egress-uplink" (
             execPreOf resolverAlone
           )
+        ))
+        (ok "the socket-off bare enable's ExecStartPre carries a command modifier (-, +, !, !!), not the plain script" (
+          lib.hasPrefix "/nix/store/" (execPreOf resolverAlone)
         ))
         (ok
           "the socket-off bare enable claims no runtime directory for the environment file"
