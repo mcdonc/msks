@@ -108,12 +108,12 @@ own nixpkgs.
 An aarch64 host gets `msks.packages.aarch64-linux.msksd` by the
 same default.
 
-A host that wants the wheel built against its own nixpkgs sets
-`services.msksd.package` to its own composition. The flake's
-`nix/msks-pkg.nix` callPackage shape is the reference: the textual
-and litellm pins beside it, and the certifi gate that refuses a
-set below the floor. The host's nixpkgs must carry `python314`
-for that composition (nixos-26.05 does).
+A host that overrides `services.msksd.package` owns the
+composition it points at: the module verifies nothing about it,
+and this chapter documents no recipe for building one. The
+wheel's own dependency floors (`pyproject.toml`) are the contract
+an override must satisfy; the failure mode is the wheel's
+runtime-deps check at build time.
 
 Under the daemon, `programs.msks.package` defaults to
 `services.msksd.package`, so the PATH binaries come from the same
