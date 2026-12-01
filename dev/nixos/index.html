@@ -1774,7 +1774,16 @@ One branch seeds through <code>services.msksd.seedImages</code> beside the
 settings layer's own <code>seed_images</code>. The check reads the composed
 list and the option's <code>default_image</code> from the generated file. It
 also pins both refusals: a <code>settings.default_image</code> beside the
-option, and a non-list <code>seed_images</code> beside it.
+option, and a non-list <code>seed_images</code> beside it. Every key the
+module generates for <code>msksd.yaml</code> has a frame matching the
+message its refusal spells. The remedy names the first-class
+option to use, or the tool path the module pins. One more frame
+holds the count at eighteen, so a key that stops being refused
+fails. The five module-level refusals each have
+their own frame: a <code>stateDir</code> away from <code>/var/lib/msksd</code>, a
+config with neither listener on, <code>openFirewall</code> without
+<code>tcp.enable</code>, a <code>socket.group</code> of <code>msksd</code>, and the socket without
+<code>security.enableWrappers</code>.
 <code>checks.host</code> boots four NixOS VMs. The first starts the module's
 unit with the Debian guest archive seeded through
 <code>services.msksd.seedImages</code>, asserts the seeded catalog at the
