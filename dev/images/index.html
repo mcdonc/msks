@@ -1586,9 +1586,12 @@ container-image tar with byte-stable tar flags (<code>--sort=name
 --mtime=@1 --numeric-owner</code>). Identical rebuilds hash
 identically, so the same image deduplicates across hosts.</p>
 <p>The output is written under <code>.devenv/state/guest/</code> (<code>GUEST_DIR</code>
-relocates it); <code>scripts/build-guest.sh</code>, <code>nix/guest-debian.nix</code>,
-and the shared pack tail <code>nix/guest-common.nix</code> document every
-step and are the reference for what an image build does.</p>
+relocates it); <code>scripts/build-guest.sh</code>, <code>nix/guest-debian.nix</code>, the shared pack tail
+<code>nix/guest-common.nix</code>, and the shared overlay staging
+<code>nix/guest-overlay.nix</code> (#1313) document every step and are
+the reference for what an image build does. Each flavor file
+keeps its own pins, its network leg, and its build-time sanity
+battery.</p>
 <p>Both images bake the agent toolchain: pinned Node, the pinned pi
 coding agent, and the pinned herdr terminal workspace manager
 (herdr.dev, the release's static binary, with its license). They
@@ -1812,7 +1815,10 @@ with Fedora's own divergences adapted at each step:</p>
 documents every step. The image stages the same agent toolchain
 as the Debian one (the official Node tarball and the shared pins
 under <code>/usr/local</code>) and the same fd/rg staging described above,
-from the distro's own rpm.</p>
+from the distro's own rpm. The shared additions both flavors
+stage come from <code>nix/guest-overlay.nix</code>; this file owns the
+Fedora-specific legs (btrfs extraction, the in-image kernel, the
+NetworkManager posture).</p>
 <h3 id="building-your-own">Building your own<a class="headerlink" href="#building-your-own" title="Permanent link">&para;</a></h3>
 <p>Any rootfs that satisfies the contract above can become a
 workspace image. The outline, using a distro's own cloud image
