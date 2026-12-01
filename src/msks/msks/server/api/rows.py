@@ -339,8 +339,7 @@ async def rechecked_row(
     The owner filter (#1082) rides the re-read: the caller is the
     one the route's first resolve proved, and the re-read answers
     the same mask — a delete landing between the two reads cannot
-    widen the view. The refusal names the caller's action (#1319),
-    the guard's own rule.
+    widen the view. The refusal names the caller's action (#1319).
 
     The row's status is the cheap guard; the live seam is the
     truth-guard: a watcher scan that probed a launch's spawn window
