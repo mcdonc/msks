@@ -1111,8 +1111,8 @@ def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
     for flavor, build in flavors.items():
         assert "guestCommon.archFacts" in build, flavor
     nixos = flavors["guest-nixos.nix"]
-    assert 'arch = "x86_64";' in nixos
-    assert 'arch = "aarch64";' in nixos
+    assert 'x86_64-linux = {\n      arch = "x86_64";' in nixos
+    assert 'aarch64-linux = {\n      arch = "aarch64";' in nixos
 
 
 def test_the_cloud_flavors_share_the_overlay_staging() -> None:
