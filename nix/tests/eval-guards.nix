@@ -839,6 +839,7 @@ let
           (cfgOf nulled)
           "socket: /run/msks/msksd.sock"
         )
+        (nonempty "a null settings layer dropped the client file" (clientCfgOf nulled))
       ];
     }
     {

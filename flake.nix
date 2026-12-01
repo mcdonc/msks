@@ -202,15 +202,32 @@
                         ;;
                       exec)
                         program=$(jq -r .program <<<"$frame")
+                        # Unquoted on purpose: args word-split, the
+                        # program is a store path (no spaces). The
+                        # stdin redirect keeps a program that reads
+                        # stdin from eating the remaining frames.
                         args=$(jq -r '(.args // []) | join(" ")' <<<"$frame")
                         expected=$(jq -r .expected <<<"$frame")
-                        if [ "$("$program" $args)" != "$expected" ]; then
+                        if [ "$("$program" $args < /dev/null)" != "$expected" ]; then
                           fail "$name: $message"
                         fi
+                        ;;
+                      *)
+                        # A kind the dispatcher does not know is a
+                        # frame that asserts nothing — fail it loud
+                        # instead of walking past it.
+                        fail "$name: unknown frame kind: $kind"
                         ;;
                     esac
                   }
 
+                  # Zero frames walked would mean an empty table or a
+                  # broken read — both pass green without this check.
+                  walked=$(jq length <<<"$frames")
+                  if [ "$walked" -lt 1 ]; then
+                    echo "fail: no guard frames to walk"
+                    exit 1
+                  fi
                   while IFS= read -r frame; do
                     check_frame "$frame"
                   done < <(jq -c '.[]' <<<"$frames")
