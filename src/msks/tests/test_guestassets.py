@@ -745,10 +745,10 @@ def test_the_nixos_image_is_rebuild_ready() -> None:
     # The console getty (#481, #637): the image enables a serial
     # getty on the arch's console device — the build fails if the
     # unit stops being wanted — with the device chosen per arch
-    # (ttyS0 on x86_64, ttyAMA0 on aarch64's PL011).
-    assert "serial-getty@${facts.console}" in build
-    assert 'console = "ttyS0"' in build
-    assert 'console = "ttyAMA0"' in build
+    # from the shared module's table (#1314): ttyS0 on x86_64,
+    # ttyAMA0 on aarch64's PL011.
+    assert "serial-getty@${sharedFacts.console}" in build
+    assert "guestCommon.archFacts.${facts.arch}" in build
 
 
 def test_the_nixos_guest_splits_the_module_set_by_arch() -> None:
@@ -1054,6 +1054,65 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         assert "- nix/guest-common.nix" in workflow, lane
         if lane != "guest-assets":  # the smoke lanes cache the image by it
             assert "'nix/guest-common.nix'" in workflow, lane
+
+
+def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
+    """#1314: the per-arch facts that do not vary by flavor — the
+    console device, the dynamic loader's path, and the nested-KVM
+    modprobe line — live once in guest-common.nix's archFacts table,
+    and every flavor file reads the table instead of re-declaring
+    its own copy. The end state of the guest-pipeline dedup for
+    the three flavor files: a flavor holds its pins, its genuine
+    arch facts, and its extraction stage, and a new flavor is one
+    extraction stage plus its pins (the console, the loader, and
+    the KVM modprobe come with the shared module). The NixOS
+    module's own arch splits (guest-nixos-configuration.nix)
+    are the rebuild-side mechanism inside the guest, not flavor
+    files — they are out of this table's scope."""
+    common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
+    flavors = {
+        flavor: (REPO_ROOT / "nix" / flavor).read_text()
+        for flavor in (
+            "guest-debian.nix",
+            "guest-fedora.nix",
+            "guest-nixos.nix",
+        )
+    }
+    # The table: one copy of every fact, keyed by uname arch.
+    for literal in (
+        'console = "ttyS0";',
+        'console = "ttyAMA0";',
+        'elfLoader = "/lib64/ld-linux-x86-64.so.2";',
+        'elfLoader = "/lib/ld-linux-aarch64.so.1";',
+        'kvmModprobe = "modprobe kvm-intel || modprobe kvm-amd || true";',
+        'kvmModprobe = "modprobe kvm || true";',
+    ):
+        assert literal in common, literal
+    # No flavor re-declares what the table owns: the literal
+    # values and the per-arch tables that carried them are gone
+    # from every flavor file.
+    for flavor, build in flavors.items():
+        for stale in (
+            'console = "tty',
+            "elfLoader =",
+            "kvmModprobe =",
+            "ttyS0",
+            "ttyAMA0",
+        ):
+            assert stale not in build, (flavor, stale)
+    # And every flavor actually reads the shared table — a flavor
+    # that dropped the binding would hand mkGuestTail and
+    # mkGuestOverlay an unset reference and fail at eval, but the
+    # pin keeps the read visible here. The NixOS flavor maps its
+    # system triple to the table's uname arch key — a flipped
+    # mapping silently looks up the WRONG arch's facts (ttyAMA0
+    # baked into an x86_64 image boots with no getty), so the
+    # mapping is pinned too.
+    for flavor, build in flavors.items():
+        assert "guestCommon.archFacts" in build, flavor
+    nixos = flavors["guest-nixos.nix"]
+    assert 'x86_64-linux = {\n      arch = "x86_64";' in nixos
+    assert 'aarch64-linux = {\n      arch = "aarch64";' in nixos
 
 
 def test_the_cloud_flavors_share_the_overlay_staging() -> None:

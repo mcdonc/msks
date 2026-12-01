@@ -54,12 +54,45 @@
 #     `python3 "$applier" apply "$meta" "$tree"`, so the module
 #     owns the call and each flavor supplies the pair
 #     (metaApplier, metaManifest).
+#
+# The module also owns the per-arch facts that do not vary by
+# flavor (#1314): the console device, the dynamic loader's path
+# inside the tree, and the nested-KVM modprobe line. Both
+# cloud-image flavors carry the same values per arch, so one
+# table serves every flavor and a new one reads the table
+# instead of re-declaring its own copy. What does vary by flavor
+# — the pins and the kernel format — stays in the flavor file.
 {
   lib,
   pkgs,
 }:
 
 {
+  # The per-arch facts that do not vary by flavor (#1314),
+  # keyed by uname arch. The console device: cloud-hypervisor's
+  # aarch64 machine presents a PL011 UART, which Linux names
+  # ttyAMA0; x86_64's 8250 is ttyS0 — every flavor's cmdline and
+  # getty dropin carry it. The loader path: where the tree's
+  # dynamic loader lives (x86_64 keeps it under /lib64, arm64
+  # under /lib; identical in Debian and Fedora, so the flavor's
+  # soname guards run tools through it). The KVM modprobe line:
+  # the x86 pair with its fallbacks, plain kvm on arm64. The
+  # soname search directories themselves vary by flavor (Debian
+  # resolves under its multiarch triplets, Fedora under lib64)
+  # and stay in the flavor files.
+  archFacts = {
+    x86_64 = {
+      console = "ttyS0";
+      elfLoader = "/lib64/ld-linux-x86-64.so.2";
+      kvmModprobe = "modprobe kvm-intel || modprobe kvm-amd || true";
+    };
+    aarch64 = {
+      console = "ttyAMA0";
+      elfLoader = "/lib/ld-linux-aarch64.so.1";
+      kvmModprobe = "modprobe kvm || true";
+    };
+  };
+
   # Parse sfdisk --json: print the byte offset of the Linux root
   # partition. The cloud images type the root partition by CPU: the
   # x86-64 and ARM64 root GUIDs (GPT's own per-arch "Linux root"

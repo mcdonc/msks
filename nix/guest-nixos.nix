@@ -65,22 +65,21 @@
 }:
 
 let
-  # The per-arch facts (#637): the uname machine name the manifest
-  # records, the container config's own arch vocabulary, and the
-  # console device — cloud-hypervisor's aarch64 machine presents a
-  # PL011 UART (Linux ttyAMA0); x86_64's 8250 is ttyS0. The kernel
-  # file's name comes from nixpkgs' own per-platform pick below
-  # (bzImage on x86_64, Image on aarch64).
+  # The per-arch facts (#637): the uname machine name the
+  # manifest records and the container config's own arch
+  # vocabulary. The console device does not vary by flavor, so
+  # it comes from the shared module's table (#1314, sharedFacts
+  # below). The kernel file's name comes from nixpkgs' own
+  # per-platform pick below (bzImage on x86_64, Image on
+  # aarch64).
   archFacts = {
     x86_64-linux = {
       arch = "x86_64";
       containerArch = "amd64";
-      console = "ttyS0";
     };
     aarch64-linux = {
       arch = "aarch64";
       containerArch = "arm64";
-      console = "ttyAMA0";
     };
   };
   facts =
@@ -92,6 +91,13 @@ let
   # output — one module instead of the three drifting copies the
   # flavor files carried. NixOS hands it the record below.
   guestCommon = pkgs.callPackage ./guest-common.nix { };
+
+  # The per-arch facts the shared module owns (#1314): the
+  # console device — identical in every flavor, so one table in
+  # guest-common.nix serves them all (this flavor reads its uname
+  # arch through facts above).
+  sharedFacts = guestCommon.archFacts.${facts.arch};
+
   # First-boot provisioning (#41): the seed-disk consumer is
   # NixOS's own cloud-init (nixpkgs builds it) — the declared
   # provisioner stays cloud-init, and the create-time contract
@@ -210,7 +216,7 @@ let
   # stop/start. The store path itself resolves INSIDE the guest's
   # rootfs: the archive is self-contained on any host that
   # imports it.
-  kernelCmdline = "console=${facts.console} root=/dev/vda rootfstype=ext4 rw init=/nix/var/nix/profiles/system/init";
+  kernelCmdline = "console=${sharedFacts.console} root=/dev/vda rootfstype=ext4 rw init=/nix/var/nix/profiles/system/init";
 
   # The system closure plus the channel source, resolved by nix:
   # store-paths lists every path stage-2 activation, the units,
@@ -345,7 +351,7 @@ let
         # symlink to assert); the build pins its drop-in (#481) and
         # the hostname unit that orders ahead of it.
         test -x "$toplevel"/init
-        test -e "$toplevel"/etc/systemd/system/serial-getty@${facts.console}.service.d/10-msks-console.conf
+        test -e "$toplevel"/etc/systemd/system/serial-getty@${sharedFacts.console}.service.d/10-msks-console.conf
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/msks-seed-hostname.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/cloud-init.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/sshd.service

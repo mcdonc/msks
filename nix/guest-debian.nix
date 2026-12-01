@@ -69,12 +69,14 @@
 }:
 
 let
-  # The per-arch surface (#637): Debian's own artifact names, the
-  # dated pins and their hashes, and the boot facts that differ —
-  # the console device (cloud-hypervisor's aarch64 machine presents
-  # a PL011 UART, which Linux names ttyAMA0; x86_64's 8250 is
-  # ttyS0) and the kernel format (arm64's deb carries an Image,
-  # not a bzImage). The aarch64 kernel is Debian's own 16K
+  # The per-arch surface (#637): Debian's own artifact names,
+  # the dated pins and their hashes, and the kernel format that
+  # differs (arm64's deb carries an Image, not a bzImage) — the
+  # facts that vary by flavor and stay here. The console device,
+  # the loader path, and the KVM modprobe line do not vary, so
+  # they come from the shared module's table
+  # (#1314, sharedFacts below). The aarch64
+  # kernel is Debian's own 16K
   # flavour: the image boots flat on any arm64 host (a flat
   # guest's page size is stage-1, guest-internal) and its nested
   # KVM initializes on 16K hosts (the Asahi class — a 4K guest
@@ -90,7 +92,6 @@ let
       rsyncHash = "sha256-rkE2KA1z8wfwkI2aqODwXZS5rYw1EkupuDy5lMLzN+g=";
       fdHash = "sha256-FVTGiS23vhDUxr2/GfetQXKCahttAeXMU3uB1rAttNE=";
       rgHash = "sha256-fgwyUQwmTDEzX+O5rjerdtzSL30WJ6CghRilvyixesI=";
-      console = "ttyS0";
       kernelFormat = "bzImage";
       nodeTar = "x64";
       nodeHash = "sha256-EISqNhlrukw6Xmmh7jiKbk/3KdrQlEX7zUNLKP48JK8=";
@@ -106,7 +107,6 @@ let
       rsyncHash = "sha256-bJ5aSTv6GqTuUI0Po3zJTzb9BR7rzOgJItxwp0kRzVU=";
       fdHash = "sha256-8pYF6zpjMDr5Qf0tjp9ArQwNLD9GCJUiw5EyaA5tGbg=";
       rgHash = "sha256-m080e6IyCyLLohfMSweFNllsxqFAnfAB/FYK0/o5Zgk=";
-      console = "ttyAMA0";
       kernelFormat = "Image";
       nodeTar = "arm64";
       nodeHash = "sha256-XO0tSNHXGYc5t/hoBN4Bca77aCO2hLEjQdMyGvw8sLI=";
@@ -121,6 +121,12 @@ let
   # output — one module instead of the three drifting copies the
   # flavor files carried. Debian hands it the record below.
   guestCommon = pkgs.callPackage ./guest-common.nix { };
+
+  # The per-arch facts the shared module owns (#1314): the
+  # console device, the loader path, and the KVM modprobe line —
+  # identical in every cloud-image flavor, so one table serves
+  # them all (guest-common.nix's archFacts).
+  sharedFacts = guestCommon.archFacts.${arch};
 
   # The per-arch entries of the runtime-module closure (#637): the
   # crc32c ext4's metadata_csum asks the crypto API for (x86's
@@ -142,31 +148,14 @@ let
     }
     .${arch};
 
-  # The nested-KVM unit's modprobe line (#637): the x86 pair with
-  # its fallbacks; the arm64 module alone.
-  kvmModprobe =
-    {
-      x86_64 = "modprobe kvm-intel || modprobe kvm-amd || true";
-      aarch64 = "modprobe kvm || true";
-    }
-    .${arch};
-
   # Debian's multiarch triplet (#637): where the tree's shared
   # libraries live — the staged-deb soname guards resolve against
-  # it.
+  # it. The loader's own path does not vary by flavor and comes
+  # from the shared table (#1314, sharedFacts above).
   multiarch =
     {
       x86_64 = "x86_64-linux-gnu";
       aarch64 = "aarch64-linux-gnu";
-    }
-    .${arch};
-
-  # The dynamic loader's path inside the tree (#637): Debian's
-  # x86_64 keeps it under /lib64, arm64 under /lib.
-  elfLoader =
-    {
-      x86_64 = "/lib64/ld-linux-x86-64.so.2";
-      aarch64 = "/lib/ld-linux-aarch64.so.1";
     }
     .${arch};
 
@@ -195,7 +184,7 @@ let
   # Root boots read-write (#14): the per-workspace qcow2 overlay
   # absorbs writes over this pristine base — copy-on-write protects
   # it, an ro mount would block apt and provisioning state.
-  kernelCmdline = "console=${facts.console} root=/dev/vda rootfstype=ext4 rw";
+  kernelCmdline = "console=${sharedFacts.console} root=/dev/vda rootfstype=ext4 rw";
 
   # Debian's GENERIC kernel flavor (#96) — one deb fetch and one
   # version pin serve the workspace guest and its nested-KVM
@@ -514,10 +503,9 @@ let
     inherit
       toolchain
       agentNodeTarball
-      kvmModprobe
       flavorLeg
       ;
-    console = facts.console;
+    inherit (sharedFacts) console kvmModprobe;
     sshUnit = "ssh";
     networkService = "systemd-networkd.service";
     networkComment = "# msks: networkd (see 80-msks-egress.network) owns the NIC.";
@@ -1302,7 +1290,7 @@ let
         npmcli="$root"/usr/local/lib/node_modules/npm/bin/npm-cli.js
         [ "$(head -n 1 "$npmcli")" = '#!/usr/bin/env node' ] \
           || { echo "npm-cli.js lost its env-node shebang" >&2; exit 1; }
-        ldso="$root"${elfLoader}
+        ldso="$root"${sharedFacts.elfLoader}
         libpath="$root"/usr/lib/${multiarch}
         run_tool() { "$ldso" --library-path "$libpath" "$@"; }
         run_tool "$root"/usr/local/bin/node --version \
@@ -1343,7 +1331,7 @@ let
         # regular unit files there (all ours; the base image
         # ships only symlinks and wants directories). Three name
         # shapes never sit in a search path as a file and resolve
-        # their own way: an instance name (serial-getty@ttyS0.
+        # their own way: an instance name (serial-getty@...
         # service) through its @.template file, an fstab-generated
         # .mount through the fstab line itself, and a udev .device
         # — minted at runtime, invisible to a tree. A % specifier
