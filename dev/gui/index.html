@@ -1764,6 +1764,13 @@ Command, as Terminal.app and iTerm2 do, and answers the
 </tr>
 </tbody>
 </table>
+<p>The <code>Ctrl+Click</code> row works while a program inside owns the
+mouse too: the modifier-click is the one gesture the terminal
+keeps for itself, and the program reads neither the press nor
+the release of it. Every other click, drag, and wheel event
+belongs to the program while its mouse reporting is on, and
+the pointing hand stays off there — the modifier-click is the
+affordance.</p>
 <p><code>Ctrl+Shift+X</code> copies on Linux and Windows. <code>Cmd+X</code> is not a copy
 key on macOS, so the program inside the terminal receives it.</p>
 <p>On macOS the Control key is the program's Control key. <code>Ctrl+C</code>

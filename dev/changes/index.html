@@ -2892,6 +2892,23 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>Underlines in the GUI terminal (#1300).</strong> Cells styled
+  with SGR 4 now paint their underline — single and double as
+  solid lines, curly as a wave, dotted and dashed as pen
+  patterns, in the program's own underline color where SGR 58
+  set one. A link a program underlines reads as a link at
+  last; the styles painted nothing before.</p>
+</li>
+<li>
+<p><strong>Ctrl+Click keeps opening links under mouse reporting
+  (#1300).</strong> A program that owns the mouse keeps its clicks,
+  drags, and wheel, except the link modifier-click: the
+  terminal opens the link under it and the program reads
+  neither the press nor the release. A fullscreen TUI (pi in
+  its fullscreen mode) no longer leaves every URL dead.
+  See <a href="../gui/#the-shells-tab">docs/gui.md</a>.</p>
+</li>
+<li>
 <p><strong>Workspace rename (#1284).</strong> <code>msks rename &lt;workspace&gt; &lt;name&gt;</code>
   rewrites a workspace's label through <code>POST
 /api/v1/workspaces/{ref}/rename</code>; the TUI and GUI edit dialogs
