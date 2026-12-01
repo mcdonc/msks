@@ -103,13 +103,14 @@ NOTE_IDENTITY = ("id", "name")
 def merged_row(reply: dict, standing: dict | None) -> dict:
     """The flight's reply as a whole row (#1321, the TUI page's
     own merge rule): a reply that predates a fact keeps the
-    standing row's value for it — the size facts the outcome
-    line reads and the identity pair the notes read. A fact
-    absent from both sides still raises in the outcome line,
-    the TUI's merge carrying the same shape: no route answers a
+    standing row's value for it — the status the restart
+    question's gate reads, the size facts the outcome line
+    reads, and the identity pair the notes read. A fact absent
+    from both sides still raises in the outcome line, the
+    TUI's merge carrying the same shape: no route answers a
     row that short."""
     merged = dict(reply)
-    for field in (*NOTE_IDENTITY, *SIZE_FACTS):
+    for field in ("status", *NOTE_IDENTITY, *SIZE_FACTS):
         if field not in merged and standing and field in standing:
             merged[field] = standing[field]
     return merged
@@ -417,6 +418,9 @@ class EditTab(QtWidgets.QWidget):
         elif key.startswith(STOP_STEM):
             self.stop_landed(fresh)
         else:
+            # The start arm is the residual, deliberately: every
+            # key the tab mints carries one of the four stems, so
+            # a fifth stem joins this dispatch with its own arm.
             self.start_landed(fresh)
 
     def rename_landed(self, fresh: dict) -> None:
@@ -510,6 +514,9 @@ class EditTab(QtWidgets.QWidget):
             return
         if self.asked_restart(key, str(failure)):
             return
+        if key.startswith(START_STEM):
+            self.start_refused(str(failure))
+            return
         self.refused(str(failure))
 
     def asked_restart(self, key: str, message: str) -> bool:
@@ -540,3 +547,24 @@ class EditTab(QtWidgets.QWidget):
         self.pending_sizes = None
         self.sync_buttons()
         self.note.say(f"refused: {message}", ERROR)
+
+    def start_refused(self, message: str) -> None:
+        """A refused start inside the restart (#1323): the edit
+        landed and the workspace stands stopped — the note says
+        both, the outcome line over the row the resize landed
+        (its waiting clause honest again: the next boot, wherever
+        it comes from, reads the new facts) and the start's own
+        refusal behind it, so the operator reads what stands and
+        where to take it — the list's start."""
+        body = self.pending_sizes or {}
+        self.pending_sizes = None
+        self.pending = False
+        self.restarting = False
+        self.flight = None
+        self.flight_key = ""
+        self.sync_buttons()
+        self.note.say(
+            f"{resize_message(self.row, body)}; the start was refused "
+            f"and the workspace stays stopped — {message}",
+            ERROR,
+        )

@@ -757,3 +757,51 @@ def test_a_switch_mid_restart_leaves_no_stale_arm(qt, monkeypatch) -> None:
     )
     assert [call[1] for call in bridge.calls] == ["stop", "resize"]
     assert tab.note.text().startswith("resized gamma")
+
+
+def test_a_refused_start_names_the_stopped_workspace(qt, monkeypatch) -> None:
+    """The restart's failed start (#1323): the edit landed and
+    the workspace stands stopped — the note says both, the
+    outcome line with its waiting clause honest again (the next
+    boot, wherever it comes from, reads the new facts) and the
+    start's own refusal behind it, so the operator reads what
+    stands and where to take it."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    bridge.succeeded.emit(tab.flight_key, {"id": "ws-1", "status": "stopped"})
+    bridge.succeeded.emit(
+        tab.flight_key,
+        {**daemon_row(), "cpus": 4, "changes": ["cpus set to 4"]},
+    )
+    bridge.failed.emit(tab.flight_key, "503: the host is at capacity")
+    assert tab.note.text() == (
+        "resized alpha: root 8192 MiB, home 16384 MiB, cpus 4, "
+        "mem 8192 MiB (the new topology applies on its next boot); "
+        "the start was refused and the workspace stays stopped "
+        "— 503: the host is at capacity"
+    )
+    assert tab.note.kind == "error"
+    assert tab.apply_button.isEnabled()
+    assert tab.fields["cpus"].text() == "4"
+
+
+def test_a_refused_stop_inside_the_restart_keeps_the_edit(
+    qt, monkeypatch
+) -> None:
+    """The restart's failed stop (#1323): the workspace still
+    runs, the edit stands in the form, and the refusal names
+    itself — a retry takes the question again on the row the
+    tab still reads as running."""
+    tab, bridge = make_tab(qt)
+    fake_confirm(monkeypatch, qt, True)
+    tab.host("ws-1", running_row())
+    fill(tab, {"cpus": "4"})
+    tab.submit()
+    bridge.failed.emit(tab.flight_key, "409: the workspace is on another host")
+    assert tab.note.text() == "refused: 409: the workspace is on another host"
+    assert tab.fields["cpus"].text() == "4"
+    assert tab.apply_button.isEnabled()
+    assert [call[1] for call in bridge.calls] == ["stop"]

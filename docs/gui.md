@@ -450,16 +450,21 @@ read as a whole number, sizes read as MiB or with a `G` or `M`
 suffix, and the root only grows.
 
 A workspace the row reads as running opens a question before
-its sizes post: the tab would otherwise send a flight the
+its sizes post. The tab would otherwise send a flight the
 daemon refuses. **Yes** stops the workspace, applies the edit
 behind the stop, and starts the workspace again. **No** sends
-nothing; the note says the workspace keeps its sizes, and the
-form keeps the edit for a later Apply. A stale row can still
-meet the daemon's refusal (the row read stopped, the daemon
-reads running), and the refusal asks the same question.
+nothing. The form keeps the edit for a later Apply, and the
+note says the workspace keeps its sizes.
+
+A stale row can still meet the daemon's refusal: the row read
+stopped, and the daemon reads running. That refusal asks the
+same question. Answering **No** to it keeps the refusal's own
+words on the note line.
 
 Any other refusal keeps the form standing with the reason on
-the note line, and the operator keeps the edit they made.
+the note line, and the operator keeps the edit they made. A
+refused start inside a restart is different: the edit already
+landed, and the note says the workspace stays stopped.
 
 A landed edit reseeds the fields from the answer's row. The
 note line carries the same outcome the `msks rename` and `msks
