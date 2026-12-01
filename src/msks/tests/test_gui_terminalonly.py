@@ -129,7 +129,9 @@ def qt(tmp_path: Path):
     os.environ["FONTCONFIG_FILE"] = str(fonts)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from msks.client.gui import workspace as workspace_mod
+    from msks.client.gui.shells import ShellHub
     from msks.client.gui.terminal import fonts as faces
+    from msks.client.gui.workspace import shell as shell_mod
     from PySide6 import QtCore, QtGui, QtWidgets
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
@@ -149,6 +151,8 @@ def qt(tmp_path: Path):
         QtGui=QtGui,
         QtWidgets=QtWidgets,
         page_mod=workspace_mod,
+        shell_mod=shell_mod,
+        ShellHub=ShellHub,
         hubs=[],
         keep=[],
     )
@@ -171,7 +175,7 @@ def qt(tmp_path: Path):
 
 def make_hub(qt):
     """A hub spawning sleeper children, shut down at teardown."""
-    hub = qt.page_mod.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
+    hub = qt.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
     qt.hubs.append(hub)
     return hub
 
@@ -204,7 +208,7 @@ def make_strip(qt) -> tuple:
     from msks.client.gui.tabs import MainTabs
 
     bridge = StubBridge()
-    shell = qt.page_mod.WorkspaceShell(bridge, None, make_hub(qt))
+    shell = qt.shell_mod.WorkspaceShell(bridge, None, make_hub(qt))
     tabs = MainTabs(shell)
     shell.detail.chrome_hidden.connect(tabs.set_bar_hidden)
     window = qt.QtWidgets.QMainWindow()

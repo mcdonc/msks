@@ -163,6 +163,8 @@ def qt(tmp_path: Path):
     os.environ["FONTCONFIG_FILE"] = str(fonts)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
     from msks.client.gui import workspace as workspace_mod
+    from msks.client.gui.shells import ShellHub
+    from msks.client.gui.workspace import shell as shell_mod
     from PySide6 import QtCore, QtGui, QtWidgets
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
@@ -174,6 +176,8 @@ def qt(tmp_path: Path):
         QtGui=QtGui,
         QtWidgets=QtWidgets,
         page_mod=workspace_mod,
+        shell_mod=shell_mod,
+        ShellHub=ShellHub,
         hubs=[],
         keep=[],
     )
@@ -208,9 +212,9 @@ def make_shell(qt, rows=None) -> tuple:
     sleeper children (#974): the page's own open takes a first
     shell, and the qt fixture shuts the hub down at teardown."""
     bridge = StubBridge()
-    hub = qt.page_mod.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
+    hub = qt.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
     qt.hubs.append(hub)
-    shell = qt.page_mod.WorkspaceShell(bridge, None, hub)
+    shell = qt.shell_mod.WorkspaceShell(bridge, None, hub)
     window = qt.QtWidgets.QMainWindow()
     window.setCentralWidget(shell)
     window.show()
@@ -227,7 +231,7 @@ def make_page(qt) -> tuple:
     test reads: first refresh issued, the row and the doc one
     answer away, a first shell taken (#974)."""
     bridge = StubBridge()
-    hub = qt.page_mod.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
+    hub = qt.ShellHub(lambda ws: [sys.executable, "-c", SLEEPER])
     qt.hubs.append(hub)
     page = qt.page_mod.WorkspaceDetail(bridge, hub)
     window = qt.QtWidgets.QMainWindow()
@@ -303,8 +307,8 @@ def test_opening_a_row_shows_the_page(qt) -> None:
 
 def test_the_page_carries_the_tab_strip(qt) -> None:
     """The tab row on the back arrow's own row (#974, #1017,
-    #1042): the arrow, then Shells — the default — Mounts,
-    Proxies, Events, and Egress, the status line filling the
+    #1042, #1321): the arrow, then Shells — the default — Mounts,
+    Proxies, Egress, Edit, and Events, the status line filling the
     rest; the bar drives the stack, and the Info pane is gone
     with its duplicated sections."""
     page, window, bridge = make_page(qt)
@@ -315,6 +319,7 @@ def test_the_page_carries_the_tab_strip(qt) -> None:
         "Mounts",
         "Proxies",
         "Egress",
+        "Edit",
         "Events",
     ]
     assert page.bar.currentIndex() == 0  # Shells, the default
@@ -325,10 +330,13 @@ def test_the_page_carries_the_tab_strip(qt) -> None:
     assert page.stack.widget(0) is page.shells_tab
     assert page.shells_tab.shells is page.shells
     assert page.stack.widget(3) is page.egress_tab  # the bar's own order
-    assert page.stack.widget(4) is page.events_tab
-    assert page.stack.count() == 5
+    assert page.stack.widget(4) is page.edit_tab
+    assert page.stack.widget(5) is page.events_tab
+    assert page.stack.count() == 6
     show_tab(page, "Egress")
     assert page.stack.currentWidget() is page.egress_tab
+    show_tab(page, "Edit")
+    assert page.stack.currentWidget() is page.edit_tab
 
 
 def test_open_hosts_consent_before_registration(qt) -> None:
@@ -451,6 +459,51 @@ def test_a_mounts_save_lands_on_the_page(qt) -> None:
     window.close()
 
 
+def test_the_edit_tab_rides_the_page(qt) -> None:
+    """The Edit tab's page integration (#1321): the open blanks
+    the form and the row answer seeds it; the page's refresh
+    reseeds the fields the operator left at their seeds while
+    the one they changed stands; a landed edit hands the fresh
+    row to the page, the window's title reading the new name
+    the rename made."""
+    page, window, bridge = make_page(qt)
+    # The open's blank: the form holds nothing until the row
+    # answer lands.
+    assert page.edit_tab.fields["name"].text() == ""
+    assert not page.edit_tab.apply_button.isEnabled()
+    row = {
+        **daemon_row(),
+        "cpus": 2,
+        "mem_mib": 8192,
+        "root_mib": 8192,
+        "home_mib": 16384,
+    }
+    land(qt, page, bridge, row)
+    assert page.edit_tab.fields["mem_mib"].text() == "8G"
+    assert page.edit_tab.apply_button.isEnabled()
+    # The operator's unsubmitted edit survives the refresh, the
+    # untouched fields following the row.
+    page.edit_tab.fields["cpus"].setText("4")
+    land(qt, page, bridge, {**row, "mem_mib": 4096})
+    assert page.edit_tab.fields["cpus"].text() == "4"
+    assert page.edit_tab.fields["mem_mib"].text() == "4G"
+    # A landed rename hands the fresh row to the page: the
+    # window's title and the tab's own seed read the new name.
+    page.edit_tab.fields["name"].setText("beta")
+    page.edit_tab.submit()
+    assert (
+        page.edit_tab.flight_key,
+        "rename",
+        ("ws-a", "beta"),
+    ) in bridge.calls
+    fresh = {**row, "name": "beta"}
+    bridge.succeeded.emit(page.edit_tab.flight_key, fresh)
+    assert page.row == fresh
+    assert window.windowTitle() == "msks — beta"
+    assert page.edit_tab.fields["name"].text() == "beta"
+    window.close()
+
+
 def test_the_proxies_tab_rides_the_page(qt) -> None:
     """The Proxies tab's page integration (#988): the bar carries
     it beside Mounts, the page's refresh pokes its listing, and a
@@ -462,7 +515,8 @@ def test_the_proxies_tab_rides_the_page(qt) -> None:
     page, window, bridge = make_page(qt)
     assert bar_index(page, "Proxies") == 2
     assert bar_index(page, "Egress") == 3
-    assert bar_index(page, "Events") == 4
+    assert bar_index(page, "Edit") == 4
+    assert bar_index(page, "Events") == 5
     land(qt, page, bridge)
     # The open's own refresh already poked a listing; answer it
     # so the next refresh's poke runs.
@@ -895,9 +949,9 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
         return 0
 
     FakeDialog.exec = fake_exec  # type: ignore[method-assign]
-    from msks.client.gui import workspace as workspace_mod
+    from msks.client.gui.workspace import shell as shell_mod
 
-    monkeypatch.setattr(workspace_mod, "CreateDialog", FakeDialog)
+    monkeypatch.setattr(shell_mod, "CreateDialog", FakeDialog)
     shell.listing.add_button.click()
     assert opened == [bridge]
     assert parents == [shell]  # the dialog parents to the shell (#1014)

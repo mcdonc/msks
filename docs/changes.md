@@ -6,6 +6,17 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **The Edit tab on the workspace page (#1321).** The workspace
+  page's tab strip carries an **Edit** tab beside the others: the
+  workspace's name, VCPUs, memory, and root and home disks edit
+  in place, with the same rename-then-resize send and the same
+  local rules the list's Edit dialog applies. A refusal keeps
+  the form standing with the reason on the tab's note line. The
+  list's dialog stays for quick edits from the list. See
+  [docs/gui.md](gui.md#the-edit-tab).
+
 ### Fixed
 
 - **Resize refusals on a running workspace (#1319).** A resize

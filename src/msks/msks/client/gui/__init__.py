@@ -49,7 +49,8 @@ environment application a pick makes, over the client's own
 config layer, plain data, PySide6-free).
 The screen widgets
 (:mod:`.workspaces`, #939 — the list; :mod:`.workspace`, #945
-— the detail page and the shell that swaps the two), the
+— the detail page, a package since #1321 whose :mod:`.workspace.shell`
+holds the screen stack that swaps the two), the
 whole-client font zoom (:mod:`.zoom`, #976 — the application
 shortcuts that step the chrome's font and every live terminal
 together), the desktop-scheme pairing (:mod:`.scheme`, #1006

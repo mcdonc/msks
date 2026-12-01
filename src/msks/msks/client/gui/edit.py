@@ -1,23 +1,29 @@
-"""The edit-workspace dialog (#986): the GUI counterpart of
-the TUI's edit dialog (#331) — the create dialog's shape
-(:mod:`msks.client.gui.create`) seeded from the workspace's
-row, the name, the sizes, and topology editable, the other
-create-time fields out. The changed name sends as its own
-flight through the route ``msks rename`` drives (#1284) — it
-touches the row alone and serves any status — and the changed
-sizes send as one resize body through the route ``msks resize``
-drives, after the rename lands; a name-only edit closes on the
-rename's own answer. A landed pair closes the dialog and the
-list behind it refreshes, a refusal keeps it standing with the
-failure on its note line — the edit itself never lost. The
-size fields read the create dialog's human forms (#1164) and
-seed in them: a workspace created with 8192 MiB of memory opens
-the field as `8G`.
+"""The edit-workspace ask and its dialog (#986): the GUI
+counterpart of the TUI's edit dialog (#331) — the create
+dialog's shape (:mod:`msks.client.gui.create`) seeded from
+the workspace's row, the name, the sizes, and topology
+editable, the other create-time fields out. The changed name
+sends as its own flight through the route ``msks rename``
+drives (#1284) — it touches the row alone and serves any
+status — and the changed sizes send as one resize body through
+the route ``msks resize`` drives, after the rename lands; a
+name-only edit closes on the rename's own answer. A landed
+pair closes the dialog and the list behind it refreshes, a
+refusal keeps it standing with the failure on its note line —
+the edit itself never lost. The size fields read the create
+dialog's human forms (#1164) and seed in them: a workspace
+created with 8192 MiB of memory opens the field as `8G`.
+The module's ask arithmetic — :func:`edit_ask`,
+:func:`edit_seeds`, :func:`editor_fields` — serves the
+workspace page's Edit tab too (#1321,
+:mod:`msks.client.gui.edittab`), the same ordering and the
+same local rules on the in-place surface.
 
 This module imports PySide6 at module scope — the same contract
 as the create dialog's module: nothing imports it at CLI parse
-time, and the list screen (itself lazily imported) owns the
-import.
+time, and the screens that own the import (the lazily imported
+list screen, the workspace page's tab beside it) load it on
+the window path alone.
 """
 
 import re
@@ -149,7 +155,9 @@ def asked_name(values: dict, seeds: dict) -> tuple[str | None, str | None]:
     return changed_name(values, seeds), None
 
 
-def edit_ask(values: dict, seeds: dict) -> tuple[str | None, dict | None, str]:
+def edit_ask(
+    values: dict, seeds: dict, nothing_note: str = NOTHING_TO_EDIT
+) -> tuple[str | None, dict | None, str]:
     """The editor's whole ask (#986, #1284): the changed name and
     the changed sizes' body — either half None when only the
     other moved — or a local refusal as the note. The name moves
@@ -159,7 +167,9 @@ def edit_ask(values: dict, seeds: dict) -> tuple[str | None, dict | None, str]:
     blank keeps the workspace's current name — with the
     whole-number rule and the root's grow-only rule said locally,
     where the operator can still edit. Neither half moved refuses
-    locally: the nothing-to-edit note, said on the note line.
+    locally: the nothing-to-edit note, said on the note line in
+    the caller's own wording — the dialog's names its cancel
+    button, the page's Edit tab carries none (#1321).
     Answers ``(rename, body, "")`` on a whole ask and
     ``(None, None, note)`` on a local refusal."""
     rename, error = asked_name(values, seeds)
@@ -169,7 +179,7 @@ def edit_ask(values: dict, seeds: dict) -> tuple[str | None, dict | None, str]:
     if error is not None:
         return None, None, error
     if rename is None and body is None:
-        return None, None, NOTHING_TO_EDIT
+        return None, None, nothing_note
     return rename, body, ""
 
 

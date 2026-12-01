@@ -1,6 +1,14 @@
 """The resize command's domain (#184, #277): the outcome line
 the CLI's print and the workspace TUI's edit dialog (#331) both
-speak, so one resize reads the same on both surfaces."""
+speak, so one resize reads the same on both surfaces — the
+GUI's Edit tab (#1321) reads it too."""
+
+#: The row's size and topology facts (#1321): the fields the
+#: resize route moves, which a reply from a daemon older than
+#: one of them can omit — the TUI page and the GUI's Edit tab
+#: both fill them from the row they hold when they land a
+#: reply.
+SIZE_FACTS = ("root_mib", "home_mib", "cpus", "mem_mib")
 
 #: The changes whose effect waits for the next boot, by the word
 #: the daemon's ``changes`` list starts each entry with: home

@@ -1,7 +1,7 @@
 """The Shells tab's keys (#1163): Ctrl+Shift+T opens a shell,
 Ctrl+Shift+W closes the current one, Ctrl+Tab and Ctrl+Shift+Tab
 move to the next and the previous shell, Ctrl+1 through Ctrl+9
-jump to the Nth shell, and Alt+1 through Alt+5 jump to the page's
+jump to the Nth shell, and Alt+1 through Alt+6 jump to the page's
 tabs — the set Konsole and GNOME Terminal share.
 
 The shortcuts stand on the workspace page with the
