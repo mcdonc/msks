@@ -5,31 +5,34 @@
 # idle through the slow stretches: the profile is IO-bound (the
 # warm seed's hash pass over the 1.5G guest archive read at
 # ~23MB/s; the import's ~6G of read and write moved at ~22MB/s
-# aggregate). The probe measures the two segments that stack
-# under the lane, on whichever runner it runs on:
+# aggregate). The host's own storage is measured fast (714 MB/s
+# with fdatasync on the ZFS dataset holding the pool VM's qcow2
+# disks), so the probe splits the two segments a job's IO
+# actually crosses, on whichever runner it runs on:
 #
-# - the store-share read rate: the guest archive's store path
-#   read cold (direct IO first; the fallback drops the file's
-#   clean page-cache pages with fadvise, because the pool VM
-#   has no root for /proc/sys/vm/drop_caches) and then warm.
-#   The cold number is what the daemon's import sweeps pay per
-#   pass.
+# - the store-share read rate: the pool VM's /nix/store is an
+#   overlay whose lower layer is the host's store shared in
+#   read-only, so the probe reads the VM's own kernel and
+#   initrd — host-built store paths that live on the share and
+#   that the guest never read (qemu booted it with the host's
+#   -kernel copy) — once cold, once warm. A disposable VM starts
+#   with an empty page cache, so the first read crosses the
+#   share for real; no cache-dropping tricks, no root, no
+#   direct IO.
 # - the runner disk's write rate: 2 GiB written with fdatasync
-#   into the runner's temp dir, then read back. The test VMs'
-#   qemu disk images are files on this disk, so every write the
-#   lane makes stacks under this rate.
+#   into the runner's temp dir. The test VMs' qemu disk images
+#   are files on this disk, so every write the lane makes stacks
+#   under this rate.
 #
-# It prints the store share's mount line — the FSTYPE answers
-# the virtiofs/9p question directly — and the block devices'
-# models with their rotational flags. Run it on both runner
-# kinds (input runner: nix, the default, or stock) and put the
-# two sets of numbers beside each other in #1327: the segment
-# whose rate collapses on the pool names where the host-side
-# fix lands.
+# It prints the store's mount composition (the overlay's
+# lowerdir option names the share's mount point) and every
+# 9p/virtiofs line from /proc/mounts, which answers the
+# transport question directly. A stock run holds no share (its
+# store would be install-time local) and gives the hosted
+# write-rate baseline; the runner input picks the kind.
 #
-# A cold archive build (the host store holds nothing the first
-# time) takes a few minutes on the pool, and both it and the
-# pool's 60-minute VM kill fit the 15-minute ceiling.
+# The probe builds nothing and checks nothing out: it measures
+# the runner alone, in well under the pool's 60-minute VM kill.
 name: JIT pool IO probe
 
 on:
@@ -44,8 +47,10 @@ on:
 permissions:
   contents: read
 
+# Per-kind groups: a pool probe and a stock probe run side by
+# side, which is the comparison the issue asks for.
 concurrency:
-  group: pool-io-probe
+  group: pool-io-probe-${{ inputs.runner }}
   cancel-in-progress: false
 
 jobs:
@@ -56,43 +61,45 @@ jobs:
     runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
-
-      # Stock runners only: the pool VM's host config provides
-      # nix.
-      - uses: cachix/install-nix-action@v31
-        if: inputs.runner == 'stock'
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Probe the storage path
+      - name: The runner's storage topology
         run: |
           set -euo pipefail
-
-          echo '## the runner'
           nproc
-          free -h | sed -n '1,2p'
-          findmnt -T /nix/store -o TARGET,SOURCE,FSTYPE,OPTIONS
+          grep -E '^(MemTotal|MemAvailable)' /proc/meminfo
+          echo 'the store mount composition:'
+          findmnt -T /nix/store -o TARGET,SOURCE,FSTYPE,OPTIONS || true
+          echo 'every 9p/virtiofs share:'
+          grep -E ' (9p|virtiofs) ' /proc/mounts || true
           lsblk -d -o NAME,SIZE,ROTA,MODEL || true
 
-          echo
-          echo '## the store-share read rate (the guest archive)'
-          archive=$(nix build --no-link --print-out-paths \
-            .#packages.x86_64-linux.guest-image-debian)
-          ls -lh "$archive"
-          echo 'cold (direct IO, or fadvise-dropped cache):'
-          if ! dd if="$archive" of=/dev/null bs=1M iflag=direct; then
-            if command -v python3 >/dev/null; then
-              python3 -c 'import os, sys; fd = os.open(sys.argv[1], os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)' "$archive"
-            fi
-            dd if="$archive" of=/dev/null bs=1M
+      - name: The store-share read rate
+        run: |
+          set -euo pipefail
+          # The share read, pool VM only: the kernel and initrd
+          # the VM itself runs are host-built store paths, so
+          # reading them crosses the overlay's lower layer — the
+          # share — for real. The fresh VM's page cache is empty,
+          # so the first pass is cold without any cache-dropping.
+          if ! findmnt /nix/.ro-store >/dev/null 2>&1; then
+            echo 'no /nix/.ro-store share on this runner (a stock run holds none); skipping the share read'
+            exit 0
           fi
-          echo 'warm (page cache):'
-          dd if="$archive" of=/dev/null bs=1M
+          kernel=$(readlink -f /run/current-system/kernel)
+          initrd=$(readlink -f /run/current-system/initrd)
+          ls -lh "$kernel" "$initrd"
+          for pass in cold warm; do
+            echo "$pass pass over the share:"
+            dd if="$kernel" of=/dev/null bs=1M
+            dd if="$initrd" of=/dev/null bs=1M
+          done
 
-          echo
-          echo "## the runner disk's write rate (2 GiB, fdatasync)"
-          dd if=/dev/zero of="$RUNNER_TEMP/io-probe.bin" \
+      - name: The runner disk's write rate
+        run: |
+          set -euo pipefail
+          # 2 GiB with fdatasync: the sync rides the write, so the
+          # rate the lane's flushed writes stack under is the one
+          # dd reports. No read-back: the just-written file sits in
+          # the page cache, and a read of it would measure RAM.
+          dd if=/dev/zero of="${RUNNER_TEMP:?empty}/io-probe.bin" \
             bs=1M count=2048 conv=fdatasync
-          dd if="$RUNNER_TEMP/io-probe.bin" of=/dev/null bs=1M
-          rm -f "$RUNNER_TEMP/io-probe.bin"
+          rm -f "${RUNNER_TEMP:?empty}/io-probe.bin"
