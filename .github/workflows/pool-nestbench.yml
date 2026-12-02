@@ -1,0 +1,51 @@
+# The nested-VM micro-benchmark for #1327: one minimal test VM
+# running the operations the nixos-host lane spends its slow
+# stretches on, each timed on its own inside the VM — sha256 over
+# the guest archive through the store share (virtiofs, the lane's
+# read path), over a copy on the VM disk (virtio-blk), from a
+# process's own memory (pure CPU), a plain integer loop (raw CPU),
+# and 1 MiB dd reads of both paths. The same E5-2697 v4 hardware
+# serves both: the pool runs the test VM at L2 (inside the pool
+# VM), a bare-metal host at L1, so the per-operation ratio names
+# where the nesting cost lands. A green run is ~2 minutes.
+name: JIT pool nested-VM bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind: nix (the self-hosted pool VM, the default) or stock (ubuntu-latest, the hosted contrast)"
+        type: choice
+        options: [nix, stock]
+        default: nix
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pool-nestbench-${{ inputs.runner }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        if: inputs.runner == 'stock'
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run the benchmark
+        run: |
+          set -euo pipefail
+          drv=$(nix eval --raw nix/nestbench#checks.x86_64-linux.nestbench.drvPath \
+            --no-write-lock-file --option warn-dirty false)
+          nix build -L "$drv" --no-write-lock-file >/dev/null 2>&1 || true
+          # The test prints its table on the VM's console; the driver
+          # echoes it into the build log.
+          nix log "$drv" |
+            sed -E 's/^.*nestbench> //' |
+            grep -E '^(hash-|read-|spin|nproc|sha of)|finished: must succeed: bash|\(finished: cleanup' || true
