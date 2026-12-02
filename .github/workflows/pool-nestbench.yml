@@ -47,9 +47,7 @@ jobs:
           # The test prints its table on the VM's console; nix build -L
           # streams that console to stderr. Keep all of it: a lost log
           # is a lost run (the pool VM is disposable).
-          # --rebuild: a cached output from an earlier (dead) pool VM has no
-          # surviving log, and the numbers only exist in the log.
-          nix build -L "$drv" --rebuild --no-write-lock-file >"$RUNNER_TEMP/bench.log" 2>&1 || echo "nix build exit $?"
+          nix build -L "$drv" --no-write-lock-file >"$RUNNER_TEMP/bench.log" 2>&1 || echo "nix build exit $?"
           sed -E 's/^.*nestbench> //' "$RUNNER_TEMP/bench.log" |
             grep -E '^(hash-|read-|spin|nproc|sha of)|finished: must succeed: bash|finished: waiting for the VM|finished: cleanup|rror|!!!' || true
           echo "--- log lines: $(wc -l <"$RUNNER_TEMP/bench.log")"; head -c 600 "$RUNNER_TEMP/bench.log"
