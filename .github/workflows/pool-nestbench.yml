@@ -41,16 +41,15 @@ jobs:
       - name: Run the benchmark
         run: |
           set -euo pipefail
-          drv=$(nix eval --raw ./nix/nestbench#checks.x86_64-linux.nestbench.drvPath \
-            --no-write-lock-file --option warn-dirty false)
-          echo "drv: $drv"
-          # The test prints its table on the VM's console; nix build -L
-          # streams that console to stderr. Keep all of it: a lost log
-          # is a lost run (the pool VM is disposable).
-          nix build -L "$drv" --no-write-lock-file >"$RUNNER_TEMP/bench.log" 2>&1 || echo "nix build exit $?"
+          # The flake attr with --rebuild: the numbers only exist in
+          # the build log, and a drv-path build of an already-valid
+          # output prints nothing (a lesson this workflow learned the
+          # hard way).
+          nix build -L ./nix/nestbench#checks.x86_64-linux.nestbench \
+            --rebuild --no-write-lock-file >"$RUNNER_TEMP/bench.log" 2>&1 || true
           sed -E 's/^.*nestbench> //' "$RUNNER_TEMP/bench.log" |
-            grep -E '^(hash-|read-|spin|nproc|sha of)|finished: must succeed: bash|finished: waiting for the VM|finished: cleanup|rror|!!!' || true
-          echo "--- log lines: $(wc -l <"$RUNNER_TEMP/bench.log")"; head -c 600 "$RUNNER_TEMP/bench.log"
+            grep -E '^(hash-|read-|spin|sync-|nproc|sha of)|finished: must succeed: bash|finished: waiting for the VM|finished: cleanup|rror|!!!' || true
+          echo "--- log lines: $(wc -l <"$RUNNER_TEMP/bench.log")"
 
       - uses: actions/upload-artifact@v4
         if: always()
