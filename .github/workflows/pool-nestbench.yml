@@ -43,9 +43,18 @@ jobs:
           set -euo pipefail
           drv=$(nix eval --raw ./nix/nestbench#checks.x86_64-linux.nestbench.drvPath \
             --no-write-lock-file --option warn-dirty false)
-          nix build -L "$drv" --no-write-lock-file >/dev/null 2>&1 || true
-          # The test prints its table on the VM's console; the driver
-          # echoes it into the build log.
-          nix log "$drv" |
-            sed -E 's/^.*nestbench> //' |
-            grep -E '^(hash-|read-|spin|nproc|sha of)|finished: must succeed: bash|\(finished: cleanup' || true
+          echo "drv: $drv"
+          # The test prints its table on the VM's console; nix build -L
+          # streams that console to stderr. Keep all of it: a lost log
+          # is a lost run (the pool VM is disposable).
+          nix build -L "$drv" --no-write-lock-file >"$RUNNER_TEMP/bench.log" 2>&1 || true
+          sed -E 's/^.*nestbench> //' "$RUNNER_TEMP/bench.log" |
+            grep -E '^(hash-|read-|spin|nproc|sha of)|finished: must succeed: bash|finished: waiting for the VM|finished: cleanup|rror|!!!' || true
+          echo "--- log lines: $(wc -l <"$RUNNER_TEMP/bench.log")"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pool-nestbench-${{ inputs.runner }}
+          path: ${{ runner.temp }}/bench.log
+          retention-days: 14
