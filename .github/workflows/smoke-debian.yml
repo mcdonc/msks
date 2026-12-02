@@ -7,12 +7,13 @@
 #
 # Runner opt-in (the klangk pattern): pushes and PRs stay on stock
 # runners; a workflow_dispatch run can pick the self-hosted JIT pool
-# (input runner: nix, label "nix") — one disposable NixOS VM per job
-# (the gh-jit-pool role in the nixos flake) whose host config already
+# (input runner: nix, label "nix") — one disposable NixOS runner per
+# job (the gh-jit-pool role in the nixos flake; #1329 serves the
+# label with a systemd-nspawn container that runs the job at the
+# pool host's own level, /dev/kvm bound in) whose config already
 # carries nix, devenv, and git, so every bootstrap step below that
-# installs those is github-hosted-only. The VM's /dev/kvm is nested
-# KVM (the pool host runs kvm_intel nested=1 and its qemu exposes
-# VMX) and already world-accessible, which is exactly the case the
+# installs those is github-hosted-only. The /dev/kvm is the pool
+# host's own, world-accessible, which is exactly the case the
 # #64 nested-KVM timeout ceilings below were sized for.
 #
 # The suite never counts toward the coverage gate (the
