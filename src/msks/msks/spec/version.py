@@ -13,7 +13,7 @@ released wheel silently installs a daemon that predates the
 config the tool writes.
 """
 
-__version__ = "0.13.0"
+__version__ = "0.13.1"
 
 
 def ordering(word: str) -> tuple:
