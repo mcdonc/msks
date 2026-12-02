@@ -2969,14 +2969,26 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>The Edit tab on the workspace page (#1321).</strong> The workspace
+<li>
+<p><strong>The Edit tab's restart question (#1323).</strong> A sizes edit on
+  a workspace the row reads as running opens a question instead
+  of sending a flight the daemon refuses: <strong>Yes</strong> stops the
+  workspace, applies the edit behind the stop, and starts it
+  again; <strong>No</strong> sends nothing and the form keeps the operator's
+  edit. A stale row that meets the daemon's running refusal asks
+  the same question. See
+  <a href="../gui/#the-edit-tab">docs/gui.md</a>.</p>
+</li>
+<li>
+<p><strong>The Edit tab on the workspace page (#1321).</strong> The workspace
   page's tab strip carries an <strong>Edit</strong> tab beside the others: the
   workspace's name, VCPUs, memory, and root and home disks edit
   in place, with the same rename-then-resize send and the same
   local rules the list's Edit dialog applies. A refusal keeps
   the form standing with the reason on the tab's note line. The
   list's dialog stays for quick edits from the list. See
-  <a href="../gui/#the-edit-tab">docs/gui.md</a>.</li>
+  <a href="../gui/#the-edit-tab">docs/gui.md</a>.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>

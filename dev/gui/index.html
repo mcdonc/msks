@@ -1962,7 +1962,7 @@ the mode switch asks. The <a href="../egress-consent/">egress consent
 chapter</a> explains what the modes, the
 allowlist, and the verdicts cover.</p>
 <h3 id="the-edit-tab">The Edit tab<a class="headerlink" href="#the-edit-tab" title="Permanent link">&para;</a></h3>
-<p><img alt="The Edit tab: the form seeded from the row, the Apply button under it" src="../screens/gui-edit.png" /></p>
+<p><img alt="The Edit tab: the form seeded from the row, the Apply button at the pane's foot, the note line under it" src="../screens/gui-edit.png" /></p>
 <p>The tab edits the workspace itself: the name, VCPUs, memory,
 and the root and home disks. These are the same fields the
 list's <strong>Edit</strong> dialog carries, opened as a form on the page.
@@ -1975,14 +1975,27 @@ to the same endpoint <code>msks rename</code> uses. The changed sizes post
 after the rename lands, to the same endpoint <code>msks resize</code>
 uses. The local rules refuse before the daemon sees them: VCPUs
 read as a whole number, sizes read as MiB or with a <code>G</code> or <code>M</code>
-suffix, and the root only grows. A refusal keeps the form
-standing with the reason on the note line: a taken name, or a
-resize of a running workspace. The operator keeps the edit they
-made.</p>
+suffix, and the root only grows.</p>
+<p>A workspace the row reads as running opens a question before
+its sizes post. The tab would otherwise send a flight the
+daemon refuses. <strong>Yes</strong> stops the workspace, applies the edit
+behind the stop, and starts the workspace again. <strong>No</strong> sends
+nothing. The form keeps the edit for a later Apply, and the
+note says the workspace keeps its sizes.</p>
+<p>A stale row can still meet the daemon's refusal: the row read
+stopped, and the daemon reads running. That refusal asks the
+same question. Answering <strong>No</strong> to it keeps the refusal's own
+words on the note line.</p>
+<p>Any other refusal keeps the form standing with the reason on
+the note line, and the operator keeps the edit they made. A
+refused start inside a restart is different: the edit already
+landed, and the note says the workspace stays stopped.</p>
 <p>A landed edit reseeds the fields from the answer's row. The
 note line carries the same outcome the <code>msks rename</code> and <code>msks
 resize</code> commands print, including what waits for the next
-boot. The page behind the tab refreshes with the row.</p>
+boot. A restart ends on the same line with nothing waiting:
+the start the restart made already read the new facts. The
+page behind the tab refreshes with the row.</p>
 <p>The fields reseed whenever the page re-reads the row. A field
 you changed keeps your edit through the refresh. A field left
 at its value follows the row, so a change made at the CLI or
