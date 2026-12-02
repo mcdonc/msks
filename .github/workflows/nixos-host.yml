@@ -20,10 +20,11 @@
 # KVM: the workspace's microvm runs first-level inside the test
 # VM, over nested KVM. The framework's QEMU runs with -cpu max
 # under KVM acceleration and falls back to TCG without it, so the
-# guest's vCPU carries VMX on a runner whose /dev/kvm nests —
-# one level more than the smoke lanes need (their microvms are
-# first-level guests of the runner), and the test's KVM subtest
-# asserts it by name when it is missing.
+# guest's vCPU carries VMX on a runner whose /dev/kvm nests. On
+# the pool's container runner (#1329) the test VMs themselves
+# are first-level guests of the pool host, the same depth the
+# smoke lanes need, and the test's KVM subtest asserts the VMX
+# by name when it is missing.
 #
 # #1266: the runner class this lane cannot run on. The standard
 # Linux pool schedules each run across a multi-cloud mix of Intel
@@ -44,17 +45,21 @@
 # outcome here.
 #
 # The #1266 fix: the host job runs on the self-hosted JIT pool
-# (label "nix") by default — one disposable NixOS VM per job on
-# the pool's Intel bare metal (kvm_intel nested=1, qemu -cpu
-# max), so the nested KVM this lane needs is the pool's
-# baseline and every push draws the same VMX-capable hardware.
-# The VM comes with nix, git, and a world-accessible /dev/kvm
-# (the runner user is in the kvm group) and gives the runner
-# user no sudo, so the bootstrap steps below that install nix
-# or open /dev/kvm are stock-only. A workflow_dispatch run can
-# still force the hosted pool (input runner: stock), where the
-# AMD refusal step is the guard. The 45-minute ceiling stays
-# under the pool's hard 60-minute VM kill.
+# (label "nix") by default — one disposable NixOS runner per job
+# on the pool's Intel bare metal, so every push draws the same
+# VMX-capable hardware. #1329 moved the runner from a qemu VM to
+# a systemd-nspawn container: the job runs at the host's own KVM
+# level, so this lane's test VMs boot first-level under the
+# host's KVM and the workspace microvm one level below them —
+# the posture that measured 5.4x faster than the VM runner
+# (the whole check: ~9 minutes against ~27). The container
+# comes with nix, git, sudo, and /dev/kvm bound in, and its
+# store is a per-job overlay over the host's, so the bootstrap
+# steps below that install nix or open /dev/kvm are stock-only.
+# A workflow_dispatch run can still force the hosted pool
+# (input runner: stock), where the AMD refusal step is the
+# guard. The 45-minute ceiling stays under the pool's hard
+# 60-minute runner kill.
 #
 # Path-filtered like nix.yml, widened by the surfaces this lane
 # reads: the module and the flake, the wheel's sources (the unit
@@ -117,9 +122,10 @@ jobs:
   host-module:
     # The pool by default (#1266): pushes and PRs carry no
     # inputs, so the expression resolves to nix — the JIT
-    # pool's disposable VM, label "nix". A workflow_dispatch
-    # run can force the hosted pool with runner: stock, where
-    # the AMD refusal below is the guard.
+    # pool's disposable container runner, label "nix" (#1329:
+    # the job runs at the pool host's own KVM level). A
+    # workflow_dispatch run can force the hosted pool with
+    # runner: stock, where the AMD refusal below is the guard.
     runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
     # The test VMs boot (~30s), each node imports the guest archive
     # (~30-50s), and the workspace boots with its share (~60s; the
