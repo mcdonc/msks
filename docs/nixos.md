@@ -108,6 +108,19 @@ own nixpkgs.
 An aarch64 host gets `msks.packages.aarch64-linux.msksd` by the
 same default.
 
+The GUI is in the closure. The package builds the Qt binding,
+its shiboken6 runtime, and the terminal's VT library from the
+exact PyPI wheels the project's lock pins
+(`nix/pyside6-essentials-pkg.nix`, `nix/shiboken6-pkg.nix`,
+`nix/pyghostty-pkg.nix`), patched against the pinned set's
+system libraries. A bare `msks` on a module host opens the
+window, and the embedded terminal loads its library from the
+wheel. The wheels install about 260 MB. The system libraries
+they link add about 85 MB more, for about 346 MB of closure
+growth over the build without them.
+A host that composes its own package owns the GUI's standing
+the same way it owns the daemon's dependencies.
+
 A host that overrides `services.msksd.package` owns the
 composition it points at. The module verifies nothing about it,
 and this chapter documents no recipe for building one. The
