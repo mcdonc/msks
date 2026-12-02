@@ -71,7 +71,8 @@ and an install whose catalog lacks the digest refuses before any
 disk lands:
 
 ```text
-msks: 404: no such image: 6a1f...  import the image first
+msks: 404: no such image: 6a1f…
+msks: import the image first (msks image import), then run the workspace import again
 ```
 
 Import the image first, then retry:
@@ -104,11 +105,19 @@ source's, and the mounts block re-runs. The `user_data` payload
 re-executes too. Anything non-idempotent in the payload runs a
 second time.
 
-Mounts ride the manifest and the target validates them against
-its own host paths. A path that is missing there shows the
-unresolved-mount marker in the listing
-([the mounts chapter](mounts.md) covers the skips). `msks mount`
-and `msks umount` heal the set from the target side.
+The create lands before the disk uploads, and an upload that
+fails takes the created workspace with it: the command removes
+the row it just made, a removal that fails says so and names the
+`msks rm` that finishes it, and the retry starts clean.
+
+Mounts ride the manifest and the create validates them against
+the target's own host paths. A host path the target cannot mount
+refuses the import with the gate's own refusal, and nothing
+lands: the create answers a `400` that names the path and its
+gate. After the import, the listing's unresolved-mount marker
+covers drift the way it does on any workspace
+([the mounts chapter](mounts.md) covers the gates and the skips).
+`msks mount` and `msks umount` edit the set from the target side.
 
 ## The identity gotchas
 
@@ -118,6 +127,13 @@ the same application secrets the source's first boot minted. Both
 installs now trust one guest identity: a `known_hosts` entry, a
 deploy key. Rotate what matters before the two workspaces run
 side by side, or keep only one of them.
+
+The manifest is the bundle author's word: the mounts, the
+`user_data`, and the image choice it carries become the
+workspace's create-time config. The digests cover the two disks
+against corruption; they do not vouch for the author. Import
+bundles you exported yourself, or bundles from an operator you
+would hand a create to.
 
 ## The lighter recipe
 

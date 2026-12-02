@@ -625,3 +625,81 @@ def test_import_sweeps_the_first_disk_when_the_second_disagrees(
             transport=mock(lambda req: None),
         )
     assert not scratched(tmp_path)
+
+
+def test_import_refuses_a_manifest_without_a_boot_half(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A manifest that carries neither a digest nor the explicit
+    pair is refused before any create: a create with no boot fields
+    would resolve the importing daemon's default image, and the
+    overlay would rebase onto a base the bundle never pinned."""
+    client_env(monkeypatch)
+    for absent in ("fields", "none"):
+        manifest = export_doc()
+        manifest["image_hash"] = None
+        if absent == "fields":
+            del manifest["kernel"]
+            del manifest["rootfs"]
+        else:
+            manifest["kernel"] = None
+            manifest["rootfs"] = None
+        bundle = write_bundle(tmp_path / f"bootless-{absent}.tar", manifest)
+        with pytest.raises(
+            SystemExit, match="neither an image digest nor the kernel"
+        ):
+            cli.main(
+                ["workspace", "import", str(bundle)],
+                transport=mock(lambda req: None),
+            )
+
+
+def test_import_removes_the_row_when_an_upload_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """The create lands first, and an upload that fails takes it
+    with it: the half-imported row is removed and the retry starts
+    clean instead of colliding with its own name."""
+    bundle = exported_bundle(monkeypatch, tmp_path)
+    seen: dict = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen[f"{req.method} {req.url.path}"] = req
+        if req.method == "POST":
+            return httpx.Response(201, json={"id": "new7", "name": "seed"})
+        if req.url.path.endswith("/root"):
+            return httpx.Response(200, json={"id": "new7", "bytes": 1})
+        return httpx.Response(500, json={"detail": "disk full"})
+
+    with pytest.raises(SystemExit, match="disk full"):
+        cli.main(["workspace", "import", str(bundle)], transport=mock(handler))
+    assert "DELETE /api/v1/workspaces/new7" in seen
+    assert "import the image first" not in capsys.readouterr().err
+
+
+def test_import_names_the_leftover_when_the_removal_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """A cleanup the daemon refuses stays visible: one stderr line
+    with the msks rm that finishes it, beside the upload's own
+    refusal."""
+    bundle = exported_bundle(monkeypatch, tmp_path)
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "POST":
+            return httpx.Response(201, json={"id": "new7", "name": "seed"})
+        if req.method == "DELETE":
+            return httpx.Response(409, json={"detail": "stop it first"})
+        if req.url.path.endswith("/root"):
+            return httpx.Response(200, json={"id": "new7", "bytes": 1})
+        return httpx.Response(500, json={"detail": "disk full"})
+
+    with pytest.raises(SystemExit, match="disk full"):
+        cli.main(["workspace", "import", str(bundle)], transport=mock(handler))
+    err = capsys.readouterr().err
+    assert "the failed import left workspace new7 behind" in err
+    assert "msks rm new7" in err

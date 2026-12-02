@@ -1109,9 +1109,11 @@ imported list starts empty under the copied mode.
 The daemon refuses with one line and exit 1. Refused: a bundle that is not
 a tar, a member that fails its digest, a manifest of a shape this client
 does not read, and everything the create route's own refusals give (a taken
-name, a missing image, the state-disk floor). A refused import leaves
-nothing behind on the target: the create lands first, and each disk upload
-replaces the blank artifact only after its stream completes.
+name, a missing image, the state-disk floor). The create lands before the
+disk uploads, and an upload that fails removes the workspace the create
+made — the row is this command's own, and its disks are blank or
+half-migrated. A removal that fails says so on stderr and names the
+`msks rm` that finishes it, so the retry never collides with a half state.
 
 ## `msks secret`
 

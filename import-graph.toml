@@ -239,7 +239,11 @@ identity = 2
 # #1102: the bridge relay client joins both leaves — the owners'
 # close code it labels (edge + name) and the relay's own wire
 # vocabulary (edge + the five framing/control names).
-spec = 31
+# #1333: the transfer pair's image-miss match — the volumes
+# module reads the anchor the create route's 404 begins with
+# (edge + NO_SUCH_IMAGE), so the client's remediation hint never
+# branches on message prose.
+spec = 33
 
 [snapshot.config]
 configio = 3
@@ -513,7 +517,10 @@ secretcache = 4
 # own read takes. #1119/#1120 fold beside these. #1102: the
 # holder route joins the relay wire vocabulary (module edge +
 # the framing and control names).
-spec = 63
+# #1333: the create route's image-miss 404 begins with the
+# anchor the client matches (edge + NO_SUCH_IMAGE) — the shared
+# wording one side cannot reword away from the other.
+spec = 65
 # #773: the clone route reads the state-disk floor (create_refusal
 # beside the artifacts' allocated-cost file_cost) before any byte
 # copies.

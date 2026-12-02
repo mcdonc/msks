@@ -22,9 +22,10 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import NamedTuple
 
+from ..spec.images import NO_SUCH_IMAGE
 from .context import call, env_token, env_url
 from .images import imported_cell
-from .jsonio import outcome
+from .jsonio import ApiExit, outcome
 from .resize import display_name
 from .rest import STREAM_WINDOW_B, api_client, download, upload
 from .stdio import DrainSink
@@ -649,10 +650,25 @@ async def run_workspace_export(
 
 def boot_reference(manifest: dict) -> dict:
     """The create body's boot half: the catalog image by its
-    digest, or the explicit boot artifacts a digest-less row
-    carries."""
+    digest, or the explicit boot pair a digest-less row carries —
+    refused outright when the manifest holds neither, because a
+    create that ships no boot fields resolves the importing
+    daemon's default image and the overlay would rebase onto a
+    base the bundle never pinned."""
     if manifest.get("image_hash"):
         return {"image": manifest["image_hash"]}
+    return checked_boot_pair(manifest)
+
+
+def checked_boot_pair(manifest: dict) -> dict:
+    """The explicit kernel/rootfs pair with its optional fields,
+    or the refusal a manifest without a boot half takes."""
+    if manifest.get("kernel") is None or manifest.get("rootfs") is None:
+        raise SystemExit(
+            "msks: the bundle's manifest carries neither an image "
+            "digest nor the kernel and rootfs pair; a workspace "
+            "needs one of the two"
+        )
     return {
         "kernel": manifest["kernel"],
         "rootfs": manifest["rootfs"],
@@ -718,7 +734,8 @@ async def created_row(body: dict, transport) -> dict:
     """POST the create body, wrapping the image miss with its
     remedy: an import whose catalog lacks the digest answers the
     daemon's 404 with the command that brings the image in, so the
-    retry composes instead of guessing."""
+    retry composes instead of guessing. The match is the anchor
+    (``NO_SUCH_IMAGE`` on a 404), never the message's prose."""
     try:
         return await call(
             "POST",
@@ -726,8 +743,8 @@ async def created_row(body: dict, transport) -> dict:
             json_body=body,
             transport=transport,
         )
-    except SystemExit as exc:
-        if "no such image" in str(exc):
+    except ApiExit as exc:
+        if image_miss(exc):
             raise SystemExit(
                 f"{exc}\n"
                 "msks: import the image first (msks image import), "
@@ -736,11 +753,40 @@ async def created_row(body: dict, transport) -> dict:
         raise
 
 
+def image_miss(exc: ApiExit) -> bool:
+    """Whether the create's refusal is the image miss: a 404 whose
+    detail begins with the shared anchor."""
+    detail = str(exc.api_detail or "")
+    return exc.api_status == 404 and detail.startswith(f"{NO_SUCH_IMAGE}:")
+
+
 async def uploaded_disk(client, path: str, source: Path) -> dict:
     """One disk member uploaded from its scratch file; the reply
     with the daemon's byte count."""
     with source.open("rb") as handle:
         return await upload(client, path, file_windows(handle))
+
+
+async def removed_half_import(row: dict, transport) -> None:
+    """Best-effort removal of the workspace a failed import
+    created: the row is this command's own, and its disks are
+    blank or half-migrated — a state an operator could boot by
+    mistake. A removal that fails says so on stderr (with the
+    ``msks rm`` that finishes it) and never masks the upload's
+    own refusal."""
+    try:
+        await call(
+            "DELETE",
+            f"/api/v1/workspaces/{row['id']}",
+            transport=transport,
+        )
+    except SystemExit as exc:
+        print(
+            f"msks: the failed import left workspace {row['id']} "
+            f"behind (removal refused: {exc}); remove it with: "
+            f"msks rm {row['id']}",
+            file=sys.stderr,
+        )
 
 
 async def run_workspace_import(
@@ -756,13 +802,23 @@ async def run_workspace_import(
     """Create the row through the create route, then stream both
     disks into it. The image check rides the create (its 404 lands
     before any disk uploads), the row's id addresses both streams,
-    and the outcome document carries the new workspace's id and
-    label beside the disks' byte counts."""
+    and an upload that fails takes the created row with it — the
+    retry starts clean instead of colliding with the half state.
+    The outcome document carries the new workspace's id and label
+    beside the disks' byte counts."""
     body = create_body_from_manifest(manifest, name, copy_allowlist)
     row = await created_row(body, transport)
-    async with api_client(url, token, transport) as client:
-        root_reply = await uploaded_disk(client, root_path(row["id"]), root)
-        home_reply = await uploaded_disk(client, home_path(row["id"]), home)
+    try:
+        async with api_client(url, token, transport) as client:
+            root_reply = await uploaded_disk(
+                client, root_path(row["id"]), root
+            )
+            home_reply = await uploaded_disk(
+                client, home_path(row["id"]), home
+            )
+    except BaseException:
+        await removed_half_import(row, transport)
+        raise
     return {
         "id": row["id"],
         "name": row.get("name"),

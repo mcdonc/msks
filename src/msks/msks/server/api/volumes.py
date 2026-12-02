@@ -139,6 +139,7 @@ async def locked_export(
     event: str = "home.exported",
     what: str = "home volume",
     filename: str | None = None,
+    action: str = "moving its home volume",
 ) -> Response:
     """The export under the workspace's move-lock (#80).
 
@@ -150,11 +151,13 @@ async def locked_export(
     filter (#1082): the caller the route's resolve proved. The
     home route streams its volume (#80); the root route streams
     the workspace's overlay (#1333) under its own event, artifact
-    wording, and download filename.
+    wording, download filename, and action — the refusal a row
+    that flipped under the lock answers names the move this
+    export really makes (#1319).
     """
     lock = await acquire_move_lock(app, workspace_id)
     try:
-        row = await rechecked_row(app, workspace_id, caller)
+        row = await rechecked_row(app, workspace_id, caller, action=action)
         try:
             fd, size = await asyncio.to_thread(open_sized, artifact)
         except OSError:
@@ -352,9 +355,8 @@ async def rebased_overlay(
             status_code=400,
             detail=(
                 f"the uploaded overlay is {virtual_b} bytes; the "
-                f"workspace's root size is {root_mib} MiB, and the two "
-                "disagree — the bundle's root disk and manifest do "
-                "not match"
+                f"workspace's root is {root_mib} MiB over a "
+                f"{base_b}-byte base, and the disk matches neither"
             ),
         )
     await run_tool(
@@ -722,6 +724,7 @@ def router(app, hub) -> APIRouter:
             event="root.exported",
             what="root overlay",
             filename=f"{workspace_id}.qcow2",
+            action="moving its root overlay",
         )
 
     @api.put("/api/v1/workspaces/{workspace_id}/root")

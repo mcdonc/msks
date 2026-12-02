@@ -113,16 +113,16 @@ async def root_api(tmp_path: Path):
 
 
 async def make_workspace(
-    root_api, name: str, rootfs: str | None = None
+    root_api, name: str, rootfs: str | None = None, base_bytes: int = BASE_B
 ) -> dict:
     """One stopped workspace whose row resolves a planted base
     image and a 1 MiB root size: the create route's 256 MiB floor
     is an API bound, not a row rule, so the row follows the small
     disk the tests plant and the guards read ``max(root, base)``
-    at the base's own 4 MiB."""
+    at the base's own bytes."""
     if rootfs is None:
         base = root_api.tmp_path / f"{name}-base.raw"
-        base.write_bytes(b"\0" * BASE_B)
+        base.write_bytes(b"\0" * base_bytes)
         rootfs = str(base)
     created = await root_api.http.post(
         "/api/v1/workspaces",
@@ -306,7 +306,9 @@ async def test_import_refuses_sizes_that_disagree(root_api) -> None:
         headers=auth(),
     )
     assert larger.status_code == 400
-    assert "root size is 1 MiB" in larger.json()["detail"]
+    assert (
+        "root is 1 MiB over a 4194304-byte base" in (larger.json()["detail"])
+    )
     assert persist.overlay_path(
         root_api.app.state.settings.vmm.state_dir, row["id"]
     ).read_bytes() == (PLANTED)
@@ -469,3 +471,57 @@ async def test_import_refuses_a_body_too_short_for_the_magic(
     )
     assert response.status_code == 400
     assert "not a qcow2 overlay" in response.json()["detail"]
+
+
+async def test_export_rechecks_the_row_under_the_lock(root_api) -> None:
+    """The export's re-read under the lock: a workspace that booted
+    while the export waited answers the root route's own action
+    wording, never the home volume's."""
+    row = await make_workspace(root_api, "ws-rx")
+    planted_overlay(root_api, row["id"])
+    model = root_api.app.state.model
+    lock = await home_volume_lock(root_api.app, row["id"])
+    async with lock:
+        task = asyncio.create_task(
+            root_api.http.get("/api/v1/workspaces/ws-rx/root", headers=auth())
+        )
+        await asyncio.sleep(0.1)
+        await model.set_status(row["id"], "running")
+    response = await task
+    assert response.status_code == 409
+    assert (
+        "stop it before moving its root overlay" in (response.json()["detail"])
+    )
+
+
+async def test_import_accepts_a_root_larger_than_the_base(
+    root_api,
+) -> None:
+    """The row-dominant clamp: a root size over the base sizes the
+    accepted body (the create route's own ``max`` arithmetic, the
+    half the base-dominant tests never reach)."""
+    row = await make_workspace(root_api, "ws-big")
+    await root_api.app.state.model.set_sizes(row["id"], 8, None)
+    planted_overlay(root_api, row["id"])
+    body = b"QFI\xfb".ljust(8 * 1024 * 1024, b"\0")
+    response = await root_api.http.put(
+        "/api/v1/workspaces/ws-big/root", content=body, headers=auth()
+    )
+    assert response.status_code == 200, response.text
+    state_dir = root_api.app.state.settings.vmm.state_dir
+    assert persist.overlay_path(state_dir, row["id"]).read_bytes() == body
+
+
+async def test_import_accepts_a_base_that_is_not_mib_aligned(
+    root_api,
+) -> None:
+    """A base image whose size carries a tail past the MiB: the
+    accepted body is the base's own bytes, the ``max`` the create
+    route clamps to."""
+    row = await make_workspace(root_api, "ws-odd", base_bytes=BASE_B + 512)
+    planted_overlay(root_api, row["id"])
+    body = b"QFI\xfb".ljust(BASE_B + 512, b"\0")
+    response = await root_api.http.put(
+        "/api/v1/workspaces/ws-odd/root", content=body, headers=auth()
+    )
+    assert response.status_code == 200, response.text
