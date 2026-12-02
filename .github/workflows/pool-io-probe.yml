@@ -1,0 +1,98 @@
+# The JIT pool's IO probe (#1327): a dispatch-only diagnostic
+# that decomposes the storage path the nixos-host lane's slow
+# waits sit on. The lane runs green on the pool (#1266) at
+# ~26.5 minutes against 8m24s hosted, with the pool VM's CPUs
+# idle through the slow stretches: the profile is IO-bound (the
+# warm seed's hash pass over the 1.5G guest archive read at
+# ~23MB/s; the import's ~6G of read and write moved at ~22MB/s
+# aggregate). The probe measures the two segments that stack
+# under the lane, on whichever runner it runs on:
+#
+# - the store-share read rate: the guest archive's store path
+#   read cold (direct IO first; the fallback drops the file's
+#   clean page-cache pages with fadvise, because the pool VM
+#   has no root for /proc/sys/vm/drop_caches) and then warm.
+#   The cold number is what the daemon's import sweeps pay per
+#   pass.
+# - the runner disk's write rate: 2 GiB written with fdatasync
+#   into the runner's temp dir, then read back. The test VMs'
+#   qemu disk images are files on this disk, so every write the
+#   lane makes stacks under this rate.
+#
+# It prints the store share's mount line — the FSTYPE answers
+# the virtiofs/9p question directly — and the block devices'
+# models with their rotational flags. Run it on both runner
+# kinds (input runner: nix, the default, or stock) and put the
+# two sets of numbers beside each other in #1327: the segment
+# whose rate collapses on the pool names where the host-side
+# fix lands.
+#
+# A cold archive build (the host store holds nothing the first
+# time) takes a few minutes on the pool, and both it and the
+# pool's 60-minute VM kill fit the 15-minute ceiling.
+name: JIT pool IO probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind: nix (the self-hosted pool VM, the default) or stock (ubuntu-latest, the hosted baseline)"
+        type: choice
+        options: [nix, stock]
+        default: nix
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pool-io-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    # The pool by default (the lane this probe serves runs
+    # there); a stock run gives the hosted baseline to put
+    # beside the pool's numbers.
+    runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      # Stock runners only: the pool VM's host config provides
+      # nix.
+      - uses: cachix/install-nix-action@v31
+        if: inputs.runner == 'stock'
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Probe the storage path
+        run: |
+          set -euo pipefail
+
+          echo '## the runner'
+          nproc
+          free -h | sed -n '1,2p'
+          findmnt -T /nix/store -o TARGET,SOURCE,FSTYPE,OPTIONS
+          lsblk -d -o NAME,SIZE,ROTA,MODEL || true
+
+          echo
+          echo '## the store-share read rate (the guest archive)'
+          archive=$(nix build --no-link --print-out-paths \
+            .#packages.x86_64-linux.guest-image-debian)
+          ls -lh "$archive"
+          echo 'cold (direct IO, or fadvise-dropped cache):'
+          if ! dd if="$archive" of=/dev/null bs=1M iflag=direct; then
+            if command -v python3 >/dev/null; then
+              python3 -c 'import os, sys; fd = os.open(sys.argv[1], os.O_RDONLY); os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)' "$archive"
+            fi
+            dd if="$archive" of=/dev/null bs=1M
+          fi
+          echo 'warm (page cache):'
+          dd if="$archive" of=/dev/null bs=1M
+
+          echo
+          echo "## the runner disk's write rate (2 GiB, fdatasync)"
+          dd if=/dev/zero of="$RUNNER_TEMP/io-probe.bin" \
+            bs=1M count=2048 conv=fdatasync
+          dd if="$RUNNER_TEMP/io-probe.bin" of=/dev/null bs=1M
+          rm -f "$RUNNER_TEMP/io-probe.bin"
