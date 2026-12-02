@@ -50,9 +50,10 @@
 # VMX-capable hardware. #1329 moved the runner from a qemu VM to
 # a systemd-nspawn container: the job runs at the host's own KVM
 # level, so this lane's test VMs boot first-level under the
-# host's KVM and the workspace microvm one level below them —
-# the posture that measured 5.4x faster than the VM runner
-# (the whole check: ~9 minutes against ~27). The container
+# host's KVM and the workspace microvm one level below them.
+# The measured effect: the whole job ran 534s green against
+# 1614s in the VM runner (the test drv itself 248s against
+# ~1380s on identical hardware). The container
 # comes with nix, git, sudo, and /dev/kvm bound in, and its
 # store is a per-job overlay over the host's, so the bootstrap
 # steps below that install nix or open /dev/kvm are stock-only.
