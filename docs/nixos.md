@@ -115,7 +115,9 @@ exact PyPI wheels the project's lock pins
 `nix/pyghostty-pkg.nix`), patched against the pinned set's
 system libraries. A bare `msks` on a module host opens the
 window, and the embedded terminal loads its library from the
-wheel. The wheels add about 250 MB installed to the closure.
+wheel. The wheels install about 260 MB. The system libraries
+they link add about 85 MB more, for about 346 MB of closure
+growth over the build without them.
 A host that composes its own package owns the GUI's standing
 the same way it owns the daemon's dependencies.
 

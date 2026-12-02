@@ -241,13 +241,16 @@ def test_the_module_composes_no_python() -> None:
             )
 
 
-def assert_hand_pinned_floor_covers_pyproject(
+def assert_hand_pinned_versions_cover_pyproject(
     pkg_nix: Path, name: str, stake: str, bump_hint: str
 ) -> None:
     """The hand-pinned wheel a *-pkg.nix file builds satisfies
-    pyproject's >= floor for *name*: the runtime check refuses a
-    build whose pin sits below the floor, and the pin is the only
-    nix-side version guarantee for a dependency built by hand."""
+    pyproject's specifier for *name*: the runtime check refuses
+    a build whose pin sits outside it, and the pin is the only
+    nix-side version guarantee for a dependency built by hand.
+    The floor and the ceiling are checked apart: a pin above
+    the ceiling passes the floor and fails only at nix build
+    time."""
     specifier = next(
         d
         for d in tomllib.loads(PYPROJECT.read_text())["project"][
@@ -272,16 +275,25 @@ def assert_hand_pinned_floor_covers_pyproject(
         f"the closure runs on a {name} older than its declared "
         f"floor, past {stake}"
     )
+    ceiling = re.search(r"<\s*(\d+(?:\.\d+)*)", specifier)
+    if ceiling is not None:
+        ceiling_v = version_tuple(ceiling.group(1))
+        assert pin_v < ceiling_v, (
+            f"pyproject wants {name}<{ceiling.group(1)}; "
+            f"nix/{pkg_nix.name} pins {pin.group(1)} — {bump_hint}, "
+            f"or the closure runs on a {name} newer than its "
+            f"declared ceiling, past {stake}"
+        )
 
 
-def test_the_hand_pinned_litellm_floor_covers_pyproject() -> None:
-    """pyproject's litellm floor stays within what litellm-pkg.nix
-    pins (#607). The hand pin ships the exact wheel uv.lock vets —
-    the pinned channel's own litellm sits below it — and the miss
-    fails only the msks package's runtime check at nix build time;
-    this test fails at pytest time instead, naming the pin to
-    bump."""
-    assert_hand_pinned_floor_covers_pyproject(
+def test_the_hand_pinned_litellm_versions_cover_pyproject() -> None:
+    """pyproject's litellm specifier stays within what
+    litellm-pkg.nix pins (#607). The hand pin ships the exact
+    wheel uv.lock vets — the pinned channel's own litellm sits
+    below it — and the miss fails only the msks package's
+    runtime check at nix build time; this test fails at pytest
+    time instead, naming the pin to bump."""
+    assert_hand_pinned_versions_cover_pyproject(
         LITELLM_PKG,
         "litellm",
         "the >=1.110.2 Router semantics llm.py was reviewed against",
@@ -291,15 +303,16 @@ def test_the_hand_pinned_litellm_floor_covers_pyproject() -> None:
     )
 
 
-def test_the_hand_pinned_pyside6_floor_covers_pyproject() -> None:
-    """pyproject's PySide6-Essentials floor stays within what
-    pyside6-essentials-pkg.nix pins (#1325). The hand pin ships
-    the exact wheel pair uv.lock vets — the pinned channel's
-    own pyside6 builds from Qt sources and carries a name the
-    wheel's metadata never asks for — and the miss fails the
-    msks package's runtime check at nix build time; this test
-    fails at pytest time instead, naming the pin to bump."""
-    assert_hand_pinned_floor_covers_pyproject(
+def test_the_hand_pinned_pyside6_versions_cover_pyproject() -> None:
+    """pyproject's PySide6-Essentials specifier stays within
+    what pyside6-essentials-pkg.nix pins (#1325). The hand pin
+    ships the exact wheel pair uv.lock vets — the pinned
+    channel's own pyside6 builds from Qt sources and carries a
+    name the wheel's metadata never asks for — and the miss
+    fails the msks package's runtime check at nix build time;
+    this test fails at pytest time instead, naming the pin to
+    bump."""
+    assert_hand_pinned_versions_cover_pyproject(
         PYSIDE6_PKG,
         "pyside6-essentials",
         "the soname and plugin layout the devenv gui-libs set "
@@ -319,7 +332,7 @@ def pinned_version(pkg_nix: Path) -> str:
     return pin.group(1)
 
 
-def test_the_shiboken6_pin_rides_the_pyside6_pair() -> None:
+def test_the_shiboken6_pin_matches_the_pyside6_pair() -> None:
     """shiboken6-pkg.nix pins the same version
     pyside6-essentials-pkg.nix does (#1325): the PySide6 wheel
     requires the same shiboken6 version, and a pair that

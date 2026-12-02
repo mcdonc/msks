@@ -13,10 +13,12 @@
 # (#927), the sonames that set's LD_LIBRARY_PATH carries for
 # the venv wheels: every soname the .so files name gets a store
 # path here too, baked into each file's rpath by
-# autoPatchelfHook instead of an environment variable — a plain
-# NixOS host (no nix-ld, no FHS compat) imports QtCore and
-# loads the xcb platform plugin unaided, the same posture the
-# dev shell verified.
+# autoPatchelfHook instead of an environment variable — a
+# plain NixOS host (no nix-ld, no FHS compat) imports QtCore
+# unaided, and every xcb soname the platform plugin links
+# resolves at build time. The offscreen platform is the one
+# the build's import check exercises; the dev shell's posture
+# is the same.
 #
 # The strip this replaces (#1023) held the GUI out of the
 # daemon's closure on the premise that the pinned nixpkgs

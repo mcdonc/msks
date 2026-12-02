@@ -13,7 +13,8 @@ tagged `vX.Y.Z`.
   PyPI wheels the lock pins, so a bare `msks` on a module host
   opens the window instead of printing the missing-binding
   line. The embedded terminal loads the bundled libghostty-vt.
-  The wheels add about 250 MB installed to the closure. See
+  The closure grows by about 346 MB: the wheels themselves and
+  the system libraries they link. See
   [docs/nixos.md](nixos.md#the-package-the-module-runs).
 
 ## \[v0.13.1] - 2026-12-01
