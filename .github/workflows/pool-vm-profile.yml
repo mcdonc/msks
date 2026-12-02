@@ -57,7 +57,7 @@ jobs:
           sudo -n true
           sudo -n perf --version
           nproc
-          grep -E '^(model name|flags)' /proc/cpuinfo | head -2 | cut -c1-120
+          grep -m2 -E '^(model name|flags)' /proc/cpuinfo | cut -c1-120
 
       # The profilers sample the whole window the check runs in:
       # the build phase (nix evaluating and building, no VMs) and
