@@ -46,4 +46,26 @@ for i in range(30_000_000):
 print("%-18s %6.1fs  %d" % ("spin-cpu", time.time() - t, s % 7))
 PY
 
+# Sync-write latency: a 4 KiB write + fsync, 200 times, on the VM
+# disk. This is the shape of a booting systemd (thousands of small
+# flushed writes) and of an import's staging swaps — the number that
+# bandwidth hides. Also the same on /dev/shm as the zero-IO control.
+for target in /tmp/syncprobe /dev/shm/syncprobe; do
+  python3 - "$target" <<'PY'
+import os, sys, time
+p = sys.argv[1]
+f = open(p, "wb")
+t = time.time()
+n = 200
+for i in range(n):
+    f.write(b"x" * 4096)
+    f.flush()
+    os.fsync(f.fileno())
+d = time.time() - t
+f.close()
+os.unlink(p)
+print("%-18s %6.1fs  %.2f ms per write+fsync" % ("sync-" + ("disk" if "/dev/shm" not in p else "ram"), d, d / n * 1000))
+PY
+done
+
 echo "nproc=$(nproc) model=$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2 | xargs)"
