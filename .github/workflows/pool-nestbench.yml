@@ -41,7 +41,7 @@ jobs:
       - name: Run the benchmark
         run: |
           set -euo pipefail
-          drv=$(nix eval --raw nix/nestbench#checks.x86_64-linux.nestbench.drvPath \
+          drv=$(nix eval --raw ./nix/nestbench#checks.x86_64-linux.nestbench.drvPath \
             --no-write-lock-file --option warn-dirty false)
           nix build -L "$drv" --no-write-lock-file >/dev/null 2>&1 || true
           # The test prints its table on the VM's console; the driver
