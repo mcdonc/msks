@@ -32,10 +32,12 @@ from .shortcut import DESKTOP_ID, ICON_FILE, ensure_installed, icon_dir
 TUI_POINTER = "; msks tui opens the terminal UI instead"
 
 # What a stripped or partial install hears when it asks for
-# the window (#928) — and what a nix-built install hears by
-# design: the nix package is the daemon's closure and strips
-# the binding (#1023), so the line names the pip install for
-# both shapes. One stderr line, the client's error convention.
+# the window (#928) — and what a self-composed host package
+# hears when its set leaves the binding out (#1289): the
+# flake's own nix build ships the wheel pair (#1325), so the
+# line's nix clause answers a host that composed its own
+# package, not the module's default. One stderr line, the
+# client's error convention.
 HINT = (
     "msks: the desktop GUI needs PySide6, a base dependency of "
     "the wheel: pip install --force-reinstall msks (a nix-built "

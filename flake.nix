@@ -42,6 +42,20 @@
           );
           msksd = pkgs.python314.pkgs.callPackage ./nix/msks-pkg.nix {
             litellm = pkgs.python314.pkgs.callPackage ./nix/litellm-pkg.nix { };
+            # The GUI in the closure (#1325): the exact wheel pair
+            # uv.lock pins, auto-patched against the pinned set's
+            # system sonames (the litellm pattern, one file per
+            # wheel).
+            pyside6-essentials =
+              pkgs.python314.pkgs.callPackage ./nix/pyside6-essentials-pkg.nix
+                {
+                  shiboken6 = pkgs.python314.pkgs.callPackage ./nix/shiboken6-pkg.nix { };
+                  # The python package set carries its own `zstd`
+                  # bindings that shadow the C library the wheels
+                  # link, so the system zstd is explicit here.
+                  zstd = pkgs.zstd;
+                };
+            pyghostty = pkgs.python314.pkgs.callPackage ./nix/pyghostty-pkg.nix { };
           };
 
           # The release artifacts (#537), the flake half of the devenv
