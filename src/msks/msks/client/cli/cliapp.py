@@ -127,6 +127,9 @@ image_app = typer.Typer(help="manage the daemon's image catalog (#65)")
 home_app = typer.Typer(
     help="move a workspace's /home volume through the daemon (#80)"
 )
+workspace_app = typer.Typer(
+    help="move a whole workspace between installs (#1333)"
+)
 secret_app = typer.Typer(
     help="placeholder secrets: mint, list, revoke, renew, unlock"
 )
@@ -138,5 +141,6 @@ app.add_typer(egress_app, name="egress")
 app.add_typer(image_app, name="image")
 app.add_typer(proxy_app, name="proxy")
 app.add_typer(home_app, name="home")
+app.add_typer(workspace_app, name="workspace")
 app.add_typer(secret_app, name="secret")
 app.add_typer(screenshot_app, name="screenshot")

@@ -434,7 +434,12 @@ proxies = 3
 # #773: the clone route copies both disks (clone_file), reads the
 # pair's paths, and removes its own half-copied pair on a lost
 # insert race — five names on one statement beside the module.
-persist = 18
+# #1333: the root-overlay streams joined the volumes module's
+# statement — the window writer (drain_windows, settle_window)
+# behind the import's hole-preserving copy, the scratch sibling
+# and atomic install (tmp_sibling, install), the rebase's own
+# tool runner (run_tool), and the MiB unit the size guards read.
+persist = 24
 # #423 follow-up: the mint takes the operator's value again, so
 # the route dropped its new_secret_value import (the minter
 # itself is gone with it). #514: the mint's blob helpers joined

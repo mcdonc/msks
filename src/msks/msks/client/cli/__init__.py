@@ -81,11 +81,14 @@ from ..ssh import run_workspace_ssh as run_workspace_ssh  # noqa: F401
 from ..tui.main_app import run_main_tui as run_main_tui  # noqa: F401
 
 # The volumes module's surfaces (#874): the home-volume and
-# storage commands beside the row renderers the tests read.
+# storage commands beside the row renderers the tests read, and
+# the workspace-transfer pair beside them (#1333).
 from ..volumes import (  # noqa: F401
     cmd_home_export,
     cmd_home_import,
     cmd_storage,
+    cmd_workspace_export,
+    cmd_workspace_import,
     # The listing's storage strip and its window arithmetic.
     file_windows,
     human_bytes,
@@ -160,6 +163,9 @@ from .cliapp import (
 )
 from .cliapp import (
     secret_app as secret_app,
+)
+from .cliapp import (
+    workspace_app as workspace_app,
 )
 from .invoke import (
     card_requested as card_requested,  # noqa: F401

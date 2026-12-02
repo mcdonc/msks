@@ -1079,7 +1079,39 @@ workspace after a `rm` + `create`) and migration (`export` on one daemon,
 with the data a fleet of workspaces starts from, then import it into each
 fresh one. Inside a workspace with egress, git and rsync over the forward
 (`docs/networking.md`) carry day-to-day code. The volume moves are for the
-whole `/home` at once.
+whole `/home` at once. A workspace whose root overlay matters (packages
+installed through apt, `/etc` changes) moves whole instead:
+[the transfer chapter](transfer.md).
+
+## `msks workspace`
+
+Moves a whole workspace between installs (#1333): both disks and the
+create-time config as one file, the pair for state that lives in the root
+overlay. [The transfer chapter](transfer.md) holds the full semantics.
+
+```bash
+msks workspace export my-workspace -o my-workspace.tar
+msks workspace import my-workspace.tar
+msks workspace import my-workspace.tar --name fork --copy-allowlist
+```
+
+The source must be stopped; a running workspace answers `409` and names the
+stop. The export writes an uncompressed tar (`manifest.json`, `root.qcow2`,
+`home.ext4`) and prints one confirmation line with each disk's size. The import verifies each member against the digest
+the manifest records before it uploads anything, creates the workspace
+through the create route with the image pinned by its digest, and streams
+both disks into it. The target catalog must hold the image the manifest
+pins; `msks image import` it first when it does not, and the refusal says
+so. `--name` overrides the label the bundle carries. `--copy-allowlist`
+carries the bundle's egress allowlist into the workspace; without it the
+imported list starts empty under the copied mode.
+
+The daemon refuses with one line and exit 1. Refused: a bundle that is not
+a tar, a member that fails its digest, a manifest of a shape this client
+does not read, and everything the create route's own refusals give (a taken
+name, a missing image, the state-disk floor). A refused import leaves
+nothing behind on the target: the create lands first, and each disk upload
+replaces the blank artifact only after its stream completes.
 
 ## `msks secret`
 

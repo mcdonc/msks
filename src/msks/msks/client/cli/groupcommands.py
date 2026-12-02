@@ -55,12 +55,15 @@ from ..secrets import (  # noqa: F401
     resolved_workspace_id,
 )
 
-# The volumes module's home and storage commands (#580) beside
-# the storage renderers.
+# The volumes module's disk-surface commands (#580, #1333)
+# beside the storage renderers: the storage report, the home
+# volume moves, and the workspace-transfer pair.
 from ..volumes import (  # noqa: F401
     cmd_home_export,
     cmd_home_import,
     cmd_storage,
+    cmd_workspace_export,
+    cmd_workspace_import,
     # The listing's storage strip and its window arithmetic.
     file_windows,
     human_bytes,
@@ -114,6 +117,7 @@ from .cliapp import (
     screenshot_app,
     secret_app,
     set_json_mode,
+    workspace_app,
 )
 
 
@@ -511,6 +515,65 @@ def home_import(
     """Replace a workspace's /home volume from an ext4 image."""
     set_json_mode(as_json)
     return cmd_home_import(workspace_id, file, as_json, transport=ctx.obj)
+
+
+@workspace_app.command("export")
+@one_line_interrupts
+def workspace_export(
+    ctx: typer.Context,
+    workspace_id: str = typer.Argument(
+        ..., help="the workspace to write out (name or id)"
+    ),
+    out: str = typer.Option(
+        ...,
+        "-o",
+        "--out",
+        help="the bundle file to write (an uncompressed tar: the "
+        "manifest, root.qcow2, and home.ext4)",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="print the outcome as one JSON document"
+    ),
+) -> int:
+    """Write a stopped workspace to a bundle file.
+
+    Both disks and the create-time config land in the file; the
+    workspace import command reads it on another install.
+    """
+    set_json_mode(as_json)
+    return cmd_workspace_export(workspace_id, out, as_json, transport=ctx.obj)
+
+
+@workspace_app.command("import")
+@one_line_interrupts
+def workspace_import(
+    ctx: typer.Context,
+    bundle: str = typer.Argument(
+        ..., help="the bundle file to read (the file export wrote)"
+    ),
+    name: str = typer.Option(
+        None,
+        "--name",
+        help="the new workspace's label (default: the bundle's own)",
+    ),
+    copy_allowlist: bool = typer.Option(
+        False,
+        "--copy-allowlist",
+        help="carry the bundle's egress allowlist into the workspace "
+        "(#1333). Without it the imported list starts empty under "
+        "the copied mode: an interactive workspace earns each allow "
+        "anew, a static one answers every name NXDOMAIN until the "
+        "operator sets its list",
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="print the outcome as one JSON document"
+    ),
+) -> int:
+    """Create a workspace on this daemon from a bundle file."""
+    set_json_mode(as_json)
+    return cmd_workspace_import(
+        bundle, name, copy_allowlist, as_json, transport=ctx.obj
+    )
 
 
 @secret_app.command("mint")

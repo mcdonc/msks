@@ -208,6 +208,14 @@ mount`/`umount` and the TUI's editor use this route.
 - `GET`/`PUT …/home`: export and import the home volume as a
   byte stream, the same stream `msks home import`/`export`
   use.
+- `GET`/`PUT …/root`: export and import the root overlay as a
+  byte stream, the same stream `msks workspace export`/`import`
+  use ([the transfer chapter](transfer.md) holds the semantics).
+  A `PUT` lands the uploaded qcow2 atomically with its backing
+  reference rebased onto the base image the row resolves, and
+  answers `{"id": "…", "bytes": …}`. Each completed move is
+  announced as `root.exported` / `root.imported` with the byte
+  count.
 - `POST …/clone`: copy one stopped workspace into a new one
   (the [cloning chapter](cloning.md) holds the semantics — both
   disks, the create-time config, verdicts and scoped

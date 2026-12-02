@@ -1,17 +1,26 @@
-"""The disk-surface commands: ``msks storage`` (#184) and the
-``msks home`` volume moves (#80) — the group the CLI's typer layer
+"""The disk-surface commands: ``msks storage`` (#184), the
+``msks home`` volume moves (#80), and the ``msks workspace``
+transfer pair (#1333) — the group the CLI's typer layer
 (:mod:`msks.client.cli`) dispatches into. The storage report reads
 the state-disk budget with its per-workspace cost/ceiling table and
 the catalog costs; the home commands stream a workspace's /home
-volume out to a file and back in from one, through the daemon.
+volume out to a file and back in from one, through the daemon; the
+transfer commands bundle both disks and the create-time config of
+a stopped workspace into one file another install reads back.
 """
 
 import asyncio
 import contextlib
+import hashlib
+import io
 import json
 import os
 import sys
+import tarfile
+import tempfile
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import NamedTuple
 
 from .context import call, env_token, env_url
 from .images import imported_cell
@@ -290,5 +299,537 @@ def cmd_home_import(
         as_json,
         {"id": workspace_id, "bytes": total},
         f"imported {total} bytes into {workspace_id}",
+    )
+    return 0
+
+
+# --- The workspace transfer pair (#1333) ---
+
+
+#: The bundle's manifest member: the row's create-time config plus
+#: each disk member's sha256.
+MANIFEST_MEMBER = "manifest.json"
+
+#: The bundle's disk members: the root overlay and the home
+#: volume, the two files the two stream pairs move.
+ROOT_MEMBER = "root.qcow2"
+HOME_MEMBER = "home.ext4"
+
+#: The manifest's bundle marker: a future incompatibility bumps it
+#: and the import refuses what it cannot read.
+BUNDLE_VERSION = 1
+
+#: The row fields the manifest carries: the create-time config the
+#: import's create body reads, the set the clone route copies.
+MANIFEST_FIELDS = (
+    "name",
+    "image_hash",
+    "kernel",
+    "initrd",
+    "rootfs",
+    "cmdline",
+    "cpus",
+    "mem_mib",
+    "root_mib",
+    "home_mib",
+    "egress",
+    "egress_mode",
+    "secret_coverage",
+    "egress_allowlist",
+    "mounts",
+    "user_data",
+    "ssh_pubkey",
+    "login_user",
+    "timezone",
+)
+
+#: The manifest fields an import cannot work without: the create
+#: body reads each unconditionally. Every other manifest field may
+#: read as None (a nameless workspace, a keyless create, no
+#: user_data), so only these are required.
+REQUIRED_FIELDS = (
+    "cpus",
+    "mem_mib",
+    "root_mib",
+    "home_mib",
+    "egress",
+    "egress_mode",
+    "secret_coverage",
+)
+
+
+def root_path(workspace_id: str) -> str:
+    """The workspace's root-overlay byte-stream endpoint."""
+    return f"/api/v1/workspaces/{workspace_id}/root"
+
+
+class DiskMember(NamedTuple):
+    """One disk beside the bundle: its scratch path, its sha256
+    over the bytes it holds, and its byte count."""
+
+    path: Path
+    sha256: str
+    bytes: int
+
+
+class HashingSink:
+    """A file sink that hashes while it writes: the export's digest
+    record, computed over the same bytes the bundle holds."""
+
+    def __init__(self, handle) -> None:
+        self.handle = handle
+        self.digest = hashlib.sha256()
+
+    def write(self, chunk: bytes) -> None:
+        self.handle.write(chunk)
+        self.digest.update(chunk)
+
+
+def manifest_document(row: dict) -> dict:
+    """The manifest the bundle carries: the row's create-time
+    config under the bundle marker. Everything else the row serves
+    (status, placement, epochs, stamps) is the source install's
+    own story and stays off the wire."""
+    doc = {"bundle": BUNDLE_VERSION}
+    for field in MANIFEST_FIELDS:
+        doc[field] = row.get(field)
+    return doc
+
+
+def scratch_handle(directory: Path, label: str):
+    """A private scratch file beside the bundle: the export holds
+    the two disk streams while the tar is written, and the import
+    holds the verified members while they upload. ``directory`` is
+    the bundle's own parent, so the scratch shares the bundle's
+    filesystem and never crosses a tmpfs."""
+    try:
+        return tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=directory,
+            prefix=f".msks-{label}-",
+            delete=False,
+        )
+    except OSError as exc:
+        raise SystemExit(
+            f"msks: cannot write beside {directory}: {exc}"
+        ) from None
+
+
+async def fetched_disk(
+    client, path: str, directory: Path, label: str
+) -> DiskMember:
+    """One disk stream downloaded into a scratch file, hashed over
+    the bytes that landed. A stream that dies mid-body removes its
+    own scratch and propagates the one-line failure."""
+    handle = scratch_handle(directory, label)
+    scratch = Path(handle.name)
+    sink = HashingSink(handle)
+    try:
+        total = await download(client, path, sink)
+    except BaseException:
+        handle.close()
+        scratch.unlink(missing_ok=True)
+        raise
+    handle.close()
+    return DiskMember(scratch, sink.digest.hexdigest(), total)
+
+
+def bundle_member(name: str, size: int) -> tarfile.TarInfo:
+    """One member's header: the deterministic spelling — no owner,
+    no timestamps — so the same workspace state exports the same
+    bytes twice."""
+    info = tarfile.TarInfo(name)
+    info.size = size
+    info.mode = 0o600
+    info.mtime = 0
+    return info
+
+
+def write_bundle(
+    out: Path, manifest: dict, root: DiskMember, home: DiskMember
+) -> None:
+    """Write the bundle: the manifest (its digests recorded) first,
+    then both disks. The members stream through, so the bundle
+    never holds a disk in memory."""
+    doc = {
+        **manifest,
+        "root_sha256": root.sha256,
+        "home_sha256": home.sha256,
+    }
+    payload = json.dumps(doc, indent=2).encode()
+    try:
+        with tarfile.open(out, "w") as tar:
+            info = bundle_member(MANIFEST_MEMBER, len(payload))
+            tar.addfile(info, io.BytesIO(payload))
+            for name, disk in ((ROOT_MEMBER, root), (HOME_MEMBER, home)):
+                with disk.path.open("rb") as handle:
+                    info = bundle_member(name, disk.bytes)
+                    tar.addfile(info, handle)
+    except OSError as exc:
+        raise SystemExit(f"msks: cannot write {out}: {exc}") from None
+
+
+def checked_manifest(doc: object) -> dict:
+    """The manifest's shape, or the one-line refusal: JSON, the
+    bundle marker this client reads, and both member digests."""
+    if not isinstance(doc, dict) or doc.get("bundle") != BUNDLE_VERSION:
+        raise SystemExit(
+            "msks: the bundle's manifest is not a workspace bundle "
+            "manifest this client reads"
+        )
+    for digest in ("root_sha256", "home_sha256"):
+        if not isinstance(doc.get(digest), str):
+            raise SystemExit(
+                f"msks: the bundle's manifest records no {digest}"
+            )
+    return doc
+
+
+def checked_fields(doc: dict) -> None:
+    """The manifest's create-time fields: each one the create body
+    reads unconditionally is present, or the refusal names the
+    field that is not."""
+    for field in REQUIRED_FIELDS:
+        if field not in doc:
+            raise SystemExit(f"msks: the bundle's manifest carries no {field}")
+
+
+def read_manifest(tar: tarfile.TarFile, member) -> dict:
+    """The bundle's manifest, checked end to end."""
+    raw = tar.extractfile(member).read()
+    try:
+        doc = json.loads(raw)
+    except ValueError as exc:
+        raise SystemExit(
+            f"msks: the bundle's {MANIFEST_MEMBER} is not JSON: {exc}"
+        ) from None
+    checked_fields(checked_manifest(doc))
+    return doc
+
+
+def extracted_member(
+    tar: tarfile.TarFile, member, digest: str, directory: Path, label: str
+) -> Path:
+    """One disk member extracted to a scratch file, its digest
+    verified over the extracted bytes. A member that disagrees is
+    one local line — nothing uploads."""
+    handle = scratch_handle(directory, label)
+    scratch = Path(handle.name)
+    hasher = hashlib.sha256()
+    source = tar.extractfile(member)
+    try:
+        while window := source.read(STREAM_WINDOW_B):
+            handle.write(window)
+            hasher.update(window)
+    finally:
+        handle.close()
+    if hasher.hexdigest() != digest:
+        scratch.unlink(missing_ok=True)
+        raise SystemExit(
+            f"msks: the bundle's {member.name} does not match its "
+            "recorded digest"
+        )
+    return scratch
+
+
+def bundle_members(tar: tarfile.TarFile) -> dict:
+    """The bundle's file members by name."""
+    return {
+        member.name: member for member in tar.getmembers() if member.isfile()
+    }
+
+
+def refuse_missing(members: dict) -> None:
+    """The three members the transfer reads, present or the one
+    line that names what is missing."""
+    missing = [
+        name
+        for name in (MANIFEST_MEMBER, ROOT_MEMBER, HOME_MEMBER)
+        if name not in members
+    ]
+    if missing:
+        raise SystemExit(
+            f"msks: the bundle carries no {', '.join(missing)}; "
+            "a workspace bundle holds all three members"
+        )
+
+
+def extracted_bundle(
+    tar: tarfile.TarFile, members: dict, manifest: dict, directory: Path
+) -> tuple[Path, Path]:
+    """Both disk members extracted and verified beside the bundle;
+    a failure extracts nothing that outlives it."""
+    created: list[Path] = []
+    try:
+        for member, digest, label in (
+            (members[ROOT_MEMBER], manifest["root_sha256"], "root"),
+            (members[HOME_MEMBER], manifest["home_sha256"], "home"),
+        ):
+            created.append(
+                extracted_member(tar, member, digest, directory, label)
+            )
+    except BaseException:
+        for scratch in created:
+            scratch.unlink(missing_ok=True)
+        raise
+    return created[0], created[1]
+
+
+def read_bundle(path: str) -> tuple[dict, Path, Path]:
+    """The verified bundle: its manifest and both members,
+    extracted to scratch files beside it. A file that is not a
+    tar, a bundle missing a member, a manifest the wrong shape,
+    or a member whose digest disagrees is one local line."""
+    try:
+        tar = tarfile.open(path, "r")
+    except (tarfile.TarError, OSError) as exc:
+        raise SystemExit(
+            f"msks: {path} is not a workspace bundle: {exc}"
+        ) from None
+    try:
+        members = bundle_members(tar)
+        refuse_missing(members)
+        manifest = read_manifest(tar, members[MANIFEST_MEMBER])
+        root, home = extracted_bundle(
+            tar, members, manifest, Path(path).parent
+        )
+    finally:
+        tar.close()
+    return manifest, root, home
+
+
+async def run_workspace_export(
+    url: str, token: str, workspace_id: str, out: str, transport
+) -> dict:
+    """The export's three exchanges and the bundle write.
+
+    The row arrives first (the manifest, and the id the disk
+    streams address), then both disks stream into scratch files
+    beside the bundle, then the tar lands. The scratch pair is
+    swept either way; the outcome document carries the workspace's
+    id and label beside the bundle's path and the disks' byte
+    counts.
+    """
+    if out == "-":
+        raise SystemExit(
+            "msks: workspace export writes a file; pass -o <path>"
+        )
+    row = await call(
+        "GET", f"/api/v1/workspaces/{workspace_id}", transport=transport
+    )
+    manifest = manifest_document(row)
+    target = Path(out)
+    if not target.parent.is_dir():
+        raise SystemExit(f"msks: cannot write {out}: no such directory")
+    disks: list[DiskMember] = []
+    try:
+        async with api_client(url, token, transport) as client:
+            disks.append(
+                await fetched_disk(
+                    client, root_path(row["id"]), target.parent, "root"
+                )
+            )
+            disks.append(
+                await fetched_disk(
+                    client, home_path(row["id"]), target.parent, "home"
+                )
+            )
+        write_bundle(target, manifest, *disks)
+        return {
+            "id": row["id"],
+            "name": row.get("name"),
+            "file": out,
+            "root_bytes": disks[0].bytes,
+            "home_bytes": disks[1].bytes,
+        }
+    finally:
+        for disk in disks:
+            disk.path.unlink(missing_ok=True)
+
+
+def boot_reference(manifest: dict) -> dict:
+    """The create body's boot half: the catalog image by its
+    digest, or the explicit boot artifacts a digest-less row
+    carries."""
+    if manifest.get("image_hash"):
+        return {"image": manifest["image_hash"]}
+    return {
+        "kernel": manifest["kernel"],
+        "rootfs": manifest["rootfs"],
+        **optional_boot_fields(manifest),
+    }
+
+
+def optional_boot_fields(manifest: dict) -> dict:
+    """The explicit-artifact half's optional fields: the initrd and
+    cmdline the row carried, when it carried them."""
+    fields = {}
+    if manifest.get("initrd") is not None:
+        fields["initrd"] = manifest["initrd"]
+    if manifest.get("cmdline") is not None:
+        fields["cmdline"] = manifest["cmdline"]
+    return fields
+
+
+def carried_config(manifest: dict) -> dict:
+    """The create body's config half: the fields the manifest may
+    hold as None, sent only when it holds them."""
+    fields = {}
+    for field, wire in (
+        ("user_data", "user_data"),
+        ("login_user", "user"),
+        ("ssh_pubkey", "ssh_pubkey"),
+        ("mounts", "mounts"),
+    ):
+        if manifest.get(field) is not None:
+            fields[wire] = manifest[field]
+    return fields
+
+
+def create_body_from_manifest(
+    manifest: dict, name: str | None, copy_allowlist: bool
+) -> dict:
+    """The create route's body from the manifest: the create-time
+    config the row serialized, the image pinned by its digest, and
+    the name the import takes — the bundle's own, or the
+    operator's override. The static allowlist rides only under
+    ``--copy-allowlist`` (the clone route's rule: the mode copies,
+    the list re-earns its place). The timezone stays out: the
+    create pins the importing host's, the way every create does.
+    """
+    body = {
+        "name": name if name is not None else manifest.get("name"),
+        "cpus": manifest["cpus"],
+        "mem_mib": manifest["mem_mib"],
+        "root_mib": manifest["root_mib"],
+        "home_mib": manifest["home_mib"],
+        "egress": manifest["egress"],
+        "egress_mode": manifest["egress_mode"],
+        "secret_coverage": manifest["secret_coverage"],
+        **boot_reference(manifest),
+        **carried_config(manifest),
+    }
+    if copy_allowlist and manifest.get("egress_allowlist"):
+        body["egress_allowlist"] = manifest["egress_allowlist"]
+    return body
+
+
+async def created_row(body: dict, transport) -> dict:
+    """POST the create body, wrapping the image miss with its
+    remedy: an import whose catalog lacks the digest answers the
+    daemon's 404 with the command that brings the image in, so the
+    retry composes instead of guessing."""
+    try:
+        return await call(
+            "POST",
+            "/api/v1/workspaces",
+            json_body=body,
+            transport=transport,
+        )
+    except SystemExit as exc:
+        if "no such image" in str(exc):
+            raise SystemExit(
+                f"{exc}\n"
+                "msks: import the image first (msks image import), "
+                "then run the workspace import again"
+            ) from None
+        raise
+
+
+async def uploaded_disk(client, path: str, source: Path) -> dict:
+    """One disk member uploaded from its scratch file; the reply
+    with the daemon's byte count."""
+    with source.open("rb") as handle:
+        return await upload(client, path, file_windows(handle))
+
+
+async def run_workspace_import(
+    url: str,
+    token: str,
+    manifest: dict,
+    root: Path,
+    home: Path,
+    name: str | None,
+    copy_allowlist: bool,
+    transport,
+) -> dict:
+    """Create the row through the create route, then stream both
+    disks into it. The image check rides the create (its 404 lands
+    before any disk uploads), the row's id addresses both streams,
+    and the outcome document carries the new workspace's id and
+    label beside the disks' byte counts."""
+    body = create_body_from_manifest(manifest, name, copy_allowlist)
+    row = await created_row(body, transport)
+    async with api_client(url, token, transport) as client:
+        root_reply = await uploaded_disk(client, root_path(row["id"]), root)
+        home_reply = await uploaded_disk(client, home_path(row["id"]), home)
+    return {
+        "id": row["id"],
+        "name": row.get("name"),
+        "root_bytes": imported_bytes(root_reply),
+        "home_bytes": imported_bytes(home_reply),
+    }
+
+
+def cmd_workspace_export(
+    workspace_id: str,
+    out: str,
+    as_json: bool = False,
+    transport=None,
+) -> int:
+    """``msks workspace export``: write a stopped workspace to a
+    bundle file — both disks and its create-time config."""
+    doc = asyncio.run(
+        run_workspace_export(
+            env_url(), env_token(), workspace_id, out, transport
+        )
+    )
+    outcome(
+        as_json,
+        doc,
+        lambda: (
+            f"exported {doc['name'] or doc['id']} "
+            f"(root {human_bytes(doc['root_bytes'])}, "
+            f"home {human_bytes(doc['home_bytes'])}) to {doc['file']}"
+        ),
+    )
+    return 0
+
+
+def cmd_workspace_import(
+    bundle: str,
+    name: str | None = None,
+    copy_allowlist: bool = False,
+    as_json: bool = False,
+    transport=None,
+) -> int:
+    """``msks workspace import``: create a workspace on this
+    daemon from a bundle file."""
+    manifest, root, home = read_bundle(bundle)
+    try:
+        doc = asyncio.run(
+            run_workspace_import(
+                env_url(),
+                env_token(),
+                manifest,
+                root,
+                home,
+                name,
+                copy_allowlist,
+                transport,
+            )
+        )
+    finally:
+        root.unlink(missing_ok=True)
+        home.unlink(missing_ok=True)
+    outcome(
+        as_json,
+        doc,
+        lambda: (
+            f"imported {bundle} as {doc['name'] or doc['id']} "
+            f"(id {doc['id']}, "
+            f"root {human_bytes(doc['root_bytes'])}, "
+            f"home {human_bytes(doc['home_bytes'])})"
+        ),
     )
     return 0
