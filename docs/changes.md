@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The Edit tab's restart question (#1323).** A sizes edit on
+  a workspace the row reads as running opens a question instead
+  of sending a flight the daemon refuses: **Yes** stops the
+  workspace, applies the edit behind the stop, and starts it
+  again; **No** sends nothing and the form keeps the operator's
+  edit. A stale row that meets the daemon's running refusal asks
+  the same question. See
+  [docs/gui.md](gui.md#the-edit-tab).
+
 - **The Edit tab on the workspace page (#1321).** The workspace
   page's tab strip carries an **Edit** tab beside the others: the
   workspace's name, VCPUs, memory, and root and home disks edit

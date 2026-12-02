@@ -432,7 +432,7 @@ allowlist, and the verdicts cover.
 
 ### The Edit tab
 
-![The Edit tab: the form seeded from the row, the Apply button under it](screens/gui-edit.png)
+![The Edit tab: the form seeded from the row, the Apply button at the pane's foot, the note line under it](screens/gui-edit.png)
 
 The tab edits the workspace itself: the name, VCPUs, memory,
 and the root and home disks. These are the same fields the
@@ -447,15 +447,31 @@ to the same endpoint `msks rename` uses. The changed sizes post
 after the rename lands, to the same endpoint `msks resize`
 uses. The local rules refuse before the daemon sees them: VCPUs
 read as a whole number, sizes read as MiB or with a `G` or `M`
-suffix, and the root only grows. A refusal keeps the form
-standing with the reason on the note line: a taken name, or a
-resize of a running workspace. The operator keeps the edit they
-made.
+suffix, and the root only grows.
+
+A workspace the row reads as running opens a question before
+its sizes post. The tab would otherwise send a flight the
+daemon refuses. **Yes** stops the workspace, applies the edit
+behind the stop, and starts the workspace again. **No** sends
+nothing. The form keeps the edit for a later Apply, and the
+note says the workspace keeps its sizes.
+
+A stale row can still meet the daemon's refusal: the row read
+stopped, and the daemon reads running. That refusal asks the
+same question. Answering **No** to it keeps the refusal's own
+words on the note line.
+
+Any other refusal keeps the form standing with the reason on
+the note line, and the operator keeps the edit they made. A
+refused start inside a restart is different: the edit already
+landed, and the note says the workspace stays stopped.
 
 A landed edit reseeds the fields from the answer's row. The
 note line carries the same outcome the `msks rename` and `msks
 resize` commands print, including what waits for the next
-boot. The page behind the tab refreshes with the row.
+boot. A restart ends on the same line with nothing waiting:
+the start the restart made already read the new facts. The
+page behind the tab refreshes with the row.
 
 The fields reseed whenever the page re-reads the row. A field
 you changed keeps your edit through the refresh. A field left
