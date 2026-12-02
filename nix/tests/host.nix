@@ -272,6 +272,102 @@ pkgs.testers.runNixOSTest {
 
     start_all()
 
+    # --- the egress uplink resolver (#1270) --------------------------
+    # First in the script on purpose: unrouted's refusal loop
+    # starts at that node's boot, and this section's route-add is
+    # what ends it. Ahead of the machine's workspace section the
+    # loop is bounded by the nodes' own boots; behind it the loop
+    # runs as long as the machine's workspaces take, and the
+    # #1266 pool carries those several times slower than a hosted
+    # draw.
+    # The bare enable's branch (#801, #1295): egress on with no
+    # egress.uplink, the unit's ExecStart names the daemon directly
+    # and its ExecStartPre reads the default route's device off
+    # ip(8) into an environment file the unit reads as
+    # MSKSD_EGRESS_UPLINK. Both nodes keep the DHCP client off, so
+    # the user-mode NIC the framework's QEMU serves at eth0
+    # installs no default route: the routes below are the whole
+    # routing story. The settings layer's own fallback uplink is
+    # eth0, so the routes name the second vlan NIC: a resolver whose
+    # environment line no longer reaches the daemon masquerades
+    # behind eth0 and the oifname assertions below fail — the
+    # mutation the pinned egress.uplink on `machine` can never
+    # catch. Neither node boots a workspace: the daemon and its
+    # shared NAT table are the whole subject.
+
+    with subtest("the resolver starts the daemon behind the route's device"):
+        # routed boots with its default route installed: the
+        # pre-start resolves eth2, the daemon reads it as
+        # MSKSD_EGRESS_UPLINK, and the shared NAT table the daemon
+        # arms at startup masquerades out the device the pre-start
+        # picked — an oifname only that variable can spell.
+        routed.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
+        routed.wait_for_file(
+            "/run/msks/msksd.sock",
+            timeout=dt.timedelta(seconds=300),
+        )
+        # The pre-start's own output, the file the unit read: the
+        # device the resolver found off the route, as the
+        # environment line the daemon's start consumed (#1295).
+        line = routed.succeed("cat /run/msks/egress-uplink").strip()
+        assert line == "MSKSD_EGRESS_UPLINK=eth2", (
+            f"the resolver wrote {line!r}, not 'MSKSD_EGRESS_UPLINK=eth2'"
+        )
+        routed.wait_until_succeeds(
+            "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
+            timeout=dt.timedelta(seconds=120),
+        )
+
+    with subtest("a missing route fails the start with the resolver's sentence"):
+        # unrouted holds no default route: the pre-start exits 1
+        # with the sentence naming the setting, and Restart=always
+        # (StartLimitIntervalSec=0) keeps the retry loop running —
+        # the same auto-restart shape the TCP lane's fail-closed
+        # secrets contract holds. The wait spans the VM's boot.
+        unrouted.wait_until_succeeds(
+            "systemctl show -p SubState msksd | grep -qw auto-restart",
+            timeout=dt.timedelta(seconds=300),
+        )
+        unrouted.wait_until_succeeds(
+            "journalctl -u msksd --no-pager | grep -F"
+            " 'msksd: no default route to NAT egress behind;"
+            " set services.msksd.egress.uplink'",
+            timeout=dt.timedelta(seconds=300),
+        )
+        # The loop's own clock: the restart count climbs while the
+        # route stays missing.
+        before = int(
+            unrouted.succeed("systemctl show msksd -p NRestarts")
+            .strip()
+            .split("=")[1]
+        )
+        unrouted.succeed("sleep 5")
+        after = int(
+            unrouted.succeed("systemctl show msksd -p NRestarts")
+            .strip()
+            .split("=")[1]
+        )
+        assert after > before, (
+            f"NRestarts sat at {before} while the retry loop ran"
+        )
+
+    with subtest("the route's arrival brings the unit up"):
+        # The retry loop's documented payoff: the next restart
+        # re-runs the pre-start, the route now resolves, and the
+        # daemon comes up masquerading behind the device it found.
+        # The gateway is on-link through eth2 and answers nothing —
+        # the resolver reads the entry, no traffic routes through it.
+        unrouted.succeed("ip route add default via 192.168.2.1 dev eth2")
+        unrouted.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
+        unrouted.wait_for_file(
+            "/run/msks/msksd.sock",
+            timeout=dt.timedelta(seconds=300),
+        )
+        unrouted.wait_until_succeeds(
+            "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
+            timeout=dt.timedelta(seconds=120),
+        )
+
     machine.wait_for_unit("msksd.service")
     machine.wait_for_file("/run/msks/msksd.sock")
 
@@ -460,13 +556,17 @@ pkgs.testers.runNixOSTest {
         )
         # The restarted workspace reads its share again inside the
         # first-boot window (the first boot's read above measured
-        # 16-19s; 60s is three times that, and the driver's default
-        # wait of 15 minutes would pass a fix that only shortens a
-        # stall instead of removing it).
+        # 16-19s hosted). The bound spans the lane's two runner
+        # classes: the #1266 pool boots the workspace guest several
+        # times slower (its first read ran ~187s, and the restarted
+        # one blew the 60s bound this replaces at 97s), so 300s
+        # clears a healthy pool run with margin while staying far
+        # under the driver's 15-minute default — a fix that only
+        # shortens a stall still trips it.
         out = machine.wait_until_succeeds(
             "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
             "msks ssh module-ws cat /mnt/share/who.txt'",
-            timeout=dt.timedelta(seconds=60),
+            timeout=dt.timedelta(seconds=300),
         )
         assert "module-host-share" in out, f"guest read {out!r}"
 
@@ -483,95 +583,6 @@ pkgs.testers.runNixOSTest {
         rows = [line.split() for line in ps.splitlines() if line.strip()]
         owners = {row[0] for row in rows if row[-1] == "virtiofsd"}
         assert "alice" not in owners, f"a virtiofsd survived the stop:\n{ps}"
-
-    # --- the egress uplink resolver (#1270) --------------------------
-    # The bare enable's branch (#801, #1295): egress on with no
-    # egress.uplink, the unit's ExecStart names the daemon directly
-    # and its ExecStartPre reads the default route's device off
-    # ip(8) into an environment file the unit reads as
-    # MSKSD_EGRESS_UPLINK. Both nodes keep the DHCP client off, so
-    # the user-mode NIC the framework's QEMU serves at eth0
-    # installs no default route: the routes below are the whole
-    # routing story. The settings layer's own fallback uplink is
-    # eth0, so the routes name the second vlan NIC: a resolver whose
-    # environment line no longer reaches the daemon masquerades
-    # behind eth0 and the oifname assertions below fail — the
-    # mutation the pinned egress.uplink on `machine` can never
-    # catch. Neither node boots a workspace: the daemon and its
-    # shared NAT table are the whole subject.
-
-    with subtest("the resolver starts the daemon behind the route's device"):
-        # routed boots with its default route installed: the
-        # pre-start resolves eth2, the daemon reads it as
-        # MSKSD_EGRESS_UPLINK, and the shared NAT table the daemon
-        # arms at startup masquerades out the device the pre-start
-        # picked — an oifname only that variable can spell.
-        routed.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
-        routed.wait_for_file(
-            "/run/msks/msksd.sock",
-            timeout=dt.timedelta(seconds=300),
-        )
-        # The pre-start's own output, the file the unit read: the
-        # device the resolver found off the route, as the
-        # environment line the daemon's start consumed (#1295).
-        line = routed.succeed("cat /run/msks/egress-uplink").strip()
-        assert line == "MSKSD_EGRESS_UPLINK=eth2", (
-            f"the resolver wrote {line!r}, not 'MSKSD_EGRESS_UPLINK=eth2'"
-        )
-        routed.wait_until_succeeds(
-            "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
-            timeout=dt.timedelta(seconds=120),
-        )
-
-    with subtest("a missing route fails the start with the resolver's sentence"):
-        # unrouted holds no default route: the pre-start exits 1
-        # with the sentence naming the setting, and Restart=always
-        # (StartLimitIntervalSec=0) keeps the retry loop running —
-        # the same auto-restart shape the TCP lane's fail-closed
-        # secrets contract holds. The wait spans the VM's boot.
-        unrouted.wait_until_succeeds(
-            "systemctl show -p SubState msksd | grep -qw auto-restart",
-            timeout=dt.timedelta(seconds=300),
-        )
-        unrouted.wait_until_succeeds(
-            "journalctl -u msksd --no-pager | grep -F"
-            " 'msksd: no default route to NAT egress behind;"
-            " set services.msksd.egress.uplink'",
-            timeout=dt.timedelta(seconds=300),
-        )
-        # The loop's own clock: the restart count climbs while the
-        # route stays missing.
-        before = int(
-            unrouted.succeed("systemctl show msksd -p NRestarts")
-            .strip()
-            .split("=")[1]
-        )
-        unrouted.succeed("sleep 5")
-        after = int(
-            unrouted.succeed("systemctl show msksd -p NRestarts")
-            .strip()
-            .split("=")[1]
-        )
-        assert after > before, (
-            f"NRestarts sat at {before} while the retry loop ran"
-        )
-
-    with subtest("the route's arrival brings the unit up"):
-        # The retry loop's documented payoff: the next restart
-        # re-runs the pre-start, the route now resolves, and the
-        # daemon comes up masquerading behind the device it found.
-        # The gateway is on-link through eth2 and answers nothing —
-        # the resolver reads the entry, no traffic routes through it.
-        unrouted.succeed("ip route add default via 192.168.2.1 dev eth2")
-        unrouted.wait_for_unit("msksd.service", timeout=dt.timedelta(seconds=300))
-        unrouted.wait_for_file(
-            "/run/msks/msksd.sock",
-            timeout=dt.timedelta(seconds=300),
-        )
-        unrouted.wait_until_succeeds(
-            "nft list ruleset | grep 'oifname \"eth2\" masquerade'",
-            timeout=dt.timedelta(seconds=120),
-        )
 
     # --- the egress-off branch (#1272) --------------------------------
     # The second posture: the module with egress off, the socket on,
