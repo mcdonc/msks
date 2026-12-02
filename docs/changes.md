@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **Workspace export and import (#1333).** `msks workspace
+export <ws> -o <file>` writes a stopped workspace to a bundle
+  file: both disks and the create-time config. `msks workspace
+import <file>` creates the workspace on another install from
+  that file, with the image pinned by its digest. The pair moves
+  workspaces whose state lives in the root overlay between
+  installs. See
+  [docs/transfer.md](transfer.md).
+
 - **The GUI on a NixOS module host (#1325).** The nix package
   now builds PySide6-Essentials and pyghostty from the exact
   PyPI wheels the lock pins, so a bare `msks` on a module host

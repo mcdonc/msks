@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import HTTPException
 
 from ...imagestore import ImageError, default_image, resolve
+from ...spec.images import NO_SUCH_IMAGE_DETAIL
 from ...spec.vm import DEFAULT_CMDLINE
 from .schemas import WorkspaceCreate
 
@@ -25,7 +26,8 @@ def image_record(app, body: WorkspaceCreate):
             raise HTTPException(status_code=400, detail=str(exc)) from None
         if record is None:
             raise HTTPException(
-                status_code=404, detail=f"no such image: {body.image}"
+                status_code=404,
+                detail=f"{NO_SUCH_IMAGE_DETAIL} {body.image}",
             )
         return record
     return default_image(state_dir)

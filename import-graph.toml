@@ -239,7 +239,11 @@ identity = 2
 # #1102: the bridge relay client joins both leaves — the owners'
 # close code it labels (edge + name) and the relay's own wire
 # vocabulary (edge + the five framing/control names).
-spec = 31
+# #1333: the transfer pair's image-miss match — the volumes
+# module reads the anchor the create route's 404 begins with
+# (edge + NO_SUCH_IMAGE), so the client's remediation hint never
+# branches on message prose.
+spec = 33
 
 [snapshot.config]
 configio = 3
@@ -434,7 +438,12 @@ proxies = 3
 # #773: the clone route copies both disks (clone_file), reads the
 # pair's paths, and removes its own half-copied pair on a lost
 # insert race — five names on one statement beside the module.
-persist = 18
+# #1333: the root-overlay streams joined the volumes module's
+# statement — the window writer (drain_windows, settle_window)
+# behind the import's hole-preserving copy, the scratch sibling
+# and atomic install (tmp_sibling, install), the rebase's own
+# tool runner (run_tool), and the MiB unit the size guards read.
+persist = 24
 # #423 follow-up: the mint takes the operator's value again, so
 # the route dropped its new_secret_value import (the minter
 # itself is gone with it). #514: the mint's blob helpers joined
@@ -508,7 +517,12 @@ secretcache = 4
 # own read takes. #1119/#1120 fold beside these. #1102: the
 # holder route joins the relay wire vocabulary (module edge +
 # the framing and control names).
-spec = 63
+# #1333: the image-miss 404s share one detail prefix — the create
+# route and the image routes read the anchor (each its own edge +
+# NO_SUCH_IMAGE_DETAIL), and the client's workspace import matches
+# it: the shared wording one side cannot reword away from the
+# other.
+spec = 67
 # #773: the clone route reads the state-disk floor (create_refusal
 # beside the artifacts' allocated-cost file_cost) before any byte
 # copies.

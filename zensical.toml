@@ -33,6 +33,7 @@ nav = [
   { "LLM Proxy" = "llm.md" },
   { "Secrets" = "secrets.md" },
   { "Cloning Workspaces" = "cloning.md" },
+  { "Moving a Workspace" = "transfer.md" },
   { "The CLI Client" = "cli.md" },
   { "Agent Reference Card" = "agents.md" },
   { "Daemon Configuration" = "config.md" },

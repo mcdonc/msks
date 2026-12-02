@@ -1,6 +1,6 @@
-"""The persistent-volume routes (#14, #80, #184): resize, the
-home-volume export and import streams, and the move-lock
-machinery that orders them against boots."""
+"""The persistent-volume routes (#14, #80, #184, #1333): resize,
+the home-volume and root-overlay export and import streams, and
+the move-lock machinery that orders them against boots."""
 
 import asyncio
 import contextlib
@@ -15,12 +15,18 @@ from starlette.requests import ClientDisconnect
 
 from ...microvm.errors import MicrovmError
 from ...persist import (
+    MIB,
     base_info,
+    drain_windows,
     grow_overlay,
     home_volume_path,
+    install,
     open_sized,
     overlay_path,
     read_volume,
+    run_tool,
+    settle_window,
+    tmp_sibling,
     volume_check,
     volume_direction,
     volume_move,
@@ -125,27 +131,40 @@ def volume_teardown(fd: int, lock: asyncio.Lock):
 
 
 async def locked_export(
-    app, hub, workspace_id: str, home: Path, caller: int
+    app,
+    hub,
+    workspace_id: str,
+    artifact: Path,
+    caller: int,
+    event: str = "home.exported",
+    what: str = "home volume",
+    filename: str | None = None,
+    action: str = "moving its home volume",
 ) -> Response:
     """The export under the workspace's move-lock (#80).
 
     The lock spans the re-check and the open and rides the response
     through the stream: a boot that arrives mid-download waits it
-    out instead of attaching a volume whose bytes are leaving. The
+    out instead of attaching a disk whose bytes are leaving. The
     size comes from the open fd, so the served length always
     matches the body it yields. The re-check carries the owner
-    filter (#1082): the caller the route's resolve proved.
+    filter (#1082): the caller the route's resolve proved. The
+    home route streams its volume (#80); the root route streams
+    the workspace's overlay (#1333) under its own event, artifact
+    wording, download filename, and action — the refusal a row
+    that flipped under the lock answers names the move this
+    export really makes (#1319).
     """
     lock = await acquire_move_lock(app, workspace_id)
     try:
-        row = await rechecked_row(app, workspace_id, caller)
+        row = await rechecked_row(app, workspace_id, caller, action=action)
         try:
-            fd, size = await asyncio.to_thread(open_sized, home)
+            fd, size = await asyncio.to_thread(open_sized, artifact)
         except OSError:
             raise HTTPException(
                 status_code=404,
                 detail=(
-                    f"home volume file for workspace {workspace_id} "
+                    f"{what} file for workspace {workspace_id} "
                     f"is missing or unreadable under the state dir; "
                     "a start would rebuild it blank"
                 ),
@@ -154,32 +173,37 @@ async def locked_export(
         lock.release()
         raise
     return HoldingStreamingResponse(
-        export_body(hub, workspace_id, fd, row.get("owner_uid")),
+        export_body(hub, workspace_id, fd, row.get("owner_uid"), event),
         teardown=volume_teardown(fd, lock),
         media_type="application/octet-stream",
         headers={
             "content-length": str(size),
             "content-disposition": (
-                f'attachment; filename="{workspace_id}.ext4"'
+                f'attachment; filename="{filename or artifact.name}"'
             ),
         },
     )
 
 
 async def export_body(
-    hub, workspace_id: str, fd: int, owner: int | None
+    hub,
+    workspace_id: str,
+    fd: int,
+    owner: int | None,
+    event: str = "home.exported",
 ) -> AsyncIterator[bytes]:
-    """The streamed half: the volume's windows. The completion event
-    fires only on a clean end of file — a client that disconnects
-    mid-download cancelled no export. The frame's audience is the
-    workspace's owner (#1095), resolved under the lock the stream
-    carries the closure over."""
+    """The streamed half: the disk's windows. The completion event
+    (``home.exported`` for the volume #80, ``root.exported`` for the
+    overlay #1333) fires only on a clean end of file — a client
+    that disconnects mid-download cancelled no export. The frame's
+    audience is the workspace's owner (#1095), resolved under the
+    lock the stream carries the closure over."""
     moved = 0
     async for window in read_volume(fd):
         moved += len(window)
         yield window
     await hub.publish(
-        "home.exported",
+        event,
         {"id": workspace_id, "bytes": moved},
         owner=owner,
     )
@@ -208,6 +232,194 @@ async def installed_volume(
             detail="the upload ended before its body completed; "
             "the workspace kept its existing volume",
         ) from exc
+
+
+#: The qcow2 magic every overlay's first four bytes carry: the
+#: cheap prefix check that refuses a wrong file before its body
+#: costs its scratch (#1333).
+QCOW2_MAGIC = b"QFI\xfb"
+
+
+def require_qcow2_prefix(head: bytes) -> None:
+    """Refuse a body whose first bytes lack the qcow2 magic (#1333).
+
+    The magic sits at byte 0, so the refusal fires with the first
+    window — a wrong file costs kilobytes of scratch, not its
+    full size.
+    """
+    if head != QCOW2_MAGIC:
+        raise ValueError(
+            "the request body is not a qcow2 overlay "
+            "(the qcow2 magic at byte 0 is missing)"
+        )
+
+
+def validate_qcow2(scratch: Path, total: int) -> None:
+    """The short-body backstop: refuse empties and bodies too short
+    to carry the magic at all."""
+    if total == 0:
+        raise ValueError(
+            "the request body is empty; a root overlay is a qcow2 image"
+        )
+    with scratch.open("rb") as handle:
+        require_qcow2_prefix(handle.read(len(QCOW2_MAGIC)))
+
+
+async def overlay_stream_total(fd: int, scratch: Path, chunks) -> int:
+    """Stream the upload into the scratch, the home import's own
+    windowed shape (#1333): aligned windows settle off the event
+    loop, an all-zero window writes nothing (the final truncate
+    re-creates it as a hole, so a sparse overlay round-trips at
+    its data's cost), and the qcow2 magic is checked as the
+    prefix arrives."""
+    pending = bytearray()
+    total = 0
+    checked = False
+    async for chunk in chunks:
+        pending += chunk
+        checked = checked_prefix(pending, checked)
+        total = await drain_windows(fd, pending, total)
+    return await settled_tail(fd, scratch, pending, total, checked)
+
+
+def checked_prefix(pending: bytearray, checked: bool) -> bool:
+    """The magic check, once enough prefix has buffered: a wrong
+    file is refused at kilobyte cost, and the body stands checked
+    from there on."""
+    if not checked and len(pending) >= len(QCOW2_MAGIC):
+        require_qcow2_prefix(bytes(pending[: len(QCOW2_MAGIC)]))
+        return True
+    return checked
+
+
+async def settled_tail(
+    fd: int, scratch: Path, pending: bytearray, total: int, checked: bool
+) -> int:
+    """The stream's tail: settle the partial window, refuse a
+    short body the prefix check never saw, and pin the file's
+    size — the truncate that re-creates the skipped zero windows
+    as sparse holes."""
+    if pending:
+        await settle_window(fd, bytes(pending), total)
+        total += len(pending)
+    if not checked:
+        validate_qcow2(scratch, total)
+    await asyncio.to_thread(os.ftruncate, fd, total)
+    return total
+
+
+async def rebased_overlay(
+    scratch: Path, vmm, base: Path, root_mib: int
+) -> None:
+    """The streamed overlay's checks and the rebase onto the row's
+    base image (#1333).
+
+    The probe through qemu-img refuses a truncated or corrupt body
+    the magic check cannot see. Two size guards pin the pair: the
+    virtual size must cover the base (a smaller disk would
+    truncate the base filesystem), and it must equal the size the
+    create route would have built — ``max(root_mib, base size)``
+    — because the create clamps the same way, so a manifest and
+    a disk that disagree mean a hand-edited bundle. The rebase
+    itself is unsafe mode: the old backing file lives on the
+    exporting install, unreachable here, and the soundness comes
+    from the pair the guards just proved — the row resolved the
+    digest the manifest pinned, so the target's base is
+    byte-identical to the source's.
+    """
+    virtual_b, overlay_format = await base_info(
+        scratch, vmm.qemu_img, "the uploaded root overlay"
+    )
+    if overlay_format != "qcow2":
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "the request body is not a qcow2 overlay (qemu-img "
+                f"reports {overlay_format})"
+            ),
+        )
+    base_b, base_format = await base_info(
+        base, vmm.qemu_img, "the workspace's base image"
+    )
+    if virtual_b < base_b:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"the uploaded overlay is {virtual_b} bytes and smaller "
+                f"than its base image ({base_b} bytes); the bundle's "
+                "root disk and manifest disagree"
+            ),
+        )
+    if virtual_b != max(root_mib * MIB, base_b):
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"the uploaded overlay is {virtual_b} bytes; the "
+                f"workspace's root boots at {max(root_mib * MIB, base_b)} "
+                f"bytes ({root_mib} MiB over a {base_b}-byte base), and "
+                "the sizes disagree"
+            ),
+        )
+    await run_tool(
+        [
+            vmm.qemu_img,
+            "rebase",
+            "-u",
+            "-f",
+            "qcow2",
+            "-F",
+            base_format,
+            "-b",
+            str(base),
+            str(scratch),
+        ],
+        "qemu-img rebase of the root overlay",
+    )
+
+
+async def installed_overlay(
+    state_dir: Path,
+    workspace_id: str,
+    request: Request,
+    vmm,
+    base: Path,
+    root_mib: int,
+) -> int:
+    """The overlay upload's installed byte count, or its named HTTP
+    failure (#1333).
+
+    The body streams into a private scratch sibling and lands as
+    one rename only after the magic, the probe, the size guards,
+    and the rebase all pass — a failed or refused upload leaves
+    the workspace's existing overlay in place. A body that is not
+    qcow2 and a body the client cut off are client errors; a
+    disk-side failure is the daemon's.
+    """
+    overlay = overlay_path(state_dir, workspace_id)
+    overlay.parent.mkdir(parents=True, exist_ok=True)
+    scratch = tmp_sibling(overlay)
+    fd = os.open(str(scratch), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        try:
+            total = await overlay_stream_total(fd, scratch, request.stream())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        except ClientDisconnect as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "the upload ended before its body completed; "
+                    "the workspace kept its existing root overlay"
+                ),
+            ) from exc
+        await rebased_overlay(scratch, vmm, base, root_mib)
+        install(scratch, overlay)
+        return total
+    except (MicrovmError, OSError) as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    finally:
+        os.close(fd)
+        scratch.unlink(missing_ok=True)
 
 
 async def locked_import(
@@ -483,5 +695,99 @@ def router(app, hub) -> APIRouter:
             raise HTTPException(status_code=507, detail=refusal)
         async with move_lock(app, workspace_id):
             return await locked_import(app, hub, workspace_id, request, caller)
+
+    # The root-overlay byte streams (#1333): the workspace-transfer
+    # pair's root half. The export streams the overlay the way the
+    # home export streams its volume; the import lands the uploaded
+    # qcow2 atomically with its backing reference rebased onto the
+    # base image the row resolves. Both refuse a workspace the
+    # guard names, and both hold the workspace's move-lock for
+    # their whole exchange — see home_volume_lock.
+    @api.get("/api/v1/workspaces/{workspace_id}/root")
+    async def export_root_overlay(
+        workspace_id: str, caller: int = Depends(authed_caller)
+    ) -> Response:
+        """Stream the workspace's root overlay out (#1333): the
+        overlay file's bytes, verbatim."""
+        row = await workspace_or_404(app, workspace_id, caller)
+        workspace_id = row["id"]
+        guard = home_volume_guard(app, row, action="moving its root overlay")
+        if guard is not None:
+            raise HTTPException(*guard)
+        state_dir = app.state.settings.vmm.state_dir
+        overlay = overlay_path(state_dir, workspace_id)
+        return await locked_export(
+            app,
+            hub,
+            workspace_id,
+            overlay,
+            caller,
+            event="root.exported",
+            what="root overlay",
+            filename=f"{workspace_id}.qcow2",
+            action="moving its root overlay",
+        )
+
+    @api.put("/api/v1/workspaces/{workspace_id}/root")
+    async def import_root_overlay(
+        workspace_id: str,
+        request: Request,
+        caller: int = Depends(authed_caller),
+    ) -> Response:
+        """Replace the workspace's root overlay with the request body
+        (#1333): the uploaded qcow2 lands atomically, its backing
+        reference rebased onto the base image the row resolves — a
+        failed or refused upload leaves the old overlay in place."""
+        row = await workspace_or_404(app, workspace_id, caller)
+        workspace_id = row["id"]
+        guard = home_volume_guard(app, row, action="moving its root overlay")
+        if guard is not None:
+            raise HTTPException(*guard)
+        # The floor (#184), the home import's own rule: the check
+        # runs before the body starts, so a refused import installs
+        # nothing.
+        incoming_b = 0
+        length = request.headers.get("content-length", "")
+        if length.isdigit():
+            incoming_b = int(length)
+        refusal = create_refusal(
+            app.state.settings.vmm,
+            "importing a root overlay",
+            incoming_b,
+            grow_hint=app.state.settings.mounts.disk_grow_hint,
+        )
+        if refusal is not None:
+            raise HTTPException(status_code=507, detail=refusal)
+        async with move_lock(app, workspace_id):
+            row = await rechecked_row(
+                app, workspace_id, caller, action="moving its root overlay"
+            )
+            base = Path(row["rootfs"])
+            if not base.is_file():
+                raise HTTPException(
+                    status_code=503,
+                    detail=(
+                        f"the base image the root overlay binds to "
+                        f"({base}) is missing; import the image and retry"
+                    ),
+                )
+            total = await installed_overlay(
+                app.state.settings.vmm.state_dir,
+                workspace_id,
+                request,
+                app.state.settings.vmm,
+                base,
+                row["root_mib"],
+            )
+            await hub.publish(
+                "root.imported",
+                {"id": workspace_id, "bytes": total},
+                owner=row.get("owner_uid"),
+            )
+            return Response(
+                status_code=200,
+                content=json.dumps({"id": workspace_id, "bytes": total}),
+                media_type="application/json",
+            )
 
     return api
