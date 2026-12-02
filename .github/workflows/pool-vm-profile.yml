@@ -1,0 +1,121 @@
+# The JIT pool's nested-VM profiler (#1327): a dispatch-only
+# diagnostic that runs the nixos-host check on the pool VM with
+# the pool VM's own kernel instrumented, so the lane's slow
+# stretches are attributed by measurement. The probe workflow
+# (#1328) cleared both host-side segments: the pool VM's virtiofs
+# store share reads at ~300-400 MB/s and its disk writes at 580
+# MB/s with fdatasync, both faster than a hosted runner. The same
+# check still runs 1342s in the pool against ~400s on the pool
+# host's own bare metal (the test VM at L1 there, at L2 here), so
+# the cost is inside the job, and this workflow is where it goes.
+#
+# It needs root in the runner VM (the pool's klangk-jit closure
+# gives the runner user passwordless sudo): perf on the pool VM
+# profiles the test VM's vCPU threads from outside, and a plain
+# user cannot attach. Three samples, each a perf record over the
+# check's live window with its own report:
+#
+# - `perf kvm` events: the exit reasons the test VM's vCPUs take
+#   (EPT misconfig, MSR, MMIO, HLT, IO) and their counts — the
+#   nested-virtiofs and nested-virtio-blk signature.
+# - `perf record` on the qemu vCPU threads: where host time goes
+#   while the guest runs (guest mode, KVM exit handling, or
+#   idle).
+# - `perf stat` over the whole window: the top-level split of the
+#   vCPU threads' time between guest, kernel, and wait.
+#
+# The check runs unchanged beside the profilers. The pool's
+# 60-minute VM kill and this job's 50-minute ceiling hold it.
+name: JIT pool nested-VM profile
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind: nix (the self-hosted pool VM, the default) or stock (ubuntu-latest, which lacks the sudo this probe needs)"
+        type: choice
+        options: [nix, stock]
+        default: nix
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pool-vm-profile
+  cancel-in-progress: false
+
+jobs:
+  profile:
+    runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the root and tools this probe needs
+        run: |
+          set -euo pipefail
+          sudo -n true
+          sudo -n perf --version
+          nproc
+          grep -E '^(model name|flags)' /proc/cpuinfo | head -2 | cut -c1-120
+
+      # The profilers sample the whole window the check runs in:
+      # the build phase (nix evaluating and building, no VMs) and
+      # the test phase (the four test VMs, the nested virtiofsd,
+      # the workspace microvm). The kvm-exit and vCPU samples only
+      # mean something once the VMs are up, so each sampler is
+      # started only after the test's first VM prints a boot line.
+      - name: Run the check under the profilers
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/profile"
+          mkdir -p "$out"
+          nix build -L .#checks.x86_64-linux.host >"$out/build.log" 2>&1 &
+          build=$!
+          # Wait for the test phase: the driver's first machine line.
+          for _ in $(seq 1 1800); do
+            grep -q 'vm-test-run-msks-host> .*machine #' "$out/build.log" 2>/dev/null && break
+            sleep 1
+          done
+          echo "test phase started at $(date +%T); sampling"
+          # The vCPU threads of every qemu on the VM (the test VMs).
+          cpus=$(pgrep -f 'qemu-system-x86_64' | while read -r p; do
+            find /proc/"$p"/task -mindepth 1 -maxdepth 1 -printf '%f\n' 2>/dev/null | while read -r t; do
+              comm=$(cat /proc/"$p"/task/"$t"/comm 2>/dev/null)
+              case "$comm" in *CPU*|qemu-system*) echo "$t";; esac
+            done
+          done | tr '\n' ',' | sed 's/,$//')
+          echo "vCPU threads: $cpus"
+          # 1. kvm exit reasons over the window: perf kvm stat live
+          # counts and reports every exit reason the host's KVM
+          # takes (the test VMs' vCPUs are the only KVM users here).
+          # perf kvm stat reads the tracepoints, so tracefs must be
+          # mounted (it is, on the pool VM, after root).
+          sudo -n timeout 240 perf kvm stat live --host -p "$cpus" \
+            2>&1 | tee "$out/kvm-exits.txt" >/dev/null &
+          kvm=$!
+          # 2. host-side profile of the vCPU threads: where their time
+          # goes (guest mode, exit handling, idle). perf record has no
+          # --timeout of its own, hence timeout(1).
+          sudo -n timeout 240 perf record -F 199 -t "$cpus" -g \
+            -o "$out/vcpu.data" >/dev/null 2>&1 &
+          rec=$!
+          # 3. the top-level time split of the vCPU threads.
+          sudo -n perf stat -t "$cpus" --timeout 240000 -x, \
+            -o "$out/vcpu-stat.csv" >/dev/null 2>&1 &
+          stat=$!
+          wait "$kvm" "$rec" "$stat" || true
+          echo "sampling done at $(date +%T)"
+          # Reports.
+          sudo -n perf report -i "$out/vcpu.data" --no-children --sort dso,symbol --stdio 2>/dev/null |
+            head -60 >"$out/vcpu-report.txt" || true
+          wait "$build"; rc=$?
+          echo "build exit $rc"
+          tail -5 "$out/build.log"
+          echo '=== kvm exits (count, reason) ==='
+          cat "$out/kvm-exits.txt"
+          echo '=== vCPU threads: where host time goes ==='
+          cat "$out/vcpu-report.txt"
+          echo '=== vCPU threads: time split ==='
+          cat "$out/vcpu-stat.csv"
+          exit "$rc"
