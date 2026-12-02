@@ -5,6 +5,16 @@
 # suite each carry their own workflow now, so a failure names its
 # lane and the lanes run in parallel.
 #
+# Runner opt-in (the klangk pattern): pushes and PRs stay on stock
+# runners; a workflow_dispatch run can pick the self-hosted JIT pool
+# (input runner: nix, label "nix") — one disposable NixOS VM per job
+# (the gh-jit-pool role in the nixos flake) whose host config already
+# carries nix, devenv, and git, so every bootstrap step below that
+# installs those is github-hosted-only. The VM's /dev/kvm is nested
+# KVM (the pool host runs kvm_intel nested=1 and its qemu exposes
+# VMX) and already world-accessible, which is exactly the case the
+# #64 nested-KVM timeout ceilings below were sized for.
+#
 # The suite never counts toward the coverage gate (the
 # faked-transport unit suites own the 100%); serial (-n stays off)
 # so the real boots do not fight over the runner's 2 vCPUs. TMPDIR
@@ -83,6 +93,14 @@ on:
       - src/msks/tests/test_smoke/*.py
       - src/msks/tests/test_smoke/core/**
 
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind: stock (ubuntu-latest) or the self-hosted nix VM"
+        type: choice
+        options: [stock, nix]
+        default: stock
+
 permissions:
   contents: read
 
@@ -92,7 +110,10 @@ concurrency:
 
 jobs:
   smoke-debian:
-    runs-on: ubuntu-latest
+    # Defaults to stock GitHub-hosted runners; the self-hosted NixOS
+    # runner (label "nix", one disposable JIT-pool VM per job) is a
+    # workflow_dispatch opt-in (input runner: nix).
+    runs-on: ${{ inputs.runner == 'nix' && 'nix' || 'ubuntu-latest' }}
     # The cold path (reclaim + build + suite + the post-job
     # cache save of the ~3GB guest dir) measured 7m50 on this
     # lane's first run; 20 holds it and the warm path's ~5m
@@ -101,27 +122,40 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      # Stock runners only: the nix VM's host config provides nix.
       - uses: cachix/install-nix-action@v31
+        if: inputs.runner != 'nix'
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
+      # Stock runners only: cachix-action wants passwordless sudo to
+      # write the runner's nix.conf — the nix VM has neither. Its
+      # pinned nixpkgs closure is served by cache.nixos.org, and the
+      # pool's VM already sees the pool host's store paths read-only.
       - uses: cachix/cachix-action@v17
+        if: inputs.runner != 'nix'
         with:
           name: devenv
 
       # Pinned release, not the moving default registry: the devenv
       # that evaluates the 2.x tasks syntax and parses -O is the one
       # moving part otherwise — an upstream break would red CI with no
-      # repo change.
+      # repo change. Stock runners only: the nix VM carries devenv
+      # from its host config (the pool's pin — devenv 2.4 there today).
       - name: Install devenv.sh
+        if: inputs.runner != 'nix'
         run: nix profile add github:cachix/devenv/v2.3.1
 
       # The documented KVM permission rule (github.blog 2024-04-02):
       # /dev/kvm exists on the hosted runner image but is restricted;
       # this makes it 0666 for the runner user. kvm_available() then
       # passes and the conftest points the smoke tests at the built
-      # guest assets under .devenv/state/guest.
+      # guest assets under .devenv/state/guest. Stock runners only:
+      # the nix VM's /dev/kvm is nested KVM, already world-accessible
+      # (and the runner user rides the kvm group), with no sudo to
+      # reload udev rules anyway.
       - name: Enable KVM group perms
+        if: inputs.runner != 'nix'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -148,7 +182,9 @@ jobs:
         # gigabyte-scale shape, and the stock runner image ships
         # toolchains this lane never runs. A restored cache skips
         # the build, so the reclaim stays behind the same guard.
-        if: steps.guest.outputs.cache-hit != 'true'
+        # Stock runners only (no sudo on the nix VM; its 50G disk
+        # has room without the reclaim).
+        if: inputs.runner != 'nix' && steps.guest.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
           df -h /
