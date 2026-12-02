@@ -27,9 +27,13 @@
 # It prints the store's mount composition (the overlay's
 # lowerdir option names the share's mount point) and every
 # 9p/virtiofs line from /proc/mounts, which answers the
-# transport question directly. A stock run holds no share (its
-# store would be install-time local) and gives the hosted
-# write-rate baseline; the runner input picks the kind.
+# transport question directly. The share read samples two
+# files — a kernel and an initrd, tens of MB — so its rate is
+# dominated by per-request latency, the issue's named suspect,
+# not a bandwidth figure; the step's ls -lh prints the sample's
+# size. A stock run installs no nix and holds no share: its
+# whole deliverable is the hosted write-rate baseline; the
+# runner input picks the kind.
 #
 # The probe builds nothing and checks nothing out: it measures
 # the runner alone, in well under the pool's 60-minute VM kill.
@@ -81,11 +85,23 @@ jobs:
           # share — for real. The fresh VM's page cache is empty,
           # so the first pass is cold without any cache-dropping.
           if ! findmnt /nix/.ro-store >/dev/null 2>&1; then
-            echo 'no /nix/.ro-store share on this runner (a stock run holds none); skipping the share read'
+            echo "::warning::no /nix/.ro-store share on this runner; skipping the store-share read"
             exit 0
           fi
           kernel=$(readlink -f /run/current-system/kernel)
           initrd=$(readlink -f /run/current-system/initrd)
+          # Pin the invariant the cold number depends on: both
+          # files must sit on the share (host-built, the overlay's
+          # lower layer). A provisioner that built the VM's system
+          # in-VM would put them in the per-job upper, and the read
+          # below would report the VM's own disk under the share's
+          # name — refuse that loudly instead.
+          for file in "$kernel" "$initrd"; do
+            if ! test -e "/nix/.ro-store/${file#/nix/store/}"; then
+              echo "::error::$file is not on the /nix/.ro-store share; the share read would measure the VM-local disk"
+              exit 1
+            fi
+          done
           ls -lh "$kernel" "$initrd"
           for pass in cold warm; do
             echo "$pass pass over the share:"
