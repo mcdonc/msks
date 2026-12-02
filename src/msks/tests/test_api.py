@@ -26,6 +26,7 @@ from msks.settings import (
     Settings,
     VmmSettings,
 )
+from msks.spec.images import NO_SUCH_IMAGE_DETAIL
 from msks.spec.mounts import HOST_MODE_PREFIX
 from msks.spec.vm import (
     DEFAULT_CMDLINE,
@@ -1733,7 +1734,18 @@ async def test_default_designation_names_the_boot_image(client) -> None:
         "/api/v1/images/default", json={"ref": "three"}, headers=auth()
     )
     assert missed.status_code == 404
-    assert "no such image" in missed.json()["detail"]
+    assert missed.json()["detail"].startswith(f"{NO_SUCH_IMAGE_DETAIL} ")
+    # The create route answers the same miss with the same prefix
+    # (#1333): the client's workspace import matches it to bolt its
+    # remediation hint on, so the daemon's detail is pinned to the
+    # shared anchor here.
+    refused = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-miss", "image": "three"},
+        headers=auth(),
+    )
+    assert refused.status_code == 404
+    assert refused.json()["detail"].startswith(f"{NO_SUCH_IMAGE_DETAIL} ")
     pinned = await http.post(
         "/api/v1/images/default", json={"ref": "two@zz"}, headers=auth()
     )

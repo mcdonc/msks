@@ -286,6 +286,27 @@ completed move is announced on the events channel as
 export announces when its stream reaches the end, so a
 cancelled download publishes nothing.
 
+## Root overlay export and import
+
+The root overlay travels over the same two shapes (#1333, the
+[transfer chapter](transfer.md) holds the whole story):
+
+```text
+GET /api/v1/workspaces/{id}/root    → the overlay file's bytes, streamed
+PUT /api/v1/workspaces/{id}/root    → replaces the overlay from the body
+```
+
+The guards the home pair keeps apply verbatim: the same free
+statuses, the same placement `409`, the same move-lock against
+boots, and the same state-disk floor ahead of the body. The body
+is the overlay file's bytes verbatim. The qcow2 magic sits at
+byte 0, and the daemon checks it as the body's first bytes
+arrive. A completed install runs the probe and two size guards
+through `qemu-img`, then rebases the overlay's backing reference
+onto the base image the row resolves before the atomic install,
+and the events channel carries `root.exported` /
+`root.imported` with the byte count.
+
 ## Placement and single-attach
 
 The workspace row records the **host** that owns its artifacts.
