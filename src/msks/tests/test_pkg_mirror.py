@@ -21,6 +21,9 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 PKG_NIX = REPO_ROOT / "nix" / "msks-pkg.nix"
 LITELLM_PKG = REPO_ROOT / "nix" / "litellm-pkg.nix"
+PYSIDE6_PKG = REPO_ROOT / "nix" / "pyside6-essentials-pkg.nix"
+SHIBOKEN6_PKG = REPO_ROOT / "nix" / "shiboken6-pkg.nix"
+PYGHOSTTY_PKG = REPO_ROOT / "nix" / "pyghostty-pkg.nix"
 DEVENV_LOCK = REPO_ROOT / "devenv.lock"
 FLAKE_LOCK = REPO_ROOT / "flake.lock"
 
@@ -82,8 +85,7 @@ def mirrored_dependency_names() -> set[str]:
     """The dependency names the nix package actually carries:
     pyproject's set minus the removals (uvicorn's bracketed line
     is dropped and re-served by the plain nixpkgs package, and
-    the GUI names are stripped per the lean-closure stance,
-    #1023)."""
+    the GUI names ride their own wheel files since #1325)."""
     return dependency_names() - nix_removed_dependency_names()
 
 
@@ -112,19 +114,15 @@ def test_no_extra_nix_dependencies_beyond_pyproject() -> None:
 
 
 def test_the_removal_list_carries_only_the_known_names() -> None:
-    """pythonRemoveDeps is pinned to the names the lean-closure
-    stance covers (#1023): uvicorn re-served plain, and the two
-    GUI names the pip surface owns. The names are lower case
+    """pythonRemoveDeps is pinned to the one name the mirror
+    cannot serve directly (#1023, #1325): uvicorn's bracketed
+    line, re-served by the plain nixpkgs package. The GUI names
+    left the list when their wheels entered the closure
+    (#1325), and a new removal is a deliberate decision — this
+    test is where it gets recorded. The entry is lower case
     because the hook's sed matches the METADATA exactly and
-    hatchling normalizes dependency names there — the pinned
-    set fails the moment a mixed-case entry slips in. A new
-    removal is a deliberate decision — this test is where it
-    gets recorded."""
-    assert nix_removed_dependency_names() == {
-        "uvicorn",
-        "pyside6-essentials",
-        "pyghostty",
-    }
+    hatchling normalizes dependency names there."""
+    assert nix_removed_dependency_names() == {"uvicorn"}
 
 
 def test_both_locks_pin_the_same_nixpkgs_revision() -> None:
@@ -290,4 +288,75 @@ def test_the_hand_pinned_litellm_floor_covers_pyproject() -> None:
         "bump the pin per the file's bump-workflow header (wheel "
         "URL, hash, and propagatedBuildInputs from the new wheel's "
         "METADATA)",
+    )
+
+
+def test_the_hand_pinned_pyside6_floor_covers_pyproject() -> None:
+    """pyproject's PySide6-Essentials floor stays within what
+    pyside6-essentials-pkg.nix pins (#1325). The hand pin ships
+    the exact wheel pair uv.lock vets — the pinned channel's
+    own pyside6 builds from Qt sources and carries a name the
+    wheel's metadata never asks for — and the miss fails the
+    msks package's runtime check at nix build time; this test
+    fails at pytest time instead, naming the pin to bump."""
+    assert_hand_pinned_floor_covers_pyproject(
+        PYSIDE6_PKG,
+        "pyside6-essentials",
+        "the soname and plugin layout the devenv gui-libs set "
+        "verified against",
+        "bump the pin per the file's bump-workflow header (wheel "
+        "URLs and hashes from uv.lock, then re-run the gui-libs "
+        "soname verification a Qt minor can invalidate)",
+    )
+
+
+def pinned_version(pkg_nix: Path) -> str:
+    """The version a *-pkg.nix file pins."""
+    pin = re.search(
+        r'version = "([^"]+)"', strip_comments(pkg_nix.read_text())
+    )
+    assert pin is not None, f"{pkg_nix.name} lost its version pin"
+    return pin.group(1)
+
+
+def test_the_shiboken6_pin_rides_the_pyside6_pair() -> None:
+    """shiboken6-pkg.nix pins the same version
+    pyside6-essentials-pkg.nix does (#1325): the PySide6 wheel
+    requires the same shiboken6 version, and a pair that
+    disagrees fails the pyside6 package's own runtime check at
+    nix build time; this test fails at pytest time instead,
+    naming the wheel that drifted."""
+    assert pinned_version(SHIBOKEN6_PKG) == pinned_version(PYSIDE6_PKG), (
+        "nix/shiboken6-pkg.nix pins "
+        f"{pinned_version(SHIBOKEN6_PKG)} beside "
+        f"nix/pyside6-essentials-pkg.nix's "
+        f"{pinned_version(PYSIDE6_PKG)} — the PySide6 wheel "
+        "requires the same shiboken6 version; bump the pair "
+        "together from uv.lock"
+    )
+
+
+def test_the_hand_pinned_pyghostty_matches_pyproject() -> None:
+    """pyproject pins pyghostty exactly (==, a dev snapshot), so
+    the nix pin has no range to sit in: pyghostty-pkg.nix must
+    pin the same version, or the msks package's runtime check
+    refuses the build at nix build time; this test fails at
+    pytest time instead, naming the pin that drifted."""
+    specifier = next(
+        d
+        for d in tomllib.loads(PYPROJECT.read_text())["project"][
+            "dependencies"
+        ]
+        if re.split(r"[><=~!;\[]", d)[0].strip().lower() == "pyghostty"
+    )
+    pin = re.search(r"==\s*(\S+)", specifier)
+    assert pin is not None, (
+        f"pyproject's pyghostty specifier {specifier!r} pins no "
+        f"exact version for {PYGHOSTTY_PKG.name} to mirror"
+    )
+    assert pinned_version(PYGHOSTTY_PKG) == pin.group(1), (
+        "nix/pyghostty-pkg.nix pins "
+        f"{pinned_version(PYGHOSTTY_PKG)} beside pyproject's "
+        f"{pin.group(1)} — a == pin admits no range; bump the "
+        "wheel from uv.lock"
     )

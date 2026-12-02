@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **The GUI on a NixOS module host (#1325).** The nix package
+  now builds PySide6-Essentials and pyghostty from the exact
+  PyPI wheels the lock pins, so a bare `msks` on a module host
+  opens the window instead of printing the missing-binding
+  line. The embedded terminal loads the bundled libghostty-vt.
+  The wheels add about 250 MB installed to the closure. See
+  [docs/nixos.md](nixos.md#the-package-the-module-runs).
+
 ## \[v0.13.1] - 2026-12-01
 
 ### Added

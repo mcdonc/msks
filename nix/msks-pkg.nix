@@ -54,6 +54,14 @@
   # wheel uv.lock vets — the hand-built package records the
   # range survey and the bump workflow (nix/litellm-pkg.nix).
   litellm,
+  # The GUI's Qt binding and the terminal's VT library (#1325):
+  # each the exact wheel uv.lock pins, built by its own file
+  # (nix/pyside6-essentials-pkg.nix with nix/shiboken6-pkg.nix,
+  # nix/pyghostty-pkg.nix). The daemon, the CLI, and the TUI
+  # never import them; a bare `msks` on a module host opens the
+  # window with the pair in the closure.
+  pyside6-essentials,
+  pyghostty,
 }:
 
 let
@@ -84,6 +92,8 @@ buildPythonPackage {
     rich
     typer
     litellm
+    pyside6-essentials
+    pyghostty
   ];
 
   # No nix-side test run: the unit suite runs in the devenv shell
@@ -94,25 +104,18 @@ buildPythonPackage {
   # serves the speedups here. The remove entry matches by name
   # prefix — the plain "uvicorn" drops the whole bracketed
   # requirement line (a bracketed entry would be a sed bracket
-  # expression and match nothing).
+  # expression and match nothing). The entry is lowercase
+  # because the match is case-sensitive: the remove hook's sed
+  # compares against the wheel METADATA, and hatchling
+  # normalizes every dependency name to lower case there
+  # (PEP 503) — a mixed-case entry matches nothing and the
+  # runtime-deps check fails the build.
   #
-  # The GUI dependencies (#1023) — pyside6-essentials and the
-  # exactly-pinned pyghostty dev snapshot — are stripped the
-  # same way: the nix package is the daemon's closure
-  # (mainProgram msksd), and the pinned nixpkgs carries neither
-  # name (pyghostty only ships as the wheel the base install
-  # pins). The GUI stays a pip surface on a nix host: install
-  # the wheel (`pip install msks`) for `msks gui`. The entries
-  # are lowercase because the match is case-sensitive: the
-  # remove hook's sed compares against the wheel METADATA, and
-  # hatchling normalizes every dependency name to lower case
-  # there (PEP 503) — a mixed-case entry matches nothing and
-  # the runtime-deps check fails the build.
-  pythonRemoveDeps = [
-    "uvicorn"
-    "pyside6-essentials"
-    "pyghostty"
-  ];
+  # The GUI names rode this list once (#1023's lean-closure
+  # stance held the GUI a pip surface on a nix host). #1325
+  # brought them back as wheels the closure builds, so the list
+  # holds the bracketed uvicorn line alone.
+  pythonRemoveDeps = [ "uvicorn" ];
 
   meta = {
     description = "Microvm workspace daemon (klangkd analogue on cloud-hypervisor)";
