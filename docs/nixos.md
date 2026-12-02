@@ -35,7 +35,12 @@ enable the service:
 A bare `services.msksd.enable = true` serves the daemon's API on a
 unix socket at `/run/msks/msksd.sock`, shared with the `msks` group. A
 local user is the one who sets nothing, so the socket is the module's
-default. A client on another host needs the TCP listener, which comes
+default. An account joins that group through
+`services.msksd.operators` (the default is empty; see [Connecting the
+client](#connecting-the-client)). The shell that ran the switch keeps
+the groups it started with, and the connect note names what its
+session needs before the first `msks`. A client on another host needs
+the TCP listener, which comes
 with `services.msksd.tcp.enable = true` (see [The listener](#the-listener)).
 
 Egress is on by default, and the unit finds its uplink itself. At each
@@ -157,11 +162,25 @@ The module adds each account in `services.msksd.operators` to the
 group. The membership is a line in `/etc/group`, so an account the host
 seeded outside its NixOS config (`users.mutableUsers`) joins with its
 shell and password untouched. `users.users.<name>.extraGroups = [ "msks" ]`
-makes the same grant for an account the config declares. A session picks
-the membership up at its next login: a shell that was already open,
-such as a terminal tab from before the switch, keeps the groups it
-started with, and its `msks` answers `daemon down — retrying` until the
-session is opened again.
+makes the same grant for an account the config declares.
+
+A session picks the membership up at its next login. A shell that was
+already open, such as a terminal tab from before the switch, keeps the
+groups it started with. Its `msks` answers:
+
+```text
+msks: cannot reach http://unix: [Errno 13] Permission denied
+```
+
+The refusal is the socket directory, not the daemon: the unit owns
+`/run/msks` at 0750 `msksd:msks`, and a session without the group
+cannot walk into it. Three things make the session current.
+`newgrp msks` starts a subshell that carries the group, and is the
+per-shell fix. A log out and back in gives the account's next login
+the group. On a desktop, the whole display session needs that
+restart, because every window it opens shares its group set. A reboot
+has the same effect. The account that ran the `nixos-rebuild switch`
+needs one of the three before its first `msks`.
 
 The unit owns `/run/msks` through its `RuntimeDirectory`. The module
 adds the `msks` group to the unit's `SupplementaryGroups`, and the
