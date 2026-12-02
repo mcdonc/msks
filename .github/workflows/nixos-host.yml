@@ -43,6 +43,19 @@
 # without injecting #GP, so kvm's ignore_msrs cannot change the
 # outcome here.
 #
+# The #1266 fix: the host job runs on the self-hosted JIT pool
+# (label "nix") by default — one disposable NixOS VM per job on
+# the pool's Intel bare metal (kvm_intel nested=1, qemu -cpu
+# max), so the nested KVM this lane needs is the pool's
+# baseline and every push draws the same VMX-capable hardware.
+# The VM comes with nix, git, and a world-accessible /dev/kvm
+# (the runner user is in the kvm group) and gives the runner
+# user no sudo, so the bootstrap steps below that install nix
+# or open /dev/kvm are stock-only. A workflow_dispatch run can
+# still force the hosted pool (input runner: stock), where the
+# AMD refusal step is the guard. The 45-minute ceiling stays
+# under the pool's hard 60-minute VM kill.
+#
 # Path-filtered like nix.yml, widened by the surfaces this lane
 # reads: the module and the flake, the wheel's sources (the unit
 # runs the wheel's code), the helper's source, the guest archive
@@ -85,6 +98,14 @@ on:
       - uv.lock
       - src/msks/msks/**
 
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner kind: nix (the self-hosted pool VM, the default) or stock (ubuntu-latest)"
+        type: choice
+        options: [nix, stock]
+        default: nix
+
 permissions:
   contents: read
 
@@ -94,7 +115,12 @@ concurrency:
 
 jobs:
   host-module:
-    runs-on: ubuntu-latest
+    # The pool by default (#1266): pushes and PRs carry no
+    # inputs, so the expression resolves to nix — the JIT
+    # pool's disposable VM, label "nix". A workflow_dispatch
+    # run can force the hosted pool with runner: stock, where
+    # the AMD refusal below is the guard.
+    runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
     # The test VMs boot (~30s), each node imports the guest archive
     # (~30-50s), and the workspace boots with its share (~60s; the
     # egress-off node's import takes about half a minute and its
@@ -104,13 +130,18 @@ jobs:
     # guest archive (the first run after a guest input changes) is
     # the same derivation guest-assets.yml builds, so the ceiling
     # holds that build beside the run — guest-assets gives all three
-    # archives 60 minutes and this lane builds one.
+    # archives 60 minutes and this lane builds one. On the pool VM
+    # that build happens every run: the disposable VM keeps no
+    # cache between jobs, and only the pool host's store paths
+    # come free — 24 cores hold it inside this ceiling, which
+    # itself stays under the pool's hard 60-minute VM kill.
     timeout-minutes: 45
     steps:
-      # The #1266 guard: this lane needs nested KVM at usable
-      # speed, and the hosted AMD draws do not provide it. The
-      # grep answers before the checkout and the build, so an AMD
-      # draw burns seconds instead of the 45-minute ceiling.
+      # The #1266 guard, on every runner kind: the pool VM is
+      # Intel, so the grep passes there in seconds. A manual
+      # stock run draws from the hosted vendor mix, where the
+      # grep answers before the checkout and the build, so an
+      # AMD draw burns seconds instead of the 45-minute ceiling.
       - name: Refuse the AMD runner draws
         run: |
           # The class marker every run's log carries: the vendor
@@ -128,15 +159,26 @@ jobs:
 
       - uses: actions/checkout@v5
 
+      # Stock runners only: the pool VM comes with nix from its
+      # host config (flakes included, the pool host's store
+      # imported read-only). The == 'stock' form, not the smoke
+      # lanes' != 'nix' guard: pushes and PRs carry no inputs,
+      # an empty input is not 'nix', and the negated form would
+      # run this step on the pool.
       - uses: cachix/install-nix-action@v31
+        if: inputs.runner == 'stock'
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
 
       # The nested-KVM posture the workspace's microvm needs: the
       # runner's /dev/kvm, opened to the runner user the way the
       # smoke lanes open it (the test VM's QEMU runs unprivileged
-      # and reads /dev/kvm directly).
+      # and reads /dev/kvm directly). Stock runners only: the
+      # pool VM's /dev/kvm is already world-accessible (0666, the
+      # runner user in the kvm group) and its runner user has no
+      # sudo to reload udev rules with.
       - name: Enable KVM group perms
+        if: inputs.runner == 'stock'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
