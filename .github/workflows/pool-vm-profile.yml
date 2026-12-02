@@ -109,13 +109,25 @@ jobs:
           # Reports.
           sudo -n perf report -i "$out/vcpu.data" --no-children --sort dso,symbol --stdio 2>/dev/null |
             head -60 >"$out/vcpu-report.txt" || true
-          wait "$build"; rc=$?
-          echo "build exit $rc"
-          tail -5 "$out/build.log"
+          # The reports print before the check's own verdict is
+          # read: a red check must not take the profile down with
+          # it (set -e would exit at the wait).
           echo '=== kvm exits (count, reason) ==='
-          cat "$out/kvm-exits.txt"
+          cat "$out/kvm-exits.txt" || true
           echo '=== vCPU threads: where host time goes ==='
-          cat "$out/vcpu-report.txt"
+          cat "$out/vcpu-report.txt" || true
           echo '=== vCPU threads: time split ==='
-          cat "$out/vcpu-stat.csv"
+          cat "$out/vcpu-stat.csv" || true
+          # Keep the raw samples too: the artifacts outlive the VM.
+          sudo -n chown -R "$USER:" "$out" || true
+          wait "$build" && rc=0 || rc=$?
+          echo "build exit $rc"
+          tail -5 "$out/build.log" || true
           exit "$rc"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pool-vm-profile
+          path: ${{ runner.temp }}/profile/
+          retention-days: 14
