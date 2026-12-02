@@ -1360,6 +1360,18 @@ virtiofsd, cloud-hypervisor, the rest) still come from the host's
 own nixpkgs.
 An aarch64 host gets <code>msks.packages.aarch64-linux.msksd</code> by the
 same default.</p>
+<p>The GUI is in the closure. The package builds the Qt binding,
+its shiboken6 runtime, and the terminal's VT library from the
+exact PyPI wheels the project's lock pins
+(<code>nix/pyside6-essentials-pkg.nix</code>, <code>nix/shiboken6-pkg.nix</code>,
+<code>nix/pyghostty-pkg.nix</code>), patched against the pinned set's
+system libraries. A bare <code>msks</code> on a module host opens the
+window, and the embedded terminal loads its library from the
+wheel. The wheels install about 260 MB. The system libraries
+they link add about 85 MB more, for about 346 MB of closure
+growth over the build without them.
+A host that composes its own package owns the GUI's standing
+the same way it owns the daemon's dependencies.</p>
 <p>A host that overrides <code>services.msksd.package</code> owns the
 composition it points at. The module verifies nothing about it,
 and this chapter documents no recipe for building one. The
