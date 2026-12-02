@@ -172,9 +172,9 @@ groups it started with. Its `msks` answers:
 msks: cannot reach http://unix: [Errno 13] Permission denied
 ```
 
-The refusal is the socket directory, not the daemon: the unit owns
-`/run/msks` at 0750 `msksd:msks`, and a session without the group
-cannot walk into it. Three things make the session current.
+The refusal is the socket directory, not the daemon: `/run/msks` is
+0750 `msksd:msks`, and a session without the group cannot walk into
+it. Three things make the session current.
 `newgrp msks` starts a subshell that carries the group, and is the
 per-shell fix. A log out and back in gives the account's next login
 the group. On a desktop, the whole display session needs that
