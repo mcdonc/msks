@@ -618,6 +618,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving a Workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../cli/" class="md-nav__link">
         
   
@@ -1391,6 +1417,14 @@ mount</code>/<code>umount</code> and the TUI's editor use this route.</p>
 <li><code>GET</code>/<code>PUT …/home</code>: export and import the home volume as a
   byte stream, the same stream <code>msks home import</code>/<code>export</code>
   use.</li>
+<li><code>GET</code>/<code>PUT …/root</code>: export and import the root overlay as a
+  byte stream, the same stream <code>msks workspace export</code>/<code>import</code>
+  use (<a href="../transfer/">the transfer chapter</a> holds the semantics).
+  A <code>PUT</code> lands the uploaded qcow2 atomically with its backing
+  reference rebased onto the base image the row resolves, and
+  answers <code>{"id": "…", "bytes": …}</code>. Each completed move is
+  announced as <code>root.exported</code> / <code>root.imported</code> with the byte
+  count.</li>
 <li><code>POST …/clone</code>: copy one stopped workspace into a new one
   (the <a href="../cloning/">cloning chapter</a> holds the semantics — both
   disks, the create-time config, verdicts and scoped

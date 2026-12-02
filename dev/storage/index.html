@@ -618,6 +618,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving a Workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../cli/" class="md-nav__link">
         
   
@@ -862,6 +888,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#root-overlay-export-and-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Root overlay export and import
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#placement-and-single-attach" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1069,6 +1106,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Home volume export and import
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#root-overlay-export-and-import" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Root overlay export and import
       </span>
     </span>
   </a>
@@ -1381,6 +1429,22 @@ completed move is announced on the events channel as
 <code>home.exported</code> / <code>home.imported</code>, with the byte count. An
 export announces when its stream reaches the end, so a
 cancelled download publishes nothing.</p>
+<h2 id="root-overlay-export-and-import">Root overlay export and import<a class="headerlink" href="#root-overlay-export-and-import" title="Permanent link">&para;</a></h2>
+<p>The root overlay travels over the same two shapes (#1333, the
+<a href="../transfer/">transfer chapter</a> holds the whole story):</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>GET /api/v1/workspaces/{id}/root    → the overlay file's bytes, streamed
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>PUT /api/v1/workspaces/{id}/root    → replaces the overlay from the body
+</span></code></pre></div>
+<p>The guards the home pair keeps apply verbatim: the same free
+statuses, the same placement <code>409</code>, the same move-lock against
+boots, and the same state-disk floor ahead of the body. The body
+is the overlay file's bytes verbatim. The qcow2 magic sits at
+byte 0, and the daemon checks it as the body's first bytes
+arrive. A completed install runs the probe and two size guards
+through <code>qemu-img</code>, then rebases the overlay's backing reference
+onto the base image the row resolves before the atomic install,
+and the events channel carries <code>root.exported</code> /
+<code>root.imported</code> with the byte count.</p>
 <h2 id="placement-and-single-attach">Placement and single-attach<a class="headerlink" href="#placement-and-single-attach" title="Permanent link">&para;</a></h2>
 <p>The workspace row records the <strong>host</strong> that owns its artifacts.
 On the local backend that is always the msksd host that created
