@@ -459,13 +459,15 @@ def test_a_mounts_save_lands_on_the_page(qt) -> None:
     window.close()
 
 
-def test_the_edit_tab_rides_the_page(qt) -> None:
-    """The Edit tab's page integration (#1321): the open blanks
-    the form and the row answer seeds it; the page's refresh
-    reseeds the fields the operator left at their seeds while
-    the one they changed stands; a landed edit hands the fresh
-    row to the page, the window's title reading the new name
-    the rename made."""
+def test_the_edit_tab_rides_the_page(qt, monkeypatch) -> None:
+    """The Edit tab's page integration (#1321, #1323): the open
+    blanks the form and the row answer seeds it; the page's
+    refresh reseeds the fields the operator left at their seeds
+    while the one they changed stands; a landed edit hands the
+    fresh row to the page, the window's title reading the new
+    name the rename made. The mixed submit on this running row
+    takes the restart question behind the rename — the no the
+    stub answers leaves the sizes half standing."""
     page, window, bridge = make_page(qt)
     # The open's blank: the form holds nothing until the row
     # answer lands.
@@ -489,6 +491,15 @@ def test_the_edit_tab_rides_the_page(qt) -> None:
     assert page.edit_tab.fields["mem_mib"].text() == "4G"
     # A landed rename hands the fresh row to the page: the
     # window's title and the tab's own seed read the new name.
+    asks: list[tuple] = []
+
+    def ask(parent, title: str, text: str) -> bool:
+        asks.append((title, text))
+        return False
+
+    from msks.client.gui import edittab as edittab_mod
+
+    monkeypatch.setattr(edittab_mod, "confirm", ask)
     page.edit_tab.fields["name"].setText("beta")
     page.edit_tab.submit()
     assert (
@@ -498,6 +509,14 @@ def test_the_edit_tab_rides_the_page(qt) -> None:
     ) in bridge.calls
     fresh = {**row, "name": "beta"}
     bridge.succeeded.emit(page.edit_tab.flight_key, fresh)
+    # The rename landed on any status; the sizes half behind it
+    # met the running row's question — the row's label already
+    # reads the new name — and the no leaves them standing
+    # (#1323).
+    assert asks == [
+        ("Restart workspace", "Stop beta, apply the edit, and start it again?")
+    ]
+    assert page.edit_tab.note.text() == "edit skipped — beta keeps its sizes"
     assert page.row == fresh
     assert window.windowTitle() == "msks — beta"
     assert page.edit_tab.fields["name"].text() == "beta"

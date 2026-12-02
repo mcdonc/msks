@@ -20,7 +20,7 @@ from textual.screen import Screen
 from textual.widgets import Footer, ListItem, ListView, Static
 
 from ...data import RestFailure
-from ...resize import SIZE_FACTS, resize_message
+from ...resize import EDIT_FREE_STATUSES, SIZE_FACTS, resize_message
 from ...sshsessions import count_sessions
 from .. import follow
 from ..consent_ui import (
@@ -38,7 +38,7 @@ from ..consent_ui import (
 )
 from ..detail import header_meta
 from ..follow import FLOW_SHELL
-from ..forms import EDIT_FREE_STATUSES, EditScreen, edit_stop_question
+from ..forms import EditScreen, edit_stop_question
 from ..help import HelpKeys
 from ..link import CONNECTED, DeciderLink
 from ..mounts import MountsScreen, mounts_line

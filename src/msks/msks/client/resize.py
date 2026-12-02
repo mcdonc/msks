@@ -10,6 +10,15 @@ GUI's Edit tab (#1321) reads it too."""
 #: reply.
 SIZE_FACTS = ("root_mib", "home_mib", "cpus", "mem_mib")
 
+#: The lifecycle statuses a resize serves (#380, #1323): a
+#: workspace in any other status may keep a live volume
+#: attached, so the sizes half of an edit asks its stop question
+#: before the route can refuse it — the TUI workspace page's
+#: edit flow and the GUI's Edit tab both check the row they
+#: hold against this set, the daemon's own free statuses
+#: mirrored client-side.
+EDIT_FREE_STATUSES = frozenset({"created", "stopped", "absent"})
+
 #: The changes whose effect waits for the next boot, by the word
 #: the daemon's ``changes`` list starts each entry with: home
 #: bytes move at once on the host, while the root's guest-side
