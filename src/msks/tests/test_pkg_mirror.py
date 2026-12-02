@@ -85,7 +85,7 @@ def mirrored_dependency_names() -> set[str]:
     """The dependency names the nix package actually carries:
     pyproject's set minus the removals (uvicorn's bracketed line
     is dropped and re-served by the plain nixpkgs package, and
-    the GUI names ride their own wheel files since #1325)."""
+    the GUI names come from their own wheel files since #1325)."""
     return dependency_names() - nix_removed_dependency_names()
 
 
@@ -275,7 +275,7 @@ def assert_hand_pinned_versions_cover_pyproject(
         f"the closure runs on a {name} older than its declared "
         f"floor, past {stake}"
     )
-    ceiling = re.search(r"<\s*(\d+(?:\.\d+)*)", specifier)
+    ceiling = re.search(r"<=?\s*(\d+(?:\.\d+)*)", specifier)
     if ceiling is not None:
         ceiling_v = version_tuple(ceiling.group(1))
         assert pin_v < ceiling_v, (
