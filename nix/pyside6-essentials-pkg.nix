@@ -45,15 +45,20 @@
   # first output, which for glib and fontconfig is bin). libkrb5
   # serves libQt6Network's GSSAPI link (zstd comes from the
   # flake wiring, not the scope: the python package set carries
-  # its own `zstd` bindings that shadow the C library).
+  # its own `zstd` bindings that shadow the C library), and
+  # libSM/libICE serve the aarch64 wheel's XcbQpa, which links
+  # the X session libraries beside libx11 (the x86_64 wheel
+  # links neither — the CI arm build is what named them).
   dbus,
   expat,
   fontconfig,
   freetype,
   libdrm,
   libgcc,
+  libICE,
   libkrb5,
   libGL,
+  libSM,
   libxcb,
   libxcb-cursor,
   libxcb-image,
@@ -166,6 +171,8 @@ buildPythonPackage {
     glib
     dbus
     libkrb5
+    libSM
+    libICE
     fontconfig
     freetype
     expat
