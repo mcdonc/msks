@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.13.1] - 2026-12-01
+
 ### Added
 
 - **The Edit tab's restart question (#1323).** A sizes edit on
