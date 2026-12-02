@@ -321,8 +321,15 @@ pkgs.testers.runNixOSTest {
 
     with subtest("a member connects with no token"):
         # Over the socket, peer-credential authentication: the
-        # msks group is the whole configuration.
-        machine.succeed("su - alice -c 'msks image ls'")
+        # msks group is the whole configuration. The wait, not a
+        # bare succeed: this first ls can sit inside the lifespan's
+        # seed sweep (the socket binds before the sweep finishes),
+        # and on a slow-enough runner the sweep outlasts the
+        # client's 120-second read window — the #1266 pool drew
+        # one (its import ran past 135s against ~48s hosted), and
+        # the bare succeed failed on that timeout, not on auth.
+        # The subtest below waits the same wait.
+        machine.wait_until_succeeds("su - alice -c 'msks image ls'")
 
     with subtest("the seeded catalog at first start"):
         # The module's seeding (#1274): seedImages put the guest
