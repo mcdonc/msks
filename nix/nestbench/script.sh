@@ -46,6 +46,13 @@ for i in range(30_000_000):
 print("%-18s %6.1fs  %d" % ("spin-cpu", time.time() - t, s % 7))
 PY
 
+# The import's own write path: copy the archive to the disk and back
+# (shutil.copy2 is what imagestore's import does), timed alone.
+run "copy-archive-to-disk" cp "$A" /tmp/local2.bin
+sync
+run "copy-archive-back" cp /tmp/local2.bin /tmp/local3.bin
+rm -f /tmp/local2.bin /tmp/local3.bin
+
 # Sync-write latency: a 4 KiB write + fsync, 200 times, on the VM
 # disk. This is the shape of a booting systemd (thousands of small
 # flushed writes) and of an import's staging swaps — the number that
