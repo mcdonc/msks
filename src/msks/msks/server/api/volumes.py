@@ -355,8 +355,9 @@ async def rebased_overlay(
             status_code=400,
             detail=(
                 f"the uploaded overlay is {virtual_b} bytes; the "
-                f"workspace's root is {root_mib} MiB over a "
-                f"{base_b}-byte base, and the disk matches neither"
+                f"workspace's root boots at {max(root_mib * MIB, base_b)} "
+                f"bytes ({root_mib} MiB over a {base_b}-byte base), and "
+                "the sizes disagree"
             ),
         )
     await run_tool(

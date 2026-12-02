@@ -306,9 +306,7 @@ async def test_import_refuses_sizes_that_disagree(root_api) -> None:
         headers=auth(),
     )
     assert larger.status_code == 400
-    assert (
-        "root is 1 MiB over a 4194304-byte base" in (larger.json()["detail"])
-    )
+    assert "(1 MiB over a 4194304-byte base)" in larger.json()["detail"]
     assert persist.overlay_path(
         root_api.app.state.settings.vmm.state_dir, row["id"]
     ).read_bytes() == (PLANTED)

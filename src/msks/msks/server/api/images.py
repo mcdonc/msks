@@ -29,6 +29,7 @@ from ...imagestore import (
 from ...imagestore import (
     rename_image as rename_catalog_image,
 )
+from ...spec.images import NO_SUCH_IMAGE_DETAIL
 from ...storage import MIB, floor_refusal, state_usage, storage_report
 from .deps import authed_caller, require_token
 from .schemas import ImageDefault, ImageImport, ImageRename
@@ -290,7 +291,7 @@ def router(app, catalog_lock) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         if record is None:
             raise HTTPException(
-                status_code=404, detail=f"no such image: {body.ref}"
+                status_code=404, detail=f"{NO_SUCH_IMAGE_DETAIL} {body.ref}"
             )
         set_default(record.hash, state_dir)
         return {
@@ -356,7 +357,7 @@ def router(app, catalog_lock) -> APIRouter:
             raise HTTPException(status_code=400, detail=str(exc)) from None
         if record is None:
             raise HTTPException(
-                status_code=404, detail=f"no such image: {digest}"
+                status_code=404, detail=f"{NO_SUCH_IMAGE_DETAIL} {digest}"
             )
         # The rename moves every listing row that boots the image
         # (#1019): the IMAGE column resolves refs against the
@@ -384,7 +385,7 @@ def router(app, catalog_lock) -> APIRouter:
             None,
         )
         if record is None:
-            raise HTTPException(status_code=404, detail="no such image")
+            raise HTTPException(status_code=404, detail=NO_SUCH_IMAGE_DETAIL)
         # An image a workspace still references cannot be removed:
         # its boot paths dangle, the workspace becomes unrestorable,
         # and its overlay would lose its backing file (#14).

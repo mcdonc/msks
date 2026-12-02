@@ -517,10 +517,12 @@ secretcache = 4
 # own read takes. #1119/#1120 fold beside these. #1102: the
 # holder route joins the relay wire vocabulary (module edge +
 # the framing and control names).
-# #1333: the create route's image-miss 404 begins with the
-# anchor the client matches (edge + NO_SUCH_IMAGE) — the shared
-# wording one side cannot reword away from the other.
-spec = 65
+# #1333: the image-miss 404s share one detail prefix — the create
+# route and the image routes read the anchor (each its own edge +
+# NO_SUCH_IMAGE_DETAIL), and the client's workspace import matches
+# it: the shared wording one side cannot reword away from the
+# other.
+spec = 67
 # #773: the clone route reads the state-disk floor (create_refusal
 # beside the artifacts' allocated-cost file_cost) before any byte
 # copies.

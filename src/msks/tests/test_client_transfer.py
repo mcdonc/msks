@@ -669,6 +669,8 @@ def test_import_removes_the_row_when_an_upload_fails(
         seen[f"{req.method} {req.url.path}"] = req
         if req.method == "POST":
             return httpx.Response(201, json={"id": "new7", "name": "seed"})
+        if req.method == "DELETE":
+            return httpx.Response(200, json={"deleted": "new7"})
         if req.url.path.endswith("/root"):
             return httpx.Response(200, json={"id": "new7", "bytes": 1})
         return httpx.Response(500, json={"detail": "disk full"})
@@ -676,7 +678,8 @@ def test_import_removes_the_row_when_an_upload_fails(
     with pytest.raises(SystemExit, match="disk full"):
         cli.main(["workspace", "import", str(bundle)], transport=mock(handler))
     assert "DELETE /api/v1/workspaces/new7" in seen
-    assert "import the image first" not in capsys.readouterr().err
+    # The removal landed: no leftover line, the retry starts clean.
+    assert capsys.readouterr().err == ""
 
 
 def test_import_names_the_leftover_when_the_removal_fails(

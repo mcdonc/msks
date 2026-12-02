@@ -53,9 +53,10 @@ def is_hash_shape(ref: str) -> bool:
     return len(ref) == 64 and all(c in "0123456789abcdef" for c in ref)
 
 
-#: The miss a catalog reference answers (#1333): the create route's
-#: 404 detail begins with it, and the client's workspace import
-#: matches the anchor — not the wording — to bolt its remediation
-#: hint on. One definition, so a reword on one side cannot silently
-#: drop the other's match.
-NO_SUCH_IMAGE = "no such image"
+#: The 404 detail prefix every catalog-reference miss answers
+#: (#1333): the create route's refusal and the image routes' own
+#: begin with it, and the client's workspace import matches it —
+#: not the wording — to bolt its remediation hint on. The whole
+#: prefix, separator included, is one definition, so a reword on
+#: one side cannot silently drop the other's match.
+NO_SUCH_IMAGE_DETAIL = "no such image:"

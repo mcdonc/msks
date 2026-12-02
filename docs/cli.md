@@ -1113,7 +1113,7 @@ name, a missing image, the state-disk floor). The create lands before the
 disk uploads, and an upload that fails removes the workspace the create
 made — the row is this command's own, and its disks are blank or
 half-migrated. A removal that fails says so on stderr and names the
-`msks rm` that finishes it, so the retry never collides with a half state.
+`msks rm` that finishes it. Run that rm before the retry.
 
 ## `msks secret`
 

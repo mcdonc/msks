@@ -22,7 +22,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import NamedTuple
 
-from ..spec.images import NO_SUCH_IMAGE
+from ..spec.images import NO_SUCH_IMAGE_DETAIL
 from .context import call, env_token, env_url
 from .images import imported_cell
 from .jsonio import ApiExit, outcome
@@ -734,8 +734,9 @@ async def created_row(body: dict, transport) -> dict:
     """POST the create body, wrapping the image miss with its
     remedy: an import whose catalog lacks the digest answers the
     daemon's 404 with the command that brings the image in, so the
-    retry composes instead of guessing. The match is the anchor
-    (``NO_SUCH_IMAGE`` on a 404), never the message's prose."""
+    retry composes instead of guessing. The match is the shared
+    detail prefix (``NO_SUCH_IMAGE_DETAIL`` on a 404), never the
+    message's prose."""
     try:
         return await call(
             "POST",
@@ -755,9 +756,9 @@ async def created_row(body: dict, transport) -> dict:
 
 def image_miss(exc: ApiExit) -> bool:
     """Whether the create's refusal is the image miss: a 404 whose
-    detail begins with the shared anchor."""
+    detail begins with the shared prefix."""
     detail = str(exc.api_detail or "")
-    return exc.api_status == 404 and detail.startswith(f"{NO_SUCH_IMAGE}:")
+    return exc.api_status == 404 and detail.startswith(NO_SUCH_IMAGE_DETAIL)
 
 
 async def uploaded_disk(client, path: str, source: Path) -> dict:
