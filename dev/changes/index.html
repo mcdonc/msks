@@ -3172,6 +3172,14 @@ rsync -avzP ws:/src ./dst</code> pulls, with <code>root@ws:/root/x</code>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The screenshot pipe's prompt stop (#1344).</strong> A session that
+  ended its screenshot pipe waited 5 extra seconds for it to
+  close: the accept thread never left its blocked accept when
+  the listener closed. The stop path now wakes the loop with one
+  self-connect to the listener's own address, and the pipe ends
+  at once.</p>
+</li>
+<li>
 <p><strong><code>msksd doctor</code> on NixOS module hosts (#1339).</strong> A bare run
   now reads the active <code>msksd.service</code> unit's own <code>--config</code>
   file and <code>LD_LIBRARY_PATH</code> and checks the tools the daemon
