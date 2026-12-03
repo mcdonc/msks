@@ -21,6 +21,15 @@ from testkeys import KEY_TYPES, mint
 
 PUBLIC = "ecdsa-sha2-nistp256 AAAAE2VjZHNh user@host"
 
+#: The wait's fake clock pace (#1345): each ``sleep 1`` call
+#: advances the sandbox's /proc/uptime by ten fake seconds, so
+#: the 1200s cap arrives in 120 polls and the 60s grace in six.
+#: The wait's logic reads the clock, never the poll count, and
+#: the 30s retry window still spans three polls — the
+#: one-start-per-window shape stays distinguishable from a
+#: start per poll.
+UPTIME_TICK_S = 10
+
 
 def minted_public(private_pem: str) -> str:
     """The public line a private half derives to, for round-trip
@@ -211,8 +220,10 @@ def run_seed(
     ``systemctl`` stub itself mount off ``start home.mount`` —
     the #686 dependency-failed shape, where the retry is the
     thing that mounts. ``sleep`` is stubbed to a logger that
-    ticks the fake uptime a second per call (so the capped shape
-    runs its whole wait in test time).
+    ticks the fake uptime ten seconds per call (#1345): the
+    capped shape runs its whole wait in 120 polls, the grace in
+    six, and the wait's clock arithmetic is what the tests
+    assert.
     """
     stubs = sandbox / "bin"
     stubs.mkdir(exist_ok=True)
@@ -280,16 +291,18 @@ def run_seed(
             f'#!/bin/sh\necho "systemctl $*" >> "{log}"\nexit 0\n'
         )
     # #662: the wait's clock is the sandbox's /proc/uptime — a
-    # monotonic read (a shell builtin, so no stub), advanced one
-    # fake second by the sleep stub below, so the cap and the
-    # grace run in test time, each poll costing one fake second.
+    # monotonic read (a shell builtin, so no stub), advanced ten
+    # fake seconds by the sleep stub below (#1345), so the cap
+    # and the grace run in test time, each poll costing one
+    # fork.
     # The wait's poll cadence: a logger that ticks the uptime
-    # file a second per call — and mounts /home off its second
-    # call when the scenario brings the volume in. #838: the
-    # stub is builtin-only (read, parameter expansion, echo),
+    # file ten fake seconds per call — and mounts /home off its
+    # second call when the scenario brings the volume in. #838:
+    # the stub is builtin-only (read, parameter expansion,
+    # echo),
     # one fork per call — its own shell. The cut fork an
     # earlier stub paid on every call was a third of the
-    # 1200-poll shape's whole fork count, and a loaded shared
+    # capped shape's whole fork count, and a loaded shared
     # macOS runner forks slowly enough to carry the run past
     # run_seed's budget.
     if home_mount_arrives:
@@ -298,7 +311,7 @@ def run_seed(
             f'echo "sleep $*" >> "{log}"\n'
             f'read -r u _ < "{sandbox}/uptime"\n'
             "u=${u%%.*}\n"
-            f'echo "$((u+1)).00 8000.00" > "{sandbox}/uptime"\n'
+            f'echo "$((u+{UPTIME_TICK_S})).00 8000.00" > "{sandbox}/uptime"\n'
             "c=0\n"
             f'[ -r "{sandbox}/sleep-n" ] '
             f'&& read -r c < "{sandbox}/sleep-n"\n'
@@ -315,7 +328,7 @@ def run_seed(
             f'echo "sleep $*" >> "{log}"\n'
             f'read -r u _ < "{sandbox}/uptime"\n'
             "u=${u%%.*}\n"
-            f'echo "$((u+1)).00 8000.00" > "{sandbox}/uptime"\n'
+            f'echo "$((u+{UPTIME_TICK_S})).00 8000.00" > "{sandbox}/uptime"\n'
             "exit 0\n"
         )
     for stub in stubs.iterdir():
@@ -325,16 +338,17 @@ def run_seed(
     }
     # #838: this budget exists to catch a hung or looping seed
     # (a broken stub pays the real tools' wall clock), not to
-    # bound a paced run: the 1200-poll shape forks ~3600 host
-    # processes (the loop's grep, the volume scan's cats, and
-    # the sleep stub's shell per poll), ~11s on a dev host and
-    # more than double that on a loaded shared macOS runner —
-    # 90s sits well above the paced worst case. It must also
-    # sit under the per-test ceilings, or a hang surfaces
+    # bound a paced run: the capped shape's 120 polls fork ~400
+    # host processes (the loop's grep, the volume scan's cats,
+    # and the sleep stub's shell per poll), about a second on a
+    # dev host and a few more on a loaded shared macOS runner —
+    # 50s sits far above the paced worst case. It must also sit
+    # under the per-test ceiling, or a hang surfaces
     # pytest-timeout's kill instead of this budget's
-    # TimeoutExpired with the seed's stderr: the workflow that
-    # flaked runs --timeout=120 (#776's rule), and the two
-    # 1200-poll tests carry markers lifting them above it.
+    # TimeoutExpired with the seed's stderr: the addopts default
+    # is --timeout=60 and the macOS workflow lifts its runs to
+    # 120 (#776's rule); no test here carries a timeout marker, so
+    # the default ceilings bind and the budget fires first.
     return subprocess.run(
         [
             "sh",
@@ -344,7 +358,7 @@ def run_seed(
         env=env,
         capture_output=True,
         text=True,
-        timeout=90,
+        timeout=50,
     )
 
 
@@ -366,8 +380,8 @@ def prepare_sandbox(tmp_path):
         "/dev/vdb /home ext4 rw,relatime 0 0\n"
     )
     # The wait's clock: a booted system's monotonic seconds (the
-    # sleep stub ticks it a second per poll when a scenario runs
-    # the wait past its first grep).
+    # sleep stub ticks it ten fake seconds per poll when a
+    # scenario runs the wait past its first grep).
     (tmp_path / "uptime").write_text("15000.00 8000.00\n")
     dev_vd = tmp_path / "dev-vd"
     dev_vd.mkdir()
@@ -515,15 +529,10 @@ def test_seed_script_gives_up_when_no_volume_disk_exists(tmp_path) -> None:
     # The grace is 60 fake seconds — not the 1200s cap: the
     # wait ends as soon as the volume has no path to mount.
     sleeps = log.count("sleep 1")
-    assert 55 <= sleeps <= 70
+    assert 5 <= sleeps <= 7
     assert (sandbox / "home" / "alice" / ".ssh" / "authorized_keys").exists()
 
 
-# #838: the marker lifts this test's per-test ceiling above
-# run_seed's 90s budget and above the workflow's --timeout=120
-# (#776's rule: the inner budget's TimeoutExpired, with the
-# seed's stderr, must fire before pytest-timeout's kill).
-@pytest.mark.timeout(150)
 def test_seed_script_caps_the_home_wait_in_uptime_seconds(
     tmp_path,
 ) -> None:
@@ -539,11 +548,11 @@ def test_seed_script_caps_the_home_wait_in_uptime_seconds(
     assert done.returncode == 0, done.stderr
     assert "did not mount within 1200s" in done.stderr
     log = sandbox.joinpath("stub.log").read_text()
-    # Exactly the cap in fake seconds: 1200 one-second polls, then
-    # the boundary check fires — a silently retuned cap changes
-    # this count, so the message and the bound stay pinned
-    # together.
-    assert log.count("sleep 1") == 1200
+    # Exactly the cap in fake seconds: 120 polls at ten fake
+    # seconds each (the stub's #1345 tick), then the boundary
+    # check fires — a silently retuned cap changes this count,
+    # so the message and the bound stay pinned together.
+    assert log.count("sleep 1") == 120
 
 
 def test_the_home_volume_wait_rides_every_seed() -> None:
@@ -596,9 +605,6 @@ def test_seed_retries_a_dependency_failed_home_mount(tmp_path) -> None:
     assert (sandbox / "home" / "alice" / ".ssh" / "authorized_keys").exists()
 
 
-# #838: same tiering as the cap test above — the marker keeps
-# run_seed's budget the binding constraint on a hang.
-@pytest.mark.timeout(150)
 def test_seed_paces_the_home_mount_retry(tmp_path) -> None:
     """The retry's pace: a stuck boot (the start cannot succeed,
     the mount never lands) pays one start per 30s window — not
@@ -609,8 +615,9 @@ def test_seed_paces_the_home_mount_retry(tmp_path) -> None:
     assert "did not mount within 1200s" in done.stderr
     log = sandbox.joinpath("stub.log").read_text()
     starts = log.count("systemctl start home.mount")
-    # 1200 one-second polls, starts every 30: the first window at
-    # t=0, then 39 more — a per-poll start would log 1200.
+    # 1200 fake seconds in 120 ten-second polls, starts every 30
+    # fake seconds: the first window at t=0, then 39 more — a
+    # per-poll start would log 120.
     assert 39 <= starts <= 41, starts
 
 
