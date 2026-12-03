@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.14.1] - 2026-12-03
+
 ### Added
 
 - **`msks rsync` scp-style arguments (#1337).** The remote
