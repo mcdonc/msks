@@ -347,8 +347,8 @@ def run_seed(
     # pytest-timeout's kill instead of this budget's
     # TimeoutExpired with the seed's stderr: the addopts default
     # is --timeout=60 and the macOS workflow lifts its runs to
-    # 120 (#776's rule), and no test here carries a marker above
-    # the budget.
+    # 120 (#776's rule); no test here carries a timeout marker, so
+    # the default ceilings bind and the budget fires first.
     return subprocess.run(
         [
             "sh",
