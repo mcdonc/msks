@@ -71,10 +71,15 @@ def shared_migration_template() -> Path | None:
     chain-keyed directory: the first process to want a given chain
     content holds a file lock and walks Alembic once, and every
     other worker of this run, and every later run of the same
-    tree, finds the finished file and copies it. ``None`` when the
-    shared store is unusable (an unwritable temp directory, a
-    directory another user owns, a platform without file locks) —
-    the caller falls back to a private template."""
+    chain, finds the finished file and copies it. ``None`` when
+    the shared store is unusable (a keyed path another account
+    owns or a non-directory stands at, a platform without file
+    locks, a template another account left in the keyed
+    directory) — the caller falls back to a private template, and
+    the warning the fallback prints is the signal a host reverted
+    to one walk per worker."""
+    import warnings
+
     shared = Path(tempfile.gettempdir()) / (
         f"msks-pytest-migrations-{chain_key()[:16]}"
     )
@@ -83,16 +88,38 @@ def shared_migration_template() -> Path | None:
 
         shared.mkdir(mode=0o700, parents=True, exist_ok=True)
         template = shared / "head.db"
+        # The lock spans the daemon-chain import and the Alembic
+        # walk: waiting workers park here for the one build, the
+        # price of serving every worker from a single walk instead
+        # of one apiece.
         with open(shared / "build.lock", "a+b") as handle:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
             try:
+                if template.exists() and (
+                    template.stat().st_uid != os.getuid()
+                ):
+                    # The directory is ours (0700), but the file is
+                    # not: a stand-in directory left world-writable
+                    # with a dropped head.db is one mkdir away, and
+                    # an unauthenticated template is not copied.
+                    return None
                 if not template.exists():
+                    # No other builder can be mid-walk (this process
+                    # holds the exclusive lock), so every staging
+                    # file is a crashed builder's litter — sweep it
+                    # before building onto the same name.
+                    for stale in shared.glob("head.db.*.building"):
+                        stale.unlink()
                     staging = shared / f"head.db.{os.getpid()}.building"
                     walk_chain(staging)
                     os.replace(staging, template)
             finally:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-    except OSError, ImportError:
+    except (OSError, ImportError) as exc:
+        warnings.warn(
+            f"the shared migration template store is unusable "
+            f"({exc!r}); each worker walks Alembic privately"
+        )
         return None
     return template
 
