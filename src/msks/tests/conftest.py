@@ -1,18 +1,16 @@
 import asyncio
 import errno
+import hashlib
 import ipaddress
 import os
 import shutil
 import socket
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 from guestassets import load_guest_assets, smoke_env_defaults
-from msks.app import App
-from msks.model.db import tighten_db_mode
-from msks.model.model import Model
-from msks.settings import ServerSettings, Settings
 
 # Use the sysmon coverage engine — on Python 3.14 sys.monitoring measures
 # branches and tracks greenlet-executed code natively, which is why CI
@@ -31,6 +29,111 @@ for _name, _value in smoke_env_defaults(load_guest_assets()).items():
     os.environ.setdefault(_name, _value)
 
 
+def chain_key() -> str:
+    """A content hash that pins the migration template to the chain
+    that produced it: every file under the migrations directory, the
+    ``migrate`` wrapper in model.py, the alembic and sqlalchemy
+    versions whose DDL semantics the chain leans on, and the euid —
+    the owner-uid migrations bake their column defaults from it
+    (``server_default=str(os.geteuid())``), so an account never
+    reuses a template another account's defaults built. An edit to
+    any of these changes the key, so a stale template is never
+    reused."""
+    from importlib import import_module
+
+    from msks.model import model as model_module
+    from msks.model.model import MIGRATIONS_DIR
+
+    digest = hashlib.sha256()
+    for path in sorted(MIGRATIONS_DIR.rglob("*")):
+        # __pycache__ appears and rewrites as the chain executes, and
+        # its bytes are not chain content — a key that moved with it
+        # would rebuild the template every run.
+        if path.is_file() and "__pycache__" not in path.parts:
+            digest.update(str(path.relative_to(MIGRATIONS_DIR)).encode())
+            digest.update(path.read_bytes())
+    digest.update(Path(model_module.__file__).read_bytes())
+    for name in ("alembic", "sqlalchemy"):
+        digest.update(f"{name}={import_module(name).__version__}".encode())
+    digest.update(f"euid={os.geteuid()}".encode())
+    return digest.hexdigest()
+
+
+def walk_chain(db_path: Path) -> None:
+    """Run the one real Alembic walk to head into *db_path*."""
+    from msks.app import App
+    from msks.model.model import Model
+    from msks.settings import ServerSettings, Settings
+
+    Model(App(Settings(server=ServerSettings(db_path=db_path)))).migrate()
+
+
+def shared_migration_template() -> Path | None:
+    """The migrated-at-head template one Alembic walk produced,
+    shared by every worker and run of the same chain.
+
+    The template lives under the system temp directory in a
+    chain-keyed directory: the first process to want a given chain
+    content holds a file lock and walks Alembic once, and every
+    other worker of this run, and every later run of the same
+    chain, finds the finished file and copies it. ``None`` when
+    the shared store is unusable (a keyed path another account
+    owns or a non-directory stands at, a platform without file
+    locks, a template another account left in the keyed
+    directory) — the caller falls back to a private template, and
+    the warning the fallback prints is the signal a host reverted
+    to one walk per worker."""
+    import warnings
+
+    shared = Path(tempfile.gettempdir()) / (
+        f"msks-pytest-migrations-{chain_key()[:16]}"
+    )
+    try:
+        import fcntl
+
+        shared.mkdir(mode=0o700, parents=True, exist_ok=True)
+        template = shared / "head.db"
+        # The lock spans the daemon-chain import and the Alembic
+        # walk: waiting workers park here for the one build, the
+        # price of serving every worker from a single walk instead
+        # of one apiece.
+        with open(shared / "build.lock", "a+b") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                if template.exists() and (
+                    template.stat().st_uid != os.getuid()
+                ):
+                    # The directory is ours (0700), but the file is
+                    # not: a stand-in directory left world-writable
+                    # with a dropped head.db is one mkdir away, and
+                    # an unauthenticated template is not copied.
+                    warnings.warn(
+                        "the shared migration template was left by "
+                        "another account; each worker walks Alembic "
+                        "privately"
+                    )
+                    return None
+                if not template.exists():
+                    # No other builder can be mid-walk (this process
+                    # holds the exclusive lock), so every staging
+                    # file is a crashed builder's litter — sweep it
+                    # before building onto the same name.
+                    for stale in shared.glob("head.db.*.building"):
+                        stale.unlink()
+                    staging = shared / f"head.db.{os.getpid()}.building"
+                    walk_chain(staging)
+                    os.replace(staging, template)
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except (OSError, ImportError) as exc:
+        warnings.warn(
+            f"the shared migration template store is unusable "
+            f"({exc!r}); each worker walks Alembic privately"
+        )
+        return None
+    return template
+
+
 @pytest.fixture(scope="session", autouse=True)
 def preseeded_migrations(tmp_path_factory):
     """Give every fresh test database a pre-migrated copy.
@@ -39,17 +142,29 @@ def preseeded_migrations(tmp_path_factory):
     app startup, and this suite builds a fresh app (so a fresh
     database) per test — the walk dominated the suite's setup time
     while proving nothing per-test that the migration tests do not
-    already pin. The session builds one template at head, and a
+    already pin. The session provides a template at head, and a
     migrate onto an absent path copies it instead of re-walking the
     chain. A path that already has a file (the torn-migration and
     legacy-schema tests prepare their own databases first) keeps
     the real walk, so the heal and upgrade paths stay exercised.
-    The template is rebuilt from this tree at session start, one
-    per worker, so it always matches the code under test.
+
+    One walk serves the whole run (#1341): the template is shared
+    across workers under a file lock, keyed by the chain's content,
+    and each worker copies it instead of walking Alembic itself; a
+    worker that cannot use the shared store builds a private
+    template, the earlier behavior. The imports the fixture needs —
+    the daemon import chain above all — are paid here at fixture
+    time, not at conftest import time, so worker startup and
+    collection no longer front the daemon chain to every worker
+    (#1341).
     """
-    template = tmp_path_factory.mktemp("migrated-template") / "head.db"
-    settings = Settings(server=ServerSettings(db_path=template))
-    Model(App(settings)).migrate()
+    from msks.model.db import tighten_db_mode
+    from msks.model.model import Model
+
+    template = shared_migration_template()
+    if template is None:
+        template = tmp_path_factory.mktemp("migrated-template") / "head.db"
+        walk_chain(template)
     real_migrate = Model.migrate
 
     def migrate(self) -> None:
