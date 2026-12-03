@@ -149,15 +149,15 @@ filterwarnings = [
 # Coverage lives in addopts so the plain CI invocation (`python -m pytest
 # src/msks/tests -v -n auto`) is the gated one; scoped runs pass
 # --no-cov (see the `testmon` devenv task).
-# The empty --cov-report= (#1340): the run prints no per-file coverage
-# table. pytest-cov still computes the total (the fail_under = 100 gate
-# in [tool.coverage.report]) and covgaps.py still reads .coverage
-# directly, but the term-missing table pass -- a second single-threaded
-# parse of every source file after the total pass, ~3.6s of a 60s run
-# -- is gone. The table stays one command away: `python -m coverage
-# report` (show_missing is on below), scripts/covgaps.py for the gap
-# list. Both report passes analyzed all ~340 measured files; paying
-# one instead of two is most of the trim the issue asked for.
+# The empty --cov-report= (#1340): the run prints no per-file
+# coverage table. pytest-cov's summary analyzes every measured file
+# twice when a table is wanted -- once for the total, once for the
+# table -- and the empty report pays the total pass alone, ~3.6s of
+# the ~11.7s coverage tax on a 60s run. The gate is unchanged:
+# fail_under = 100 below drives it, and with an empty report that
+# setting is the only thing that keeps the total pass running. The
+# gaps stay one command away: `python -m coverage report` (show_missing
+# is on below) or scripts/covgaps.py for the gap list.
 # The per-test ceiling (#157): a suite that stalls at a test fails
 # there, named, within seconds of the ceiling -- instead of a wall of
 # dots ending in silence while the CI budget burns (the #151 incident:

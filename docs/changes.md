@@ -23,8 +23,9 @@ rsync -avzP ws:/src ./dst` pulls, with `root@ws:/root/x`
   after the coverage total and the 100% verdict. The term-missing
   table that followed was a second single-threaded parse of every
   source file, about 3.6 seconds of a 60-second run. The gap list
-  stays one command away: `scripts/covgaps.py` for files you name,
-  or `python -m coverage report` for the full table.
+  stays one command away: `scripts/covgaps.py` for the files you
+  list, or `python -m coverage report` for the full table. When the
+  gate fails in CI, the run uploads its `.coverage` as an artifact.
 
 ### Breaking
 
