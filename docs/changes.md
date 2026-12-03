@@ -8,6 +8,14 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **`msksd doctor` on NixOS module hosts (#1339).** A bare run
+  now reads the active `msksd.service` unit's own `--config`
+  file and `LD_LIBRARY_PATH` and checks the tools the daemon
+  resolves there, so a module host reports its store-pinned
+  tools instead of seven session-PATH misses. A `daemon-env`
+  row names what the run read. The package-manager row
+  recognizes NixOS, and its hints name nixpkgs packages.
+
 - **The desktop entry's PATH spelling (#1335).** A launch or
   `msks gui-shortcut` on a NixOS module host planted the
   running generation's store path in the entry's `Exec` line,

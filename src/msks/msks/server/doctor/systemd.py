@@ -5,6 +5,15 @@ the msksd system unit's state, and the shared /run/msks socket a
 serving daemon leaves behind (#1093). Warning grade every one —
 a daemon serving TCP alone (the dev daemon, a remote
 deployment) keeps a green report without them.
+
+Beside the rows sits the #1339 environment read: the active
+unit's own settings file and library path, the facts a
+module-provisioned daemon resolves its tools through (the
+NixOS module pins every tool to a store path in the generated
+settings file and carries the netfilter libraries on the unit's
+LD_LIBRARY_PATH) while an operator's session names neither.
+Doctor adopts them so the rows report the daemon's tools, not
+the shell's.
 """
 
 from __future__ import annotations
@@ -12,6 +21,7 @@ from __future__ import annotations
 import grp
 import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from ...spec.sockets import is_socket_file, system_socket_path
@@ -159,6 +169,14 @@ def system_manager_reachable() -> str | None:
     return systemctl
 
 
+def unit_activity(systemctl: str) -> tuple[bool, str]:
+    """The manager's is-active answer for the unit: the verdict
+    and the state string the miss's message names — one probe
+    the unit row and the environment read below share (#1339)."""
+    rc, out, _err = run([systemctl, "is-active", UNIT_NAME])
+    return rc == 0, out.strip() or "not answering"
+
+
 def msks_unit_result() -> CheckResult:
     """The system-unit row (#1080): the msksd.service unit is
     loaded and running — the shape a deployment host serves
@@ -168,14 +186,14 @@ def msks_unit_result() -> CheckResult:
     systemctl = system_manager_reachable()
     if systemctl is None:
         return no_manager_result()
-    rc, out, _err = run([systemctl, "is-active", UNIT_NAME])
-    if rc == 0:
+    active, state = unit_activity(systemctl)
+    if active:
         return CheckResult(
             name="msksd-unit",
             ok=True,
             message=f"{UNIT_NAME} is active",
         )
-    return unit_state_result(out.strip() or "not answering")
+    return unit_state_result(state)
 
 
 def shared_socket_result() -> CheckResult:
@@ -198,4 +216,141 @@ def shared_socket_result() -> CheckResult:
             "— local clients have nothing to dial"
         ),
         hint="systemctl status msksd names the cause",
+    )
+
+
+# ---------------------------------------------------------------------------
+# The active unit's own environment (#1339)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class UnitEnvironment:
+    """The active unit's daemon-shaped facts doctor adopts: the
+    settings file its ExecStart names, and the LD_LIBRARY_PATH
+    its Environment lines carry. Either may be None; the record
+    exists only while the unit is active and names at least one
+    fact."""
+
+    config: str | None = None
+    ld_library_path: str | None = None
+
+
+def show_lines(out: str, prefix: str) -> list[str]:
+    """The values of the ``systemctl show`` lines that print
+    *prefix* — a property answers once, but a composite
+    Environment may print as several lines."""
+    return [
+        line[len(prefix) :]
+        for line in out.splitlines()
+        if line.startswith(prefix)
+    ]
+
+
+def exec_start_argv(line: str) -> list[str]:
+    """The argv inside one ``ExecStart={...}`` show line: the
+    argv[] field up to the next `` ; `` field separator (or to
+    the closing brace, when the argv is the last field), split
+    on spaces with each token's quotes stripped (systemd quotes
+    argv entries that carry spaces; the paths doctor reads
+    never do)."""
+    marker = "argv[]="
+    start = line.find(marker)
+    if start < 0:
+        return []
+    rest = line[start + len(marker) :]
+    end = rest.find(" ; ")
+    if end >= 0:
+        rest = rest[:end]
+    rest = rest.rstrip()
+    if rest.endswith("}"):
+        rest = rest[:-1]
+    return [token.strip('"') for token in rest.split()]
+
+
+def config_argument(argv: list[str]) -> str | None:
+    """The --config value in an ExecStart argv, either spelling;
+    a missing flag reads as no file to adopt. The ``none``
+    sentinel passes through: ``load_settings`` answers it the
+    way the daemon does, environment and defaults."""
+    for index, token in enumerate(argv):
+        if token == "--config" and index + 1 < len(argv):
+            return argv[index + 1]
+        if token.startswith("--config="):
+            return token[len("--config=") :]
+    return None
+
+
+def environment_value(lines: list[str], key: str) -> str | None:
+    """One variable's value in the ``Environment=`` show lines:
+    the assignments are space-separated KEY=VALUE pairs, and the
+    values doctor reads (a colon-separated library path) carry
+    no spaces."""
+    for line in lines:
+        for token in line.split():
+            if token.startswith(f"{key}="):
+                value = token[len(key) + 1 :].strip('"')
+                return value or None
+    return None
+
+
+def unit_show_facts(out: str) -> UnitEnvironment | None:
+    """The facts one show answer carries: the --config value in
+    the first ExecStart, and LD_LIBRARY_PATH in the Environment
+    lines. None when the answer carries neither fact — the
+    Debian unit's shape, whose settings come from the default
+    path and whose libraries come from the host."""
+    exec_starts = show_lines(out, "ExecStart=")
+    argv = exec_start_argv(exec_starts[0]) if exec_starts else []
+    config = config_argument(argv)
+    ld_library_path = environment_value(
+        show_lines(out, "Environment="), "LD_LIBRARY_PATH"
+    )
+    if config is None and ld_library_path is None:
+        return None
+    return UnitEnvironment(config=config, ld_library_path=ld_library_path)
+
+
+def active_unit_environment() -> UnitEnvironment | None:
+    """The active unit's own settings file and library path
+    (#1339): the facts doctor adopts when the caller's session
+    names neither. None when the platform carries no systemd,
+    the manager is unreachable, the unit is not active (a
+    stopped unit's tools are not the ones serving the host), or
+    the show answer fails — and None when the answer carries
+    neither fact (unit_show_facts reads that miss)."""
+    if sys.platform != "linux":
+        return None
+    systemctl = system_manager_reachable()
+    if systemctl is None:
+        return None
+    active, _state = unit_activity(systemctl)
+    if not active:
+        return None
+    rc, out, _err = run(
+        [systemctl, "show", UNIT_NAME, "-p", "ExecStart", "-p", "Environment"]
+    )
+    if rc != 0:
+        return None
+    return unit_show_facts(out)
+
+
+def daemon_env_result(env: UnitEnvironment) -> CheckResult:
+    """The context row (#1339): the active unit's own facts the
+    rows read, so a module host's report says whose tools the
+    checks name — the unit's settings file, its library path.
+    Passing grade: the row states what doctor did, not a
+    health verdict."""
+    facts = []
+    if env.config is not None:
+        facts.append(f"--config {env.config}")
+    if env.ld_library_path is not None:
+        facts.append("LD_LIBRARY_PATH")
+    return CheckResult(
+        name="daemon-env",
+        ok=True,
+        message=(
+            f"doctor reads the active {UNIT_NAME} unit's "
+            + " and ".join(facts)
+        ),
     )

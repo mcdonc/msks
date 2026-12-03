@@ -19,18 +19,23 @@ from .report import CheckResult
 # ---------------------------------------------------------------------------
 
 
-def run(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
+def run(
+    cmd: list[str], timeout: float = 10.0, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
     """Run a probe command, return (returncode, stdout, stderr).
 
     A missing binary or a timeout reads as a failed probe (-1) with
     the reason in stderr, so callers report one shape of failure.
-    """
+    *env* replaces the inherited environment for the child
+    (None keeps it): the library probes run under the daemon
+    unit's LD_LIBRARY_PATH when doctor adopted one (#1339)."""
     try:
         proc = subprocess.run(
             cmd,
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
         return proc.returncode, proc.stdout, proc.stderr
     except subprocess.TimeoutExpired:
@@ -39,6 +44,19 @@ def run(cmd: list[str], timeout: float = 10.0) -> tuple[int, str, str]:
         # Covers a missing binary and an unexecutable one (ENOEXEC
         # on a corrupt settings-named path) with the same shape.
         return -1, "", f"{cmd[0]}: {exc}"
+
+
+def probe_env(ld_library_path: str | None) -> dict[str, str] | None:
+    """The environment a library probe runs under (#1339): the
+    session's own, with the daemon unit's LD_LIBRARY_PATH over
+    it — the value the daemon's loader resolves the store's
+    sonames through on a NixOS module host. None keeps the
+    session's environment untouched."""
+    if ld_library_path is None:
+        return None
+    env = dict(os.environ)
+    env["LD_LIBRARY_PATH"] = ld_library_path
+    return env
 
 
 def admin_dir_candidate(name: str) -> str | None:

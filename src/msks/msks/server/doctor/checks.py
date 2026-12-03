@@ -17,7 +17,7 @@ from ...microvm.fsdaemons import (
     virtiofsd_version,
 )
 from .hints import install_hint
-from .probes import probe_which, run
+from .probes import probe_env, probe_which, run
 from .report import CheckResult
 
 
@@ -259,18 +259,37 @@ NFQ_LOAD_PROBE = [
 ]
 
 
-def check_library(name: str, manager: str | None) -> CheckResult:
+def run_nfq_load(
+    ld_library_path: str | None,
+) -> tuple[int, str, str]:
+    """The binding's soname load probe (#1339): under the
+    session's environment, or the daemon unit's adopted
+    LD_LIBRARY_PATH when doctor holds one — the environment the
+    daemon's own loader resolves through."""
+    env = probe_env(ld_library_path)
+    if env is None:
+        return run(NFQ_LOAD_PROBE)
+    return run(NFQ_LOAD_PROBE, env=env)
+
+
+def check_library(
+    name: str,
+    manager: str | None,
+    ld_library_path: str | None = None,
+) -> CheckResult:
     """Check a shared library is loadable, through layered probers.
 
     pkg-config first (it answers when the -dev package
     ships the .pc file), then ``ldconfig -p`` (the runtime soname
     cache, present without any -dev package), then the ctypes
     soname load itself — which also covers hosts whose linker
-    database lists nothing (the daemon's environment carries the
-    store paths). Each layer that answers "present" passes; all
-    three failing is the error.
+    database lists nothing: the daemon's environment carries
+    the store paths, and the load runs under the unit's
+    LD_LIBRARY_PATH when doctor adopted it (#1339). Each layer
+    that answers "present" passes; all three failing is the
+    error.
     """
-    via = library_probe_result(name)
+    via = library_probe_result(name, ld_library_path)
     if via is not None:
         return CheckResult(name=name, ok=True, message=f"{name} ok ({via})")
     return CheckResult(
@@ -304,28 +323,36 @@ def ldconfig_evidence(name: str) -> str | None:
     return None
 
 
-def import_evidence() -> str | None:
-    """ "ctypes load" when a soname loads."""
-    rc, _out, _err = run(NFQ_LOAD_PROBE)
+def import_evidence(
+    ld_library_path: str | None = None,
+) -> str | None:
+    """ "ctypes load" when a soname loads, under the session's
+    environment or the unit's adopted one (#1339)."""
+    rc, _out, _err = run_nfq_load(ld_library_path)
     return "ctypes load" if rc == 0 else None
 
 
-def library_probe_result(name: str) -> str | None:
+def library_probe_result(
+    name: str, ld_library_path: str | None = None
+) -> str | None:
     """The evidence string naming how *name* was found, or None."""
     return (
         pkg_config_evidence(name)
         or ldconfig_evidence(name)
-        or import_evidence()
+        or import_evidence(ld_library_path)
     )
 
 
-def check_nfq_load(manager: str | None) -> CheckResult:
+def check_nfq_load(
+    manager: str | None, ld_library_path: str | None = None
+) -> CheckResult:
     """Check the consent binding's library loads — the definitive
     capability test: the vendored ctypes binding (#542) dlopens
-    the soname the consent path dlopens. Off Linux the library is
-    a Linux package, so the miss names the platform contract; on
-    Linux a miss means the runtime soname is absent, and the fix
-    names the package that carries it."""
+    the soname the consent path dlopens, under the unit's
+    LD_LIBRARY_PATH when doctor adopted one (#1339). Off Linux
+    the library is a Linux package, so the miss names the
+    platform contract; on Linux a miss means the runtime soname
+    is absent, and the fix names the package that carries it."""
     if sys.platform != "linux":
         return CheckResult(
             name="nfq-binding",
@@ -336,7 +363,7 @@ def check_nfq_load(manager: str | None) -> CheckResult:
             ),
             hint="run msksd on a Linux host",
         )
-    rc, _out, _err = run(NFQ_LOAD_PROBE)
+    rc, _out, _err = run_nfq_load(ld_library_path)
     if rc == 0:
         return CheckResult(
             name="nfq-binding",

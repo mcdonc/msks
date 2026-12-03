@@ -10,7 +10,11 @@ from __future__ import annotations
 import os
 import shutil
 
-from ..hostsetup import CLOUD_HYPERVISOR_RELEASE, cloud_hypervisor_assets
+from ..hostsetup import (
+    CLOUD_HYPERVISOR_RELEASE,
+    cloud_hypervisor_assets,
+    os_release_id,
+)
 
 # ---------------------------------------------------------------------------
 # Package manager detection (by binary presence, not /etc/os-release)
@@ -32,10 +36,17 @@ MANAGER_PROBE_ORDER = [
 
 
 def detect_package_manager() -> str | None:
-    """Return the package manager's name, or None when none matches."""
+    """Return the package manager's name, or None when none matches.
+
+    NixOS answers by its os-release ID (#1339): the distro
+    managers' binaries are absent there, and the platform's own
+    answer — the store, through the NixOS module or a profile —
+    is what the hints key on."""
     for binary, name in MANAGER_PROBE_ORDER:
         if shutil.which(binary):
             return name
+    if os_release_id() == "nixos":
+        return "nixos"
     return None
 
 
@@ -103,8 +114,17 @@ def apk_qemu_system_package(machine: str) -> str:
 # qemu-utils/qemu-img is Debian's name for the conversion tool,
 # and conntrack comes from conntrack-tools everywhere except apt.
 # cloud-hypervisor carries no row: Debian's archive has it not,
-# so its hint is the upstream release (UPSTREAM_HINTS).
+# so its hint is the upstream release (UPSTREAM_HINTS) — the
+# NixOS column is the exception (#1339): nixpkgs carries the
+# VMM, so the family takes its own answer there. The nixos
+# column's names are nixpkgs attribute names; a module host's
+# daemon tools come from the module's own package set, so the
+# column serves the session-side rows (ssh, tmux, rsync) a
+# module host can still miss and the non-module NixOS host.
 PACKAGE_HINTS: dict[str, dict[str, str]] = {
+    "cloud-hypervisor": {
+        "nixos": "cloud-hypervisor",
+    },
     "mkfs.ext4": {
         "dnf": "e2fsprogs",
         "yum": "e2fsprogs",
@@ -113,6 +133,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "e2fsprogs",
         "apk": "e2fsprogs",
         "brew": "e2fsprogs",
+        "nixos": "e2fsprogs",
     },
     "resize2fs": {
         "dnf": "e2fsprogs",
@@ -122,6 +143,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "e2fsprogs",
         "apk": "e2fsprogs",
         "brew": "e2fsprogs",
+        "nixos": "e2fsprogs",
     },
     "e2fsck": {
         "dnf": "e2fsprogs",
@@ -131,6 +153,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "e2fsprogs",
         "apk": "e2fsprogs",
         "brew": "e2fsprogs",
+        "nixos": "e2fsprogs",
     },
     "mkisofs": {
         "dnf": "genisoimage",
@@ -140,6 +163,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "pacman": "cdrtools",
         "apk": "cdrkit",
         "brew": "cdrtools",
+        "nixos": "cdrtools",
     },
     "ip": {
         # iproute on the Red Hat family, iproute2 everywhere else.
@@ -150,6 +174,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "apk": "iproute2",
         "pacman": "iproute2",
         "brew": "iproute2",
+        "nixos": "iproute2",
     },
     "nft": {
         "dnf": "nftables",
@@ -159,6 +184,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "nftables",
         "apk": "nftables",
         "brew": "nftables",
+        "nixos": "nftables",
     },
     "conntrack": {
         "dnf": "conntrack-tools",
@@ -167,6 +193,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "conntrack-tools",
         "apk": "conntrack-tools",
         "pacman": "conntrack-tools",
+        "nixos": "conntrack-tools",
     },
     "ssh": {
         "dnf": "openssh-clients",
@@ -176,6 +203,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "apk": "openssh-client",
         "pacman": "openssh",
         "brew": "openssh",
+        "nixos": "openssh",
     },
     "qemu-img": {
         "dnf": "qemu-img",
@@ -185,6 +213,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "apk": "qemu-img",
         "pacman": "qemu",
         "brew": "qemu",
+        "nixos": "qemu-utils",
     },
     "rsync": {
         "dnf": "rsync",
@@ -194,6 +223,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "rsync",
         "apk": "rsync",
         "brew": "rsync",
+        "nixos": "rsync",
     },
     "tmux": {
         "dnf": "tmux",
@@ -203,6 +233,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "tmux",
         "apk": "tmux",
         "brew": "tmux",
+        "nixos": "tmux",
     },
     # The host-mount daemon (#620, part #622): the name is its
     # own package on the families that carry it; the doctor row
@@ -215,6 +246,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "pacman": "virtiofsd",
         "zypper": "virtiofsd",
         "apk": "virtiofsd",
+        "nixos": "virtiofsd",
     },
     "libnetfilter_queue": {
         "dnf": "libnetfilter_queue",
@@ -227,6 +259,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "apk": "libnetfilter_queue",
         "pacman": "libnetfilter_queue",
         "brew": "libnetfilter-queue",
+        "nixos": "libnetfilter_queue",
     },
     # The header rows retired with #542 (the vendored ctypes
     # binding compiles nothing): a load miss names the runtime
@@ -238,6 +271,7 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "zypper": "libnfnetlink0",
         "apk": "libnfnetlink",
         "pacman": "libnfnetlink",
+        "nixos": "libnfnetlink",
     },
     # The KVM stack the /dev/kvm rows point at (#559): the name
     # splits the way the library rows' do — Arch carries KVM in
@@ -254,13 +288,18 @@ PACKAGE_HINTS: dict[str, dict[str, str]] = {
         "apk": apk_qemu_system_package(os.uname().machine),
         "pacman": "qemu-desktop",
         "brew": "qemu",
+        "nixos": "qemu",
     },
 }
 
 
 def install_hint(name: str, manager: str | None) -> str:
-    """Return an install hint string for a missing check *name*."""
-    if name in UPSTREAM_HINTS:
+    """Return an install hint string for a missing check *name*.
+
+    NixOS takes its nixpkgs package before the upstream hint
+    (#1339): the store carries what the release's static
+    binaries would land outside it."""
+    if name in UPSTREAM_HINTS and manager != "nixos":
         return UPSTREAM_HINTS[name]
     if manager is None:
         return f"install {name}"
@@ -268,19 +307,27 @@ def install_hint(name: str, manager: str | None) -> str:
     return manager_install(manager, pkg)
 
 
+# The install command's shape per manager: the verb differs by
+# family — pacman's package action is -S and apk's is add — and
+# NixOS's profile install names the nixpkgs attribute (#1339;
+# the session's own PATH carries the tool afterwards, while a
+# module host's daemon tools come from the module's package set
+# — the command serves the session-side rows and the non-module
+# host). A manager the table lacks takes the dnf/yum/zypper
+# shape.
+INSTALL_SHAPES: dict[str, str] = {
+    "brew": "brew install {pkg}",
+    "nixos": "nix-env -iA nixpkgs.{pkg}",
+    "apt": "sudo apt install {pkg}",
+    "pacman": "sudo pacman -S {pkg}",
+    "apk": "sudo apk add {pkg}",
+}
+
+
 def manager_install(manager: str, pkg: str) -> str:
     """The install command line for one manager's package."""
-    if manager == "brew":
-        return f"brew install {pkg}"
-    if manager == "apt":
-        return f"sudo apt install {pkg}"
-    if manager == "pacman":
-        # pacman has no "install" subcommand — the package action is -S.
-        return f"sudo pacman -S {pkg}"
-    if manager == "apk":
-        # apk's install verb is "add".
-        return f"sudo apk add {pkg}"
-    return f"sudo {manager} install {pkg}"
+    shape = INSTALL_SHAPES.get(manager, "sudo {manager} install {pkg}")
+    return shape.format(manager=manager, pkg=pkg)
 
 
 # A group-membership fix is a group add, not a package install
@@ -289,7 +336,10 @@ def manager_install(manager: str, pkg: str) -> str:
 # does, with one command shape per platform family. A manager
 # the table lacks — brew on a brew-only Linux host, above all —
 # falls back to the Debian form, the documented deployment
-# host.
+# host. NixOS's shape is a configuration statement (#1339): the
+# account's groups live in configuration.nix, and a runtime
+# usermod does not survive a rebuild, so the hint names the
+# setting and the command that applies it.
 GROUP_ADD: dict[str, str] = {
     "apt": "sudo adduser {user} {group}",
     "dnf": "sudo usermod -aG {group} {user}",
@@ -297,6 +347,11 @@ GROUP_ADD: dict[str, str] = {
     "zypper": "sudo usermod -aG {group} {user}",
     "pacman": "sudo gpasswd -a {user} {group}",
     "apk": "sudo addgroup {user} {group}",
+    "nixos": (
+        'users.users.{user}.extraGroups = [ "{group}" ] '
+        "in configuration.nix\n"
+        "then nixos-rebuild switch"
+    ),
 }
 
 

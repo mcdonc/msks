@@ -17,6 +17,9 @@ from msks.server.doctor import (
     NESTED_UNKNOWN,
     CheckResult,
     DoctorReport,
+    UnitEnvironment,
+    active_unit_environment,
+    adopted_environment,
     apk_qemu_system_package,
     append_failure_block,
     append_result,
@@ -26,8 +29,13 @@ from msks.server.doctor import (
     check_ssh,
     check_tmux,
     cloud_hypervisor_hint,
+    config_argument,
+    daemon_env_result,
     detect_package_manager,
+    doctor_config_path,
     doctor_main,
+    environment_value,
+    exec_start_argv,
     format_report,
     group_add_hint,
     host_nested_support,
@@ -38,11 +46,13 @@ from msks.server.doctor import (
     msks_unit_result,
     nested_result,
     parse_tmux_version,
+    probe_env,
     result_marker,
     run,
     run_doctor,
     settings_for_doctor,
     shared_socket_result,
+    show_lines,
 )
 from msks.server.hostsetup import cloud_hypervisor_assets
 from msks.settings import Settings, VmmSettings
@@ -127,8 +137,31 @@ def test_detect_manager_specificity(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_detect_manager_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The os-release stays pinned off nixos: the ID is the one
+    # answer no distro manager's binary backs (#1339), and the
+    # dev host's own release must not leak into the row.
+    monkeypatch.setattr(
+        hostsetup_mod.util, "OS_RELEASE", "/nonexistent-os-release"
+    )
     monkeypatch.setattr(doctor_mod.shutil, "which", which_map(set()))
     assert detect_package_manager() is None
+
+
+def test_detect_manager_answers_nixos_by_its_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """#1339: NixOS carries none of the distro managers' binaries,
+    and its os-release ID is the manager the hints key on."""
+    release = tmp_path / "os-release"
+    release.write_text("ID=nixos\n")
+    monkeypatch.setattr(hostsetup_mod.util, "OS_RELEASE", str(release))
+    monkeypatch.setattr(doctor_mod.shutil, "which", which_map(set()))
+    assert detect_package_manager() == "nixos"
+    # A distro manager still wins over the platform answer: a
+    # NixOS host with a foreign manager's binary takes that
+    # manager's hints.
+    monkeypatch.setattr(doctor_mod.shutil, "which", which_map({"apt-get"}))
+    assert detect_package_manager() == "apt"
 
 
 def test_install_hint_table_and_managers() -> None:
@@ -955,6 +988,392 @@ def test_the_socket_row_names_the_absent_socket(
 
 
 # ---------------------------------------------------------------------------
+# The active unit's own environment (#1339)
+# ---------------------------------------------------------------------------
+
+
+# The systemctl show answers the module host serves, with the
+# paths shortened: ExecStart's argv carries the --config the
+# unit's daemon reads, Environment carries the LD_LIBRARY_PATH
+# its loader resolves the store's sonames through.
+MODULE_EXEC_START = (
+    "ExecStart={ path=/store/bin/msksd ; argv[]=/store/bin/msksd "
+    "--config /store/msksd.yaml ; ignore_errors=no ; "
+    "start_time=[n/a] ; pid=1 ; code=(null) ; status=0/0 }"
+)
+MODULE_ENVIRONMENT = (
+    "Environment=LD_LIBRARY_PATH=/store/lib-nfq:/store/lib-nfl PATH=/store/bin"
+)
+
+
+def unit_env_seam(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    exec_start: str,
+    environment: str,
+    *,
+    active: bool = True,
+    show_rc: int = 0,
+) -> list[list[str]]:
+    """The #1339 seam beside the system rows': systemd_seam's
+    manager and systemctl, with a run that answers is-active by
+    the *active* flag, the show pair from the two given lines,
+    and every other probe green — the commands the run took are
+    returned so a test can pin what was asked."""
+    systemd_seam(monkeypatch, tmp_path)
+    commands: list[list[str]] = []
+    show_out = f"{exec_start}\n{environment}\n" if show_rc == 0 else ""
+
+    def answering(cmd, timeout=10.0, env=None):
+        commands.append(cmd)
+        if cmd[1] == "is-active":
+            return (
+                0 if active else 3,
+                "active\n" if active else "failed\n",
+                "",
+            )
+        if cmd[1] == "show":
+            return (show_rc, show_out, "" if show_rc == 0 else "show failed")
+        return probes_ok(cmd, timeout)
+
+    patch_phase(monkeypatch, "run", answering)
+    return commands
+
+
+def test_exec_start_argv_parses_the_show_line() -> None:
+    """The argv field runs to the next `` ; `` separator, split
+    on spaces with per-token quotes stripped; a show line
+    without the field answers empty."""
+    line = (
+        "ExecStart={ path=/store/bin/msksd ; argv[]=/store/bin/msksd "
+        "--config /store/msksd.yaml ; ignore_errors=no ; status=0/0 }"
+    )
+    assert exec_start_argv(line) == [
+        "/store/bin/msksd",
+        "--config",
+        "/store/msksd.yaml",
+    ]
+    quoted = 'ExecStart={ argv[]="/store/bin/msksd" --config /a ; status=0/0 }'
+    assert exec_start_argv(quoted) == ["/store/bin/msksd", "--config", "/a"]
+    # A line with no field separator after the argv: the argv runs
+    # to the end of the line.
+    unseparated = "ExecStart={ argv[]=/store/bin/msksd --config /a }"
+    assert exec_start_argv(unseparated) == [
+        "/store/bin/msksd",
+        "--config",
+        "/a",
+    ]
+    assert exec_start_argv("ExecStart={}") == []
+
+
+def test_config_argument_reads_both_spellings() -> None:
+    """--config takes its value as the next token or after the
+    equals sign; a missing flag answers no file. The ``none``
+    sentinel passes through for load_settings to answer."""
+    assert config_argument(["msksd", "--config", "/a.yaml"]) == "/a.yaml"
+    assert config_argument(["msksd", "serve", "--config=/b.yaml"]) == "/b.yaml"
+    assert config_argument(["msksd", "--config", "none"]) == "none"
+    assert config_argument(["msksd", "--config=none"]) == "none"
+    assert config_argument(["msksd"]) is None
+
+
+def test_environment_value_finds_the_library_path() -> None:
+    """The assignments are space-separated KEY=VALUE pairs across
+    every Environment line (the prefix already stripped by
+    show_lines); a key none of them carries answers None."""
+    lines = [
+        "LD_LIBRARY_PATH=/store/lib-nfq:/store/lib-nfl",
+        "PATH=/store/bin",
+    ]
+    assert environment_value(lines, "LD_LIBRARY_PATH") == (
+        "/store/lib-nfq:/store/lib-nfl"
+    )
+    assert environment_value(lines, "PATH") == "/store/bin"
+    assert environment_value(["PATH=/bin"], "LD_LIBRARY_PATH") is None
+    assert environment_value([], "LD_LIBRARY_PATH") is None
+
+
+def test_show_lines_collects_each_printing_line() -> None:
+    out = "ExecStart={ x }\nEnvironment=A=1\nEnvironment=B=2\n"
+    assert show_lines(out, "Environment=") == ["A=1", "B=2"]
+    assert show_lines(out, "ExecStart=") == ["{ x }"]
+    assert show_lines(out, "NotFound=") == []
+
+
+def test_the_unit_environment_read_resolves_the_module_host_shape(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """#1339: an active unit's show answer carries the module
+    host's two facts — the settings file its ExecStart names, the
+    library path its Environment carries — and the read asks the
+    manager for exactly the is-active verdict and the show
+    pair."""
+    commands = unit_env_seam(
+        monkeypatch, tmp_path, MODULE_EXEC_START, MODULE_ENVIRONMENT
+    )
+    assert active_unit_environment() == UnitEnvironment(
+        config="/store/msksd.yaml",
+        ld_library_path="/store/lib-nfq:/store/lib-nfl",
+    )
+    asked = [cmd[1] for cmd in commands]
+    assert asked == ["is-active", "show"]
+
+
+def test_the_unit_environment_read_stops_at_an_inactive_unit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A unit that is not active answers nothing: a stopped
+    unit's tools are not the ones serving the host, and the show
+    pair is never asked for."""
+    commands = unit_env_seam(
+        monkeypatch,
+        tmp_path,
+        MODULE_EXEC_START,
+        MODULE_ENVIRONMENT,
+        active=False,
+    )
+    assert active_unit_environment() is None
+    assert [cmd[1] for cmd in commands] == ["is-active"]
+
+
+def test_the_unit_environment_read_off_linux(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The read is a Linux systemd surface: off the platform it
+    answers nothing before any probe runs."""
+    monkeypatch.setattr(doctor_mod.sys, "platform", "darwin")
+    assert active_unit_environment() is None
+
+
+def test_the_unit_environment_read_without_a_manager(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """A host without a systemd manager (or the tool to reach
+    one) answers nothing — the same gate the unit row takes."""
+    unit_env_seam(monkeypatch, tmp_path, MODULE_EXEC_START, MODULE_ENVIRONMENT)
+    patch_phase(monkeypatch, "SYSTEMD_MANAGER", tmp_path / "absent")
+    assert active_unit_environment() is None
+
+
+def test_the_unit_environment_read_when_the_unit_names_neither_fact(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """The Debian unit's shape — no --config, no library path —
+    adopts nothing; a show answer that fails adopts nothing
+    either."""
+    unit_env_seam(
+        monkeypatch,
+        tmp_path,
+        "ExecStart={ argv[]=/opt/msks/venv/bin/msksd ; status=0/0 }",
+        "Environment=MSKSD_EGRESS_ENABLED=true",
+    )
+    assert active_unit_environment() is None
+    unit_env_seam(
+        monkeypatch, tmp_path, MODULE_EXEC_START, MODULE_ENVIRONMENT, show_rc=1
+    )
+    assert active_unit_environment() is None
+
+
+def test_daemon_env_result_names_the_adopted_facts() -> None:
+    """The context row states what doctor read — the unit's own
+    config path, its library path — and passes: the row is the
+    report's own disclosure, not a health verdict."""
+    both = daemon_env_result(
+        UnitEnvironment(
+            config="/store/msksd.yaml", ld_library_path="/store/libs"
+        )
+    )
+    assert both.ok and both.name == "daemon-env"
+    assert both.message == (
+        "doctor reads the active msksd.service unit's "
+        "--config /store/msksd.yaml and LD_LIBRARY_PATH"
+    )
+    ld_only = daemon_env_result(UnitEnvironment(ld_library_path="/store/libs"))
+    assert ld_only.message == (
+        "doctor reads the active msksd.service unit's LD_LIBRARY_PATH"
+    )
+    config_only = daemon_env_result(
+        UnitEnvironment(config="/store/msksd.yaml")
+    )
+    assert config_only.message == (
+        "doctor reads the active msksd.service unit's "
+        "--config /store/msksd.yaml"
+    )
+
+
+def test_doctor_config_path_prefers_the_caller_then_the_unit() -> None:
+    """#1339: an explicit --config (``none`` included) steers the
+    settings; without one the active unit's own file stands in
+    for the default-path lookup a hand-started daemon takes."""
+    unit = UnitEnvironment(config="/store/msksd.yaml")
+    assert doctor_config_path("/own.yaml", unit) == "/own.yaml"
+    assert doctor_config_path("none", unit) == "none"
+    assert doctor_config_path(None, unit) == "/store/msksd.yaml"
+    assert doctor_config_path(None, None) is None
+    assert (
+        doctor_config_path(None, UnitEnvironment(ld_library_path="/l")) is None
+    )
+
+
+def test_settings_for_doctor_adopts_the_units_own_file(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
+) -> None:
+    """#1339: a bare run with no default-path file loads the
+    unit's settings file, so the rows check the daemon's own
+    tool names."""
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path / "absent"))
+    unit_yaml = tmp_path / "unit-msksd.yaml"
+    unit_yaml.write_text("nft_tool: /store/sbin/nft\n")
+    settings, notice = settings_for_doctor(
+        None, UnitEnvironment(config=str(unit_yaml))
+    )
+    assert notice is None
+    assert settings.net.nft_tool == "/store/sbin/nft"
+
+
+def test_adopted_environment_steps_aside_for_an_explicit_flag() -> None:
+    """An explicit --config steers the settings, so the unit's
+    own file steps out of the context row while its library path
+    stands — the loader's truth is the serving daemon's either
+    way."""
+    unit = UnitEnvironment(
+        config="/store/msksd.yaml", ld_library_path="/store/libs"
+    )
+    assert adopted_environment(None, unit) == unit
+    assert adopted_environment("/own.yaml", unit) == UnitEnvironment(
+        ld_library_path="/store/libs"
+    )
+    assert adopted_environment("/own.yaml", None) is None
+    ld_only = UnitEnvironment(ld_library_path="/store/libs")
+    assert adopted_environment("/own.yaml", ld_only) == ld_only
+
+
+def test_probe_env_layers_the_unit_path_over_the_session() -> None:
+    """The library probes' environment is the session's own with
+    the unit's LD_LIBRARY_PATH over it; without an adopted path
+    the session's environment stays untouched."""
+    assert probe_env(None) is None
+    env = probe_env("/store/libs")
+    assert env is not None
+    assert env["LD_LIBRARY_PATH"] == "/store/libs"
+    assert env["PATH"] == os.environ["PATH"]
+
+
+def test_the_library_rows_pass_the_units_library_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1339: the ctypes soname load runs under the unit's
+    LD_LIBRARY_PATH — the environment the daemon's loader
+    resolves the store's sonames through — while the pkg-config
+    and ldconfig layers keep the session's own."""
+    seen: list[dict[str, str] | None] = []
+
+    def capturing(cmd, timeout=10.0, env=None):
+        seen.append(env)
+        if len(cmd) == 3 and "CDLL" in cmd[2]:
+            return (0, "", "")
+        return (1, "", "miss")
+
+    monkeypatch.setattr(
+        doctor_mod.shutil, "which", which_map({"pkg-config", "ldconfig"})
+    )
+    patch_phase(monkeypatch, "run", capturing)
+    row = check_library("libnetfilter_queue", None, "/store/libs")
+    assert row.ok and "ctypes load" in row.message
+    assert seen == [
+        None,
+        None,
+        {**os.environ, "LD_LIBRARY_PATH": "/store/libs"},
+    ]
+    seen.clear()
+    assert check_library("libnetfilter_queue", None).ok
+    assert seen == [None, None, None]
+
+
+def test_nfq_load_passes_the_units_library_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The binding row's load probe takes the same environment
+    the library rows take."""
+    monkeypatch.setattr(doctor_mod.sys, "platform", "linux")
+    seen: list[dict[str, str] | None] = []
+
+    def capturing(cmd, timeout=10.0, env=None):
+        seen.append(env)
+        return (0, "", "")
+
+    patch_phase(monkeypatch, "run", capturing)
+    assert doctor_mod.check_nfq_load(None, "/store/libs").ok
+    assert seen == [{**os.environ, "LD_LIBRARY_PATH": "/store/libs"}]
+
+
+def test_run_doctor_carries_the_daemon_env_row_and_the_library_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1339: the context row comes first and passes, and the
+    three load probes alone run under the unit's library path —
+    every other probe keeps the session's environment."""
+    seen: list[tuple[tuple[str, ...], dict[str, str] | None]] = []
+    all_found(monkeypatch)
+    kvm_seam(monkeypatch)
+
+    def capturing(cmd, timeout=10.0, env=None):
+        seen.append((tuple(cmd), env))
+        return probes_ok(cmd, timeout)
+
+    patch_phase(monkeypatch, "run", capturing)
+    env = UnitEnvironment(
+        config="/store/msksd.yaml", ld_library_path="/store/libs"
+    )
+    report = run_doctor(Settings(), env)
+    first = report.results[0]
+    assert first.name == "daemon-env" and first.ok
+    assert report.passed is True
+    loads = [
+        call for call in seen if len(call[0]) >= 3 and "CDLL" in call[0][2]
+    ]
+    assert loads
+    assert all(call[1]["LD_LIBRARY_PATH"] == "/store/libs" for call in loads)
+    others = [
+        call
+        for call in seen
+        if not (len(call[0]) >= 3 and "CDLL" in call[0][2])
+    ]
+    assert others
+    assert all(call[1] is None for call in others)
+
+
+def test_doctor_main_probes_the_active_units_own_environment(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: pathlib.Path,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """#1339 end to end: a module host's bare run — no
+    default-path file, an active unit naming its own settings
+    file and library path — reports the daemon's tools. The
+    context row comes first, the settings-named row is the
+    unit's file's own name, and the tally counts the context
+    row."""
+    all_found(monkeypatch)
+    kvm_seam(monkeypatch)
+    patch_phase(monkeypatch, "MIDR_EL1", pathlib.Path("/nonexistent-midr"))
+    monkeypatch.setenv("MSKSD_CONFIG_DIR", str(tmp_path / "absent"))
+    unit_yaml = tmp_path / "unit-msksd.yaml"
+    unit_yaml.write_text("nft_tool: /store/sbin/nft\n")
+    exec_start = (
+        "ExecStart={ path=/store/bin/msksd ; argv[]=/store/bin/msksd "
+        f"--config {unit_yaml} ; ignore_errors=no ; status=0/0 }}"
+    )
+    unit_env_seam(monkeypatch, tmp_path, exec_start, MODULE_ENVIRONMENT)
+    assert doctor_main(None) == 0
+    out = capsys.readouterr().out
+    assert "daemon-env" in out
+    assert f"--config {unit_yaml}" in out
+    assert "/store/sbin/nft" in out
+    assert "All 21 checks passed." in out
+
+
+# ---------------------------------------------------------------------------
 # The /dev/kvm gate (#559)
 # ---------------------------------------------------------------------------
 
@@ -1611,7 +2030,9 @@ def test_run_doctor_error_fails(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_settings_for_doctor_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings()
-    patch_phase(monkeypatch, "load_settings", lambda config: settings)
+    patch_phase(
+        monkeypatch, "load_settings", lambda config, unit_env=None: settings
+    )
     assert settings_for_doctor("x.yaml") == (settings, None)
 
 
@@ -1634,7 +2055,7 @@ def test_settings_for_doctor_broken_default_warns(
 ) -> None:
     # A default config that exists but will not load is a finding:
     # doctor would otherwise go green over names the daemon refuses.
-    def refuse(config):
+    def refuse(config, unit_env=None):
         raise ValueError("bad yaml at line 3")
 
     patch_phase(monkeypatch, "load_settings", refuse)
@@ -1646,7 +2067,7 @@ def test_settings_for_doctor_broken_default_warns(
 def test_settings_for_doctor_explicit_failure_warns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refuse(config):
+    def refuse(config, unit_env=None):
         raise ValueError("bad yaml")
 
     patch_phase(monkeypatch, "load_settings", refuse)
@@ -1667,7 +2088,9 @@ def test_doctor_main_exit_codes_and_output(
     # deployment's rows seam green (#1080).
     patch_phase(monkeypatch, "MIDR_EL1", pathlib.Path("/nonexistent-midr"))
     systemd_seam(monkeypatch, tmp_path)
-    patch_phase(monkeypatch, "load_settings", lambda config: Settings())
+    patch_phase(
+        monkeypatch, "load_settings", lambda config, unit_env=None: Settings()
+    )
     assert doctor_main(None) == 0
     out = capsys.readouterr().out
     assert "msksd doctor" in out
@@ -1682,7 +2105,9 @@ def test_doctor_main_appends_config_notice(
     patch_phase(
         monkeypatch,
         "load_settings",
-        lambda config: (_ for _ in ()).throw(ValueError("boom")),
+        lambda config, unit_env=None: (_ for _ in ()).throw(
+            ValueError("boom")
+        ),
     )
     assert doctor_main("/tmp/msksd.yaml") == 0  # a warning still passes
     out = capsys.readouterr().out
@@ -1694,7 +2119,9 @@ def test_doctor_main_error_exits_one(
 ) -> None:
     monkeypatch.setattr(doctor_mod.shutil, "which", lambda name: None)
     patch_phase(monkeypatch, "run", lambda cmd, timeout=10.0: (1, "", "no"))
-    patch_phase(monkeypatch, "load_settings", lambda config: Settings())
+    patch_phase(
+        monkeypatch, "load_settings", lambda config, unit_env=None: Settings()
+    )
     assert doctor_main(None) == 1
 
 
@@ -1917,9 +2344,16 @@ def test_doctor_json_prints_rows(
         CheckResult("warned", False, "meh", is_warning=True),
         CheckResult("bad", False, "broken", hint="fix it"),
     ]
-    patch_phase(monkeypatch, "run_doctor", lambda settings: DoctorReport(rows))
+    patch_phase(monkeypatch, "active_unit_environment", lambda: None)
     patch_phase(
-        monkeypatch, "settings_for_doctor", lambda config: (object(), None)
+        monkeypatch,
+        "run_doctor",
+        lambda settings, unit_env=None: DoctorReport(rows),
+    )
+    patch_phase(
+        monkeypatch,
+        "settings_for_doctor",
+        lambda config, unit_env=None: (object(), None),
     )
     rc = doctor_main(None, as_json=True)
     doc = json.loads(capsys.readouterr().out)
