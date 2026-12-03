@@ -16,6 +16,17 @@ rsync -avzP ws:/src ./dst` pulls, with `root@ws:/root/x`
   them. Lines naming no workspace, or two, exit with the
   command's own usage line.
 
+### Changed
+
+- **The gated test run ends at the coverage total (#1340).**
+  `unit-tests`, CI's unit job, and the `msks-preflight` suite stop
+  after the coverage total and the 100% verdict. The term-missing
+  table that followed was a second single-threaded parse of every
+  source file, about 3.6 seconds of a 60-second run. The gap list
+  stays one command away: `scripts/covgaps.py` for the files you
+  list, or `python -m coverage report` for the full table. When the
+  gate fails in CI, the run uploads its `.coverage` as an artifact.
+
 ### Breaking
 
 - **`msks rsync` takes the scp spelling only (#1337).** The

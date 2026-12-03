@@ -71,3 +71,21 @@ jobs:
         run: >-
           devenv --quiet -O dotenv.enable:bool false shell --
           unit-tests
+
+      # A red coverage gate prints only the total line (#1340): the
+      # per-file table pass is gone. The combined .coverage the run
+      # leaves at the repo root travels with the failed job. Unzip it
+      # at a checkout's root and `python scripts/covgaps.py` prints
+      # the gap list with no re-run. include-hidden-files: .coverage
+      # is a dotfile the action skips by default; if-no-files-found:
+      # warn keeps a config regression from uploading nothing
+      # silently.
+      - name: Collect coverage data on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-data
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
