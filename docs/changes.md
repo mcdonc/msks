@@ -28,6 +28,13 @@ rsync -avzP ws:/src ./dst` pulls, with `root@ws:/root/x`
 
 ### Fixed
 
+- **The screenshot pipe's prompt stop (#1344).** A session that
+  ended its screenshot pipe waited 5 extra seconds for it to
+  close: the accept thread never left its blocked accept when
+  the listener closed. The stop path now wakes the loop with one
+  self-connect to the listener's own address, and the pipe ends
+  at once.
+
 - **`msksd doctor` on NixOS module hosts (#1339).** A bare run
   now reads the active `msksd.service` unit's own `--config`
   file and `LD_LIBRARY_PATH` and checks the tools the daemon
