@@ -38,7 +38,13 @@ from msks.client.tui.secrets import (
     ttl_text,
 )
 from rich.cells import cell_len
-from test_consent_page import FakeFactory, FakeWS, press_until, wait_for
+from test_consent_page import (
+    FakeFactory,
+    FakeWS,
+    call_until,
+    press_until,
+    wait_for,
+)
 from test_main_tui import (
     FakeData,
     close_focused,
@@ -522,14 +528,20 @@ async def test_a_click_on_a_row_shows_its_sentinel() -> None:
     async with app.run_test() as pilot:
         await open_secrets(pilot, app)
         await wait_for(lambda: secrets_children(app) == 1)
-        await pilot.click("#secret-rows ListItem")
-        await wait_for(lambda: on_panel(app))
+        await call_until(
+            lambda: pilot.click("#secret-rows ListItem"),
+            lambda: on_panel(app),
+            what="open the panel over the clicked row",
+        )
         assert data.secret_calls == [("show", 3)]
         text = panel_text(app)
         assert "mskssec1_" + "t" * 43 not in text
         assert "the chosen workspaces: ws-a" in text
-        await pilot.click("#do-show")
-        await wait_for(lambda: "mskssec1_" + "t" * 43 in panel_text(app))
+        await call_until(
+            lambda: pilot.click("#do-show"),
+            lambda: "mskssec1_" + "t" * 43 in panel_text(app),
+            what="reveal the sentinel",
+        )
 
 
 async def test_a_failed_sentinel_fetch_flashes_and_stays() -> None:
