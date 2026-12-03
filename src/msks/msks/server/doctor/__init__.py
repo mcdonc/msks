@@ -36,7 +36,12 @@ Tool names come from the daemon's own settings wherever a setting
 exists (``load_settings``, env vars included), so doctor checks
 what this host's daemon will actually exec; a config that fails to
 load falls back to env-plus-defaults with a warning result naming
-the error.
+the error. When the local msksd unit is active, the settings and
+libraries come from the unit's own environment first (#1339):
+the NixOS module host's daemon resolves its tools through the
+generated settings file the unit names and the LD_LIBRARY_PATH
+it carries, facts an operator's shell holds neither of — the
+``daemon-env`` row says which facts the run read.
 """
 
 import grp as grp  # noqa: F401 — suite seam
@@ -68,6 +73,7 @@ from .checks import (
     library_probe_result,
     parse_tmux_version,
     pkg_config_evidence,
+    run_nfq_load,
     ssh_banner_ok,
     ssh_result,
     tmux_unparseable,
@@ -114,6 +120,8 @@ from .kvm import (
 )
 from .main import (
     add_path_note,
+    adopted_environment,
+    doctor_config_path,
     doctor_main,
     report_document,
     run_doctor,
@@ -122,6 +130,7 @@ from .main import (
 from .probes import (
     admin_dir_candidate,
     path_note_result,
+    probe_env,
     probe_which,
     rescued_from_admin_dirs,
     run,
@@ -141,6 +150,12 @@ from .report import (
 )
 from .systemd import (
     ACCESS_GROUP,
+    UnitEnvironment,
+    active_unit_environment,
+    config_argument,
+    daemon_env_result,
+    environment_value,
+    exec_start_argv,
     group_absent_result,
     msks_group_result,
     msks_unit_result,
@@ -149,6 +164,7 @@ from .systemd import (
     session_lacks_group,
     session_predates_result,
     shared_socket_result,
+    show_lines,
 )
 
 _main_module = sys.modules[__name__ + ".main"]  # noqa: E402
@@ -186,6 +202,7 @@ __all__ = [
     "manager_install",
     "admin_dir_candidate",
     "path_note_result",
+    "probe_env",
     "probe_which",
     "rescued_from_admin_dirs",
     "run",
@@ -205,6 +222,7 @@ __all__ = [
     "library_probe_result",
     "parse_tmux_version",
     "pkg_config_evidence",
+    "run_nfq_load",
     "ssh_banner_ok",
     "ssh_result",
     "tmux_unparseable",
@@ -235,6 +253,12 @@ __all__ = [
     "nested_result",
     "ACCESS_GROUP",
     "UNIT_NAME",
+    "UnitEnvironment",
+    "active_unit_environment",
+    "config_argument",
+    "daemon_env_result",
+    "environment_value",
+    "exec_start_argv",
     "group_absent_result",
     "msks_group_result",
     "msks_unit_result",
@@ -243,7 +267,10 @@ __all__ = [
     "session_lacks_group",
     "session_predates_result",
     "shared_socket_result",
+    "show_lines",
     "add_path_note",
+    "adopted_environment",
+    "doctor_config_path",
     "doctor_main",
     "report_document",
     "run_doctor",

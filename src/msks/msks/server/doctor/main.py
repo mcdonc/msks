@@ -32,6 +32,9 @@ from .probes import (
 )
 from .report import CheckResult, DoctorReport, format_report
 from .systemd import (
+    UnitEnvironment,
+    active_unit_environment,
+    daemon_env_result,
     msks_group_result,
     msks_unit_result,
     shared_socket_result,
@@ -51,12 +54,70 @@ def add_path_note(report: DoctorReport) -> None:
         report.add(path_note_result())
 
 
-def run_doctor(settings: Settings) -> DoctorReport:
-    """Run every check against one settings set, return the report."""
+def adopted_ld_library_path(
+    unit_env: UnitEnvironment | None,
+) -> str | None:
+    """The unit's library path when doctor holds one (#1339), or
+    None when it holds none."""
+    if unit_env is None:
+        return None
+    return unit_env.ld_library_path
+
+
+def add_linux_system_rows(
+    report: DoctorReport, manager: str | None, nested: bool
+) -> None:
+    """The Linux-only system rows. The /dev/kvm group gate rides
+    beside the VMM that opens it — Linux-only like the
+    consent-stack rows (#542): /dev/kvm is a Linux node, and every
+    group-add command the row can hint at prescribes one on
+    another platform. The nested switch (#1140) rides the same
+    gate: the row exists only while MSKSD_NESTED is on, and reads
+    the host's KVM the way the kvm row reads its node. The system
+    deployment's rows (#1080): the access group with the caller's
+    grant, the msksd unit's state, the shared socket — systemd
+    and /run/msks are Linux surfaces, and warning grade: a daemon
+    serving TCP alone stays green without them."""
+    report.add(kvm_access_result(manager))
+    apple_kvm = apple_silicon_kvm_result()
+    if apple_kvm is not None:
+        report.add(apple_kvm)
+    row = nested_result(nested)
+    if row is not None:
+        report.add(row)
+    report.add(msks_group_result(manager))
+    report.add(msks_unit_result())
+    report.add(shared_socket_result())
+
+
+def add_library_rows(
+    report: DoctorReport, manager: str | None, ld_library_path: str | None
+) -> None:
+    """The two consent-stack library rows, Linux-only: their
+    install candidates on other platforms are Linux-only packages
+    (Homebrew's formulae above all), so the rows would prescribe
+    installs that cannot work — the binding row carries the
+    platform contract (#542). The load probes run under the
+    adopted unit library path (#1339)."""
+    report.add(check_library("libnetfilter_queue", manager, ld_library_path))
+    report.add(check_library("libnfnetlink", manager, ld_library_path))
+
+
+def run_doctor(
+    settings: Settings,
+    unit_env: UnitEnvironment | None = None,
+) -> DoctorReport:
+    """Run every check against one settings set, return the
+    report. *unit_env* names the active unit's own facts the
+    rows read (#1339): its context row comes first, and its
+    LD_LIBRARY_PATH carries the library probes."""
     report = DoctorReport()
     manager = detect_package_manager()
     vmm = settings.vmm
     net = settings.net
+    ld_library_path = adopted_ld_library_path(unit_env)
+    if unit_env is not None:
+        report.add(daemon_env_result(unit_env))
 
     # Error grade: the daemon execs each of these on its core paths.
     report.add(
@@ -68,28 +129,7 @@ def run_doctor(settings: Settings) -> DoctorReport:
         )
     )
     if sys.platform == "linux":
-        # The node's group gate rides beside the VMM that opens
-        # it — Linux-only like the consent-stack rows (#542):
-        # /dev/kvm is a Linux node, and every group-add command
-        # the row can hint at prescribes one on another platform.
-        report.add(kvm_access_result(manager))
-        apple_kvm = apple_silicon_kvm_result()
-        if apple_kvm is not None:
-            report.add(apple_kvm)
-        # The nested switch (#1140) rides the same gate: the row
-        # exists only while MSKSD_NESTED is on, and reads the host's
-        # KVM the way the kvm row reads its node.
-        nested = nested_result(vmm.nested)
-        if nested is not None:
-            report.add(nested)
-        # The system deployment's rows (#1080): the access group
-        # with the caller's grant, the msksd unit's state, the
-        # shared socket — Linux-only like the kvm row (systemd
-        # and /run/msks are Linux surfaces), and warning grade:
-        # a daemon serving TCP alone stays green without them.
-        report.add(msks_group_result(manager))
-        report.add(msks_unit_result())
-        report.add(shared_socket_result())
+        add_linux_system_rows(report, manager, vmm.nested)
     report.add(
         check_binary(
             vmm.mkfs_ext4,
@@ -152,14 +192,13 @@ def run_doctor(settings: Settings) -> DoctorReport:
         )
     )
     if sys.platform == "linux":
-        report.add(check_library("libnetfilter_queue", manager))
-        report.add(check_library("libnfnetlink", manager))
+        add_library_rows(report, manager, ld_library_path)
     # Off Linux the two library rows stay off the report: their
     # install candidates there are Linux-only packages (Homebrew's
     # formulae above all), so the rows would prescribe installs
     # that cannot work. The binding row below carries the
     # platform contract (#542).
-    report.add(check_nfq_load(manager))
+    report.add(check_nfq_load(manager, ld_library_path))
     report.add(check_tmux(manager))
 
     # Warning grade: the client-side tools the documented
@@ -191,22 +230,39 @@ def run_doctor(settings: Settings) -> DoctorReport:
 # ---------------------------------------------------------------------------
 
 
+def doctor_config_path(
+    config: str | None, unit_env: UnitEnvironment | None
+) -> str | None:
+    """The --config value doctor loads (#1339): the caller's own
+    first (``none`` included — an explicit steer), then the
+    active unit's own file — the daemon actually serving this
+    host — then the default-path lookup a hand-started daemon
+    takes. None reaches ``load_settings`` as that lookup."""
+    if config is not None:
+        return config
+    if unit_env is not None and unit_env.config is not None:
+        return unit_env.config
+    return None
+
+
 def settings_for_doctor(
     config: str | None,
+    unit_env: UnitEnvironment | None = None,
 ) -> tuple[Settings, CheckResult | None]:
     """Settings that name the tools doctor checks, plus a notice.
 
     ``load_settings`` reads the same sources the daemon will (env
-    over file over defaults) and takes no side effects (#1227: the
-    daemon generates no file, so neither does doctor). A missing
-    default-path file is the normal state of a host whose setup
-    wrote none and stays silent; any config that exists but fails
-    to load produces a warning result naming the error, and the
-    checks fall back to env-plus-defaults so the run still reports
-    the host's tools.
+    over file over defaults, the file the resolved config names —
+    the unit's own on a module host, #1339) and takes no side
+    effects (#1227: the daemon generates no file, so neither
+    does doctor). A missing default-path file is the normal state
+    of a host whose setup wrote none and stays silent; any config
+    that exists but fails to load produces a warning result
+    naming the error, and the checks fall back to
+    env-plus-defaults so the run still reports the host's tools.
     """
     try:
-        return load_settings(config), None
+        return load_settings(doctor_config_path(config, unit_env)), None
     except Exception as exc:  # any operator config mistake, foreseen or not
         fallback = Settings.from_env()
         notice = CheckResult(
@@ -220,12 +276,31 @@ def settings_for_doctor(
         return fallback, notice
 
 
+def adopted_environment(
+    config: str | None, unit_env: UnitEnvironment | None
+) -> UnitEnvironment | None:
+    """The unit's facts doctor probes with (#1339): an explicit
+    --config steers the settings, so the unit's own file steps
+    aside while its library path stands — the loader's truth is
+    the serving daemon's either way. A unit whose only fact was
+    the file the step-aside dropped answers None: no fact
+    survives to probe with, and the context row stays off the
+    report rather than naming an environment the run did not
+    read."""
+    if unit_env is None or config is None or unit_env.config is None:
+        return unit_env
+    if unit_env.ld_library_path is None:
+        return None
+    return UnitEnvironment(ld_library_path=unit_env.ld_library_path)
+
+
 def doctor_main(config: str | None, as_json: bool = False) -> int:
     """Run all checks, print the report, return the exit code.
     ``--json`` prints the rows as one document (#841) — the same
     verdicts, the same exit code, machine-readable."""
-    settings, notice = settings_for_doctor(config)
-    report = run_doctor(settings)
+    unit_env = active_unit_environment()
+    settings, notice = settings_for_doctor(config, unit_env)
+    report = run_doctor(settings, adopted_environment(config, unit_env))
     if notice is not None:
         report.add(notice)
     if as_json:
