@@ -6,6 +6,17 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **The desktop entry's PATH spelling (#1335).** A launch or
+  `msks gui-shortcut` on a NixOS module host planted the
+  running generation's store path in the entry's `Exec` line,
+  so the launcher kept the old client after every rebuild.
+  The PATH tier now filters the entry the nix wrapper
+  prepends and takes the spelling the operator's PATH chose,
+  `/run/current-system/sw/bin/msks`, which every rebuild
+  re-points.
+
 ## \[v0.14.0] - 2026-12-02
 
 ### Added
