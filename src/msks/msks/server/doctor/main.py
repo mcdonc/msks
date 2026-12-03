@@ -282,9 +282,15 @@ def adopted_environment(
     """The unit's facts doctor probes with (#1339): an explicit
     --config steers the settings, so the unit's own file steps
     aside while its library path stands — the loader's truth is
-    the serving daemon's either way."""
+    the serving daemon's either way. A unit whose only fact was
+    the file the step-aside dropped answers None: no fact
+    survives to probe with, and the context row stays off the
+    report rather than naming an environment the run did not
+    read."""
     if unit_env is None or config is None or unit_env.config is None:
         return unit_env
+    if unit_env.ld_library_path is None:
+        return None
     return UnitEnvironment(ld_library_path=unit_env.ld_library_path)
 
 

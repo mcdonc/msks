@@ -174,9 +174,7 @@ def test_install_hint_table_and_managers() -> None:
     assert install_hint("nft", "apk") == "sudo apk add nftables"
 
 
-def test_install_hint_names_nixpkgs_packages(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_install_hint_names_nixpkgs_packages() -> None:
     """#1339: NixOS's column prescribes nixpkgs attribute names
     through a profile install — the session-side rows' command —
     and the VMM takes its nixpkgs package before the upstream
@@ -1289,7 +1287,9 @@ def test_adopted_environment_steps_aside_for_an_explicit_flag() -> None:
     """An explicit --config steers the settings, so the unit's
     own file steps out of the context row while its library path
     stands — the loader's truth is the serving daemon's either
-    way."""
+    way. A unit whose only fact was the file the step-aside
+    dropped answers nothing: no fact survives to probe with, and
+    the context row stays off the report."""
     unit = UnitEnvironment(
         config="/store/msksd.yaml", ld_library_path="/store/libs"
     )
@@ -1300,6 +1300,8 @@ def test_adopted_environment_steps_aside_for_an_explicit_flag() -> None:
     assert adopted_environment("/own.yaml", None) is None
     ld_only = UnitEnvironment(ld_library_path="/store/libs")
     assert adopted_environment("/own.yaml", ld_only) == ld_only
+    config_only = UnitEnvironment(config="/store/msksd.yaml")
+    assert adopted_environment("/own.yaml", config_only) is None
 
 
 def test_probe_env_layers_the_unit_path_over_the_session() -> None:
