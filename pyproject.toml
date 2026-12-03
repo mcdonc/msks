@@ -149,6 +149,15 @@ filterwarnings = [
 # Coverage lives in addopts so the plain CI invocation (`python -m pytest
 # src/msks/tests -v -n auto`) is the gated one; scoped runs pass
 # --no-cov (see the `testmon` devenv task).
+# The empty --cov-report= (#1340): the run prints no per-file
+# coverage table. pytest-cov's summary analyzes every measured file
+# twice when a table is wanted -- once for the total, once for the
+# table -- and the empty report pays the total pass alone, ~3.6s of
+# the ~11.7s coverage tax on a 60s run. The gate is unchanged:
+# fail_under = 100 below drives it, and with an empty report that
+# setting is the only thing that keeps the total pass running. The
+# gaps stay one command away: `python -m coverage report` (show_missing
+# is on below) or scripts/covgaps.py for the gap list.
 # The per-test ceiling (#157): a suite that stalls at a test fails
 # there, named, within seconds of the ceiling -- instead of a wall of
 # dots ending in silence while the CI budget burns (the #151 incident:
@@ -167,7 +176,7 @@ filterwarnings = [
 # per worker that happens to draw one of them. Inert without -n.
 # names the slowest tests on EVERY run, before a second diagnostic
 # run has to be paid for.
-addopts = "--cov=msks --cov-branch --cov-report=term-missing -ra --timeout=60 --durations=10 --dist loadgroup"
+addopts = "--cov=msks --cov-branch --cov-report= -ra --timeout=60 --durations=10 --dist loadgroup"
 asyncio_mode = "auto"
 testpaths = ["src/msks/tests"]
 # real_guest (#1250): a test that boots a real VM or imports a real

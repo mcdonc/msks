@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Print every missing coverage line and branch arc in one pass.
 
-The 100% gate's text table mixes the gaps into a full-suite report
-where an arc like ``79->80`` is easy to read past, one round at a
-time. This tool reads the combined data a gated ``unit-tests`` run
-leaves at the repo root (``.coverage``) and prints the complete gap
-list for the requested files — every missing line, condensed into
-ranges, and every missing branch arc — from ``coverage json``, and
-nothing else.
+The gated ``unit-tests`` run ends at the coverage total (#1340);
+the per-file table is a separate ``python -m coverage report`` run,
+which mixes the gaps into a full-suite report where an arc like
+``79->80`` is easy to read past, one round at a time. This tool reads
+the combined data a gated run leaves at the repo root
+(``.coverage``) and prints the complete gap list for the requested
+files — every missing line, condensed into ranges, and every missing
+branch arc — from ``coverage json``, and nothing else.
 
 Usage:
     covgaps.py [FILE...]     # default: every measured source file
