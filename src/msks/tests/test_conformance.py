@@ -39,23 +39,52 @@ from msks import conformance
 
 
 class FakeReader:
-    """A queue-backed stream the fake console pushes responses on."""
+    """A queue-backed stream the fake console pushes responses on.
+
+    ``eof`` lands with the session's half-close (#1345): the
+    real stream answers EOF once SHUT_WR reached the VMM and its
+    close came back, and the fake owes the teardown the same
+    answer — a reader that blocks on an empty queue pays the
+    drain's whole 0.25s slice on every probe, and that slice was
+    the suite's real wall time.
+    """
 
     def __init__(self) -> None:
         self.queue: asyncio.Queue[bytes] = asyncio.Queue()
+        self.eof = False
 
     async def read(self, n: int) -> bytes:
+        if self.eof and self.queue.empty():
+            return b""
         return await self.queue.get()
 
 
-class FakeWriter:
-    """Records writes; the console answers them synchronously."""
+class FakeSocket:
+    """The teardown's half-close seam: ``shutdown`` stands the
+    session's reader at EOF, the way SHUT_WR makes the peer's
+    close land as this side's end of stream."""
 
-    def __init__(self, console: FakeConsole) -> None:
+    def __init__(self, reader: FakeReader) -> None:
+        self.reader = reader
+
+    def shutdown(self, how: int) -> None:
+        self.reader.eof = True
+
+
+class FakeWriter:
+    """Records writes; the console answers them synchronously.
+    ``get_extra_info`` hands the teardown the session's socket
+    stand-in (``half_close_raw_socket`` asks for ``"socket"``)."""
+
+    def __init__(self, console: FakeConsole, reader: FakeReader) -> None:
         self.console = console
+        self.socket = FakeSocket(reader)
 
     def write(self, data: bytes) -> None:
         self.console.answer(data)
+
+    def get_extra_info(self, name: str) -> FakeSocket:
+        return self.socket
 
     async def drain(self) -> None:
         return None
@@ -120,7 +149,7 @@ class FakeConsole:
 
     async def connect(self, workspace_id: str):
         self.reader = FakeReader()
-        return self.reader, FakeWriter(self)
+        return self.reader, FakeWriter(self, self.reader)
 
 
 class CheckMicrovm:

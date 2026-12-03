@@ -23,10 +23,19 @@ from msks.client.gui.dictatekeys import DictateSettings, resolve
 QUIET = array.array("h", [0] * dictate.FRAME_SAMPLES)
 LOUD = array.array("h", [8000] * dictate.FRAME_SAMPLES)
 
+#: The synthetic stream's compression (#1345): each 30 ms frame
+#: of stream time is written over 1 ms of wall time. The gate
+#: measures time in frames fed — never the wall clock — so every
+#: window, timeout, and cap keeps its stream-time shape while a
+#: recording's seconds elapse thirty times faster than a
+#: microphone's.
+PACE = 30
+
 #: The ``pw-record`` stand-in (#1212's synthetic source): frames
 #: per spec — ``q10 l40 q*`` is ten quiet, forty loud, then quiet
-#: forever — written one frame every 30 ms, the microphone's pace,
-#: so the controller sees a real stream over a real pipe.
+#: forever — written at the microphone's 30 ms frame pace
+#: compressed by ``PACE``, so the controller sees a real stream
+#: over a real pipe without paying real time for it.
 SOURCE = textwrap.dedent(
     """
     import sys, time
@@ -59,6 +68,15 @@ def qt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     for key in ("MSKSC_CACHE_DIR", "MSKSC_DICTATE_MODEL"):
         monkeypatch.delenv(key, raising=False)
+    # #1345: the transient states' settle timers and the display
+    # tick run at the compressed pace too — the transitions are
+    # what the tests assert; the shipped spans stay pinned by
+    # their own test.
+    from msks.client.gui import dictation as dictation_gui
+
+    monkeypatch.setattr(dictation_gui, "COPIED_MS", 60)
+    monkeypatch.setattr(dictation_gui, "FAILED_MS", 120)
+    monkeypatch.setattr(dictation_gui, "TICK_MS", 20)
     from PySide6 import QtCore, QtWidgets
 
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
@@ -93,7 +111,7 @@ def source_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         % dict(
             frame_bytes=dictate.FRAME_BYTES,
             samples=dictate.FRAME_SAMPLES,
-            seconds=dictate.FRAME_SECONDS,
+            seconds=dictate.FRAME_SECONDS / PACE,
         )
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
@@ -212,7 +230,7 @@ def record_speech(qt, controller, fake, quiet_tail: bool = False) -> None:
         ),
     )
     if quiet_tail:
-        spin(qt, 1200)
+        spin(qt, 150)
     controller.toggle()
     spin(qt, 3000, until=lambda: fake.started.is_set())
     assert controller.state == "transcribing"
@@ -265,9 +283,10 @@ def test_the_toggle_records_until_the_second_click(qt):
     assert controller.state == "recording"
     assert fake.tones == [dictate.START_TONE_HZ]
     # The stream runs well past the quiet that would have ended
-    # the spike's clip (1.5 s of frames, then silence for
-    # another 1.5 s): the recording stands.
-    spin(qt, 3000)
+    # the spike's clip (1.5 s of stream time in frames, then
+    # silence for the rest of the spin's ~9 s of it): the
+    # recording stands.
+    spin(qt, 300)
     assert controller.state == "recording"
     assert seen == ["recording"]
     assert fake.transcribed == []
@@ -338,7 +357,7 @@ def test_nothing_said_returns_to_idle_with_no_tone(qt):
     controller, fake = dictation(qt, "q*")
     controller.toggle()
     controller.detector.timeout = 0.3
-    spin(qt, 1200)
+    spin(qt, 150)
     assert controller.state == "recording"  # the wait's timeout ended nothing
     controller.toggle()
     assert controller.state == "idle"
@@ -363,14 +382,14 @@ def test_discard_drops_the_clip(qt):
     controller.discard()
     assert controller.state == "idle"
     assert controller.stream is None
-    spin(qt, 1500)
+    spin(qt, 150)
     assert fake.transcribed == []  # nothing reached whisper-cli
     # A pending transcript dropped mid-transcription.
     record_speech(qt, controller, fake)
     controller.discard()
     assert controller.state == "idle"
     fake.gate.set()
-    spin(qt, 1500)
+    spin(qt, 150)
     assert fake.copied == []  # the stale answer landed nowhere
     assert controller.state == "idle"
 
@@ -446,6 +465,17 @@ def test_settings_reload_rechecks_the_model(qt):
     assert controller.state == "idle"
 
 
+def test_the_transient_states_keep_their_shipped_spans():
+    """The shipped spans (#1214): ``done`` stands two seconds and
+    ``failed`` four. The suite runs its settle timers at the
+    compressed pace (#1345) — the ``qt`` fixture's patch — so the
+    operator-facing values are pinned here, outside it."""
+    from msks.client.gui import dictation as dictation_gui
+
+    assert dictation_gui.COPIED_MS == 2000
+    assert dictation_gui.FAILED_MS == 4000
+
+
 def test_shutdown_stops_a_recording_and_drops_a_transcript(qt):
     """The window's close (#1214): the capture child ends, a
     pending transcription drops, nothing further shows, and the
@@ -455,7 +485,7 @@ def test_shutdown_stops_a_recording_and_drops_a_transcript(qt):
     controller.shutdown()
     assert controller.stream is None
     fake.gate.set()
-    spin(qt, 1500)
+    spin(qt, 150)
     assert fake.copied == []
     controller.shutdown()  # idempotent
     assert controller.settle.isActive() is False
@@ -612,7 +642,7 @@ def test_discard_while_transcribing_drops_the_pending_answer(qt):
     stale = controller.generation
     controller.discard()
     fake.gate.set()
-    spin(qt, 1500)
+    spin(qt, 150)
     controller.delivered(stale, "late", "")
     assert fake.copied == [] and controller.state == "idle"
     # An empty transcript fails with its own words.
@@ -766,7 +796,7 @@ def test_a_dying_capture_leaves_no_stream_behind(qt):
     holds no stream — the dead child is nobody's."""
     controller, fake = dictation(qt, "q*")
     controller.toggle()
-    spin(qt, 600)
+    spin(qt, 300)
     assert controller.stream is not None
     controller.detector.timeout = 3600  # the gate's wait holds
     controller.stream.gone.emit("pw-record exited 2")
