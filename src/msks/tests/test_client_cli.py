@@ -24,7 +24,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from msks.app import build_app
-from msks.client import cli, create, images, rest, workspaces
+from msks.client import cli, create, env, images, rest, workspaces
 from msks.server.api import build_api
 from msks.settings import NetSettings, ServerSettings, Settings, VmmSettings
 from msks.spec.version import __version__ as client_version
@@ -342,6 +342,14 @@ def test_the_probe_is_silent_without_a_configured_daemon(
     — the command body names the missing daemon itself."""
     monkeypatch.delenv("MSKSC_URL", raising=False)
     monkeypatch.delenv("MSKSC_SOCKET", raising=False)
+    # The default-socket tail of env_url is host state (#1080): a
+    # host running the module's msksd leaves /run/msks/msksd.sock
+    # behind, and the probe would dial it and answer the version
+    # skew between the suite's client and the host's daemon. The
+    # CI hosts carry no such socket; this pin keeps the test's
+    # unconfigured premise true on a module host too, the way the
+    # conftest's presets keep the ambient shell out of the suite.
+    monkeypatch.setattr(env, "find_default_socket", lambda: None)
     cli.notice_daemon_version_skew()
     assert capsys.readouterr().err == ""
 
