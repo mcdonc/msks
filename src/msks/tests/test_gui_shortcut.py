@@ -437,8 +437,8 @@ def test_search_path_drops_the_running_scripts_own_bin(
     """The PATH tier's search path (#1335): the entry the
     running script's own bin spells is filtered out — the
     nix wrapper prepends it, and the plain lookup would pin
-    the running generation — while a relative argv[0] (a bare
-    terminal word) leaves ``PATH`` untouched: there is no own
+    the running generation — while a relative invocation
+    (``./msks``) leaves ``PATH`` untouched: there is no own
     bin to drop."""
     monkeypatch.setenv("PATH", f"/a{os.pathsep}/b")
     monkeypatch.setattr(sys, "argv", ["/a/.msks-wrapped", "gui"])

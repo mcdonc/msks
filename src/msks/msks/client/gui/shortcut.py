@@ -184,9 +184,11 @@ def search_path() -> str:
     env_path = os.environ.get("PATH", "")
     if not sys.argv or not Path(sys.argv[0]).is_absolute():
         return env_path
-    own = str(Path(sys.argv[0]).parent)
+    own = os.path.normpath(str(Path(sys.argv[0]).parent))
     return os.pathsep.join(
-        entry for entry in env_path.split(os.pathsep) if entry != own
+        entry
+        for entry in env_path.split(os.pathsep)
+        if os.path.normpath(entry) != own
     )
 
 
@@ -200,7 +202,7 @@ def launch_exe(entry: Path) -> str | None:
     running = running_exe()
     if running is not None:
         return running
-    resolved = shutil.which(DESKTOP_ID, path=search_path())
+    resolved = shutil.which(DESKTOP_ID, path=search_path() or None)
     if resolved is not None and usable_exe(resolved):
         return resolved
     return standing_exe(entry)
