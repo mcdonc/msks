@@ -1,6 +1,9 @@
 import asyncio
+import errno
+import ipaddress
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -194,6 +197,92 @@ def isolated_client_state(
     themselves, the way the config tree's isolation does.
     """
     monkeypatch.setenv("MSKSC_STATE_DIR", str(tmp_path / "msks-state"))
+
+
+DAEMON_PORT = 8660
+PORT_REFUSAL = "the unit suite never touches the daemon port 8660"
+# The pristine calls the guards delegate to, read once at import:
+# a patch stack (a test patching on top of the fixture's) unwinds
+# back to these, never to one of the guards itself.
+real_getaddrinfo = socket.getaddrinfo
+real_connect = socket.socket.connect
+real_bind = socket.socket.bind
+
+
+@pytest.fixture(autouse=True)
+def hermetic_sockets(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two guards keep the unit suite's network traffic hermetic
+    (#1342): a name the hosts file cannot answer fails at once,
+    and the daemon's real port is never bound or connected.
+
+    The version-skew probe connects to the configured URL beside
+    the client's command paths, and the suite's test URLs carry
+    hosts that exist nowhere (``daemon``, ``lab``): the probe's
+    lookup blocks its executor thread until the host's resolver
+    gives up — 3.6-8s per lookup through nscd on a dev host, and
+    the connect timeout cannot cancel a lookup already running.
+    The unit suite's contract is hermetic: a connection may name a
+    numeric address or ``localhost``, and any other name gets the
+    resolver's own refusal, the same error, answered now instead
+    of after the wait.
+
+    Port 8660 is refused at the socket layer, whatever the
+    address form: the operator's daemon serves it for real, and a
+    unit test never listens on it or connects to it — a test that
+    needs the daemon's surface stubs its transport. The refusal
+    sits at connect and bind, not at name resolution, because a
+    dial to a numeric address never consults the resolver (anyio
+    and asyncio build the address from the literal directly). The
+    real-boot lane keeps the real resolver and the real port: its
+    guests test DNS, and its client runs against a live daemon.
+    """
+    if request.node.get_closest_marker("real_guest") is not None:
+        return
+
+    def fast(host, *args, **kwargs):
+        name = (
+            host.decode("utf-8", "replace")
+            if isinstance(host, bytes)
+            else host
+        )
+        lowered = name.lower() if isinstance(name, str) else name
+        if lowered in (None, "", "localhost"):
+            return real_getaddrinfo(host, *args, **kwargs)
+        try:
+            ipaddress.ip_address(name)
+        except ValueError:
+            raise socket.gaierror(
+                socket.EAI_NONAME, "Name or service not known"
+            ) from None
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fast)
+
+    def on_daemon_port(address) -> bool:
+        """True when *address* is an (any-family) internet address
+        whose port is the daemon's: a unix path or a foreign shape
+        is never it."""
+        if not isinstance(address, tuple) or len(address) < 2:
+            return False
+        try:
+            return int(address[1]) == DAEMON_PORT
+        except TypeError, ValueError:
+            return False
+
+    def connect(self, address):
+        if on_daemon_port(address):
+            raise ConnectionRefusedError(errno.ECONNREFUSED, PORT_REFUSAL)
+        return real_connect(self, address)
+
+    def bind(self, address):
+        if on_daemon_port(address):
+            raise OSError(PORT_REFUSAL)
+        return real_bind(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "bind", bind)
 
 
 @pytest.fixture(autouse=True)
