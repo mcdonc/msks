@@ -300,20 +300,52 @@ class ScreenshotPipe:
             worker.start()
 
     def stop(self) -> None:
-        """End the pipe: the listener closes (the accept loop
-        leaves), every child the pipe spawned terminates — the
-        forward child (the guest's listener goes with it, and every
-        helper's connection closes under it), a port-file exec in
-        flight, and a helper mid-capture (its own handler takes the
-        capture command with it) — and the socket path unlinks."""
+        """End the pipe: the accept loop is woken first — one
+        self-connect to the listener's own address, because a
+        closed listener alone leaves a blocked accept asleep on
+        Linux and the join below would burn its whole budget —
+        then the listener closes, every child the pipe spawned
+        terminates (the forward child takes the guest's listener
+        and every helper's connection down with it, a port-file
+        exec in flight ends, and a helper mid-capture has its own
+        handler take the capture command with it), and the socket
+        path unlinks."""
         self.stopping.set()
         if self.listener is not None:
+            self.wake_accept()
             with suppress(OSError):
                 self.listener.close()
         self.terminate_children()
         for thread in self.threads:
             thread.join(timeout=RETRY_S)
         self.target.unlink(missing_ok=True)
+
+    def wake_accept(self) -> None:
+        """One non-blocking self-connect to the listener's own
+        address: the accept loop's blocked accept returns the
+        connection, and the loop — which checks ``stopping`` once
+        it holds one — ends without answering it. A listener
+        closed from another thread leaves a blocked accept asleep
+        on Linux (shutdown on a unix listener wakes it nowhere
+        portable), and the stop path's join would otherwise wait
+        out its whole budget on a thread that cannot leave.
+
+        The connect stays non-blocking because a parked one is a
+        stop that never ends: a backlog the accept loop has not
+        drained — a guest flood while the loop sat in a retry
+        wait — answers a blocking connect by parking it until
+        some accept frees a slot, and the only close that could
+        release it sits behind this call. Non-blocking, the full
+        backlog answers EAGAIN instead, the suppress takes it, and
+        the join's bounded budget is the fallback. When the loop
+        is blocked in accept the queue is empty and the connect
+        completes at once — the timeout never fires on the path
+        the wake exists for."""
+        with suppress(OSError):
+            poke = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            with poke:
+                poke.setblocking(False)
+                poke.connect(str(self.target))
 
     def terminate_children(self) -> None:
         """SIGTERM to the forward child, the port-file exec, and
@@ -536,7 +568,9 @@ class ScreenshotPipe:
         connection goes to :meth:`answer`, and a listener error
         the stop path did not cause is reported and retried — the
         pipe keeps serving after a transient failure (descriptor
-        exhaustion among them) instead of ending."""
+        exhaustion among them) instead of ending. A connection
+        accepted under a set ``stopping`` — the stop path's own
+        wake among them — is closed, not answered."""
         while not self.stopping.is_set():
             try:
                 conn, _ = listener.accept()
@@ -545,6 +579,10 @@ class ScreenshotPipe:
                     return
                 self.listener_failed(exc)
                 continue
+            if self.stopping.is_set():
+                with suppress(OSError):
+                    conn.close()
+                return
             self.answer(conn)
 
     def listener_failed(self, exc: OSError) -> None:

@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -977,6 +978,78 @@ def test_pipe_from_env_stays_down_without_a_command(
     assert screenshot.pipe_from_env("ws1", "/a", "/i", "dev", "/kh") is None
 
 
+def test_stop_wakes_the_accept_thread_out_of_its_blocked_accept() -> None:
+    """The stop path ends the accept thread at once: closing a
+    listening unix socket leaves a blocked accept asleep on Linux
+    (#1344), so the stop wakes it first with one self-connect to
+    the listener's own address — a stop whose join waits out its
+    whole budget is the bug this pins."""
+    pipe = screenshot.ScreenshotPipe("ws1", "/agent", "/ident", "dev", "/kh")
+    pipe.ssh_runner = lambda argv, **kw: FakeProc(stderr=b"")
+    pipe.start()
+    accept_thread = next(
+        thread
+        for thread in pipe.threads
+        if thread.name == "msks-screenshot-accept"
+    )
+    started = time.monotonic()
+    pipe.stop()
+    elapsed = time.monotonic() - started
+    assert not accept_thread.is_alive()
+    assert elapsed < screenshot.RETRY_S
+
+
+def test_stop_does_not_park_on_a_backlog_the_loop_never_drained() -> None:
+    """The wake's connect stays non-blocking: a backlog the
+    accept loop has not drained — a guest flood while the loop
+    sat elsewhere — answers a blocking connect by parking it
+    until the listener's own close, the close that sits behind
+    the wake. A stop that parks on the full backlog never ends
+    (#1344 review); the pinned outcome is the prompt stop."""
+    pipe = screenshot.ScreenshotPipe("ws1", "/agent", "/ident", "dev", "/kh")
+    pipe.ssh_runner = lambda argv, **kw: FakeProc(stderr=b"")
+    entered = threading.Event()
+
+    def held_answer(conn) -> None:
+        # The loop sits inside answer() while the backlog fills —
+        # the same drained-nothing state a guest flood leaves
+        # while the loop sat in listener_failed's retry wait.
+        entered.set()
+        pipe.stopping.wait(5)
+        with contextlib.suppress(OSError):
+            conn.close()
+
+    pipe.answer = held_answer
+    pipe.start()
+    clients = []
+    try:
+        clients.append(dial(pipe))
+        assert entered.wait(5), "the accept loop never entered answer"
+        # Fill the backlog the parked loop cannot drain: dial with
+        # non-blocking sockets until the kernel refuses — a refusal
+        # is exactly the answer the wake's own connect meets.
+        queued = 0
+        for _ in range(16):
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.setblocking(False)
+            try:
+                client.connect(str(pipe.target))
+            except OSError:
+                client.close()
+                break
+            clients.append(client)
+            queued += 1
+        assert queued > 0, "the backlog never filled"
+        started = time.monotonic()
+        pipe.stop()
+        elapsed = time.monotonic() - started
+        assert elapsed < screenshot.RETRY_S
+    finally:
+        for client in clients:
+            with contextlib.suppress(OSError):
+                client.close()
+
+
 def test_pipe_from_env_serves_with_a_command(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1212,6 +1285,31 @@ def test_the_accept_loop_leaves_when_the_stop_flag_stands() -> None:
         accept=lambda: pytest.fail("the stopped loop accepted")
     )
     assert pipe.accept_loop(listener) is None
+
+
+def test_the_accept_loop_closes_a_connection_taken_under_a_stop() -> None:
+    """A connection accepted after the stop flag stands — the stop
+    path's own wake among them — is closed, not answered: the
+    teardown never spawns a helper for the connection it made to
+    end the loop."""
+    pipe = screenshot.ScreenshotPipe("ws1", "/agent", "/ident", "dev", "/kh")
+
+    def must_not_spawn(argv, **kw):
+        raise AssertionError("the stopping loop answered a connection")
+
+    pipe.helper_runner = must_not_spawn
+    conn = SimpleNamespace(closed=False)
+    conn.close = lambda: setattr(conn, "closed", True)
+
+    def accepting():
+        # The wake's shape: the stop flag stands, then the
+        # connection arrives — the accept returns it anyway.
+        pipe.stopping.set()
+        return conn, None
+
+    listener = SimpleNamespace(accept=accepting)
+    assert pipe.accept_loop(listener) is None
+    assert conn.closed is True
 
 
 def test_retry_after_reports_the_refused_bind_once(
