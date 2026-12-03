@@ -1,6 +1,6 @@
 [project]
 name = "msks"
-version = "0.13.1"
+version = "0.14.0"
 description = "Microvm workspace daemon (klangkd analogue on cloud-hypervisor)"
 readme = "README.md"
 license = "MIT"
