@@ -213,12 +213,11 @@ def states(controller) -> list:
     return seen
 
 
-def record_speech(qt, controller, fake, quiet_tail: bool = False) -> None:
+def record_speech(qt, controller, fake) -> None:
     """Start a recording and let speech arrive, then finish it
     with the toggle's second click (#1214): the clip holds the
-    speech and, with ``quiet_tail``, the quiet after it. The
-    transcription starts and its answer waits on the fake's
-    gate."""
+    speech. The transcription starts and its answer waits on the
+    fake's gate."""
     controller.toggle()
     spin(
         qt,
@@ -229,8 +228,6 @@ def record_speech(qt, controller, fake, quiet_tail: bool = False) -> None:
             and controller.detector.elapsed >= 1.0
         ),
     )
-    if quiet_tail:
-        spin(qt, 150)
     controller.toggle()
     spin(qt, 3000, until=lambda: fake.started.is_set())
     assert controller.state == "transcribing"
@@ -389,7 +386,7 @@ def test_discard_drops_the_clip(qt):
     controller.discard()
     assert controller.state == "idle"
     fake.gate.set()
-    spin(qt, 150)
+    spin(qt, 300)
     assert fake.copied == []  # the stale answer landed nowhere
     assert controller.state == "idle"
 
@@ -466,14 +463,16 @@ def test_settings_reload_rechecks_the_model(qt):
 
 
 def test_the_transient_states_keep_their_shipped_spans():
-    """The shipped spans (#1214): ``done`` stands two seconds and
-    ``failed`` four. The suite runs its settle timers at the
-    compressed pace (#1345) — the ``qt`` fixture's patch — so the
-    operator-facing values are pinned here, outside it."""
+    """The shipped spans (#1214): ``done`` stands two seconds,
+    ``failed`` four, and the display tick re-emits every half
+    second. The suite runs its timers at the compressed pace
+    (#1345) — the ``qt`` fixture's patch — so the operator-facing
+    values are pinned here, outside it."""
     from msks.client.gui import dictation as dictation_gui
 
     assert dictation_gui.COPIED_MS == 2000
     assert dictation_gui.FAILED_MS == 4000
+    assert dictation_gui.TICK_MS == 500
 
 
 def test_shutdown_stops_a_recording_and_drops_a_transcript(qt):
@@ -485,7 +484,7 @@ def test_shutdown_stops_a_recording_and_drops_a_transcript(qt):
     controller.shutdown()
     assert controller.stream is None
     fake.gate.set()
-    spin(qt, 150)
+    spin(qt, 300)
     assert fake.copied == []
     controller.shutdown()  # idempotent
     assert controller.settle.isActive() is False
@@ -642,7 +641,7 @@ def test_discard_while_transcribing_drops_the_pending_answer(qt):
     stale = controller.generation
     controller.discard()
     fake.gate.set()
-    spin(qt, 150)
+    spin(qt, 300)
     controller.delivered(stale, "late", "")
     assert fake.copied == [] and controller.state == "idle"
     # An empty transcript fails with its own words.

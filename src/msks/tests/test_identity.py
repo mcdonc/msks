@@ -338,15 +338,17 @@ def run_seed(
     }
     # #838: this budget exists to catch a hung or looping seed
     # (a broken stub pays the real tools' wall clock), not to
-    # bound a paced run: the capped shape's 120 polls fork ~360
+    # bound a paced run: the capped shape's 120 polls fork ~400
     # host processes (the loop's grep, the volume scan's cats,
     # and the sleep stub's shell per poll), about a second on a
     # dev host and a few more on a loaded shared macOS runner —
-    # 90s sits far above the paced worst case. It must also sit
+    # 50s sits far above the paced worst case. It must also sit
     # under the per-test ceiling, or a hang surfaces
     # pytest-timeout's kill instead of this budget's
-    # TimeoutExpired with the seed's stderr: the workflow that
-    # flaked runs --timeout=120 (#776's rule).
+    # TimeoutExpired with the seed's stderr: the addopts default
+    # is --timeout=60 and the macOS workflow lifts its runs to
+    # 120 (#776's rule), and no test here carries a marker above
+    # the budget.
     return subprocess.run(
         [
             "sh",
@@ -356,7 +358,7 @@ def run_seed(
         env=env,
         capture_output=True,
         text=True,
-        timeout=90,
+        timeout=50,
     )
 
 
