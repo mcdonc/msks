@@ -1,6 +1,8 @@
 import asyncio
+import ipaddress
 import os
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -194,6 +196,58 @@ def isolated_client_state(
     themselves, the way the config tree's isolation does.
     """
     monkeypatch.setenv("MSKSC_STATE_DIR", str(tmp_path / "msks-state"))
+
+
+@pytest.fixture(autouse=True)
+def hermetic_name_resolution(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A name the hosts file cannot answer fails at once, and
+    the daemon's real port stays untouched (#1342).
+
+    The version-skew probe connects to the configured URL beside
+    the client's command paths, and the suite's test URLs carry
+    hosts that exist nowhere (``daemon``, ``lab``): the probe's
+    lookup blocks its executor thread until the host's resolver
+    gives up — 3.6-8s per lookup through nscd on a dev host, and
+    the connect timeout cannot cancel a lookup already running.
+    The unit suite's contract is hermetic: a connection may name a
+    numeric address or ``localhost``, and any other name gets the
+    resolver's own refusal, the same error, answered now instead
+    of after the wait. Port 8660 joins the refusal whatever the
+    address — the operator's daemon serves it for real, and the
+    unit suite never listens there or dials it; a test that needs
+    the daemon's surface stubs its transport. The real-boot lane
+    keeps the real resolver (its guests test DNS, and its client
+    runs against a live daemon).
+    """
+    if request.node.get_closest_marker("real_guest") is not None:
+        return
+    real = socket.getaddrinfo
+
+    def fast(host, *args, **kwargs):
+        name = (
+            host.decode("utf-8", "replace")
+            if isinstance(host, bytes)
+            else host
+        )
+        port = args[0] if args else kwargs.get("port")
+        if port in (8660, "8660"):
+            raise socket.gaierror(
+                socket.EAI_NONAME,
+                "the unit suite never dials the daemon port 8660",
+            )
+        if name in (None, "", "localhost"):
+            return real(host, *args, **kwargs)
+        try:
+            ipaddress.ip_address(name)
+        except ValueError:
+            raise socket.gaierror(
+                socket.EAI_NONAME, "Name or service not known"
+            ) from None
+        return real(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", fast)
 
 
 @pytest.fixture(autouse=True)
