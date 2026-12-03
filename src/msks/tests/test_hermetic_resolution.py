@@ -43,6 +43,8 @@ def test_the_daemon_port_is_never_connected() -> None:
 
 
 def test_the_daemon_port_is_never_listened_on() -> None:
+    """A listen on the port is refused the same way: the unit
+    suite never takes the operator's port, in either direction."""
     with pytest.raises(OSError, match="the unit suite never touches"):
         server = socket.socket()
         try:

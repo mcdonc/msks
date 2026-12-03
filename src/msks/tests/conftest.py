@@ -1,4 +1,5 @@
 import asyncio
+import errno
 import ipaddress
 import os
 import shutil
@@ -272,7 +273,7 @@ def hermetic_sockets(
 
     def connect(self, address):
         if on_daemon_port(address):
-            raise ConnectionRefusedError(PORT_REFUSAL)
+            raise ConnectionRefusedError(errno.ECONNREFUSED, PORT_REFUSAL)
         return real_connect(self, address)
 
     def bind(self, address):
