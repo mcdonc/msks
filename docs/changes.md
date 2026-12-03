@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.14.0] - 2026-12-02
+
 ### Added
 
 - **Workspace export and import (#1333).** `msks workspace
