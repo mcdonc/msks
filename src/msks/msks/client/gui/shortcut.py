@@ -157,10 +157,13 @@ def standing_exe(entry: Path) -> str | None:
 
 def running_exe() -> str | None:
     """The running command itself (#1045), when it names the
-    client and its path can carry verbatim: a launch from the
-    desktop entry passes the entry's absolute path, a terminal
-    launch passes the shell's resolved one — either way the
-    replant records the client actually running."""
+    client and its path can carry verbatim: a pip or venv
+    install's launch — from the desktop entry or a terminal —
+    runs the script the kernel names in argv[0], and the
+    replant records that path. A wrapped console script (the
+    nix module host's, #1335) answers None here — the kernel
+    names the wrapped ``.msks-wrapped``, not the client — so
+    the PATH tier below answers for it."""
     if not sys.argv:
         return None
     running = sys.argv[0]
@@ -169,17 +172,37 @@ def running_exe() -> str | None:
     return None
 
 
+def search_path() -> str:
+    """``PATH`` minus the running script's own bin (#1335): a
+    nix wrapper prepends the derivation's own bin to ``PATH``,
+    so the plain ``shutil.which`` hit names the running
+    generation's store path and the planted entry goes stale
+    at the next switch. With that entry filtered out, the
+    lookup lands on the spelling the operator's ``PATH``
+    chose: the profile symlink on a NixOS module host, a
+    venv's bin on a pip install."""
+    env_path = os.environ.get("PATH", "")
+    if not sys.argv or not Path(sys.argv[0]).is_absolute():
+        return env_path
+    own = os.path.normpath(str(Path(sys.argv[0]).parent))
+    return os.pathsep.join(
+        entry
+        for entry in env_path.split(os.pathsep)
+        if os.path.normpath(entry) != own
+    )
+
+
 def launch_exe(entry: Path) -> str | None:
     """The executable the launch replants the entry's ``Exec``
     line with (#1045), in tiers: the running command itself
-    when it can carry verbatim, else the ``PATH`` lookup the
-    command uses (a hit the spec cannot carry verbatim reads
-    as no hit), else the executable the standing entry
-    already carries."""
+    when it can carry verbatim, else the ``PATH`` lookup that
+    skips the running script's own bin (#1335 — a hit the
+    spec cannot carry verbatim reads as no hit), else the
+    executable the standing entry already carries."""
     running = running_exe()
     if running is not None:
         return running
-    resolved = shutil.which(DESKTOP_ID)
+    resolved = shutil.which(DESKTOP_ID, path=search_path() or None)
     if resolved is not None and usable_exe(resolved):
         return resolved
     return standing_exe(entry)
@@ -222,10 +245,13 @@ def run() -> int:
     """The ``msks gui-shortcut`` command body (#1021): install
     the shortcut under the XDG data home — the variable's own
     value when set, else ``~/.local/share`` — and print the
-    entry's path, the client's one-line convention. A desktop
-    outside Linux hears it has no part in this, a relative
-    data home hears the absolute-path rule, and a write the
-    filesystem refuses names itself and fails the same way."""
+    entry's path, the client's one-line convention. The
+    command plants with the launch's own tiering (#1335), so
+    the by-hand plant and every window launch agree on the
+    entry's ``Exec`` spelling. A desktop outside Linux hears
+    it has no part in this, a relative data home hears the
+    absolute-path rule, and a write the filesystem refuses
+    names itself and fails the same way."""
     if not sys.platform.startswith("linux"):
         print(NOT_LINUX, file=sys.stderr)
         return 1
@@ -234,7 +260,9 @@ def run() -> int:
         if not home.is_absolute():
             print(NOT_ABSOLUTE, file=sys.stderr)
             return 1
-        entry = install_shortcut(home, shutil.which(DESKTOP_ID))
+        entry = install_shortcut(
+            home, launch_exe(home / "applications" / DESKTOP_FILE)
+        )
     except (OSError, RuntimeError) as exc:
         print(
             f"msks: cannot install the desktop shortcut: {exc}",
