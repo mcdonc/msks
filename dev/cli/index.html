@@ -1851,7 +1851,7 @@
 </span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>msks<span class="w"> </span>forward<span class="w"> </span>ws<span class="w"> </span><span class="m">22</span><span class="w">            </span><span class="c1"># bridge a guest TCP port to stdio</span>
 </span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>msks<span class="w"> </span>key<span class="w"> </span>ws<span class="w">                   </span><span class="c1"># fetch the workspace's ssh identity</span>
 </span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>msks<span class="w"> </span>ssh<span class="w"> </span>ws<span class="w">                   </span><span class="c1"># log in over the forward (boots it if needed)</span>
-</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>msks<span class="w"> </span>rsync<span class="w"> </span>ws<span class="w"> </span>--<span class="w"> </span>-av<span class="w"> </span>./src/<span class="w"> </span>root@:/src/<span class="w">  </span><span class="c1"># copy files over the forward</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>./src/<span class="w"> </span>root@ws:/src/<span class="w">   </span><span class="c1"># copy files over the forward</span>
 </span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>msks<span class="w"> </span>home<span class="w"> </span><span class="nb">export</span><span class="w"> </span>ws<span class="w">           </span><span class="c1"># download its /home volume (backup, seed)</span>
 </span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>msks<span class="w"> </span>start<span class="w"> </span>ws<span class="w">                 </span><span class="c1"># boot it without attaching</span>
 </span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>msks<span class="w"> </span>stop<span class="w"> </span>ws<span class="w">                  </span><span class="c1"># power it off</span>
@@ -3281,27 +3281,39 @@ configuration that hides all of this.</p>
 identity staged in memory: one command does the whole setup
 itself. The workspace boots when needed, the identity stages in
 memory, and the copy opens its own forward:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>msks<span class="w"> </span>rsync<span class="w"> </span>my-workspace<span class="w"> </span>--<span class="w"> </span>-av<span class="w"> </span>./site/<span class="w"> </span>root@:/root/site/<span class="w">    </span><span class="c1"># push</span>
-</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>msks<span class="w"> </span>rsync<span class="w"> </span>my-workspace<span class="w"> </span>--<span class="w"> </span>-av<span class="w"> </span>root@:/root/out.tar<span class="w"> </span>./out.tar<span class="w">  </span><span class="c1"># pull</span>
-</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>msks<span class="w"> </span>rsync<span class="w"> </span>my-workspace<span class="w"> </span>--<span class="w"> </span>-aP<span class="w"> </span>./src/<span class="w"> </span>:src/<span class="w">         </span><span class="c1"># as the login user</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-40-1"><a id="__codelineno-40-1" name="__codelineno-40-1" href="#__codelineno-40-1"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>./site/<span class="w"> </span>my-workspace:/site/<span class="w">        </span><span class="c1"># push, the login user</span>
+</span><span id="__span-40-2"><a id="__codelineno-40-2" name="__codelineno-40-2" href="#__codelineno-40-2"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>my-workspace:/site/<span class="w"> </span>./out/<span class="w">         </span><span class="c1"># pull</span>
+</span><span id="__span-40-3"><a id="__codelineno-40-3" name="__codelineno-40-3" href="#__codelineno-40-3"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>./site/<span class="w"> </span>root@my-workspace:/root/<span class="w">  </span><span class="c1"># push, as root</span>
 </span></code></pre></div>
-<p>Everything after the workspace id (the <code>--</code> is optional) is given to rsync.
-msks parses no rsync flags. The one shaping pass is the empty host: a path
-whose host is empty (<code>:/root/site/</code>, or <code>root@:/root/site/</code>) targets the
-workspace this command gives, its host filled in as the copy runs. The
-direction, push or pull, comes entirely from the rsync arguments, and the
-login user comes from the paths the same way. <code>root@:/root/site/</code> logs in as
-root; a bare <code>:src/</code> logs in as the workspace's login user, whose home is
-the persistent <code>/home</code> volume (the shape for copies under your own account).
-A path that gives a host keeps it, and the transport is the proxy either
-way, so the name never resolves. <code>::module</code> paths are rsync's daemon
-protocol against port 873; the workspace image runs no rsync daemon (sshd
-stays its one inbound service), so that form is left as typed and fails as
-rsync's own error.</p>
-<p>A word that starts with a colon reaches this fill even when it is
-the split-apart value of an rsync option (<code>--filter :rules</code>),
-because msks does not parse rsync's flags to tell the two apart.
-That spelling uses the attached form (<code>--filter=:rules</code>), which
+<p>The remote path's host part names the workspace (name or id), the
+way scp and rsync spell a remote. A <code>user@</code> prefix sets the login
+user for that path. rsync's own flags sit wherever rsync takes
+them, and msks parses none of them. The whole argument list
+reaches rsync verbatim, the workspace already named in it. The
+direction, push or pull, comes entirely from the rsync arguments.
+<code>root@my-workspace:/root/site/</code> logs in as root.
+<code>my-workspace:src/</code> logs in as the workspace's login user, whose
+home is the persistent <code>/home</code> volume (the shape for copies under
+your own account). A path that gives a host keeps it, and the
+transport is the proxy either way, so the name never resolves.
+<code>::module</code> paths are rsync's daemon protocol against port 873,
+and the workspace image runs no rsync daemon (sshd stays its one
+inbound service). A line whose only remote is a <code>::module</code> path
+exits with the command's usage error.</p>
+<p>The workspace-first spelling with empty-host paths (<code>msks rsync
+my-workspace -- -av ./src/ :/dst/</code>) is removed. The migration is
+mechanical: the workspace moves from the first word into the
+remote path's host part, and <code>--</code> drops (<code>msks rsync -av ./src/
+my-workspace:/dst/</code>).</p>
+<p>A copy targets one workspace: paths naming two workspaces exit
+with the command's own usage line (stock rsync refuses two
+remotes the same way).</p>
+<p>msks does not parse rsync's flags, so it cannot tell an option's
+value from a path. A word that names a host reaches the workspace
+scan: <code>--exclude alpha:pat</code> reads as a remote path naming the
+workspace <code>alpha</code>, and it is the one spec on its line when
+nothing else does, so the session stages that workspace. Those
+spellings use the attached form (<code>--exclude=alpha:pat</code>), which
 msks never touches.</p>
 <p>The command boots the workspace first when the daemon reports it as not
 running (the same notices as <code>msks console</code>), fetches the identity over the
@@ -3322,11 +3334,12 @@ probe login retries behind the identity seed (up to 30s, one line between
 attempts), and the copy runs once the guest accepts the workspace key.</p>
 <p>The login user is the workspace's recorded login user, stated as a generated
 per-session ssh config, so rsync's own <code>user@</code> path spelling overrides it
-(<code>root@:/root/site/</code> logs in as root). An explicit <code>-e</code> in the passthrough
-replaces msks's remote shell entirely (rsync takes the last <code>-e</code>, and the
-empty-host fill keeps pointing at the workspace id your own transport must
-then reach), the same override shape ssh passthrough options have. The host
-prerequisites are <code>ssh</code> and <code>rsync</code>. The exit code is rsync's own.</p>
+(<code>root@my-workspace:/root/site/</code> logs in as root). An explicit <code>-e</code> in the
+passthrough replaces msks's remote shell entirely (rsync takes the last
+<code>-e</code>, and the workspace the command named stays the copy's target, reached
+through your own transport), the same override shape ssh passthrough options
+have. The host prerequisites are <code>ssh</code> and <code>rsync</code>. The exit code is rsync's
+own.</p>
 <h2 id="msks-screenshot"><code>msks screenshot</code><a class="headerlink" href="#msks-screenshot" title="Permanent link">&para;</a></h2>
 <p>The client-held screenshot pipe (#1194): a loopback port inside the
 guest that, through an ssh reverse forward held by the bridge holder,

@@ -1199,13 +1199,14 @@ spans owners carries an <code>owner</code> column beside the name.</p>
 <h2 id="run-commands-inside">Run commands inside<a class="headerlink" href="#run-commands-inside" title="Permanent link">&para;</a></h2>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>msks<span class="w"> </span>ssh<span class="w"> </span>ws<span class="w"> </span>--<span class="w"> </span>whoami
 </span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>msks<span class="w"> </span>ssh<span class="w"> </span>ws<span class="w"> </span>--<span class="w"> </span>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>list
-</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>msks<span class="w"> </span>rsync<span class="w"> </span>ws<span class="w"> </span>--<span class="w"> </span>-av<span class="w"> </span>./src<span class="w"> </span>:/src
-</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>msks<span class="w"> </span>rsync<span class="w"> </span>ws<span class="w"> </span>--<span class="w"> </span>-av<span class="w"> </span>:/src<span class="w"> </span>./src
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>./src<span class="w"> </span>ws:/src
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>msks<span class="w"> </span>rsync<span class="w"> </span>-av<span class="w"> </span>ws:/src<span class="w"> </span>./src
 </span></code></pre></div>
-<p>Everything after the workspace reaches ssh or rsync verbatim. The
-command exits with the child's own exit code. An rsync path with an
-empty host (<code>:/src</code>, <code>user@:/src</code>) targets this workspace; the push
-and pull examples above are the pair.</p>
+<p>Everything after the workspace reaches ssh verbatim, and the
+whole line reaches rsync verbatim once the workspace is picked
+from the remote path's host. The command exits with the child's
+own exit code. An rsync remote path's host names the workspace
+(<code>ws:/src</code>, <code>root@ws:/root/x</code>); the examples above are the pair.</p>
 <p>A session authenticates with the private half of the planted key.
 The client takes it from the ssh agent (<code>SSH_AUTH_SOCK</code>) when that
 agent holds the key. Otherwise it reads <code>MSKSC_IDENTITY_FILE</code>, an

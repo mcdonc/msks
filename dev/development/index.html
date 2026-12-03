@@ -2106,7 +2106,7 @@ restores or seeds one from an exported image:</p>
 </span></code></pre></div>
 <p>Day-to-day code in and out travels the workspace's own egress
 (git remotes, substitutes) and the forward seam (<code>msks ssh</code>, and
-<code>msks rsync dev -- -av ./src/ :src/</code> for file copies, with no
+<code>msks rsync -av ./src/ dev:src/</code> for file copies, with no
 setup beyond the client environment).
 Outbound, the push carries its own credentials: logging in through
 the forward with <code>-A</code> delivers the operator's ssh agent into the

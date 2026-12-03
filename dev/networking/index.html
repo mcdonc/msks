@@ -1499,8 +1499,8 @@ lands as a session instead of <code>Permission denied (publickey)</code>.</p>
 <p><code>msks rsync</code> is the copy form of the same: it runs the
 host rsync over the forward with the identity staged in
 memory, and the copy opens its own forward. <code>msks rsync
-devbox -- -aP src/ :src/</code> targets the login user's home;
-<code>root@:/root/x</code> targets root-owned paths. The CLI chapter's
+-aP src/ devbox:src/</code> targets the login user's home;
+<code>root@devbox:/root/x</code> targets root-owned paths. The CLI chapter's
 <code>msks rsync</code> section has the details.</p>
 <p>The user's own ssh config may carry the same workflow for plain <code>ssh</code>
 invocations; one wildcard block serves every workspace:</p>
