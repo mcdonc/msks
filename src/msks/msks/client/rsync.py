@@ -7,9 +7,10 @@ remote path, the way rsync and scp spell a remote: ``msks rsync
 rsync's own flags sit wherever rsync takes them (``msks rsync
 -avzP ./src/ alpha:/dst/``). The workspace-first spelling this
 command once took (#190) is removed: its empty-host remote side
-(``:/dst/``) is no spelling a stock rsync line accepts —
-openrsync refuses it outright — and the one scp form is the one
-operators already know (#1337).
+(``:/dst/``) is no spelling a stock rsync line connects with —
+GNU rsync passes an empty host word to the remote shell, openrsync
+refuses outright — and the one scp form is the one operators
+already know (#1337).
 
 The same composition ``msks ssh`` (#112) runs, answering the copy
 half of "git and rsync over the forward": the workspace is booted
@@ -240,14 +241,12 @@ def rsh_string(config_path: str, extra: list[str]) -> str:
 
 
 def build_args(
-    workspace_id: str,
     config_path: str,
     passthrough: list[str],
     extra: list[str] | None = None,
 ) -> list[str]:
     """rsync's argv: msks's remote shell first, then the passthrough
-    verbatim (the workspace already named in it, as the spec's
-    host). rsync takes the last ``-e`` it receives, so a
+    verbatim. rsync takes the last ``-e`` it receives, so a
     passthrough ``-e`` overrides msks's transport — the same
     override shape ssh passthrough options have. ``extra`` is the
     remembered-options tail of the ``-e`` value (#385)."""
@@ -328,6 +327,6 @@ def run_workspace_rsync(argv: list[str], transport=None) -> int:
                 "msks rsync",
             )
         return exec_child(
-            build_args(pin, config_path, passthrough, extra),
+            build_args(config_path, passthrough, extra),
             "msks rsync: rsync not found on PATH",
         )

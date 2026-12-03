@@ -138,10 +138,29 @@ def test_spec_hosts_keeps_first_seen_order() -> None:
             ["-av", "alpha:/a", "alpha:/b", "./x"],
             ("alpha", ["-av", "alpha:/a", "alpha:/b", "./x"]),
         ),
+        # a mid-list -- is rsync's end-of-options marker; it rides
+        # verbatim, and a library-level leading one does the same
+        # (click eats the first -- at the CLI)
+        (
+            ["-av", "--", "./s", "alpha:/d"],
+            ("alpha", ["-av", "--", "./s", "alpha:/d"]),
+        ),
+        (["--", "alpha:/d", "./s"], ("alpha", ["--", "alpha:/d", "./s"])),
     ],
 )
 def test_parse_argv(argv: list[str], parsed: tuple[str, list[str]]) -> None:
     assert rsync.parse_argv(argv) == parsed
+
+
+def test_parse_argv_refuses_the_removed_workspace_first_form() -> None:
+    """The pre-#1337 spelling is gone, and its line names no
+    workspace: the workspace word is a bare local source and the
+    empty host names none, so the usage line answers before any
+    staging."""
+    with pytest.raises(SystemExit, match="no workspace named"):
+        rsync.parse_argv(["alpha", "--", "-av", "./s", ":/d"])
+    with pytest.raises(SystemExit, match="no workspace named"):
+        rsync.parse_argv(["alpha", "-av", ":/d", "./s"])
 
 
 def test_parse_argv_refuses_a_list_that_names_no_workspace() -> None:
@@ -251,7 +270,7 @@ def test_write_ssh_config_carries_user_and_transport(tmp_path: Path) -> None:
 
 
 def test_build_args_carries_the_transport_and_the_paths_verbatim() -> None:
-    argv = rsync.build_args("alpha", "/cfg", ["-av", "./s/", "alpha:/dst/"])
+    argv = rsync.build_args("/cfg", ["-av", "./s/", "alpha:/dst/"])
     assert argv[0] == "rsync"
     assert argv[1] == "-e"
     assert argv[2] == "ssh -F /cfg"  # every setting rides the config
@@ -259,7 +278,7 @@ def test_build_args_carries_the_transport_and_the_paths_verbatim() -> None:
 
 
 def test_build_args_quotes_a_config_path_with_whitespace() -> None:
-    argv = rsync.build_args("alpha", "/tmp/known cfg", [])
+    argv = rsync.build_args("/tmp/known cfg", [])
     assert argv[2] == 'ssh -F "/tmp/known cfg"'
 
 
@@ -267,9 +286,7 @@ def test_build_args_puts_a_passthrough_e_last() -> None:
     """rsync takes the last ``-e`` it receives, so a passthrough
     ``-e`` overrides msks's transport — the same override shape
     ssh passthrough options have."""
-    argv = rsync.build_args(
-        "alpha", "/cfg", ["-e", "ssh -l root", "alpha:/dst/"]
-    )
+    argv = rsync.build_args("/cfg", ["-e", "ssh -l root", "alpha:/dst/"])
     assert argv[1:3] == ["-e", "ssh -F /cfg"]  # msks's shell comes first
     assert argv[3:] == ["-e", "ssh -l root", "alpha:/dst/"]
 

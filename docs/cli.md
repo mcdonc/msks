@@ -1559,8 +1559,8 @@ exits with the command's usage error.
 The workspace-first spelling with empty-host paths (`msks rsync
 my-workspace -- -av ./src/ :/dst/`) is removed. The migration is
 mechanical: the workspace moves from the first word into the
-remote path's host part, the empty host fills with it, and `--`
-drops (`msks rsync -av ./src/ my-workspace:/dst/`).
+remote path's host part, and `--` drops (`msks rsync -av ./src/
+my-workspace:/dst/`).
 
 A copy targets one workspace: paths naming two workspaces exit
 with the command's own usage line (stock rsync refuses two
