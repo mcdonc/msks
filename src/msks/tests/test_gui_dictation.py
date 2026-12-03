@@ -795,11 +795,11 @@ def test_a_dying_capture_leaves_no_stream_behind(qt):
     holds no stream — the dead child is nobody's."""
     controller, fake = dictation(qt, "q*")
     controller.toggle()
-    spin(qt, 300)
+    spin(qt, 3000, until=lambda: controller.stream is not None)
     assert controller.stream is not None
     controller.detector.timeout = 3600  # the gate's wait holds
     controller.stream.gone.emit("pw-record exited 2")
-    spin(qt, 100)
+    spin(qt, 3000, until=lambda: controller.state == "failed")
     assert controller.state == "failed"
     assert controller.stream is None
 
