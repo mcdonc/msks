@@ -213,6 +213,13 @@ workflows and `guest-assets.yml` run them by path. To run the core lane
 by hand after `msks-build-guest`, use the smoke lanes' path with
 `--no-cov`: `pytest src/msks/tests/test_smoke/core --no-cov`.
 
+A gated run ends with the coverage total and the gate verdict. The
+per-file table that used to follow is gone (#1340): the table pass
+was a second single-threaded parse of every source file, about 3.6
+seconds of a 60-second run. To see gaps after a run, use
+`scripts/covgaps.py` for the files you name, or
+`python -m coverage report` for the full table.
+
 Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):
 
