@@ -87,14 +87,15 @@ A workspace's `status` is one of these values:
 ```bash
 msks ssh ws -- whoami
 msks ssh ws -- python3 -m pip list
-msks rsync ws -- -av ./src :/src
-msks rsync ws -- -av :/src ./src
+msks rsync -av ./src ws:/src
+msks rsync -av ws:/src ./src
 ```
 
-Everything after the workspace reaches ssh or rsync verbatim. The
-command exits with the child's own exit code. An rsync path with an
-empty host (`:/src`, `user@:/src`) targets this workspace; the push
-and pull examples above are the pair.
+Everything after the workspace reaches ssh verbatim, and the
+whole line reaches rsync verbatim once the workspace is picked
+from the remote path's host. The command exits with the child's
+own exit code. An rsync remote path's host names the workspace
+(`ws:/src`, `root@ws:/root/x`); the examples above are the pair.
 
 A session authenticates with the private half of the planted key.
 The client takes it from the ssh agent (`SSH_AUTH_SOCK`) when that

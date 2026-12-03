@@ -15,7 +15,7 @@ msks console ws               # boot it if needed, then work inside it
 msks forward ws 22            # bridge a guest TCP port to stdio
 msks key ws                   # fetch the workspace's ssh identity
 msks ssh ws                   # log in over the forward (boots it if needed)
-msks rsync ws -- -av ./src/ root@:/src/  # copy files over the forward
+msks rsync -av ./src/ root@ws:/src/   # copy files over the forward
 msks home export ws           # download its /home volume (backup, seed)
 msks start ws                 # boot it without attaching
 msks stop ws                  # power it off
@@ -1535,29 +1535,43 @@ itself. The workspace boots when needed, the identity stages in
 memory, and the copy opens its own forward:
 
 ```bash
-msks rsync my-workspace -- -av ./site/ root@:/root/site/    # push
-msks rsync my-workspace -- -av root@:/root/out.tar ./out.tar  # pull
-msks rsync my-workspace -- -aP ./src/ :src/         # as the login user
+msks rsync -av ./site/ my-workspace:/site/        # push, the login user
+msks rsync -av my-workspace:/site/ ./out/         # pull
+msks rsync -av ./site/ root@my-workspace:/root/  # push, as root
 ```
 
-Everything after the workspace id (the `--` is optional) is given to rsync.
-msks parses no rsync flags. The one shaping pass is the empty host: a path
-whose host is empty (`:/root/site/`, or `root@:/root/site/`) targets the
-workspace this command gives, its host filled in as the copy runs. The
-direction, push or pull, comes entirely from the rsync arguments, and the
-login user comes from the paths the same way. `root@:/root/site/` logs in as
-root; a bare `:src/` logs in as the workspace's login user, whose home is
-the persistent `/home` volume (the shape for copies under your own account).
-A path that gives a host keeps it, and the transport is the proxy either
-way, so the name never resolves. `::module` paths are rsync's daemon
-protocol against port 873; the workspace image runs no rsync daemon (sshd
-stays its one inbound service), so that form is left as typed and fails as
-rsync's own error.
+The remote path's host part names the workspace (name or id), the
+way scp and rsync spell a remote. A `user@` prefix sets the login
+user for that path. rsync's own flags sit wherever rsync takes
+them, and msks parses none of them. The whole argument list
+reaches rsync verbatim, the workspace already named in it. The
+direction, push or pull, comes entirely from the rsync arguments.
+`root@my-workspace:/root/site/` logs in as root.
+`my-workspace:src/` logs in as the workspace's login user, whose
+home is the persistent `/home` volume (the shape for copies under
+your own account). A path that gives a host keeps it, and the
+transport is the proxy either way, so the name never resolves.
+`::module` paths are rsync's daemon protocol against port 873,
+and the workspace image runs no rsync daemon (sshd stays its one
+inbound service). A line whose only remote is a `::module` path
+exits with the command's usage error.
 
-A word that starts with a colon reaches this fill even when it is
-the split-apart value of an rsync option (`--filter :rules`),
-because msks does not parse rsync's flags to tell the two apart.
-That spelling uses the attached form (`--filter=:rules`), which
+The workspace-first spelling with empty-host paths (`msks rsync
+my-workspace -- -av ./src/ :/dst/`) is removed. The migration is
+mechanical: the workspace moves from the first word into the
+remote path's host part, and `--` drops (`msks rsync -av ./src/
+my-workspace:/dst/`).
+
+A copy targets one workspace: paths naming two workspaces exit
+with the command's own usage line (stock rsync refuses two
+remotes the same way).
+
+msks does not parse rsync's flags, so it cannot tell an option's
+value from a path. A word that names a host reaches the workspace
+scan: `--exclude alpha:pat` reads as a remote path naming the
+workspace `alpha`, and it is the one spec on its line when
+nothing else does, so the session stages that workspace. Those
+spellings use the attached form (`--exclude=alpha:pat`), which
 msks never touches.
 
 The command boots the workspace first when the daemon reports it as not
@@ -1580,11 +1594,12 @@ attempts), and the copy runs once the guest accepts the workspace key.
 
 The login user is the workspace's recorded login user, stated as a generated
 per-session ssh config, so rsync's own `user@` path spelling overrides it
-(`root@:/root/site/` logs in as root). An explicit `-e` in the passthrough
-replaces msks's remote shell entirely (rsync takes the last `-e`, and the
-empty-host fill keeps pointing at the workspace id your own transport must
-then reach), the same override shape ssh passthrough options have. The host
-prerequisites are `ssh` and `rsync`. The exit code is rsync's own.
+(`root@my-workspace:/root/site/` logs in as root). An explicit `-e` in the
+passthrough replaces msks's remote shell entirely (rsync takes the last
+`-e`, and the workspace the command named stays the copy's target, reached
+through your own transport), the same override shape ssh passthrough options
+have. The host prerequisites are `ssh` and `rsync`. The exit code is rsync's
+own.
 
 ## `msks screenshot`
 
