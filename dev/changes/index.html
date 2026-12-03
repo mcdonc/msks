@@ -3171,14 +3171,25 @@ rsync -avzP ws:/src ./dst</code> pulls, with <code>root@ws:/root/x</code>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>The desktop entry's PATH spelling (#1335).</strong> A launch or
+<li>
+<p><strong><code>msksd doctor</code> on NixOS module hosts (#1339).</strong> A bare run
+  now reads the active <code>msksd.service</code> unit's own <code>--config</code>
+  file and <code>LD_LIBRARY_PATH</code> and checks the tools the daemon
+  resolves there, so a module host reports its store-pinned
+  tools instead of seven session-PATH misses. A <code>daemon-env</code>
+  row names what the run read. The package-manager row
+  recognizes NixOS, and its hints name nixpkgs packages.</p>
+</li>
+<li>
+<p><strong>The desktop entry's PATH spelling (#1335).</strong> A launch or
   <code>msks gui-shortcut</code> on a NixOS module host planted the
   running generation's store path in the entry's <code>Exec</code> line,
   so the launcher kept the old client after every rebuild.
   The PATH tier now filters the entry the nix wrapper
   prepends and takes the spelling the operator's PATH chose,
   <code>/run/current-system/sw/bin/msks</code>, which every rebuild
-  re-points.</li>
+  re-points.</p>
+</li>
 </ul>
 <h2 id="v0140-2026-12-02">[v0.14.0] - 2026-12-02<a class="headerlink" href="#v0140-2026-12-02" title="Permanent link">&para;</a></h2>
 <h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>

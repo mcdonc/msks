@@ -1716,15 +1716,15 @@ daemon checks the path itself before the share starts. A home created
 <code>0700</code> (NixOS's default <code>homeMode</code>) makes <code>msks create</code> refuse and
 report the path as missing. A home used as a share root needs mode
 <code>0711</code> (<code>users.users.&lt;name&gt;.homeMode</code>).</p>
-<p><code>msksd doctor</code> reports the first key when it reads the same file.
-Pass <code>--config</code> with the store path in the unit's <code>ExecStart</code>
-(<code>systemctl cat msksd</code> shows it). The <code>virtiofsd</code> row prints the
+<p><code>msksd doctor</code> reads the unit's own generated settings file on a
+bare run (#1339): the unit is active, and the module does not
+write <code>/etc/msks/msksd.yaml</code>. The <code>virtiofsd</code> row prints the
 version and the path the file carries, for example
-<code>virtiofsd 1.14.0 ok (/nix/store/&lt;hash&gt;-virtiofsd-1.14.0/bin/virtiofsd)</code>.
-Without <code>--config</code>, doctor reads <code>/etc/msks/msksd.yaml</code>, which the
-module does not write, and the row warns about the bare <code>virtiofsd</code>
-name instead. The helper has no row. A cross-owner start checks the
-helper instead, and a refusal prints the path it could not use.</p>
+<code>virtiofsd 1.14.0 ok (/nix/store/&lt;hash&gt;-virtiofsd-1.14.0/bin/virtiofsd)</code>,
+and the <code>daemon-env</code> row names the file and the unit's
+<code>LD_LIBRARY_PATH</code> the library rows load under. The helper has no
+row. A cross-owner start checks the helper instead, and a refusal
+prints the path it could not use.</p>
 <h2 id="seed-images-and-storage">Seed images and storage<a class="headerlink" href="#seed-images-and-storage" title="Permanent link">&para;</a></h2>
 <p>A fresh daemon starts with an empty image catalog, and <code>msks create</code>
 refuses until the catalog holds an image. A fresh host fills the

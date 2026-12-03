@@ -1049,6 +1049,17 @@ run adds a warning. Its fix is to log out and back in (the
 setup tool adds the directories to <code>~/.profile</code>), or to run
 <code>export PATH=$PATH:/usr/sbin:/sbin</code>. A daemon started by hand
 inherits the session's PATH, so the fix reaches that shape too.</p>
+<p>On a host whose <code>msksd.service</code> unit is active, the settings
+file and the library path come from the unit itself (#1339).
+The unit's <code>ExecStart</code> names the settings file the daemon reads.
+The NixOS module pins every tool to a store path in that file,
+so a bare run checks the daemon's tools instead of the shell's.
+The unit's <code>Environment</code> carries the <code>LD_LIBRARY_PATH</code> the
+daemon's loader resolves the netfilter libraries through, and
+the library rows run under it. A <code>daemon-env</code> row names what
+the run read. Passing <code>--config</code> names the settings file
+yourself. The unit's library path still applies to the library
+rows.</p>
 <h2 id="reading-the-report">Reading the report<a class="headerlink" href="#reading-the-report" title="Permanent link">&para;</a></h2>
 <p>Every row prints with a marker:</p>
 <ul>
@@ -1067,7 +1078,9 @@ names: <code>genisoimage</code> serves <code>mkisofs</code>, and <code>qemu-util
 <code>qemu-img</code>.</p>
 <p>Some fixes are not distro packages. Where that is so, the hint
 gives the real source: cloud-hypervisor installs from the
-upstream static release.</p>
+upstream static release. NixOS is the exception: nixpkgs carries
+the VMM, so its hints name nixpkgs packages and a profile
+install command instead.</p>
 <p>On Linux, three more rows read the system deployment's own
 state. <code>msks-group</code> checks that the <code>msks</code> access group exists
 and that the account running doctor holds it (root passes
