@@ -321,17 +321,30 @@ class ScreenshotPipe:
         self.target.unlink(missing_ok=True)
 
     def wake_accept(self) -> None:
-        """One self-connect to the listener's own address: the
-        accept loop's blocked accept returns the connection, and
-        the loop — which checks ``stopping`` once it holds one —
-        ends without answering it. A listener closed from another
-        thread leaves a blocked accept asleep on Linux (shutdown
-        on a unix listener wakes it nowhere portable), and the
-        stop path's join would otherwise wait out its whole
-        budget on a thread that cannot leave."""
+        """One non-blocking self-connect to the listener's own
+        address: the accept loop's blocked accept returns the
+        connection, and the loop — which checks ``stopping`` once
+        it holds one — ends without answering it. A listener
+        closed from another thread leaves a blocked accept asleep
+        on Linux (shutdown on a unix listener wakes it nowhere
+        portable), and the stop path's join would otherwise wait
+        out its whole budget on a thread that cannot leave.
+
+        The connect stays non-blocking because a parked one is a
+        stop that never ends: a backlog the accept loop has not
+        drained — a guest flood while the loop sat in a retry
+        wait — answers a blocking connect by parking it until
+        some accept frees a slot, and the only close that could
+        release it sits behind this call. Non-blocking, the full
+        backlog answers EAGAIN instead, the suppress takes it, and
+        the join's bounded budget is the fallback. When the loop
+        is blocked in accept the queue is empty and the connect
+        completes at once — the timeout never fires on the path
+        the wake exists for."""
         with suppress(OSError):
             poke = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             with poke:
+                poke.setblocking(False)
                 poke.connect(str(self.target))
 
     def terminate_children(self) -> None:
