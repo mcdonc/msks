@@ -219,8 +219,9 @@ was a second single-threaded parse of every source file, about 3.6
 seconds of a 60-second run. To see gaps after a run, use
 `scripts/covgaps.py` for the files you list, or
 `python -m coverage report` for the full table. When the gate fails
-in CI, the run uploads its `.coverage` as an artifact. Download it
-and `scripts/covgaps.py` prints the gaps with no re-run.
+in CI, the run uploads its `.coverage` as an artifact. Unzip it at
+a checkout's root and `scripts/covgaps.py` prints the gaps with no
+re-run.
 
 Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):
