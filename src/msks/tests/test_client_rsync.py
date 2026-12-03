@@ -151,6 +151,24 @@ def test_path_token_reads_a_local_path_shape() -> None:
 
 
 @pytest.mark.parametrize(
+    ("arg", "marked"),
+    [
+        (":/dst", True),
+        ("root@:/root/x", True),
+        ("a@b@:/x", True),
+        ("alpha:/dst", False),
+        ("root@alpha:/x", False),
+        ("-av", False),
+        ("./local", False),
+    ],
+)
+def test_fill_marked(arg: str, marked: bool) -> None:
+    """The workspace-first form's own marker: an empty-host path,
+    never a named spec, an option, or a local path."""
+    assert rsync.fill_marked(arg) is marked
+
+
+@pytest.mark.parametrize(
     ("argv", "parsed"),
     [
         # the scp spelling: flags, paths, and specs in one list
@@ -196,6 +214,22 @@ def test_path_token_reads_a_local_path_shape() -> None:
             ["alpha", "-av", "root@alpha:/s", "./x"],
             ("alpha", ["-av", "root@alpha:/s", "./x"]),
         ),
+        # the workspace-first form's own markers keep that reading,
+        # whatever a split-apart option value seems to name: the
+        # `--` separator and the empty-host path never flip a real
+        # workspace-first line into the scp one (pre-#1337 parity)
+        (
+            ["alpha", "--", "-av", "beta:/s", "./x"],
+            ("alpha", ["-av", "beta:/s", "./x"]),
+        ),
+        (
+            ["alpha", "-av", "--exclude", "beta:pat", ":/d"],
+            ("alpha", ["-av", "--exclude", "beta:pat", "alpha:/d"]),
+        ),
+        (
+            ["alpha", "-av", ":/d", "beta:/e"],
+            ("alpha", ["-av", "alpha:/d", "beta:/e"]),
+        ),
     ],
 )
 def test_parse_argv(argv: list[str], parsed: tuple[str, list[str]]) -> None:
@@ -217,10 +251,16 @@ def test_parse_argv_refuses_two_workspaces() -> None:
 
 
 def test_parse_argv_requires_arguments() -> None:
+    """The bare word and the bare `--` refuse before any staging:
+    the session never boots for rsync's own usage dump."""
     with pytest.raises(SystemExit, match="pass the copy arguments"):
         rsync.parse_argv([])
     with pytest.raises(SystemExit, match="pass the copy arguments"):
         rsync.parse_argv(["--"])
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
+        rsync.parse_argv(["alpha"])
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
+        rsync.parse_argv(["alpha", "--"])
 
 
 # --- the remote-shell string and the argv ---
@@ -431,6 +471,26 @@ def test_run_workspace_rsync_reads_the_scp_form(
     assert ssh.proxy_command("alpha").partition("=")[2] in config
 
 
+def test_run_workspace_rsync_refuses_the_bare_word_before_staging(
+    client_env: None, wired: list[list[str]]
+) -> None:
+    """`msks rsync alpha` never reaches the session: no identity
+    fetch, no boot, no rsync invocation — the usage line alone
+    (the pre-#1337 behavior, kept)."""
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
+        rsync.run_workspace_rsync(["alpha"])
+    assert wired == []
+
+
+def test_run_workspace_rsync_refuses_the_old_call_shape() -> None:
+    """The pre-#1337 two-positional call binds silently wrong
+    against the one-list signature — a string argv would
+    character-slice into nonsense workspaces — so it refuses
+    loudly instead."""
+    with pytest.raises(TypeError, match="whole argument list"):
+        rsync.run_workspace_rsync("alpha", ["-av", ":/d/"])
+
+
 def test_run_workspace_rsync_rides_the_operator_agent(
     monkeypatch: pytest.MonkeyPatch,
     client_env: None,
@@ -500,7 +560,7 @@ def test_run_workspace_rsync_rides_the_operator_agent(
 def test_run_workspace_rsync_skips_the_wait_when_not_booted(
     client_env: None, wired: list[list[str]]
 ) -> None:
-    rc = rsync.run_workspace_rsync("alpha", [":/d/", "./d/"])
+    rc = rsync.run_workspace_rsync(["alpha", ":/d/", "./d/"])
     assert rc == 7
     assert len(wired) == 1  # an already-running guest gets one command
 
@@ -554,7 +614,7 @@ def test_run_workspace_rsync_names_a_missing_binary(
 
     monkeypatch.setattr(ssh.subprocess, "run", missing)
     with pytest.raises(SystemExit, match="rsync not found"):
-        rsync.run_workspace_rsync("alpha", [":/x", "./x"])
+        rsync.run_workspace_rsync(["alpha", ":/x", "./x"])
 
 
 def test_run_workspace_rsync_names_a_missing_ssh_from_the_wait(
@@ -584,7 +644,7 @@ def test_run_workspace_rsync_names_a_missing_ssh_from_the_wait(
 
     monkeypatch.setattr(ssh.subprocess, "run", probe_only)
     with pytest.raises(SystemExit, match="msks rsync: ssh not found"):
-        rsync.run_workspace_rsync("alpha", ["-av", ":/x", "./x"])
+        rsync.run_workspace_rsync(["alpha", "-av", ":/x", "./x"])
 
 
 # --- CLI wiring ---

@@ -38,7 +38,10 @@ then the list is the scp way and the bare word is a local source
 (``msks rsync out.tar alpha:/dst/`` copies a local ``out.tar``).
 A spec naming the workspace the bare word already gave keeps the
 workspace-first reading (``msks rsync alpha -- -av alpha:/s/ ./x``
-is that form with the host spelled out).
+is that form with the host spelled out), and so does the rest
+carrying the workspace-first form's own markers — the ``--``
+separator, an empty-host path — whatever a split-apart option
+value seems to name.
 
 The spec detector is rsync's own rule for a remote: a single
 colon in the first path component, the ``user@`` prefix stripped
@@ -108,6 +111,21 @@ def empty_host(spec: str) -> bool:
     return spec.startswith(":") and not spec.startswith("::")
 
 
+def empty_host_at(first: str) -> int:
+    """Where a first path component's empty host sits: 0 for
+    ``:path`` (the colon's index), the index past the ``@`` for
+    ``user@:path``, ``-1`` when the component names a host or none
+    at all. One source of truth for the two faces of the fill
+    (:func:`filled_host`'s splice and :func:`fill_marked`'s
+    marker)."""
+    if empty_host(first):
+        return 0
+    at = first.rfind("@")
+    if at != -1 and empty_host(first[at + 1 :]):
+        return at + 1
+    return -1
+
+
 def filled_host(arg: str, workspace_id: str) -> str:
     """One rsync path argument, its empty host filled to the
     workspace this command names.
@@ -120,13 +138,18 @@ def filled_host(arg: str, workspace_id: str) -> str:
     without parsing rsync's flags, so that spelling uses the
     attached form (``--filter=:rules``), which msks never touches.
     """
-    first = arg.partition("/")[0]
-    if empty_host(first):
-        return f"{workspace_id}{arg}"  # arg begins with the colon
-    at = first.rfind("@")
-    if at != -1 and empty_host(first[at + 1 :]):
-        return f"{arg[: at + 1]}{workspace_id}{arg[at + 1 :]}"
-    return arg
+    at = empty_host_at(arg.partition("/")[0])
+    if at == -1:
+        return arg
+    return f"{arg[:at]}{workspace_id}{arg[at:]}"
+
+
+def fill_marked(arg: str) -> bool:
+    """Whether one rsync argument is an empty-host path the fill
+    rewrites — the workspace-first form's own marker token: the scp
+    spelling has no use for one (its spec always names the host),
+    so a line carrying it was written the workspace-first way."""
+    return empty_host_at(arg.partition("/")[0]) != -1
 
 
 def rsync_paths(args: list[str], workspace_id: str) -> list[str]:
@@ -236,21 +259,39 @@ def workspace_first_argv(argv: list[str]) -> tuple[str, list[str]]:
     """The workspace-first spelling's parse: a bare word is the
     workspace and the rest is rsync's, the one ``--`` right after
     it dropped (``--`` a second time reaches rsync verbatim, the
-    options/command split rsync reads).
+    options/command split rsync reads). An empty rest refuses
+    with the usage line — the session never stages for a bare
+    rsync invocation.
 
     A spec in the rest that names a different workspace re-reads
     the whole list the scp way (the bare word a local source,
-    ``msks rsync out.tar alpha:/dst/``); one naming the bare
-    word's own workspace keeps this reading — that form with the
-    host spelled out (``msks rsync alpha -- -av alpha:/s/ ./x``)."""
+    ``msks rsync out.tar alpha:/dst/``) — unless the rest carries
+    the workspace-first form's own markers (:func:`old_reading`:
+    the ``--`` separator, an empty-host path) or names the bare
+    word's own workspace, when this reading stands (the old form
+    with the host spelled out, ``msks rsync alpha -- -av alpha:/s/
+    ./x``)."""
     rest = argv[1:]
-    if rest[:1] == ["--"]:
-        rest = rest[1:]
+    separator = rest[:1] == ["--"]
+    rest = rest[1:] if separator else rest
+    require_args(rest)
     hosts = spec_hosts(rest)
     one_workspace(hosts)
-    if hosts and hosts[0] != argv[0]:
-        return hosts[0], rsync_paths(argv, hosts[0])
-    return argv[0], rsync_paths(rest, argv[0])
+    if separator or old_reading(rest, hosts, argv[0]):
+        return argv[0], rsync_paths(rest, argv[0])
+    return hosts[0], rsync_paths(argv, hosts[0])
+
+
+def old_reading(rest: list[str], hosts: list[str], workspace_id: str) -> bool:
+    """Whether a bare first word keeps the workspace-first reading
+    against the rsync arguments that follow: the rest carries the
+    form's own markers (an empty-host path :func:`fill_marked` —
+    a split-apart option value shaped like ``--exclude beta:pat``
+    then never flips a real workspace-first line into the scp
+    reading), or its specs name no other workspace."""
+    if any(map(fill_marked, rest)):
+        return True
+    return not hosts or hosts[0] == workspace_id
 
 
 def config_directives(options: list[str], user: str) -> list[str]:
@@ -366,11 +407,22 @@ def run_workspace_rsync(argv: list[str], transport=None) -> int:
     boot pre-flight, identity staged in memory, the copy over the
     forward.
 
+    The pre-#1337 call shape (a workspace id and a separate
+    argument list) binds silently wrong against this one-argument
+    signature — a string argv character-slices into nonsense —
+    so it refuses loudly instead.
+
     The first-boot probe dials as the workspace's login user even
     when the copy logs in as another (``root@:`` paths): the
     guest's seed writes every login user's ``authorized_keys`` in
     one cloud-init run, so the workspace user's acceptance is the
     seed's arrival either way."""
+    if isinstance(argv, str):
+        raise TypeError(
+            "msks rsync: pass the whole argument list, e.g. "
+            "['alpha', '--', '-av', ':/d'] or ['-av', './src', "
+            "'alpha:/d'] (#1337)"
+        )
     workspace_id, passthrough = parse_argv(argv)
     with staged_session(workspace_id, transport) as (
         booted,

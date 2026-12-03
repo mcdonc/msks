@@ -91,8 +91,9 @@ msks rsync -av ./src ws:/src
 msks rsync -av ws:/src ./src
 ```
 
-Everything after the workspace reaches ssh or rsync verbatim. The
-command exits with the child's own exit code. An rsync remote path's
+Everything after the workspace reaches ssh verbatim, and the whole
+line reaches rsync verbatim once the form is picked. The command
+exits with the child's own exit code. An rsync remote path's
 host names the workspace (`ws:/src`, `root@ws:/root/x`), and the
 workspace-first spelling with empty-host paths (`msks rsync ws --
 -av ./src :/src`) works the same; the examples above are the pair.
