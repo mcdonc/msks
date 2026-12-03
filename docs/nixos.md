@@ -511,15 +511,15 @@ daemon checks the path itself before the share starts. A home created
 report the path as missing. A home used as a share root needs mode
 `0711` (`users.users.<name>.homeMode`).
 
-`msksd doctor` reports the first key when it reads the same file.
-Pass `--config` with the store path in the unit's `ExecStart`
-(`systemctl cat msksd` shows it). The `virtiofsd` row prints the
+`msksd doctor` reads the unit's own generated settings file on a
+bare run (#1339): the unit is active, and the module does not
+write `/etc/msks/msksd.yaml`. The `virtiofsd` row prints the
 version and the path the file carries, for example
-`virtiofsd 1.14.0 ok (/nix/store/<hash>-virtiofsd-1.14.0/bin/virtiofsd)`.
-Without `--config`, doctor reads `/etc/msks/msksd.yaml`, which the
-module does not write, and the row warns about the bare `virtiofsd`
-name instead. The helper has no row. A cross-owner start checks the
-helper instead, and a refusal prints the path it could not use.
+`virtiofsd 1.14.0 ok (/nix/store/<hash>-virtiofsd-1.14.0/bin/virtiofsd)`,
+and the `daemon-env` row names the file and the unit's
+`LD_LIBRARY_PATH` the library rows load under. The helper has no
+row. A cross-owner start checks the helper instead, and a refusal
+prints the path it could not use.
 
 ## Seed images and storage
 

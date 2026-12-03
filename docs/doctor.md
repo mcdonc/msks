@@ -36,6 +36,18 @@ setup tool adds the directories to `~/.profile`), or to run
 `export PATH=$PATH:/usr/sbin:/sbin`. A daemon started by hand
 inherits the session's PATH, so the fix reaches that shape too.
 
+On a host whose `msksd.service` unit is active, the settings
+file and the library path come from the unit itself (#1339).
+The unit's `ExecStart` names the settings file the daemon reads.
+The NixOS module pins every tool to a store path in that file,
+so a bare run checks the daemon's tools instead of the shell's.
+The unit's `Environment` carries the `LD_LIBRARY_PATH` the
+daemon's loader resolves the netfilter libraries through, and
+the library rows run under it. A `daemon-env` row names what
+the run read. Passing `--config` names the settings file
+yourself. The unit's library path still applies to the library
+rows.
+
 ## Reading the report
 
 Every row prints with a marker:
@@ -56,7 +68,9 @@ names: `genisoimage` serves `mkisofs`, and `qemu-utils` ships
 
 Some fixes are not distro packages. Where that is so, the hint
 gives the real source: cloud-hypervisor installs from the
-upstream static release.
+upstream static release. NixOS is the exception: nixpkgs carries
+the VMM, so its hints name nixpkgs packages and a profile
+install command instead.
 
 On Linux, three more rows read the system deployment's own
 state. `msks-group` checks that the `msks` access group exists
