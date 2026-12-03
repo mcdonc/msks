@@ -1,5 +1,5 @@
-"""``msks rsync`` tests: the host fill, the remote-shell string, the
-run loop.
+"""``msks rsync`` tests: the argument dispatch, the host fill,
+the remote-shell string, the run loop.
 
 The argv pieces are pinned separately, probed against the real
 binary on both flavors a host ships (the last ``-e`` wins and
@@ -9,7 +9,9 @@ the user to the shell after the ``-e`` words — GNU as ``-l user
 host``, openrsync as one ``user@host`` word), and — where a
 local sshd exists — one integration test runs stock rsync
 against it through the agent, proving the transport path
-rsync's ssh children take.
+rsync's ssh children take. The scp-form dispatch (#1337) is
+pinned at the parse and the CLI layers: the forms a command
+line may take, and the refusals for none and for two.
 """
 
 import shlex
@@ -101,6 +103,124 @@ def test_rsync_paths_fills_each_argument() -> None:
     assert rsync.rsync_paths(
         ["-av", "./site/", ":/root/site/", "--delete"], "alpha"
     ) == ["-av", "./site/", "alpha:/root/site/", "--delete"]
+
+
+# --- the scp-form dispatch (#1337) ---
+
+
+@pytest.mark.parametrize(
+    ("arg", "host"),
+    [
+        ("alpha:/dst", "alpha"),
+        ("alpha:", "alpha"),
+        ("root@alpha:/root/x", "alpha"),
+        ("a@b@alpha:/x", "alpha"),
+        ("-avzP", None),
+        ("--exclude=alpha:pat", None),
+        ("--", None),
+        ("./local", None),
+        ("out.tar", None),
+        ("sub/dir:file", None),  # colon past a slash is local
+        ("/abs/path", None),
+        (":/dst", None),  # the empty host: the workspace-first
+        ("root@:/root/x", None),  # fill's own spelling, never a spec
+        ("::mod", None),  # the daemon protocol, not a workspace
+        ("host::mod", None),
+        ("rsync://host/mod", None),
+    ],
+)
+def test_spec_host(arg: str, host: str | None) -> None:
+    assert rsync.spec_host(arg) == host
+
+
+def test_spec_hosts_keeps_first_seen_order() -> None:
+    assert rsync.spec_hosts(
+        ["alpha:/a", "beta:/b", "alpha:/c", "./x", "-av"]
+    ) == ["alpha", "beta"]
+    assert rsync.spec_hosts(["-av", "./x"]) == []
+
+
+def test_path_token_reads_a_local_path_shape() -> None:
+    assert rsync.path_token("./src")
+    assert rsync.path_token("src/x")
+    assert rsync.path_token("/abs")
+    assert rsync.path_token(".")
+    assert rsync.path_token("..")
+    assert rsync.path_token(".env")
+    assert not rsync.path_token("alpha")
+
+
+@pytest.mark.parametrize(
+    ("argv", "parsed"),
+    [
+        # the scp spelling: flags, paths, and specs in one list
+        (
+            ["-avzP", "./local", "alpha:/place"],
+            ("alpha", ["-avzP", "./local", "alpha:/place"]),
+        ),
+        (
+            ["./localfiles", "alpha:/path"],
+            ("alpha", ["./localfiles", "alpha:/path"]),
+        ),
+        (
+            ["alpha:/path", "./localfiles"],
+            ("alpha", ["alpha:/path", "./localfiles"]),
+        ),
+        (
+            ["-aP", "root@alpha:/root/place", "./local"],
+            ("alpha", ["-aP", "root@alpha:/root/place", "./local"]),
+        ),
+        # a bare word before a spec is a local source, the scp reading
+        (["out.tar", "alpha:/dst"], ("alpha", ["out.tar", "alpha:/dst"])),
+        # the empty host fills with the spec's own workspace
+        (
+            ["-av", "./s", "alpha:/d", ":/e"],
+            ("alpha", ["-av", "./s", "alpha:/d", "alpha:/e"]),
+        ),
+        # the workspace-first spelling
+        (
+            ["alpha", "-av", ":/d", "./s"],
+            ("alpha", ["-av", "alpha:/d", "./s"]),
+        ),
+        (
+            ["alpha", "--", "-av", "./s", ":/d"],
+            ("alpha", ["-av", "./s", "alpha:/d"]),
+        ),
+        (["--", "alpha", "-av", ":/d"], ("alpha", ["-av", "alpha:/d"])),
+        # a spec naming the workspace-first word keeps that reading
+        (
+            ["alpha", "-av", "alpha:/s", "./x"],
+            ("alpha", ["-av", "alpha:/s", "./x"]),
+        ),
+        (
+            ["alpha", "-av", "root@alpha:/s", "./x"],
+            ("alpha", ["-av", "root@alpha:/s", "./x"]),
+        ),
+    ],
+)
+def test_parse_argv(argv: list[str], parsed: tuple[str, list[str]]) -> None:
+    assert rsync.parse_argv(argv) == parsed
+
+
+def test_parse_argv_refuses_a_list_that_names_no_workspace() -> None:
+    with pytest.raises(SystemExit, match="no workspace named"):
+        rsync.parse_argv(["-av", "./a", "./b"])
+    with pytest.raises(SystemExit, match="no workspace named"):
+        rsync.parse_argv(["./a", "./b"])
+
+
+def test_parse_argv_refuses_two_workspaces() -> None:
+    with pytest.raises(SystemExit, match="one copy targets one"):
+        rsync.parse_argv(["-av", "alpha:/a", "beta:/b", "./x"])
+    with pytest.raises(SystemExit, match="one copy targets one"):
+        rsync.parse_argv(["alpha", "-av", "alpha:/a", "beta:/b"])
+
+
+def test_parse_argv_requires_arguments() -> None:
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
+        rsync.parse_argv([])
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
+        rsync.parse_argv(["--"])
 
 
 # --- the remote-shell string and the argv ---
@@ -211,7 +331,7 @@ def test_build_args_puts_a_passthrough_e_last() -> None:
 
 
 def test_require_args_names_the_usage() -> None:
-    with pytest.raises(SystemExit, match="pass the rsync arguments"):
+    with pytest.raises(SystemExit, match="pass the copy arguments"):
         rsync.require_args([])
     rsync.require_args(["-av", ":/x"])
 
@@ -281,7 +401,7 @@ def test_run_workspace_rsync_runs_rsync_and_stops_the_agent(
             stopped.append("stopped")
 
     monkeypatch.setattr(ssh.agent, "serve", tracking_serve)
-    rc = rsync.run_workspace_rsync("alpha", ["-av", "./s/", ":/d/"])
+    rc = rsync.run_workspace_rsync(["alpha", "-av", "./s/", ":/d/"])
     assert rc == 7
     argv = wired[0]
     assert argv[0] == "rsync"
@@ -294,6 +414,21 @@ def test_run_workspace_rsync_runs_rsync_and_stops_the_agent(
     from msks.client import sshsessions
 
     assert sshsessions.count_sessions() == {}
+
+
+def test_run_workspace_rsync_reads_the_scp_form(
+    client_env: None, wired: list[list[str]], tmp_path: Path
+) -> None:
+    """#1337: the scp spelling stages the workspace the spec's host
+    names and hands rsync the list verbatim — the host already
+    names the target, so no fill rewrites it."""
+    rc = rsync.run_workspace_rsync(["-avzP", "./s/", "alpha:/d/"])
+    assert rc == 7
+    argv = wired[0]
+    assert argv[0] == "rsync"
+    assert argv[3:] == ["-avzP", "./s/", "alpha:/d/"]
+    config = (tmp_path / "ssh_config").read_text(encoding="utf-8")
+    assert ssh.proxy_command("alpha").partition("=")[2] in config
 
 
 def test_run_workspace_rsync_rides_the_operator_agent(
@@ -352,7 +487,7 @@ def test_run_workspace_rsync_rides_the_operator_agent(
             return SimpleNamespace(returncode=0, stderr="")
 
         monkeypatch.setattr(ssh.subprocess, "run", fake_run)
-        rc = rsync.run_workspace_rsync("alpha", ["-av", "./s/", ":/d/"])
+        rc = rsync.run_workspace_rsync(["alpha", "-av", "./s/", ":/d/"])
     assert rc == 0
     argv = commands[0]
     assert argv[0] == "rsync"
@@ -402,7 +537,7 @@ def test_run_workspace_rsync_waits_out_a_first_boot(
         return SimpleNamespace(returncode=next(codes), stderr="")
 
     monkeypatch.setattr(ssh.subprocess, "run", fake_run)
-    rc = rsync.run_workspace_rsync("alpha", ["-av", "./s/", ":/d/"])
+    rc = rsync.run_workspace_rsync(["alpha", "-av", "./s/", ":/d/"])
     assert rc == 7
     assert len(commands) == 4  # three probes, then the one real run
     assert commands[-1][0] == "rsync"  # the copy itself carries no probe
@@ -455,23 +590,27 @@ def test_run_workspace_rsync_names_a_missing_ssh_from_the_wait(
 # --- CLI wiring ---
 
 
-def test_cli_parses_the_rsync_passthrough(
+def test_cli_hands_the_rsync_arguments_over_verbatim(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The ``--`` separator drops; everything after it reaches
-    rsync verbatim (argparse's REMAINDER shape, typer's
-    interspersed-off parse — #315)."""
+    """Everything after ``rsync`` reaches the module's own parse as
+    one list — flags, remote specs, the workspace-first ``--``
+    included — and the CLI layer adds no split of its own (typer's
+    interspersed-off parse, #315; the scp form, #1337)."""
     calls: list = []
     monkeypatch.setattr(
         cli.wscommands,
         "run_workspace_rsync",
-        lambda ws, passthrough, transport=None: (
-            calls.append(passthrough),
-            0,
-        )[1],
+        lambda argv, transport=None: (calls.append(argv), 0)[1],
     )
     assert cli.main(["rsync", "alpha", "--", "-av", "./s/", ":/d/"]) == 0
-    assert calls == [["-av", "./s/", ":/d/"]]
+    assert cli.main(["rsync", "-avzP", "./local", "alpha:/d"]) == 0
+    assert cli.main(["rsync", "alpha", "-av", ":/d", "./s/"]) == 0
+    assert calls == [
+        ["alpha", "--", "-av", "./s/", ":/d/"],
+        ["-avzP", "./local", "alpha:/d"],
+        ["alpha", "-av", ":/d", "./s/"],
+    ]
 
 
 def test_cli_dispatch_reaches_the_rsync_body(
@@ -481,13 +620,10 @@ def test_cli_dispatch_reaches_the_rsync_body(
     monkeypatch.setattr(
         cli.wscommands,
         "run_workspace_rsync",
-        lambda ws, passthrough, transport=None: (
-            calls.append((ws, passthrough)),
-            5,
-        )[1],
+        lambda argv, transport=None: (calls.append(argv), 5)[1],
     )
-    assert cli.main(["rsync", "alpha", "-av", ":/d/", "./d/"]) == 5
-    assert calls == [("alpha", ["-av", ":/d/", "./d/"])]
+    assert cli.main(["rsync", "./s/", "alpha:/d/"]) == 5
+    assert calls == [["./s/", "alpha:/d/"]]
 
 
 # --- the precedence the design rides on (ssh -G, stock parsing) ---

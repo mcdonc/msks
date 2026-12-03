@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **`msks rsync` scp-style arguments (#1337).** The remote
+  path's host part names the workspace the way scp spells a
+  remote: `msks rsync -avzP ./src ws:/dst` pushes and `msks
+rsync -avzP ws:/src ./dst` pulls, with `root@ws:/root/x`
+  logging in as root and rsync flags anywhere rsync takes
+  them. The workspace-first spelling (`msks rsync ws -- -av
+./src :/dst`) keeps working.
+
 ### Fixed
 
 - **The desktop entry's PATH spelling (#1335).** A launch or

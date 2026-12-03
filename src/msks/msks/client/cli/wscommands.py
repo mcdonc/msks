@@ -729,20 +729,17 @@ def ssh(
 @one_line_interrupts
 def rsync(
     ctx: typer.Context,
-    workspace_id: str = typer.Argument(
-        ..., help="the workspace to copy against (name or id)"
-    ),
-    passthrough: list[str] | None = typer.Argument(
+    args: list[str] | None = typer.Argument(
         None,
         metavar="ARGS",
-        help="arguments passed to rsync verbatim; an empty-host path "
-        "(:/remote/path, user@:/remote/path) targets this workspace",
+        help="rsync arguments verbatim; a remote path's host names "
+        "the workspace (alpha:/dst, root@alpha:/root/x), or the "
+        "workspace comes first (alpha -- :/dst)",
     ),
 ) -> int:
     """Rsync files to and from a workspace over the forward,
     identity staged in memory."""
     return run_workspace_rsync(
-        workspace_id,
-        passthrough_args(passthrough or []),
+        args or [],
         transport=ctx.obj,
     )
