@@ -5736,6 +5736,7 @@ async def test_a_bare_listing_read_in_a_swap_window(monkeypatch) -> None:
     async with app.run_test() as pilot:
         screen = app.screen
         await wait_for(lambda: "alpha" in row_text(app, 0))
+        await startup_quiet(pilot, app)
         await screen.query_one("#rows").remove()
         assert screen.rows_widget() is None
         assert screen.focused_row() is None
