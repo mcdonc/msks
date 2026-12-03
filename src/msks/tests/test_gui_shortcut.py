@@ -169,7 +169,7 @@ def test_the_command_installs_under_the_data_home(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     monkeypatch.setattr(
-        shortcut.shutil, "which", lambda name: "/opt/venv/bin/msks"
+        shortcut.shutil, "which", lambda name, path=None: "/opt/venv/bin/msks"
     )
     assert cli.main(["gui-shortcut"]) == 0
     out = capsys.readouterr().out
@@ -311,7 +311,7 @@ def test_a_desktop_launch_replants_its_own_path(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     shortcut.install_shortcut(tmp_path, "/opt/other/bin/msks")
-    monkeypatch.setattr(shortcut.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shortcut.shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "argv", ["/opt/venv/bin/msks", "gui"])
     shortcut.ensure_installed()
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
@@ -333,7 +333,7 @@ def test_an_unresolvable_launch_keeps_the_standing_exec(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     shortcut.install_shortcut(tmp_path, "/opt/venv/bin/msks")
-    monkeypatch.setattr(shortcut.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shortcut.shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "argv", ["msks", "gui"])
     shortcut.ensure_installed()
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
@@ -352,7 +352,7 @@ def test_a_fresh_unresolvable_launch_plants_the_plain_command(
     hands the window no argv at all still plants the default."""
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    monkeypatch.setattr(shortcut.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shortcut.shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "argv", [])
     shortcut.ensure_installed()
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
@@ -370,7 +370,7 @@ def test_an_unusable_standing_exec_plants_the_plain_command(
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     shortcut.install_shortcut(tmp_path, None)
-    monkeypatch.setattr(shortcut.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shortcut.shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "argv", ["msks", "gui"])
     shortcut.ensure_installed()
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
@@ -390,7 +390,7 @@ def test_a_standing_entry_without_an_exec_line_plants_the_default(
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
     entry.parent.mkdir(parents=True)
     entry.write_text("[Desktop Entry]\nType=Application\n")
-    monkeypatch.setattr(shortcut.shutil, "which", lambda name: None)
+    monkeypatch.setattr(shortcut.shutil, "which", lambda name, path=None: None)
     monkeypatch.setattr(sys, "argv", ["msks", "gui"])
     shortcut.ensure_installed()
     assert f"Exec={shortcut.DESKTOP_ID} gui" in entry.read_text()
@@ -408,12 +408,87 @@ def test_an_unusable_path_lookup_keeps_the_standing_exec(
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
     shortcut.install_shortcut(tmp_path, "/opt/venv/bin/msks")
     monkeypatch.setattr(
-        shortcut.shutil, "which", lambda name: "/home/u/my apps/bin/msks"
+        shortcut.shutil,
+        "which",
+        lambda name, path=None: "/home/u/my apps/bin/msks",
     )
     monkeypatch.setattr(sys, "argv", ["msks", "gui"])
     shortcut.ensure_installed()
     entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
     assert "Exec=/opt/venv/bin/msks gui" in entry.read_text()
+
+
+def make_bin(root: Path, name: str) -> Path:
+    """One rigged ``PATH`` entry (#1335): a bin directory
+    holding a plain executable named msks — the real
+    ``shutil.which`` the PATH tier runs needs a real file, and
+    the name is all the resolution reads."""
+    bin_dir = root / name
+    bin_dir.mkdir(parents=True)
+    exe = bin_dir / shortcut.DESKTOP_ID
+    exe.write_text("#!/bin/sh\n")
+    exe.chmod(0o755)
+    return bin_dir
+
+
+def test_search_path_drops_the_running_scripts_own_bin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The PATH tier's search path (#1335): the entry the
+    running script's own bin spells is filtered out — the
+    nix wrapper prepends it, and the plain lookup would pin
+    the running generation — while a relative invocation
+    (``./msks``) leaves ``PATH`` untouched: there is no own
+    bin to drop."""
+    monkeypatch.setenv("PATH", f"/a{os.pathsep}/b")
+    monkeypatch.setattr(sys, "argv", ["/a/.msks-wrapped", "gui"])
+    assert shortcut.search_path() == "/b"
+    monkeypatch.setattr(sys, "argv", ["msks", "gui"])
+    assert shortcut.search_path() == f"/a{os.pathsep}/b"
+
+
+def test_a_wrapped_launch_plants_the_path_spelling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A wrapped console script's launch (#1335): the kernel
+    names the wrapped ``.msks-wrapped`` in argv[0], so the
+    running-command tier reads as no hit, and the wrapper's
+    ``PATH`` puts the running generation's own bin first.
+    The lookup skips that entry and takes the profile
+    spelling behind it: the planted ``Exec`` survives the
+    next switch instead of pinning the generation, the
+    stale-entry break the issue's transcript shows."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    store = make_bin(tmp_path, "store-bin")
+    profile = make_bin(tmp_path, "profile-bin")
+    monkeypatch.setenv("PATH", f"{store}{os.pathsep}{profile}")
+    monkeypatch.setattr(sys, "argv", [str(store / ".msks-wrapped"), "gui"])
+    shortcut.ensure_installed()
+    entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
+    assert f"Exec={profile / 'msks'} gui" in entry.read_text()
+
+
+def test_the_wrapped_command_plants_the_path_spelling(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """``msks gui-shortcut`` under the same wrapped shape
+    (#1335): the command plants with the launch's tiering, so
+    the by-hand plant and every window launch agree on the
+    entry's ``Exec`` spelling."""
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    store = make_bin(tmp_path, "store-bin")
+    profile = make_bin(tmp_path, "profile-bin")
+    monkeypatch.setenv("PATH", f"{store}{os.pathsep}{profile}")
+    monkeypatch.setattr(sys, "argv", [str(store / ".msks-wrapped"), "gui"])
+    assert shortcut.run() == 0
+    entry = tmp_path / "applications" / shortcut.DESKTOP_FILE
+    assert str(entry) in capsys.readouterr().out
+    assert f"Exec={profile / 'msks'} gui" in entry.read_text()
 
 
 def test_the_gui_entry_plants_the_shortcut_before_the_window(
