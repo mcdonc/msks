@@ -1718,6 +1718,15 @@ the assets built they are the slowest tests in the suite. The smoke
 workflows and <code>guest-assets.yml</code> run them by path. To run the core lane
 by hand after <code>msks-build-guest</code>, use the smoke lanes' path with
 <code>--no-cov</code>: <code>pytest src/msks/tests/test_smoke/core --no-cov</code>.</p>
+<p>A gated run ends with the coverage total and the gate verdict. The
+per-file table that used to follow is gone (#1340). The table pass
+was a second single-threaded parse of every source file, about 3.6
+seconds of a 60-second run. To see gaps after a run, use
+<code>scripts/covgaps.py</code> for the files you list, or
+<code>python -m coverage report</code> for the full table. When the gate fails
+in CI, the run uploads its <code>.coverage</code> as an artifact. Unzip it at
+a checkout's root and <code>scripts/covgaps.py</code> prints the gaps with no
+re-run.</p>
 <p>Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>testmon
