@@ -1,16 +1,15 @@
 """``msks rsync``: file copies over the forward, zero setup.
 
-Two spellings name the workspace. The scp spelling puts it in
-the remote path as the host part, the way rsync and scp spell a
-remote: ``msks rsync -aP ./src/ alpha:/dst/`` pushes,
-``msks rsync -aP alpha:/src/ ./dst/`` pulls, ``root@alpha:/root/``
-logs in as root, and rsync's own flags sit wherever rsync takes
-them (``msks rsync -avzP ./src/ alpha:/dst/``). The
-workspace-first spelling keeps working: ``msks rsync alpha -- -aP
-./src/ :/dst/``, its remote side the empty host msks fills with
-the workspace the command names. In both spellings msks parses
-no rsync flags; the one shaping pass is the empty host, filled
-with the workspace the command names.
+The scp spelling names the workspace as the host part of the
+remote path, the way rsync and scp spell a remote: ``msks rsync
+-aP ./src/ alpha:/dst/`` pushes, ``msks rsync -aP alpha:/src/
+./dst/`` pulls, ``root@alpha:/root/`` logs in as root, and
+rsync's own flags sit wherever rsync takes them (``msks rsync
+-avzP ./src/ alpha:/dst/``). The workspace-first spelling this
+command once took (#190) is removed: its empty-host remote side
+(``:/dst/``) is no spelling a stock rsync line accepts —
+openrsync refuses it outright — and the one scp form is the one
+operators already know (#1337).
 
 The same composition ``msks ssh`` (#112) runs, answering the copy
 half of "git and rsync over the forward": the workspace is booted
@@ -28,20 +27,9 @@ over the API and stays in memory for the session. A session whose
 pre-flight booted the workspace waits out the first-boot identity
 seed (#168) with the same probe login ``msks ssh`` runs.
 
-The form a command line takes is :func:`parse_argv`'s one rule:
-the first argument picks it. An option, a path (a ``/`` anywhere
-or a leading ``.``), or a remote spec reads the whole list the
-scp way, the workspace the spec's host part names. A bare word
-reads it the workspace-first way, the word itself the workspace —
-unless a remote spec follows and names a different workspace:
-then the list is the scp way and the bare word is a local source
-(``msks rsync out.tar alpha:/dst/`` copies a local ``out.tar``).
-A spec naming the workspace the bare word already gave keeps the
-workspace-first reading (``msks rsync alpha -- -av alpha:/s/ ./x``
-is that form with the host spelled out), and so does the rest
-carrying the workspace-first form's own markers — the ``--``
-separator, an empty-host path — whatever a split-apart option
-value seems to name.
+The form is :func:`parse_argv`'s one rule: the argument list is
+rsync's, verbatim, and the workspace is the host part of the one
+remote spec it names.
 
 The spec detector is rsync's own rule for a remote: a single
 colon in the first path component, the ``user@`` prefix stripped
@@ -52,14 +40,12 @@ those never target a workspace. A copy targets one workspace:
 specs naming two refuse (stock rsync refuses two remotes the
 same way), and a split-apart option value shaped like a remote
 path (``--exclude alpha:pat``) must use the attached form
-(``--exclude=alpha:pat``) — the rule the empty-host fill
-already carries for ``--filter :rules``, because msks parses
-no rsync flags to tell a value from a path.
+(``--exclude=alpha:pat``) — the rule the command's own scan
+carries for ``--filter :rules``, because msks parses no rsync
+flags to tell a value from a path.
 
-Everything after the workspace id in the workspace-first
-spelling (or after ``--``) is passed to rsync verbatim; the scp
-spelling passes the whole list verbatim. The direction comes
-entirely from the rsync
+The whole argument list reaches rsync verbatim, the workspace
+already named in it. The direction comes entirely from the rsync
 arguments. A path that names a host keeps it (the transport is
 the proxy, so the name never resolves); ``::`` (rsync's daemon
 protocol) is left as typed, and the workspace image runs no rsync
@@ -74,9 +60,9 @@ ride the ``-e`` string. It rides a generated per-session ssh
 config (``-F``) instead — the session's transport and identity
 settings restated as config directives, with the user as the
 default stock ssh semantics make it: overridden by rsync's
-``user@`` (``root@:/root/site`` logs in as root) and by anything
-else that names a user. Keeping the settings in the config keeps
-the ``-e`` value to ``ssh -F <path>`` — one word-splitting level,
+``user@`` (``root@alpha:/root/site`` logs in as root) and by
+anything else that names a user. Keeping the settings in the
+config keeps the ``-e`` value to ``ssh -F <path>`` — one word-splitting level,
 with no ssh-option quoting to nest inside it (rsync splits the
 ``-e`` value on whitespace honoring double quotes, one level
 only). An explicit ``-e`` in the passthrough replaces msks's
@@ -103,70 +89,14 @@ from .ssh import (
 )
 
 
-def empty_host(spec: str) -> bool:
-    """Whether a host spec names the empty host: a leading single
-    colon (``:path``), or a user whose ``@`` is followed directly
-    by one (``user@:path``). The double-colon daemon forms name a
-    different protocol, not an empty host."""
-    return spec.startswith(":") and not spec.startswith("::")
-
-
-def empty_host_at(first: str) -> int:
-    """Where a first path component's empty host sits: 0 for
-    ``:path`` (the colon's index), the index past the ``@`` for
-    ``user@:path``, ``-1`` when the component names a host or none
-    at all. One source of truth for the two faces of the fill
-    (:func:`filled_host`'s splice and :func:`fill_marked`'s
-    marker)."""
-    if empty_host(first):
-        return 0
-    at = first.rfind("@")
-    if at != -1 and empty_host(first[at + 1 :]):
-        return at + 1
-    return -1
-
-
-def filled_host(arg: str, workspace_id: str) -> str:
-    """One rsync path argument, its empty host filled to the
-    workspace this command names.
-
-    Only the first path component can carry a host spec (a colon
-    past a slash is a local filename to rsync), and only the empty
-    host is filled — a named host rides the same forward untouched.
-    A split-form option value that begins with a colon
-    (``--filter :rules``) is indistinguishable from a remote path
-    without parsing rsync's flags, so that spelling uses the
-    attached form (``--filter=:rules``), which msks never touches.
-    """
-    at = empty_host_at(arg.partition("/")[0])
-    if at == -1:
-        return arg
-    return f"{arg[:at]}{workspace_id}{arg[at:]}"
-
-
-def fill_marked(arg: str) -> bool:
-    """Whether one rsync argument is an empty-host path the fill
-    rewrites — the workspace-first form's own marker token: the scp
-    spelling has no use for one (its spec always names the host),
-    so a line carrying it was written the workspace-first way."""
-    return empty_host_at(arg.partition("/")[0]) != -1
-
-
-def rsync_paths(args: list[str], workspace_id: str) -> list[str]:
-    """The rsync arguments with every empty-host path filled."""
-    return [filled_host(arg, workspace_id) for arg in args]
-
-
 def spec_host(arg: str) -> str | None:
     """The workspace a remote-spec argument names, or ``None`` when
     the argument is not one: rsync's own rule for a remote — a
     colon in the first path component (a colon past a slash is a
     local filename), the host the component before the colon with
     any ``user@`` prefix stripped, ``::`` and ``rsync://`` (the
-    daemon protocol, which the workspace image does not run) and
-    the empty-host spellings (``:/x``, ``user@:/x``) excluded —
-    they belong to the workspace-first form's fill, not to a
-    spec."""
+    daemon protocol, which the workspace image does not run)
+    excluded."""
     if arg.startswith("-") or arg.startswith("rsync://"):
         return None
     first = arg.partition("/")[0]
@@ -180,8 +110,7 @@ def colon_host(component: str) -> str | None:
     colon splits a non-empty host: the host with any ``user@``
     prefix stripped (the login user, rsync's own ``user@host:``
     translation), or ``None`` — the component has no colon (a
-    local path), or its host is empty (the empty-host spellings
-    the workspace-first form fills)."""
+    local path), or its host is empty."""
     host, colon, _ = component.partition(":")
     if not colon or not host:
         return None
@@ -194,20 +123,11 @@ def spec_hosts(argv: list[str]) -> list[str]:
     return list(dict.fromkeys(h for h in map(spec_host, argv) if h))
 
 
-def path_token(arg: str) -> bool:
-    """Whether a first argument is a local path, never a workspace
-    id: a ``/`` anywhere (``./src``, ``src/x``, ``/abs``) or a
-    leading dot (``.``, ``..``, ``.env``) — a bare word could be
-    either reading, and the dispatch's spec scan settles it."""
-    return "/" in arg or arg.startswith(".")
-
-
 def scp_usage() -> str:
     """The usage line for an argument list that names no workspace."""
     return (
-        "msks rsync: no workspace named: give a remote path its host "
-        "(msks rsync -aP ./src alpha:/dst) or give the workspace "
-        "first (msks rsync alpha -- -aP ./src :/dst)"
+        "msks rsync: no workspace named: give a remote path its "
+        "host, e.g. msks rsync -aP ./src alpha:/dst"
     )
 
 
@@ -228,70 +148,19 @@ def one_workspace(hosts: list[str]) -> None:
 
 def parse_argv(argv: list[str]) -> tuple[str, list[str]]:
     """The workspace and the rsync arguments one ``msks rsync``
-    argument list gives: the first argument picks the form
-    (:func:`path_token`, :func:`spec_host`) — the scp spelling
-    (:func:`scp_argv`) or the workspace-first one
-    (:func:`workspace_first_argv`).
-
-    A leading ``--`` (click eats one at the CLI; a library caller
-    may pass it through) drops before the decision."""
-    if argv[:1] == ["--"]:
-        argv = argv[1:]
+    argument list gives: the list is rsync's, verbatim, and the
+    workspace is the host part of the one remote spec it names.
+    No spec names one (``msks rsync -av ./a ./b`` is a local
+    copy, and a bare word is a local source) → the usage line;
+    two specs refuse (:func:`one_workspace`). A leading ``--``
+    reaches rsync verbatim (click eats one at the CLI) — it is
+    rsync's own end-of-options marker."""
     require_args(argv)
-    first = argv[0]
-    if first.startswith("-") or spec_host(first) or path_token(first):
-        return scp_argv(argv)
-    return workspace_first_argv(argv)
-
-
-def scp_argv(argv: list[str]) -> tuple[str, list[str]]:
-    """The scp spelling's parse: the whole list is rsync's, and the
-    workspace is the (single) spec's host. The empty-host paths
-    fill with it, the named ones ride verbatim."""
     hosts = spec_hosts(argv)
     if not hosts:
         raise SystemExit(scp_usage())
     one_workspace(hosts)
-    return hosts[0], rsync_paths(argv, hosts[0])
-
-
-def workspace_first_argv(argv: list[str]) -> tuple[str, list[str]]:
-    """The workspace-first spelling's parse: a bare word is the
-    workspace and the rest is rsync's, the one ``--`` right after
-    it dropped (``--`` a second time reaches rsync verbatim, the
-    options/command split rsync reads). An empty rest refuses
-    with the usage line — the session never stages for a bare
-    rsync invocation.
-
-    A spec in the rest that names a different workspace re-reads
-    the whole list the scp way (the bare word a local source,
-    ``msks rsync out.tar alpha:/dst/``) — unless the rest carries
-    the workspace-first form's own markers (:func:`old_reading`:
-    the ``--`` separator, an empty-host path) or names the bare
-    word's own workspace, when this reading stands (the old form
-    with the host spelled out, ``msks rsync alpha -- -av alpha:/s/
-    ./x``)."""
-    rest = argv[1:]
-    separator = rest[:1] == ["--"]
-    rest = rest[1:] if separator else rest
-    require_args(rest)
-    hosts = spec_hosts(rest)
-    one_workspace(hosts)
-    if separator or old_reading(rest, hosts, argv[0]):
-        return argv[0], rsync_paths(rest, argv[0])
-    return hosts[0], rsync_paths(argv, hosts[0])
-
-
-def old_reading(rest: list[str], hosts: list[str], workspace_id: str) -> bool:
-    """Whether a bare first word keeps the workspace-first reading
-    against the rsync arguments that follow: the rest carries the
-    form's own markers (an empty-host path :func:`fill_marked` —
-    a split-apart option value shaped like ``--exclude beta:pat``
-    then never flips a real workspace-first line into the scp
-    reading), or its specs name no other workspace."""
-    if any(map(fill_marked, rest)):
-        return True
-    return not hosts or hosts[0] == workspace_id
+    return hosts[0], list(argv)
 
 
 def config_directives(options: list[str], user: str) -> list[str]:
@@ -377,15 +246,16 @@ def build_args(
     extra: list[str] | None = None,
 ) -> list[str]:
     """rsync's argv: msks's remote shell first, then the passthrough
-    verbatim (empty hosts filled). rsync takes the last ``-e`` it
-    receives, so a passthrough ``-e`` overrides msks's transport —
-    the same override shape ssh passthrough options have. ``extra``
-    is the remembered-options tail of the ``-e`` value (#385)."""
+    verbatim (the workspace already named in it, as the spec's
+    host). rsync takes the last ``-e`` it receives, so a
+    passthrough ``-e`` overrides msks's transport — the same
+    override shape ssh passthrough options have. ``extra`` is the
+    remembered-options tail of the ``-e`` value (#385)."""
     return [
         "rsync",
         "-e",
         rsh_string(config_path, list(extra or [])),
-        *rsync_paths(passthrough, workspace_id),
+        *passthrough,
     ]
 
 
@@ -395,8 +265,7 @@ def require_args(argv: list[str]) -> None:
     if not argv:
         raise SystemExit(
             "msks rsync: pass the copy arguments, e.g. msks rsync "
-            "-aP ./src/ alpha:/dst/ or msks rsync alpha -- -aP "
-            "./src/ :/dst/"
+            "-aP ./src/ alpha:/dst/"
         )
 
 
@@ -413,7 +282,7 @@ def run_workspace_rsync(argv: list[str], transport=None) -> int:
     so it refuses loudly instead.
 
     The first-boot probe dials as the workspace's login user even
-    when the copy logs in as another (``root@:`` paths): the
+    when the copy logs in as another (``root@alpha:`` paths): the
     guest's seed writes every login user's ``authorized_keys`` in
     one cloud-init run, so the workspace user's acceptance is the
     seed's arrival either way."""

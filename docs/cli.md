@@ -1543,52 +1543,36 @@ msks rsync -av ./site/ root@my-workspace:/root/  # push, as root
 The remote path's host part names the workspace (name or id), the
 way scp and rsync spell a remote. A `user@` prefix sets the login
 user for that path. rsync's own flags sit wherever rsync takes
-them, and msks parses none of them. The first argument picks the
-form: an option, a local path, or a remote path reads the whole
-line the scp way. A bare word first is the workspace-first
-spelling, and the word is the workspace (with one exception
-below).
+them, and msks parses none of them. The whole argument list
+reaches rsync verbatim, the workspace already named in it. The
+direction, push or pull, comes entirely from the rsync arguments.
+`root@my-workspace:/root/site/` logs in as root.
+`my-workspace:src/` logs in as the workspace's login user, whose
+home is the persistent `/home` volume (the shape for copies under
+your own account). A path that gives a host keeps it, and the
+transport is the proxy either way, so the name never resolves.
+`::module` paths are rsync's daemon protocol against port 873,
+and the workspace image runs no rsync daemon (sshd stays its one
+inbound service). A line whose only remote is a `::module` path
+exits with the command's usage error.
 
-```bash
-msks rsync my-workspace -- -av ./site/ :/site/    # the same push
-```
-
-There the remote side is the empty host (`:/site/`, `root@:/site/`),
-filled in with the workspace as the copy runs. The exception: a
-bare word before a remote path that names another workspace is a
-local source, the scp reading (`msks rsync out.tar
-my-workspace:/dst/` copies a local `out.tar`). A line that
-carries the workspace-first form's own markers (the `--`
-separator, an empty-host path) keeps that reading, whatever
-else its arguments seem to name. The
-direction, push or pull, comes entirely from the rsync arguments,
-and the login user comes from the paths the same way in both
-forms. `root@my-workspace:/root/site/` logs in as root. A bare
-`:src/` or `my-workspace:src/` logs in as the workspace's login
-user, whose home is the persistent `/home` volume (the shape for
-copies under your own account). A path that gives a host keeps
-it, and the transport is the proxy either way, so the name never
-resolves. `::module` paths are rsync's daemon protocol against
-port 873, and the workspace image runs no rsync daemon (sshd
-stays its one inbound service). A line whose only remote is a
-`::module` path exits with the command's usage error. In the
-workspace-first spelling the path is left as typed and fails as
-rsync's own error.
+The workspace-first spelling with empty-host paths (`msks rsync
+my-workspace -- -av ./src/ :/dst/`) is removed. The migration is
+mechanical: the workspace moves from the first word into the
+remote path's host part, the empty host fills with it, and `--`
+drops (`msks rsync -av ./src/ my-workspace:/dst/`).
 
 A copy targets one workspace: paths naming two workspaces exit
 with the command's own usage line (stock rsync refuses two
 remotes the same way).
 
 msks does not parse rsync's flags, so it cannot tell an option's
-value from a path. A word that starts with a colon reaches the
-fill even when it is the split-apart value of an rsync option
-(`--filter :rules`). A word that names a host reaches the
-workspace scan the same way: `--exclude alpha:pat` reads as a
-remote path naming the workspace `alpha`. A value that names a
-host is the one spec on its line when nothing else does, and the
-session stages that workspace. Those spellings use the attached
-form (`--filter=:rules`, `--exclude=alpha:pat`), which msks
-never touches.
+value from a path. A word that names a host reaches the workspace
+scan: `--exclude alpha:pat` reads as a remote path naming the
+workspace `alpha`, and it is the one spec on its line when
+nothing else does, so the session stages that workspace. Those
+spellings use the attached form (`--exclude=alpha:pat`), which
+msks never touches.
 
 The command boots the workspace first when the daemon reports it as not
 running (the same notices as `msks console`), fetches the identity over the

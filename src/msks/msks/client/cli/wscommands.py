@@ -733,8 +733,7 @@ def rsync(
         None,
         metavar="ARGS",
         help="rsync arguments verbatim; a remote path's host names "
-        "the workspace (alpha:/dst, root@alpha:/root/x), or the "
-        "workspace comes first (alpha -- :/dst)",
+        "the workspace (alpha:/dst, root@alpha:/root/x)",
     ),
 ) -> int:
     """Rsync files to and from a workspace over the forward,

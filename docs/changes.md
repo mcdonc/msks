@@ -13,8 +13,18 @@ tagged `vX.Y.Z`.
   remote: `msks rsync -avzP ./src ws:/dst` pushes and `msks
 rsync -avzP ws:/src ./dst` pulls, with `root@ws:/root/x`
   logging in as root and rsync flags anywhere rsync takes
-  them. The workspace-first spelling (`msks rsync ws -- -av
-./src :/dst`) keeps working.
+  them. Lines naming no workspace, or two, exit with the
+  command's own usage line.
+
+### Breaking
+
+- **`msks rsync` takes the scp spelling only (#1337).** The
+  workspace-first spelling is removed: a line that starts with
+  the workspace (`msks rsync ws -- -av ./src/ :/dst/`) now
+  names no workspace and exits with the usage line. Move the
+  workspace into the remote path's host part and drop the `--`:
+  `msks rsync -av ./src/ ws:/dst/`, and `root@:/root/site/`
+  becomes `root@ws:/root/site/`.
 
 ### Fixed
 
