@@ -32,9 +32,13 @@ for _name, _value in smoke_env_defaults(load_guest_assets()).items():
 def chain_key() -> str:
     """A content hash that pins the migration template to the chain
     that produced it: every file under the migrations directory, the
-    ``migrate`` wrapper in model.py, and the alembic and sqlalchemy
-    versions whose DDL semantics the chain leans on. An edit to the
-    chain changes the key, so a stale template is never reused."""
+    ``migrate`` wrapper in model.py, the alembic and sqlalchemy
+    versions whose DDL semantics the chain leans on, and the euid —
+    the owner-uid migrations bake their column defaults from it
+    (``server_default=str(os.geteuid())``), so an account never
+    reuses a template another account's defaults built. An edit to
+    any of these changes the key, so a stale template is never
+    reused."""
     from importlib import import_module
 
     from msks.model import model as model_module
@@ -51,6 +55,7 @@ def chain_key() -> str:
     digest.update(Path(model_module.__file__).read_bytes())
     for name in ("alembic", "sqlalchemy"):
         digest.update(f"{name}={import_module(name).__version__}".encode())
+    digest.update(f"euid={os.geteuid()}".encode())
     return digest.hexdigest()
 
 
@@ -102,6 +107,11 @@ def shared_migration_template() -> Path | None:
                     # not: a stand-in directory left world-writable
                     # with a dropped head.db is one mkdir away, and
                     # an unauthenticated template is not copied.
+                    warnings.warn(
+                        "the shared migration template was left by "
+                        "another account; each worker walks Alembic "
+                        "privately"
+                    )
                     return None
                 if not template.exists():
                     # No other builder can be mid-walk (this process

@@ -7,7 +7,7 @@ every later worker and run copies it. These pin the sharing from the
 outside, the way a scoped suite run sees it: two runs under the same
 temp root leave one template behind, and the second run leaves that
 file untouched; a run whose keyed path cannot host the shared store
-still passes on its private template.
+still passes on its private template, and says so in a warning.
 """
 
 import importlib.util
@@ -21,11 +21,11 @@ CONFTEST = Path(__file__).resolve().parent / "conftest.py"
 A_LIGHT_TEST = "src/msks/tests/test_agecrypto.py::test_round_trip_ed25519"
 
 
-def run_once(temp_root: Path) -> None:
-    """One scoped suite run with *temp_root* as the temp root; a
-    nonzero exit fails the caller (the run must stay green for the
-    sharing to mean anything)."""
-    subprocess.run(
+def run_once(temp_root: Path) -> subprocess.CompletedProcess:
+    """One scoped suite run with *temp_root* as the temp root. The
+    run must pass for the sharing to mean anything: a nonzero exit
+    fails the caller with the child's own output as the reason."""
+    result = subprocess.run(
         [
             sys.executable,
             "-m",
@@ -36,10 +36,13 @@ def run_once(temp_root: Path) -> None:
             "no:cacheprovider",
             "-q",
         ],
-        check=True,
         cwd=ROOT,
         env={**os.environ, "TMPDIR": str(temp_root)},
+        capture_output=True,
+        text=True,
     )
+    assert result.returncode == 0, result.stdout[-2000:]
+    return result
 
 
 def conftest_chain_key() -> str:
@@ -82,10 +85,15 @@ def test_a_run_without_a_usable_shared_store_still_passes(
     """The private-template fallback: a regular file standing at the
     keyed path keeps the run green — the fixture builds its private
     template (Python's tempdir picker skips an unwritable TMPDIR, so
-    an unusable *path* is the honest trigger, not an unusable root)."""
+    an unusable *path* is the honest trigger, not an unusable root),
+    and the warning it prints is the visible signal a host reverted
+    to one walk per worker."""
     keyed = tmp_path / (f"msks-pytest-migrations-{conftest_chain_key()[:16]}")
     keyed.write_text("a file, not the directory the shared store wants")
-    run_once(tmp_path)
+    result = run_once(tmp_path)
+    assert "shared migration template store is unusable" in result.stdout, (
+        "the fallback printed its warning"
+    )
     assert not list(tmp_path.glob("msks-pytest-migrations-*/head.db")), (
         "the keyed path stayed a file — no shared template landed"
     )
