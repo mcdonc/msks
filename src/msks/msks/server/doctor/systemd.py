@@ -171,8 +171,11 @@ def system_manager_reachable() -> str | None:
 
 def unit_activity(systemctl: str) -> tuple[bool, str]:
     """The manager's is-active answer for the unit: the verdict
-    and the state string the miss's message names — one probe
-    the unit row and the environment read below share (#1339)."""
+    and the state string the miss's message names. One helper,
+    two callers — the unit row reads the verdict for its own
+    grade, the environment read gates on it before its show
+    probe (#1339) — so an answer the two need consistent comes
+    from the same parsing either way."""
     rc, out, _err = run([systemctl, "is-active", UNIT_NAME])
     return rc == 0, out.strip() or "not answering"
 
@@ -238,8 +241,10 @@ class UnitEnvironment:
 
 def show_lines(out: str, prefix: str) -> list[str]:
     """The values of the ``systemctl show`` lines that print
-    *prefix* — a property answers once, but a composite
-    Environment may print as several lines."""
+    *prefix* — a property answers once (systemd prints a
+    composite ``Environment=`` as one line); several lines are
+    accepted all the same, so a manager that splits them still
+    parses."""
     return [
         line[len(prefix) :]
         for line in out.splitlines()
@@ -346,6 +351,15 @@ def daemon_env_result(env: UnitEnvironment) -> CheckResult:
         facts.append(f"--config {env.config}")
     if env.ld_library_path is not None:
         facts.append("LD_LIBRARY_PATH")
+    if not facts:
+        # An environment the readers cannot produce (unit_show_facts
+        # and adopted_environment both keep one fact in): the row
+        # still states whose environment the run read.
+        return CheckResult(
+            name="daemon-env",
+            ok=True,
+            message=f"doctor reads the active {UNIT_NAME} unit's environment",
+        )
     return CheckResult(
         name="daemon-env",
         ok=True,

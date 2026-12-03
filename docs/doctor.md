@@ -45,7 +45,7 @@ The unit's `Environment` carries the `LD_LIBRARY_PATH` the
 daemon's loader resolves the netfilter libraries through, and
 the library rows run under it. A `daemon-env` row names what
 the run read. Passing `--config` names the settings file
-yourself; the unit's library path still applies to the library
+yourself. The unit's library path still applies to the library
 rows.
 
 ## Reading the report

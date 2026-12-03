@@ -174,6 +174,42 @@ def test_install_hint_table_and_managers() -> None:
     assert install_hint("nft", "apk") == "sudo apk add nftables"
 
 
+def test_install_hint_names_nixpkgs_packages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1339: NixOS's column prescribes nixpkgs attribute names
+    through a profile install — the session-side rows' command —
+    and the VMM takes its nixpkgs package before the upstream
+    static release the other managers curl."""
+    assert install_hint("cloud-hypervisor", "nixos") == (
+        "nix-env -iA nixpkgs.cloud-hypervisor"
+    )
+    assert install_hint("conntrack", "nixos") == (
+        "nix-env -iA nixpkgs.conntrack-tools"
+    )
+    assert install_hint("mkisofs", "nixos") == "nix-env -iA nixpkgs.cdrtools"
+    assert install_hint("nft", "nixos") == "nix-env -iA nixpkgs.nftables"
+    assert install_hint("libnetfilter_queue", "nixos") == (
+        "nix-env -iA nixpkgs.libnetfilter_queue"
+    )
+    assert install_hint("libnfnetlink", "nixos") == (
+        "nix-env -iA nixpkgs.libnfnetlink"
+    )
+    # The group-add shape: a configuration statement, not a
+    # command — the two lines paste into configuration.nix and
+    # the rebuild applies them.
+    assert group_add_hint("op", "msks", "nixos") == (
+        'users.users.op.extraGroups = [ "msks" ] '
+        "in configuration.nix\n"
+        "then nixos-rebuild switch"
+    )
+    # A check the table carries no nixos entry for answers the
+    # generic shape with the manager's own name.
+    assert install_hint("no-such-tool", "nixos") == (
+        "nix-env -iA nixpkgs.no-such-tool"
+    )
+
+
 def test_install_hint_names_the_kvm_stack_per_manager() -> None:
     """#559: the /dev/kvm rows' stack hint names each manager's
     real package — Arch's split qemu and Alpine's arch-named
@@ -919,7 +955,8 @@ def test_the_membership_hint_matches_the_manager(
     monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path
 ) -> None:
     """The not-a-member fix rides GROUP_ADD: dnf's usermod shape,
-    not the Debian adduser the fallback carries (#1094 review)."""
+    not the Debian adduser the fallback carries (#1094 review),
+    and NixOS's statement composes with the relogin line (#1339)."""
     systemd_seam(monkeypatch, tmp_path)
     patch_phase(
         monkeypatch,
@@ -929,6 +966,11 @@ def test_the_membership_hint_matches_the_manager(
     patch_phase(monkeypatch, "in_group", lambda user, name: False)
     row = msks_group_result("dnf")
     assert row.hint == ("sudo usermod -aG msks op, then log out and back in")
+    row = msks_group_result("nixos")
+    assert row.hint == (
+        'users.users.op.extraGroups = [ "msks" ] in configuration.nix\n'
+        "then nixos-rebuild switch, then log out and back in"
+    )
 
 
 def test_the_group_row_passes_root(
@@ -1068,13 +1110,17 @@ def test_exec_start_argv_parses_the_show_line() -> None:
 
 def test_config_argument_reads_both_spellings() -> None:
     """--config takes its value as the next token or after the
-    equals sign; a missing flag answers no file. The ``none``
+    equals sign; a missing flag — or a flag whose value never
+    came — answers no file. The ``none``
     sentinel passes through for load_settings to answer."""
     assert config_argument(["msksd", "--config", "/a.yaml"]) == "/a.yaml"
     assert config_argument(["msksd", "serve", "--config=/b.yaml"]) == "/b.yaml"
     assert config_argument(["msksd", "--config", "none"]) == "none"
     assert config_argument(["msksd", "--config=none"]) == "none"
     assert config_argument(["msksd"]) is None
+    # A --config whose value is the argv's last missing token:
+    # the flag without its value answers no file.
+    assert config_argument(["msksd", "--config"]) is None
 
 
 def test_environment_value_finds_the_library_path() -> None:
@@ -1198,6 +1244,14 @@ def test_daemon_env_result_names_the_adopted_facts() -> None:
     assert config_only.message == (
         "doctor reads the active msksd.service unit's "
         "--config /store/msksd.yaml"
+    )
+    # An environment with neither fact — one the readers cannot
+    # produce, but the row keeps its invariant local: the row
+    # still names the unit's environment as what was read.
+    neither = daemon_env_result(UnitEnvironment())
+    assert neither.ok
+    assert neither.message == (
+        "doctor reads the active msksd.service unit's environment"
     )
 
 

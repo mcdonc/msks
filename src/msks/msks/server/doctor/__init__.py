@@ -83,7 +83,6 @@ from .checks import (
 from .hints import (
     APK_QEMU_SYSTEM_PACKAGES,
     GROUP_ADD,
-    INSTALL_SHAPES,
     MANAGER_PROBE_ORDER,
     PACKAGE_HINTS,
     UPSTREAM_HINTS,
@@ -166,7 +165,6 @@ from .systemd import (
     session_predates_result,
     shared_socket_result,
     show_lines,
-    unit_activity,
 )
 
 _main_module = sys.modules[__name__ + ".main"]  # noqa: E402
@@ -193,7 +191,6 @@ __all__ = [
     "summary_line",
     "APK_QEMU_SYSTEM_PACKAGES",
     "GROUP_ADD",
-    "INSTALL_SHAPES",
     "MANAGER_PROBE_ORDER",
     "PACKAGE_HINTS",
     "UPSTREAM_HINTS",
@@ -271,7 +268,6 @@ __all__ = [
     "session_predates_result",
     "shared_socket_result",
     "show_lines",
-    "unit_activity",
     "add_path_note",
     "adopted_environment",
     "doctor_config_path",
