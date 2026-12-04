@@ -228,9 +228,11 @@ import cycle (`scripts/check_import_cycles.py`), every import-graph
 gate violation (`scripts/check_import_graph.py` over
 `import-graph.toml` — package DAG, ranks, snapshot counts, fan-in
 ceiling, reachability, facades), every test without an assertion
-signal (`scripts/check_test_assertions.py`), every xenon
+signal (`scripts/check_test_assertions.py`), every ty diagnostic
+over the baseline (`scripts/check_ty_baseline.py`: new findings,
+and baseline entries a fix retired), every xenon
 block above rank A, and the jscpd clone report over the full tree.
-The nine sections run concurrently, and the collect-only pass runs
+The ten sections run concurrently, and the collect-only pass runs
 beside them, so the phase takes the slowest section. When anything
 under `src/msks/` differs from the fork point on
 `origin/main` (committed or working tree), it then runs the gated
@@ -310,6 +312,30 @@ not code.
 
 Run the gates after writing code and fix all findings in one pass.
 Widening a config file is a deliberate edit: the diff states why.
+
+## Type-check gate
+
+Astral's `ty` type-checks the whole tree; `scripts/check_ty_baseline.py`
+compares its diagnostics against `scripts/ty-baseline.json` (#1373).
+The commit hook, `msks-preflight`, and `msks-ty` all run the one
+script, and `--update-baseline` re-records the file. The baseline is
+a ratchet, the same contract as the import-graph snapshots:
+
+- **New diagnostics fail.** Fix the code, or run
+  `msks-ty --update-baseline` and commit the baseline diff with the
+  reason in the same commit.
+- **Stale entries fail.** A baseline entry whose diagnostic was fixed
+  must be pruned in the same commit that fixed it.
+- **The keys carry no line numbers.** The gate matches diagnostics on
+  path, column, and rule, the same shape ty's baseline JSON uses, so
+  shifting lines above an unchanged diagnostic does not churn the
+  baseline. The key is coarse by design: the same rule firing again
+  at the same column of the same file counts as the same entry.
+
+The ty subprocess runs with `PYTHONPATH` empty (ty 0.0.99 mis-resolves
+first-party relative imports when the variable is unset, or holds a
+file path), and `[tool.ty.environment]` in pyproject.toml pins the
+venv. The spikes are outside the gate (`[tool.ty.src]` exclude).
 
 ## Lines gate
 

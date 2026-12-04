@@ -17,16 +17,19 @@
 #     counts, fan-in ceiling, reachability, facades)
 #   - every test without an assertion signal
 #     (scripts/check_test_assertions.py, #1219)
+#   - every ty diagnostic scripts/check_ty_baseline.py names
+#     (new over the baseline, or a baseline entry no live
+#     diagnostic matches) (#1373)
 #   - every xenon offender in the graded set (scripts/xenon-gate.sh)
 #   - the jscpd clone report (scripts/jscpd-gate.sh)
 #   - every module-length offender (scripts/lines-gate.sh: the
 #     2000-line ceiling and the shrinking exemption list)
-#     The nine sections above run concurrently (#1250): the phase
+#     The ten sections above run concurrently (#1250): the phase
 #     takes the slowest section, not the sum of them.
 #   - a --collect-only pass before the suite (#690): a module that
 #     cannot import is named in seconds instead of a long suite run
 #     that fails the same way at the end. The pass runs beside the
-#     nine sections and is read before the suite starts.
+#     ten sections and is read before the suite starts.
 #   - when anything under src/msks/ differs from the fork point on
 #     origin/main (committed or working tree): the gated suite run —
 #     `unit-tests` under the same coverage gate, -q output, with the
@@ -36,7 +39,7 @@
 #
 # Every section is timed (#690) and the summary carries a duration
 # column plus a total, so the slow phase of a run is visible without
-# reaching for a stopwatch. The nine cheap sections overlap, so the
+# reaching for a stopwatch. The ten cheap sections overlap, so the
 # total is less than the column's sum.
 #
 # Usage: preflight.sh [--fast]
@@ -99,9 +102,10 @@ record() {
 # job (the collect-only pass included) and then prints each
 # section's output in start order, so the reading order and the
 # summary table keep the shape the sequential run had. On the host
-# that measured it the nine sections summed to about 21s one after
-# another; concurrent, the phase takes the slowest (under 10s). A
-# job that dies before writing its status reads as FAIL.
+# that measured it the ten sections summed to about 21s one after
+# another; concurrent, the phase takes the slowest (about 2s for
+# ty, whose whole-tree check parallelizes across cores). A job that
+# dies before writing its status reads as FAIL.
 start_section() {
   name=$1
   shift
@@ -223,10 +227,11 @@ start_section "deferred-imports" "$venv_python" scripts/check_deferred_imports.p
 start_section "import-cycles" "$venv_python" scripts/check_import_cycles.py
 start_section "import-graph" "$venv_python" scripts/check_import_graph.py
 start_section "test-assertions" "$venv_python" scripts/check_test_assertions.py
+start_section "ty" "$venv_python" scripts/check_ty_baseline.py
 start_section "xenon" bash scripts/xenon-gate.sh
 start_section "jscpd" bash scripts/jscpd-gate.sh
 start_section "lines" bash scripts/lines-gate.sh
-echo "preflight: running the nine lint and complexity sections concurrently; their output follows in order" >&2
+echo "preflight: running the ten lint and complexity sections concurrently; their output follows in order" >&2
 wait_sections
 
 note "coverage"

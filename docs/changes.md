@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **Type-check gate (#1373).** Astral's `ty` type-checks the whole
+  tree at commit time and in `msks-preflight`, against
+  `scripts/ty-baseline.json`. New diagnostics fail the gate, and an
+  entry whose diagnostic was fixed fails it too, so the baseline only
+  shrinks except in a deliberate same-commit baseline diff with the
+  reason. `msks-ty --update-baseline` re-records the file, and
+  `docs/development.md` documents the loop.
+
 ### Changed
 
 - **The arm64 NixOS guest runs the stock 4K-page nixpkgs kernel
