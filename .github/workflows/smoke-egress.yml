@@ -357,10 +357,11 @@ jobs:
     # adds about 8. A slow leg is bounded by its own deadline
     # first, git-out at 900s and the boot and console ceilings
     # below that. The 30m job ceiling is the backstop above them.
-    # On a cold run it can fire before the per-test 30m pytest
-    # ceiling and cost a hung test its failure evidence. The old
-    # lane's 35m budget made the same backstop-before-ceiling
-    # trade (#481).
+    # It fires before the per-test 30m pytest ceiling on every
+    # run: about 75s ahead warm, about 9m cold. A hung test can
+    # lose its failure evidence to the backstop. The old lane's
+    # 35m budget kept the pytest ceiling ahead on the warm path.
+    # This budget spends that margin (#481).
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -409,11 +410,11 @@ jobs:
           devenv --quiet -O dotenv.enable:bool false shell --
           msks-build-guest
 
-      # This job boots egress VMs with the daemon's net stack, and
-      # each needs the runner's FORWARD chain handed to the
-      # daemon's own nft tables: the runner's docker leaves
-      # FORWARD policy DROP for traffic not its own, and the
-      # daemon's tables cannot override it. See the conformance
+      # This job boots egress VMs with the app's in-process net
+      # stack, and each boot needs the runner's FORWARD chain
+      # handed to msks's own nft tables: the runner's docker
+      # leaves FORWARD policy DROP for traffic not its own, and
+      # msks's tables cannot override it. See the conformance
       # job's copy of this step for the full story.
       - name: Egress smoke forwarding precondition
         run: |

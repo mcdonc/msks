@@ -11,6 +11,7 @@ from pathlib import Path
 
 import guestassets
 import pytest
+import yaml
 from guestassets import GuestAssets
 
 
@@ -1062,11 +1063,18 @@ def test_the_egress_lane_runs_every_egress_file() -> None:
     directory would trigger the workflow through the ``egress/**``
     path filter and then run in no job. The enumeration must stay
     exact: every file in the directory except the dev-workspace
-    bootstrap runs once, and nothing runs twice."""
-    workflow = (
-        REPO_ROOT / ".github" / "workflows" / "smoke-egress.yml"
-    ).read_text()
-    listed = re.findall(r"test_smoke/egress/(test_\w+\.py)", workflow)
+    bootstrap runs once, and nothing runs twice. The scan reads
+    the jobs' folded ``run:`` commands through a YAML parse, so a
+    comment citing a path cannot satisfy the guard."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "smoke-egress.yml").read_text()
+    )
+    listed: list[str] = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            listed += re.findall(
+                r"test_smoke/egress/(test_\w+\.py)", step.get("run", "")
+            )
     on_disk = {
         path.name
         for path in (
