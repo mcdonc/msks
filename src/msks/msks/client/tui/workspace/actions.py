@@ -2,7 +2,8 @@
 
 The page's action vocabulary — one PageAction per kind, the
 label and note each status carries, and the content shapes the
-row renders — beside the clone-name modal.
+row renders — beside the clone-name modal and the typed list
+items the page's rows pin their facts on.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.content import Content, Span
 from textual.screen import ModalScreen
-from textual.widgets import Input, Static
+from textual.widgets import Input, ListItem, Static
 
 from ..rows import muted_style
 
@@ -64,6 +65,25 @@ class PageAction(NamedTuple):
     name: str
     desc: str
     group: str
+
+
+class ActionItem(ListItem):
+    """One of the page's action rows: the action's kind (Enter's
+    target) and the focus-keep's key across the list's rebuilds —
+    declared attributes the type checker resolves, the same shape
+    :mod:`msks.client.tui.items` gives the tree's other
+    listings."""
+
+    page_action: str
+    page_key: tuple[str, str]
+
+
+class CaptionItem(ListItem):
+    """One of the page's group caption rows (#752): the group's
+    name on a muted disabled row the list's cursor walks straight
+    through."""
+
+    page_caption: str
 
 
 def action_note(kind: str, status: str) -> str | None:

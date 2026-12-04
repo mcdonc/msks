@@ -13,13 +13,63 @@ keeps one class at runtime — the same shape
 
 from ...sshsessions import count_sessions
 from ..consent_ui import ConsentPage, hold_flash, sighting_flash
+from ..link import DeciderLink
+from ..tree_app import TreeApp
 
 
 class PageWatches:
     """The link-facing half of the workspace page — the methods
     its tick drains and its link's hooks call. Lives on
     :class:`msks.client.tui.workspace.screen.WorkspaceScreen`'s
-    bases; every ``self`` below is that screen."""
+    bases; every ``self`` below is that screen. The seam it
+    borrows is declared on the class — the app, the row, the
+    link, the seen-hold ids, the host's repaints and flash —
+    annotation-only and checker-only: the host screen answers
+    every member at runtime, and the watch owns no state of
+    its own."""
+
+    #: The tree app the host screen stands in — annotation-only:
+    #: the host's own app property answers at runtime, and the
+    #: declaration lets the watch's methods resolve it.
+    app: TreeApp
+
+    #: The host's standing row — the shell count's read and
+    #: write (#858).
+    row: dict
+
+    #: The host's decider connection — the tick's watches gate
+    #: on it before the drains beneath them run.
+    link: DeciderLink | None
+
+    #: The holds the consent line has named (#454) — the host's
+    #: seen set, which the unseen-hold take below joins.
+    seen_hold_ids: set[str]
+
+    #: The screen's mounted flag — annotation-only: the host's
+    #: Widget base answers the property at runtime, and the
+    #: declaration lets the reconnect poke read it.
+    is_mounted: bool
+
+    def refresh_row(self) -> None:
+        """The host screen's own row read — the page's refresh
+        exchange, kept on the screen that carries this watch."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
+
+    def refresh_proxies(self) -> None:
+        """The host screen's own proxy-rows read — the compact
+        line's refresh exchange, kept on the screen that carries
+        this watch."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
+
+    def paint_header(self) -> None:
+        """The host screen's header repaint — kept on the screen
+        that carries this watch."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
+
+    def flash(self, message: str) -> None:
+        """The host page's consent-line flash — kept on the
+        screen that carries this watch."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
 
     def link_reconnected(self) -> None:
         """The decider connection serves again (#1019): the row
@@ -105,6 +155,8 @@ class PageWatches:
         re-flashing them, and the holds that arrived while the
         link was down name themselves once, on the tick after the
         replay lands them."""
+        # The tick's watch gates the link before the take runs.
+        assert self.link is not None
         pending = self.link.controller.ordered()
         fresh = [
             request
@@ -119,6 +171,8 @@ class PageWatches:
         the last drain, each on the surface that owns the terminal
         (#358 carries #201's rule — the exfil signal interrupts
         wherever the operator is)."""
+        # The tick's watch gates the link before the drain runs.
+        assert self.link is not None
         for event in self.link.take_sightings():
             self.flash_visible(sighting_flash(event))
 

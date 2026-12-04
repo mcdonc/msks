@@ -14,7 +14,9 @@ share one shape. Each screen constructs its own item class,
 assigns the attributes, and reads them back through the typed
 class on the paths that know it. The workspace page's action
 rows stay outside this leaf: their keys are the page's own
-vocabulary, still baselined (#1379's slice is the tree's root).
+vocabulary, and the page's actions module
+(:mod:`msks.client.tui.workspace.actions`) carries the typed
+classes the same way.
 """
 
 from textual.widgets import ListItem
