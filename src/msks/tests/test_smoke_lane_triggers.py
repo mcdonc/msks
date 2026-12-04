@@ -63,13 +63,17 @@ def test_each_lane_names_its_tests_tree_closure() -> None:
     an empty closure and pass having verified nothing."""
     # read_at_import walks ancestors only up to the tests tree;
     # pytest (confcutdir at the repo root) would also read any
-    # conftest above it, so the guard pins that none exists — the
-    # day one appears this fails and the walk must grow to match.
+    # conftest above it, and a package __init__ above it changes
+    # the module names pytest gives the collected files — both are
+    # read before the first test, so the guard pins that neither
+    # stands there. The day one appears this fails and the walk
+    # must grow to match.
     for directory in TESTS_DIR.parents:
-        assert not (directory / "conftest.py").is_file(), (
-            f"a conftest above the tests tree ({directory}) is read "
-            "by every lane the guard grades; extend read_at_import"
-        )
+        for name in ("conftest.py", "__init__.py"):
+            assert not (directory / name).is_file(), (
+                f"{name} above the tests tree ({directory}) is read "
+                "by every lane the guard grades; extend read_at_import"
+            )
         if directory == REPO_ROOT:
             break
     for lane in LANES:
