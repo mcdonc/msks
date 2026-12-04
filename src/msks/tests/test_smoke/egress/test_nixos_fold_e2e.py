@@ -94,10 +94,13 @@ async def dump_fold_journal(
     not NIXOS_ARCHIVES,
     reason=f"no NixOS guest assets under {GUEST_DIR}",
 )
-async def test_nixos_fold_e2e_system_trust() -> None:
+async def test_nixos_fold_e2e_system_trust(prime_image_store) -> None:
     """One workspace, one background rebuild: system-store trust."""
     state_dir = Path(f"/tmp/msks-fold-e2e-{uuid.uuid4().hex[:8]}")
     state_dir.mkdir(parents=True)
+    # The session-primed store (#1359): the daemon's startup
+    # warm-imports the archive instead of paying the full import.
+    prime_image_store(NIXOS_ARCHIVES[-1], state_dir)
     token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=\n")
     (state_dir / "bootstrap-token").write_text(token + "\n")
     port = free_port()
