@@ -208,3 +208,19 @@ line-length = 79
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP"]
+
+# The type-check gate (#1373): Astral's ty over the tree, gated by
+# scripts/check_ty_baseline.py (the hook, preflight, and msks-ty all
+# run it) against scripts/ty-baseline.json — a ratchet that only
+# shrinks except in a deliberate same-commit baseline diff.
+[tool.ty.src]
+# The spike trees are experiments, not shipped or tested code; they
+# do not sit under the gate (their sibling imports also resolve only
+# from inside their own directory).
+exclude = ["spikes/**"]
+
+[tool.ty.environment]
+# The pinned venv resolves third-party imports for the type check,
+# independent of the shell the gate runs from; the alternative is
+# VIRTUAL_ENV discovery, which the commit hook cannot rely on.
+python = ".devenv/state/venv"

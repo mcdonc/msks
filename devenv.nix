@@ -211,6 +211,14 @@ in
       qemu # qemu-img for rootfs conversion during guest-image experiments
       rsync # host-side rsync over the forward (#110's sync path)
       ruff
+      # Type checker for the #1373 gate: ty over the whole tree in
+      # scripts/check_ty_baseline.py (hook + preflight + msks-ty).
+      # Pinned through this channel like ruff and jscpd, so the
+      # diagnostic set the baseline carries is reproducible across
+      # contributors and CI; a channel bump that changes what ty
+      # reports lands as a reviewed baseline diff, not a silent
+      # gate flip.
+      ty
       socat # AF_UNIX <-> pty/stdio plumbing for CH socket debugging
       tcpdump # packet-level debugging of the egress path (tap vs uplink)
       tmux # the #379 terminal_open_cmd launcher runs the workspace
@@ -397,6 +405,11 @@ in
   scripts.msks-lines = {
     description = "Module-length gate: 2000-line ceiling, shrinking exemptions";
     exec = ''exec bash "$DEVENV_ROOT/scripts/lines-gate.sh" "$@"'';
+  };
+
+  scripts.msks-ty = {
+    description = "Type-check gate: ty diagnostics vs the baseline (--update-baseline re-records)";
+    exec = ''exec python "$DEVENV_ROOT/scripts/check_ty_baseline.py" "$@"'';
   };
 
   scripts.msks-preflight = {
@@ -697,6 +710,26 @@ in
       name = "test-assertions";
       entry = "${config.languages.python.package}/bin/python scripts/check_test_assertions.py";
       files = "^src/msks/.*\\.py$|^scripts/check_test_assertions\\.py$";
+      language = "system";
+      pass_filenames = false;
+    };
+    # Type-check gate (#1373): Astral's ty over the whole tree against
+    # scripts/ty-baseline.json. New diagnostics fail the commit, and a
+    # baseline entry whose diagnostic was fixed fails it too — the
+    # baseline only shrinks, and growth is a deliberate same-commit
+    # baseline diff, the same contract as the import-graph coupling
+    # snapshots. Whole-tree like import-cycles: ty's inference crosses
+    # modules, so a staged subset's pass is not the tree's pass. The
+    # pinned interpreter runs the checker (pre-commit prepends its own
+    # interpreter's bin to the hook PATH, which cannot parse the
+    # project's PEP 758 syntax); the checker resolves the ty binary
+    # from this shell's PATH and normalizes the environment itself
+    # (PYTHONPATH must be set-but-empty — see its docstring).
+    ty = {
+      enable = true;
+      name = "ty";
+      entry = "${config.languages.python.package}/bin/python scripts/check_ty_baseline.py";
+      files = "^src/msks/.*\\.py$|^scripts/.*\\.py$|^pyproject\\.toml$|^scripts/ty-baseline\\.json$|^scripts/check_ty_baseline\\.py$";
       language = "system";
       pass_filenames = false;
     };
