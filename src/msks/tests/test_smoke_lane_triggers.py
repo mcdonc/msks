@@ -86,9 +86,7 @@ def test_each_lane_names_its_tests_tree_closure() -> None:
         if directory == REPO_ROOT:
             break
     for lane in LANES:
-        workflow = yaml.safe_load(
-            (REPO_ROOT / ".github" / "workflows" / f"{lane}.yml").read_text()
-        )
+        workflow = load_workflow(lane)
         pytest_paths = lane_pytest_paths(workflow)
         assert pytest_paths, (
             f"{lane}: no src/msks/tests path in any run command"

@@ -249,9 +249,19 @@ jobs:
           devenv --quiet -O dotenv.enable:bool false shell --
           msks-build-guest fedora
 
-      - name: Import the built image (pinning test)
-        run: >-
-          devenv --quiet -O dotenv.enable:bool false shell --
-          python -m pytest src/msks/tests/test_imagestore.py
-          -q -p no:cacheprovider --no-cov
-          -k real_built
+      # The pinning test with the same closing guard the matrix
+      # legs hold: both built flavors' imports must actually run —
+      # the nixos twin skips here by design (its flavor builds on
+      # the arm64 dev host, not CI), and a debian or fedora skip
+      # would report green while proving nothing.
+      - name: Import the built images (pinning test)
+        run: |
+          set -eo pipefail
+          devenv --quiet -O dotenv.enable:bool false shell -- \
+            python -m pytest src/msks/tests/test_imagestore.py \
+            -v -rs -p no:cacheprovider --no-cov -k real_built 2>&1 \
+            | tee /tmp/guest-assets-arm64-import.log
+          ! grep -q 'test_import_of_the_real_built_image SKIPPED' /tmp/guest-assets-arm64-import.log \
+            || { echo 'the arm64 debian import test skipped'; exit 1; }
+          ! grep -q 'test_import_of_the_real_built_fedora_image SKIPPED' /tmp/guest-assets-arm64-import.log \
+            || { echo 'the arm64 fedora import test skipped'; exit 1; }
