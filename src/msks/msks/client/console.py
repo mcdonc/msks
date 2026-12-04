@@ -152,7 +152,7 @@ async def _ws_step(message, ws, stdout):
     return asyncio.create_task(ws.recv())
 
 
-def _connect(address: str, token: str, ssl_ctx):
+def _connect(address: str, token: str | None, ssl_ctx):
     """The websocket connection, in hand for a clean close on failure.
 
     The token rides the handshake's Authorization header (#216).
@@ -162,7 +162,7 @@ def _connect(address: str, token: str, ssl_ctx):
     return wsdial.dial(address, token, ssl_ctx, max_size=2**22)
 
 
-async def dial(address: str, token: str, ssl_ctx, url: str):
+async def dial(address: str, token: str | None, ssl_ctx, url: str):
     """The console websocket connection, or the one-line exit for
     every dial-time failure: a token the header cannot carry
     (message without the credential in it), a daemon that cannot
@@ -180,7 +180,7 @@ async def dial(address: str, token: str, ssl_ctx, url: str):
 async def run_shell(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx,
 ) -> int:
     """One interactive session; 0 on clean detach or session end.

@@ -65,7 +65,7 @@ def ws_url(base_url: str, workspace_id: str, port: int) -> str:
     )
 
 
-def connect(address: str, token: str, ssl_ctx):
+def connect(address: str, token: str | None, ssl_ctx):
     """The websocket connection, in hand for a clean close on failure.
 
     The token rides the handshake's Authorization header (#216).
@@ -158,7 +158,7 @@ async def stream_to_ws(reader, ws) -> None:
         await ws.send(data)
 
 
-async def dial(address: str, token: str, ssl_ctx):
+async def dial(address: str, token: str | None, ssl_ctx):
     """The forward websocket connection, or the one-line exit for
     every dial-time failure: a token the header cannot carry
     (message without the credential in it), a daemon that cannot
@@ -182,7 +182,7 @@ async def dial(address: str, token: str, ssl_ctx):
 PROBE_TIMEOUT_S = 20.0
 
 
-async def probe(address: str, token: str, ssl_ctx) -> None:
+async def probe(address: str, token: str | None, ssl_ctx) -> None:
     """Dial the forward and read its verdict (#562): the daemon
     dials the guest at the upgrade and closes with its named
     refusal — no NIC, not running, service not listening — while
@@ -204,7 +204,7 @@ async def probe(address: str, token: str, ssl_ctx) -> None:
             pass
 
 
-async def stdio_session(address: str, token: str, ssl_ctx) -> int:
+async def stdio_session(address: str, token: str | None, ssl_ctx) -> int:
     """One forward bridged to this process's stdio (the ProxyCommand
     shape); returns on either end's EOF, and exits nonzero on the
     daemon's named refusals."""
@@ -310,7 +310,9 @@ class _StdoutWriter(stdio.DrainSink):
         super().__init__(sys.stdout.buffer)
 
 
-async def local_listener(address: str, token: str, ssl_ctx, local_port: int):
+async def local_listener(
+    address: str, token: str | None, ssl_ctx, local_port: int
+):
     """The loopback listener for ``--local``: every accepted connection
     opens its own forward websocket and is bridged to it independently
     (#108's one websocket per TCP connection). A refused forward is one
@@ -341,7 +343,7 @@ async def local_listener(address: str, token: str, ssl_ctx, local_port: int):
 
 
 async def local_server(
-    address: str, token: str, ssl_ctx, local_port: int
+    address: str, token: str | None, ssl_ctx, local_port: int
 ) -> int:
     """Serve the loopback listener until cancelled (Ctrl-C ends the
     command through the CLI's interrupt handling)."""

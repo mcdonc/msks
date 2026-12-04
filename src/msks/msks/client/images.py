@@ -281,15 +281,15 @@ def info_pairs(row: dict) -> list[list[str]]:
     kernel = f"{row['kernel_version'] or '-'} ({row['kernel_format'] or '-'})"
     provisioner = row.get("provisioner") or "- (none declared)"
     return [
-        ("ref", f"{row['name']}:{row['version']}"),
-        ("origin", origin_ref_of(row)),
-        ("hash", row["hash"]),
-        ("kernel", kernel),
-        ("arch", declared_arch(row)),
-        ("description", description_of(row)),
-        ("cmdline", row["cmdline"]),
-        ("seed", f"provisioner {provisioner}"),
-        ("default", default),
+        ["ref", f"{row['name']}:{row['version']}"],
+        ["origin", origin_ref_of(row)],
+        ["hash", row["hash"]],
+        ["kernel", kernel],
+        ["arch", declared_arch(row)],
+        ["description", description_of(row)],
+        ["cmdline", row["cmdline"]],
+        ["seed", f"provisioner {provisioner}"],
+        ["default", default],
     ]
 
 
@@ -629,11 +629,13 @@ def stamp_moment(stamp: object) -> datetime | None:
     :mod:`msks.client.tui.importer`'s ``imported_moment`` row
     helper: that one reads a dict and treats a naive stamp as
     UTC."""
-    # OverflowError rides extreme stamps: a year-1 moment has no
-    # representation in some local zones. TypeError covers a
-    # daemon sending a non-string.
-    with contextlib.suppress(ValueError, TypeError, OverflowError):
-        return datetime.fromisoformat(stamp).astimezone()
+    # A stamp the clock cannot parse — or a daemon sending a
+    # non-string — reads as no stamp. OverflowError rides extreme
+    # stamps: a year-1 moment has no representation in some local
+    # zones.
+    if isinstance(stamp, str):
+        with contextlib.suppress(ValueError, OverflowError):
+            return datetime.fromisoformat(stamp).astimezone()
     return None
 
 

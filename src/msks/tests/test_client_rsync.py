@@ -528,6 +528,43 @@ def test_run_workspace_rsync_waits_out_a_first_boot(
     assert err.count("not accepting the login yet") == 2
 
 
+def test_run_workspace_rsync_skips_the_wait_when_no_probe_can_run(
+    monkeypatch: pytest.MonkeyPatch,
+    client_env: None,
+    tmp_path: Path,
+) -> None:
+    """A config whose remembered ssh options name a login user in a
+    shape ssh refuses outright (a dangling ``-l``) answers no probe
+    (probe_args' None): the first-boot wait stands down and the copy
+    runs at once — the child's own usage error is the answer, the
+    same rule the ssh session path follows."""
+
+    async def fake_prepare(*args, **kwargs) -> tuple[dict, bool]:
+        return KEY, True
+
+    monkeypatch.setattr(ssh, "prepare", fake_prepare)
+    monkeypatch.setattr(
+        ssh,
+        "known_hosts_path",
+        lambda ws, base=None, instance=None: str(tmp_path),
+    )
+    monkeypatch.setattr(ssh.agent, "serve", fake_agent_serve(tmp_path))
+    monkeypatch.setenv("MSKSC_SSH_OPTIONS", "-l")
+    commands: list[list[str]] = []
+    monkeypatch.setattr(
+        ssh.subprocess,
+        "run",
+        lambda argv, **kwargs: (
+            commands.append(argv),
+            SimpleNamespace(returncode=7, stderr=""),
+        )[1],
+    )
+    rc = rsync.run_workspace_rsync(["-av", "./s/", "alpha:/d/"])
+    assert rc == 7
+    assert len(commands) == 1  # no probe ran; the copy alone
+    assert commands[0][0] == "rsync"
+
+
 def test_run_workspace_rsync_names_a_missing_binary(
     monkeypatch: pytest.MonkeyPatch, client_env: None, wired: list[list[str]]
 ) -> None:

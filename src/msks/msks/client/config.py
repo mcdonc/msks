@@ -797,13 +797,17 @@ def flag_address(
     """A ``--daemon`` flag's address, materialized exclusively."""
     if selection.url_override is not None:
         return filed_address(selection.url_override.rstrip("/"), "", layer)
+    # flag_selection's shapes set exactly one override, and the
+    # caller reaches here only when one is set: the socket flag
+    # carries the address.
+    assert selection.socket_override is not None
     return filed_address("", selection.socket_override, layer)
 
 
 def sided_pick(
-    url: str | None,
+    url: str,
     url_tier: int,
-    sock: str | None,
+    sock: str,
     sock_tier: int,
     layer: dict[str, str],
 ) -> tuple[str, str]:
@@ -821,10 +825,11 @@ def sided_pick(
 
 def address_tier(
     key: str, entry: dict | None, flagged: bool, doc: dict
-) -> tuple[str | None, int]:
+) -> tuple[str, int]:
     """One address key's own winner and its precedence tier: the
     flagged entry (3) beats the environment (2) beats the file
-    (#314)."""
+    (#314). A tier of 0 is the empty winner — no side named the
+    key."""
     if entry is not None and flagged and key in entry:
         return entry[key], 3
     env = os.environ.get(GLOBAL_ENV_VARS[key], "")
@@ -833,9 +838,7 @@ def address_tier(
     return file_tier(key, entry, doc)
 
 
-def file_tier(
-    key: str, entry: dict | None, doc: dict
-) -> tuple[str | None, int]:
+def file_tier(key: str, entry: dict | None, doc: dict) -> tuple[str, int]:
     """The file's side of one address key: the selected alias's
     entry or the global key, tier 1 either way."""
     if entry is not None and key in entry:
@@ -843,7 +846,7 @@ def file_tier(
     value = doc.get(key)
     if value is not None:
         return value, 1
-    return None, 0
+    return "", 0
 
 
 def filed_address(

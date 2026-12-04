@@ -295,11 +295,13 @@ def cmd_proxy_add(
     set_json_mode(as_json)
     if (local is None) == (remote is None):
         raise typer.BadParameter("pass exactly one of -L or -R")
-    body = (
-        parse_local_spec(local)
-        if local is not None
-        else parse_remote_spec(remote)
-    )
+    if local is not None:
+        body = parse_local_spec(local)
+    else:
+        # The BadParameter guard above pins exactly one of -L/-R,
+        # so the remote spec carries the address here.
+        assert remote is not None
+        body = parse_remote_spec(remote)
     if label is not None:
         body["label"] = label
     row = asyncio.run(create_proxy(workspace_id, body, ctx.obj))
