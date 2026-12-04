@@ -190,9 +190,10 @@ class ConsentDeciderApp(App[None]):
         self.hide_task: asyncio.Task | None = None
         self.verdicts: set[asyncio.Task] = set()
         #: #764: the mode half of the status row, as last written
-        #: (``None`` until the first rules frame lands) — one
-        #: ``set-option`` per change, none per frame.
-        self.bar_mode: str | None = None
+        #: ("" until the first rules frame lands — the row then
+        #: keeps the launch's hint) — one ``set-option`` per
+        #: change, none per frame.
+        self.bar_mode: str = ""
         self.bar_task: asyncio.Task | None = None
         self.started = clock()
         self.client_seen = False
@@ -588,10 +589,8 @@ class ConsentDeciderApp(App[None]):
         """Write the row off the loop, catching up with itself: a
         mode that changed while a write was in flight writes
         again, so the row never rests on a stale mode."""
-        # The mode never reads None here — refresh_bar starts the
-        # worker only after landing one — so the guard only keeps
-        # the thread call's argument narrow.
-        while (mode := self.bar_mode) is not None:
+        while True:
+            mode = self.bar_mode
             await asyncio.to_thread(self.write_bar_mode, mode)
             if mode == self.bar_mode:
                 return

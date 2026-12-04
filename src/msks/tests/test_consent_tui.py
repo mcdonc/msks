@@ -512,9 +512,16 @@ def test_decode_frame_shapes() -> None:
     assert consent.decode_frame("") is None
 
 
-def test_parse_request_refuses_nonstring_ids() -> None:
+def test_parse_request_refuses_unusable_shapes() -> None:
     assert consent.parse_request({"id": 5, "workspace_id": "ws"}) is None
     assert consent.parse_request({"id": "r", "workspace_id": None}) is None
+    # not even a mapping: the frame's data object is daemon-authored,
+    # but the pair read guards the shape before any field lands
+    assert consent.parse_request("junk") is None
+    assert consent.parse_request(None) is None
+    # the pair read itself answers a non-mapping the same way —
+    # its own guard, not the callers', holds the shape
+    assert consent.string_pair("junk", "id", "workspace_id") is None
 
 
 def test_foreign_workspace_frames_are_ignored() -> None:
