@@ -1099,9 +1099,10 @@ def test_the_arm64_lane_builds_one_flavor_per_leg() -> None:
     key form (the arch segment keeps the ARM64 entries apart), so
     a tests-tree-only trigger restores the archive and runs only
     the import test, and a guest-input change misses the key and
-    builds from cold. The NixOS leg carries the budget its
-    16K-pages kernel needs — a derivation no binary cache serves,
-    whose cold build measured 1h49m."""
+    builds from cold. Every leg's budget is 60 minutes: the
+    NixOS leg's kernel comes from cache.nixos.org (#1371), so its
+    cold build is closure downloads like the other flavors', not
+    the 1h49m compile the 16K-pages patch owned."""
     workflow = yaml.safe_load(
         (REPO_ROOT / ".github" / "workflows" / "guest-assets.yml").read_text()
     )
@@ -1157,16 +1158,18 @@ def test_the_arm64_lane_builds_one_flavor_per_leg() -> None:
         assert legs[flavor]["flavor_nix"] == flavor_nix, flavor
         assert legs[flavor]["flavor_nix_2"] == flavor_nix_2, flavor
         assert legs[flavor]["test"] == test, flavor
-    # The NixOS leg's budget: its cold build compiles the kernel
-    # natively, so it carries the larger budget the split buys —
+    # The NixOS leg's budget: the stock 4K kernel comes from
+    # cache.nixos.org (#1371), so the cold leg is closure
+    # downloads and the budget holds 60 like the other legs —
     # the job reads the number from the matrix.
     assert job["timeout-minutes"] == "${{ matrix.timeout-minutes }}"
     assert legs["debian"]["timeout-minutes"] == 60
     assert legs["fedora"]["timeout-minutes"] == 60
-    # The floor holds the measured 1h49m cold compile with margin;
-    # a 60-minute leg would time out on every cold run and never
-    # reach the cache save.
-    assert legs["nixos"]["timeout-minutes"] >= 120
+    # The measured cold leg is about 4 minutes of closure
+    # downloads; the pin holds the leg at the 60 the other legs
+    # carry, and a larger budget would signal the compile
+    # returned.
+    assert legs["nixos"]["timeout-minutes"] == 60
     steps = job["steps"]
     restore = next(s for s in steps if s.get("uses") == "actions/cache@v4")
     assert restore["with"]["path"] == "${{ matrix.guest_dir }}"
