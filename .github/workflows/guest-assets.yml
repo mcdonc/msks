@@ -26,6 +26,13 @@
 # and builds from cold — the anti-rot property this workflow has
 # always carried.
 #
+# The arm64 job holds the same split and the same key form (#1367):
+# its legs hash the same key shape with the arch segment in it, so
+# the ARM64 entries never collide with the x86_64 ones. No arm64
+# smoke lane exists to share them with yet — the entry set is the
+# arm64 job's own — and the NixOS flavor builds there under a
+# budget its native kernel compile needs.
+#
 # Needs none of the test-run plumbing (no TMPDIR pin, no coverage
 # env): just the devenv shell and the msks-build-guest script.
 #
@@ -100,7 +107,14 @@ permissions:
 
 concurrency:
   group: guest-assets-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR push cancels the in-flight run: the branch moved, and
+  # that run's verdict and cache entries serve only the PR. A
+  # main push queues instead. A cancelled job writes no cache
+  # entry (the save is a success-only post step), and the cold
+  # nixos arm64 leg (#1367) is a two-hour compile — a cancelled
+  # main run throws that away, and the entry it never wrote is
+  # the one every later run restores.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # One leg per flavor, in parallel (#1366): the matrix replaces
@@ -209,17 +223,62 @@ jobs:
           ! grep -q '${{ matrix.test }} SKIPPED' /tmp/guest-assets-import.log \
             || { echo "the ${{ matrix.flavor }} import test skipped — the restored or built guest dir is incomplete"; exit 1; }
 
-  # The arm64 leg (#637): the same Debian-flavor build and import
-  # pinning on GitHub's arm64 runner. The bare flavor name follows
-  # the building host, so `msks-build-guest` here IS the aarch64
-  # build — a stronger criterion than the x86_64 legs hold now
-  # (those restore an unchanged input set's cached build), for
-  # the other arch. The NixOS arm64 closure stays out of CI for
-  # now: its cold build would own the job's whole budget, and the
-  # arm64 dev host that motivated #637 builds it natively.
+  # The arm64 job (#637), the same matrix over flavor (#1367): one
+  # leg per flavor, each on its own runner with its own budget, so
+  # the wall is the longest leg instead of the serial sum the
+  # issue measured at 539s. The bare flavor names follow the
+  # building host (#637), so `msks-build-guest <flavor>` on this
+  # runner IS the aarch64 build of that flavor, landing in the
+  # guest dir the import test resolves for it. The NixOS flavor
+  # joins the matrix here — its own budget is what the split buys:
+  # the 16K-pages kernel patch (#821) makes the aarch64 kernel a
+  # derivation no binary cache serves, so a cold leg compiles it
+  # natively (measured 1h49m in the v0.13.0 release images leg),
+  # and the x86_64 legs' NixOS anti-rot coverage gains an aarch64
+  # twin. A cancelled cold leg keeps none of that compile (the
+  # cache save is a success-only post step), which is why the
+  # concurrency block queues main pushes instead of cancelling
+  # them. The arm64 runner's ~45GB of free disk holds that build
+  # without the smoke lanes' reclaim step — the x86_64 runners'
+  # ~22GB is what forces the reclaim there.
   build-guest-arm64:
+    name: build-guest-arm64 (${{ matrix.flavor }})
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: ${{ matrix.timeout-minutes }}
+    strategy:
+      # The x86_64 matrix's convention: a pin-hash typo in one leg
+      # names its flavor, and the other legs keep their signal.
+      fail-fast: false
+      matrix:
+        include:
+          # The Debian flavor: the default image, the bare guest
+          # dir.
+          - flavor: debian
+            guest_dir: .devenv/state/guest
+            flavor_nix: nix/guest-debian.nix
+            flavor_nix_2: nix/guest-overlay.nix
+            test: test_import_of_the_real_built_image
+            timeout-minutes: 60
+          # The Fedora 44 arm64 pins (#651): the aarch64 compose
+          # and rpm hashes are otherwise never fetched by any CI
+          # leg — a hash typo would surface only at the first
+          # human arm64 build.
+          - flavor: fedora
+            guest_dir: .devenv/state/guest-fedora
+            flavor_nix: nix/guest-fedora.nix
+            flavor_nix_2: nix/guest-overlay.nix
+            test: test_import_of_the_real_built_fedora_image
+            timeout-minutes: 60
+          # The 16K-pages kernel (#821): a derivation no binary
+          # cache serves, compiled natively on every cold leg
+          # (measured 1h49m) — the budget is 180 minutes where the
+          # other legs hold 60.
+          - flavor: nixos
+            guest_dir: .devenv/state/guest-nixos
+            flavor_nix: nix/guest-nixos.nix
+            flavor_nix_2: nix/guest-nixos-configuration.nix
+            test: test_import_of_the_real_built_nixos_image
+            timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
 
@@ -234,34 +293,50 @@ jobs:
       - name: Install devenv.sh
         run: nix profile add github:cachix/devenv/v2.3.1
 
-      - name: Build the arm64 guest assets
+      - name: Restore the built guest
+        id: guest
+        uses: actions/cache@v4
+        with:
+          path: ${{ matrix.guest_dir }}
+          # The byte-identical key the matching smoke lane and the
+          # x86_64 leg hash (see the header). On this runner
+          # runner.arch is ARM64, so the entries never collide with
+          # the x86_64 ones — and no arm64 smoke lane exists to
+          # share them with yet, so the entry set is this job's
+          # own. The two flavor-specific nix files sit at the
+          # lanes' argument positions, so the hash value matches
+          # theirs. The hashFiles call lives here, at step level,
+          # because a workflow-level env evaluates before checkout.
+          # No restore-keys fallback exists on purpose: a partial
+          # hit pairing a new kernel with an old rootfs would
+          # import an image no input set ever produced. The three
+          # ARM64 entries are additive to the lanes' three: the
+          # x86_64 legs share the lanes' entries instead of adding
+          # their own, and a guest-input change rotates every key
+          # at once, where LRU eviction reclaims the oldest — the
+          # evicted lane's next run builds cold, the run this
+          # workflow exists to keep green.
+          key: smoke-${{ matrix.flavor }}-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', matrix.flavor_nix, matrix.flavor_nix_2, 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
+
+      # A restored cache skips the build, and a miss builds from
+      # cold — the x86_64 legs' criterion, held for the other arch.
+      - name: Build the ${{ matrix.flavor }} guest assets
+        if: steps.guest.outputs.cache-hit != 'true'
         run: >-
           devenv --quiet -O dotenv.enable:bool false shell --
-          msks-build-guest
+          msks-build-guest ${{ matrix.flavor }}
 
-      # The Fedora 44 arm64 pins (#651): the aarch64 compose and
-      # rpm hashes are otherwise never fetched by any CI leg — a
-      # hash typo would surface only at the first human arm64
-      # build. The bare flavor name follows the building host, so
-      # this step IS the aarch64 Fedora build.
-      - name: Build the arm64 Fedora guest assets
-        run: >-
-          devenv --quiet -O dotenv.enable:bool false shell --
-          msks-build-guest fedora
-
-      # The pinning test with the same closing guard the matrix
-      # legs hold: both built flavors' imports must actually run —
-      # the nixos twin skips here by design (its flavor builds on
-      # the arm64 dev host, not CI), and a debian or fedora skip
-      # would report green while proving nothing.
-      - name: Import the built images (pinning test)
+      # The real-artifact pinning test with the x86_64 legs' closing
+      # guard: the ''-escape RepoTag bug shipped precisely because
+      # this test skipped everywhere CI ran, and a leg that quietly
+      # skipped its own flavor's import would report green while
+      # proving nothing.
+      - name: Import the built image (pinning test)
         run: |
           set -eo pipefail
           devenv --quiet -O dotenv.enable:bool false shell -- \
             python -m pytest src/msks/tests/test_imagestore.py \
             -v -rs -p no:cacheprovider --no-cov -k real_built 2>&1 \
-            | tee /tmp/guest-assets-arm64-import.log
-          ! grep -q 'test_import_of_the_real_built_image SKIPPED' /tmp/guest-assets-arm64-import.log \
-            || { echo 'the arm64 debian import test skipped'; exit 1; }
-          ! grep -q 'test_import_of_the_real_built_fedora_image SKIPPED' /tmp/guest-assets-arm64-import.log \
-            || { echo 'the arm64 fedora import test skipped'; exit 1; }
+            | tee /tmp/guest-assets-import.log
+          ! grep -q '${{ matrix.test }} SKIPPED' /tmp/guest-assets-import.log \
+            || { echo "the ${{ matrix.flavor }} import test skipped — the restored or built guest dir is incomplete"; exit 1; }
