@@ -6,6 +6,17 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Changed
+
+- **Image imports read the archive once (#1360).** An import
+  previously walked a multi-gigabyte archive four-plus times (the
+  warm-path check, the private copy, the hash, and the unpack); it
+  now reads it in one streaming pass that feeds the hash, the
+  retained archive, and the boot-file cache from the same bytes.
+  Imports finish in a fraction of the wall time. Re-importing is
+  idempotent, and a source changing mid-import still cannot desync
+  the recorded hash from the imported content.
+
 ## \[v0.14.1] - 2026-12-03
 
 ### Added

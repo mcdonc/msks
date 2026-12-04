@@ -671,10 +671,12 @@ The fetch runs with the calling token's authority. A deployment
 hands its API token to operators it trusts to import images, and
 the URL form reaches whatever network the daemon can reach.
 That is the same trust a daemon-side path import already
-carries. Either way, the daemon copies privately and hashes
-that copy. A source file changing underneath the import
-therefore cannot desync the recorded hash from the imported
-content, and importing the same content twice is idempotent.
+carries. Either way, the import reads the archive in one
+streaming pass: the recorded hash, the retained archive copy, and
+the unpacked boot files all come from the same in-flight bytes. A
+source file changing underneath the import therefore cannot
+desync the recorded hash from the imported content, and importing
+the same content twice is idempotent.
 
 An import registers the archive under an operator-chosen pair
 when `name`/`version` are in the request: `msks image import
