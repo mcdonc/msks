@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- **The arm64 NixOS guest runs the stock 4K-page nixpkgs kernel
+  (#1371).** The image build downloads the kernel from
+  `cache.nixos.org`, so the arm64 flavor's cold build finishes in
+  minutes instead of compiling a kernel for hours. The Debian
+  arm64 flavor keeps its 16K-page kernel. Nested KVM inside an
+  arm64 NixOS workspace now requires a 4K-page host. The 16K hosts
+  are the Asahi class, where #649 already stalls workspaces before
+  ssh answers, and any host whose operator chose a 16K kernel.
+
 - **Image imports read the archive once (#1360).** An import
   previously walked a multi-gigabyte archive four-plus times (the
   warm-path check, the private copy, the hash, and the unpack); it

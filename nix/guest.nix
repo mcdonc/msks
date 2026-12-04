@@ -58,8 +58,9 @@ in
   # system evaluated against the same pinned nixpkgs.
   inherit guest-nixos;
 
-  # The pinned-arch NixOS guests (#637): the aarch64 one carries
-  # the 16K-page kernel variant (see guest-nixos.nix).
+  # The pinned-arch NixOS guests (#637): each builds nixpkgs'
+  # stock kernel for its arch, the one the binary cache serves
+  # (#1371; see guest-nixos.nix).
   inherit guest-nixos-x86_64 guest-nixos-aarch64;
 
   # The Debian workspace image archive on its own (#141): the
