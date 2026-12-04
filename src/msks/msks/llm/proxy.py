@@ -204,9 +204,21 @@ class TapListener:
         # e2e started failing with once the probe listener (#424)
         # put a second embedded server on a tap. Neutralized
         # per-instance; the process's signals stay the outer
-        # server's own.
-        server.capture_signals = contextlib.nullcontext
+        # server's own. The swap is the mechanism: uvicorn's
+        # serve() arms the handlers unconditionally and offers no
+        # opt-out, so this replaces the per-instance method with
+        # the no-op context manager the call site below enters;
+        # the method's declared type cannot express an instance
+        # override of that shape, hence the ignore on the
+        # assignment alone.
+        server.capture_signals = (  # ty: ignore[invalid-assignment]
+            contextlib.nullcontext
+        )
         self._server = server
+        # bind_if_needed above guarantees the socket: bind raises
+        # in the caller's frame on a taken port, so a live _sock
+        # is the only path here.
+        assert self._sock is not None
         self._task = asyncio.create_task(server.serve(sockets=[self._sock]))
 
     def bind_if_needed(self) -> None:

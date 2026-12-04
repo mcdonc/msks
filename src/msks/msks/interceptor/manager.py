@@ -271,7 +271,13 @@ class Interceptor:
 
     def mint_leaf(self, workspace_id: str, sni: str):
         """One connection's leaf from the daemon CA (SNI-keyed)."""
-        return ca.mint_leaf(self.ca_for(workspace_id), sni)
+        authority = self.ca_for(workspace_id)
+        # The only caller (the engine's TLS hook) checks armed
+        # first, and this fetch can race a disarm in the window
+        # between — the assert names that violated contract
+        # instead of crashing half a leaf later on None.
+        assert authority is not None
+        return ca.mint_leaf(authority, sni)
 
     def confdir(self) -> Path:
         """mitmproxy's own scratch inside the daemon state."""
@@ -508,14 +514,25 @@ class Interceptor:
             self._master = self._task = None
         if master is None:
             return
+        # _master and _task are set together (start arms both)
+        # and cleared together (the swap above clears both), so a
+        # live master implies its run task.
+        assert task is not None
         master.shutdown()
-        try:
-            await asyncio.wait_for(task, SHUTDOWN_TIMEOUT_S)
-        except TimeoutError:
-            task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
-        except Exception:  # noqa: BLE001 - a dead master must not
-            # take daemon shutdown down with it: the run task's own
-            # error is logged here, and the close-out below continues.
-            logger.exception("the interceptor's master run ended in error")
+        await await_shutdown(task)
+
+
+async def await_shutdown(task: asyncio.Task) -> None:
+    """Gather the master's run task within the shutdown bound,
+    tolerating a dead master (a failure is logged; the close-out
+    continues — daemon shutdown must not go down with it)."""
+    try:
+        await asyncio.wait_for(task, SHUTDOWN_TIMEOUT_S)
+    except TimeoutError:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    except Exception:  # noqa: BLE001 - a dead master must not
+        # take daemon shutdown down with it: the run task's own
+        # error is logged here, and the close-out below continues.
+        logger.exception("the interceptor's master run ended in error")
