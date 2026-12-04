@@ -561,17 +561,17 @@ def test_import_of_the_real_built_image(tmp_path: Path) -> None:
     assets = guestassets.load_guest_assets()
     if assets is None:
         pytest.skip("guest assets not built")
-    archive = assets.vmlinux.parent / "workspace-debian-13.6.tar"
-    if not archive.is_file():
+    archives = sorted(assets.vmlinux.parent.glob("workspace-debian-*.tar"))
+    if not archives:
         pytest.skip("built image archive not present")
-    record = import_archive(archive, tmp_path)
+    record = import_archive(archives[-1], tmp_path)
     assert record.name == "debian"
     assert record.kernel.stat().st_size > 1_000_000
     assert record.rootfs.stat().st_size > 1_000_000_000
     # The retained archive is loadable by stock tooling: the RepoTag
     # must be a valid reference (the ''-escape bug shipped a literal
     # pair of quotes here once).
-    with tarfile.open(archive) as tf:
+    with tarfile.open(archives[-1]) as tf:
         tag = json.load(tf.extractfile("manifest.json"))[0]["RepoTags"][0]
     assert "'" not in tag and "''" not in tag, tag
 
