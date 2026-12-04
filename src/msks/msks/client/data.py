@@ -77,9 +77,7 @@ class RestData:
         except SystemExit as exc:
             raise RestFailure(str(exc), reach=True) from exc
 
-    async def rest(
-        self, method: str, path: str, body: dict | None = None
-    ) -> dict:
+    async def rest(self, method: str, path: str, body: dict | None = None):
         """One REST exchange through the invocation's own URL,
         token, and shared TLS context — the same call the matching
         CLI subcommand makes, its failure carried (#904)."""

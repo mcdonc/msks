@@ -170,7 +170,9 @@ class Holder:
         self.workspace_id = workspace_id
         self.user = user
         self.known_hosts = known_hosts
-        self.channels: dict[int, object] = {}
+        self.channels: dict[
+            int, tuple[asyncio.subprocess.Process, asyncio.Task[None]]
+        ] = {}
         self.spawner = asyncio.create_subprocess_exec
 
     async def open(
@@ -302,7 +304,7 @@ async def serve(socket, holder: Holder, agent: str, ident: str) -> None:
 
 
 async def hold(
-    workspace_id: str, url: str, token: str, ssl_ctx, key: dict, holder
+    workspace_id: str, url: str, token: str | None, ssl_ctx, key: dict, holder
 ) -> None:
     """The holder's session: connect the bridge websocket and
     serve it until it ends, naming the daemon's refusals."""
@@ -632,7 +634,7 @@ class ReHolder:
         self.open_window(workspace_id)
         return WEIGH
 
-    def take_due(self) -> list[tuple[str, str]]:
+    def take_due(self) -> list[tuple[str, str | None]]:
         """The deferred signals whose windows closed, taken with
         their rulings (#1127): the surfaces poll this on their
         own cadence — the failure frames are edge-triggered, and

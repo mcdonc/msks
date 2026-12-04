@@ -156,7 +156,7 @@ def home_path(workspace_id: str) -> str:
 
 
 async def run_home_export(
-    url: str, token: str, workspace_id: str, out: str, transport
+    url: str, token: str | None, workspace_id: str, out: str, transport
 ) -> int:
     """GET the volume stream and write it to ``out``; the bytes."""
     async with api_client(url, token, transport) as client:
@@ -202,7 +202,7 @@ async def file_windows(source) -> AsyncIterator[bytes]:
 
 
 async def run_home_import(
-    url: str, token: str, workspace_id: str, source_path: str, transport
+    url: str, token: str | None, workspace_id: str, source_path: str, transport
 ) -> int:
     """PUT the volume stream; the daemon's reported byte count.
 
@@ -497,7 +497,11 @@ def checked_fields(doc: dict) -> None:
 
 def read_manifest(tar: tarfile.TarFile, member) -> dict:
     """The bundle's manifest, checked end to end."""
-    raw = tar.extractfile(member).read()
+    stream = tar.extractfile(member)
+    # bundle_members hands out file members alone, and a file
+    # member always carries a byte stream.
+    assert stream is not None
+    raw = stream.read()
     try:
         doc = json.loads(raw)
     except ValueError as exc:
@@ -518,6 +522,8 @@ def extracted_member(
     scratch = Path(handle.name)
     hasher = hashlib.sha256()
     source = tar.extractfile(member)
+    # File members always carry a byte stream (see read_manifest).
+    assert source is not None
     try:
         while window := source.read(STREAM_WINDOW_B):
             handle.write(window)
@@ -600,7 +606,7 @@ def read_bundle(path: str) -> tuple[dict, Path, Path]:
 
 
 async def run_workspace_export(
-    url: str, token: str, workspace_id: str, out: str, transport
+    url: str, token: str | None, workspace_id: str, out: str, transport
 ) -> dict:
     """The export's three exchanges and the bundle write.
 
@@ -792,7 +798,7 @@ async def removed_half_import(row: dict, transport) -> None:
 
 async def run_workspace_import(
     url: str,
-    token: str,
+    token: str | None,
     manifest: dict,
     root: Path,
     home: Path,

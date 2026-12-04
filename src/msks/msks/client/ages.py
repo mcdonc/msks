@@ -64,7 +64,7 @@ def clock_label(ts: float, now: datetime | None = None) -> str:
     return moment.strftime("%H:%M:%S")
 
 
-def parse_stamp(created_at: str) -> datetime:
+def parse_stamp(created_at: str) -> datetime | None:
     """The stamp as an aware datetime — the daemon sends naive
     UTC, so a bare stamp reads as UTC — or ``None`` when the text
     does not parse."""

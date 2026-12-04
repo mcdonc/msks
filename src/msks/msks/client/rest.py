@@ -200,7 +200,7 @@ async def request(
 async def api_call(
     method: str,
     url: str,
-    token: str,
+    token: str | None,
     path: str,
     json_body: dict | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
@@ -340,7 +340,7 @@ def validation_message(item) -> str:
 async def settled_row(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> tuple[dict, bool]:
@@ -380,7 +380,7 @@ async def settled_row(
 async def ensure_running(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> bool:
@@ -422,7 +422,7 @@ async def ensure_running(
 async def hold_if_due(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
@@ -453,7 +453,7 @@ async def hold_if_due(
 async def workspace_row(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
@@ -471,7 +471,7 @@ async def workspace_row(
 async def wait_boot(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
@@ -490,7 +490,7 @@ async def wait_boot(
 async def wait_shutdown(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict:
@@ -512,7 +512,7 @@ async def wait_shutdown(
 async def boot_workspace(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx: ssl.SSLContext | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
@@ -550,7 +550,7 @@ def paused_advice(workspace_id: str) -> str:
 
 async def fetch_ssh_key(
     url: str,
-    token: str,
+    token: str | None,
     workspace_id: str,
     transport=None,
     ssl_ctx=None,
