@@ -3283,12 +3283,22 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong><code>msks rsync</code> no longer crashes on a remembered ssh option a
+<li>
+<p><strong><code>fastapi</code> is capped below 0.142 (#1396).</strong> A fresh
+  <code>pip install msks</code> could resolve fastapi 0.165.1 with
+  opentelemetry-api 1.46.0, a pair that raises <code>TypeError</code> inside
+  fastapi's telemetry layer; the macOS verify job failed every
+  server-API test on it. Installs now resolve fastapi 0.141.1, the
+  version <code>uv.lock</code> pins, which ships no telemetry layer.</p>
+</li>
+<li>
+<p><strong><code>msks rsync</code> no longer crashes on a remembered ssh option a
   probe cannot carry (#1378).</strong> A config or <code>MSKSC_SSH_OPTIONS</code>
   value that names a login user in a shape ssh refuses outright
   (a dangling <code>-l</code>) used to raise a <code>TypeError</code> traceback on a
   first-boot copy; the wait now stands down and the copy runs,
-  the same rule <code>msks ssh</code> follows.</li>
+  the same rule <code>msks ssh</code> follows.</p>
+</li>
 </ul>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
 <ul>
