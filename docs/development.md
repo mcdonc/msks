@@ -236,11 +236,24 @@ Complexity gate (also runs as a pre-commit hook):
 devenv --quiet -O dotenv.enable:bool false shell -- msks-xenon
 ```
 
+Type-check gate (also runs as a pre-commit hook). Astral's `ty`
+checks the whole tree against `scripts/ty-baseline.json`. The
+baseline is a ratchet: a diagnostic the tree gains fails the gate,
+and an entry whose diagnostic was fixed fails it too, so fixes
+prune the baseline in the same commit. Growth is a deliberate
+baseline diff with the reason:
+
+```bash
+devenv --quiet -O dotenv.enable:bool false shell -- msks-ty
+devenv --quiet -O dotenv.enable:bool false shell -- msks-ty --update-baseline
+```
+
 The Python-side pre-commit gates' full offender list in one pass:
-all ruff and deferred-import findings, every xenon offender, and
+all ruff and deferred-import findings, every xenon offender, every
+ty diagnostic over the baseline, and
 the jscpd report, plus (when sources under `src/msks/` changed)
 every missing coverage line and branch arc for the changed files
-after one gated suite run. The nine lint and complexity sections run
+after one gated suite run. The ten lint and complexity sections run
 concurrently, so the pass takes the slowest of them before the suite
 starts:
 
