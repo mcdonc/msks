@@ -39,6 +39,14 @@ def make_tree(tmp_path: Path, code: str) -> Path:
     return root
 
 
+def make_fake_ty(tmp_path: Path, body: str) -> Path:
+    """A stand-in ty binary the failure-mode tests drive."""
+    fake = tmp_path / "fake-ty"
+    fake.write_text("#!/usr/bin/env bash\n" + body)
+    fake.chmod(0o755)
+    return fake
+
+
 def run_gate(
     root: Path, baseline: Path, *extra: str
 ) -> subprocess.CompletedProcess:
@@ -111,7 +119,7 @@ def test_new_diagnostic_fails_and_is_named(tmp_path: Path) -> None:
     )
     done = run_gate(root, baseline)
     assert done.returncode == 1
-    assert "new diagnostic" in done.stderr
+    assert "diagnostic the baseline does not carry" in done.stderr
     assert "invalid-return-type" in done.stderr
     assert "--update-baseline" in done.stderr
 
@@ -124,7 +132,7 @@ def test_fixed_diagnostic_fails_as_stale(tmp_path: Path) -> None:
     (root / "app.py").write_text("def f(x: str) -> str:\n    return x\n")
     done = run_gate(root, baseline)
     assert done.returncode == 1
-    assert "no live diagnostic matches" in done.stderr
+    assert "without a live diagnostic" in done.stderr
     assert "invalid-return-type" in done.stderr
 
 
@@ -147,4 +155,62 @@ def test_missing_baseline_names_the_record_flow(tmp_path: Path) -> None:
     done = run_gate(root, tmp_path / "absent.json")
     assert done.returncode == 1
     assert "no baseline at" in done.stderr
+    assert "--update-baseline" in done.stderr
+
+
+def test_missing_ty_binary_fails_with_the_devenv_hint(tmp_path: Path) -> None:
+    """A ty that does not resolve names the devenv shell, not a traceback."""
+    root = make_tree(tmp_path, "def f(x: int) -> str:\n    return x\n")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{}\n")
+    done = run_gate(root, baseline, "--ty", "/nonexistent/ty")
+    assert done.returncode == 2
+    assert "ty not found at '/nonexistent/ty'" in done.stderr
+    assert "devenv shell" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_ty_crash_fails_with_the_tool_exit(tmp_path: Path) -> None:
+    """A ty that itself fails shows its output and exit code."""
+    root = make_tree(tmp_path, "def f(x: int) -> str:\n    return x\n")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{}\n")
+    fake = make_fake_ty(tmp_path, "echo boom >&2\nexit 3\n")
+    done = run_gate(root, baseline, "--ty", str(fake))
+    assert done.returncode == 3
+    assert "ty exited 3" in done.stderr
+    assert "boom" in done.stderr
+
+
+def test_update_failure_leaves_the_tracked_baseline_alone(
+    tmp_path: Path,
+) -> None:
+    """A ty that fails mid-update writes nothing the tree keeps."""
+    root = make_tree(tmp_path, "def f(x: int) -> str:\n    return x\n")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{}\n")
+    fake = make_fake_ty(tmp_path, "exit 4\n")
+    done = run_gate(root, baseline, "--ty", str(fake), "--update-baseline")
+    assert done.returncode == 4
+    assert baseline.read_text() == "{}\n"
+    assert list(tmp_path.glob("*.staged")) == []
+
+
+def test_root_without_pyproject_is_refused(tmp_path: Path) -> None:
+    """A root with no pyproject would check an ancestor's tree."""
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    done = run_gate(bare, tmp_path / "absent.json")
+    assert done.returncode == 2
+    assert "holds no pyproject.toml" in done.stderr
+
+
+def test_corrupt_baseline_fails_with_the_rerecord_flow(tmp_path: Path) -> None:
+    """Unreadable JSON names the file and the re-record flow."""
+    root = make_tree(tmp_path, "def f(x: int) -> str:\n    return x\n")
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text("{not json\n")
+    done = run_gate(root, baseline)
+    assert done.returncode == 2
+    assert "not valid JSON" in done.stderr
     assert "--update-baseline" in done.stderr

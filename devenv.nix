@@ -722,13 +722,14 @@ in
     # modules, so a staged subset's pass is not the tree's pass. The
     # pinned interpreter runs the checker (pre-commit prepends its own
     # interpreter's bin to the hook PATH, which cannot parse the
-    # project's PEP 758 syntax); the checker resolves the ty binary
-    # from this shell's PATH and normalizes the environment itself
-    # (PYTHONPATH must be set-but-empty — see its docstring).
+    # project's PEP 758 syntax), and the ty binary arrives as a store
+    # path the way ruff's does, so the hook holds from any shell; the
+    # checker still normalizes the environment itself (PYTHONPATH
+    # must be set-but-empty — see its docstring).
     ty = {
       enable = true;
       name = "ty";
-      entry = "${config.languages.python.package}/bin/python scripts/check_ty_baseline.py";
+      entry = "${config.languages.python.package}/bin/python scripts/check_ty_baseline.py --ty ${pkgs.ty}/bin/ty";
       files = "^src/msks/.*\\.py$|^scripts/.*\\.py$|^pyproject\\.toml$|^scripts/ty-baseline\\.json$|^scripts/check_ty_baseline\\.py$";
       language = "system";
       pass_filenames = false;

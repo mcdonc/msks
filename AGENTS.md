@@ -326,9 +326,11 @@ a ratchet, the same contract as the import-graph snapshots:
   reason in the same commit.
 - **Stale entries fail.** A baseline entry whose diagnostic was fixed
   must be pruned in the same commit that fixed it.
-- **The keys carry no line numbers.** ty matches on path, column, and
-  rule, so shifting lines above an unchanged diagnostic does not
-  churn the baseline.
+- **The keys carry no line numbers.** The gate matches diagnostics on
+  path, column, and rule, the same shape ty's baseline JSON uses, so
+  shifting lines above an unchanged diagnostic does not churn the
+  baseline. The key is coarse by design: the same rule firing again
+  at the same column of the same file counts as the same entry.
 
 The ty subprocess runs with `PYTHONPATH` empty (ty 0.0.99 mis-resolves
 first-party relative imports when the variable is unset, or holds a

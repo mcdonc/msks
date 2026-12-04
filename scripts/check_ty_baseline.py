@@ -101,10 +101,20 @@ def load_baseline(path: Path) -> Counter[Key]:
 
     A count above one means the same rule fired at the same column of
     the same file more than once; the multiset keeps both sides of
-    the comparison honest.
+    the comparison honest. Corrupt JSON fails with the re-record
+    flow, not a traceback: an interrupted update is the one way a
+    tracked baseline turns unreadable.
     """
+    try:
+        data = json.loads(path.read_text())
+    except json.JSONDecodeError as exc:
+        print(
+            f"check_ty_baseline: FAIL — {path} is not valid JSON ({exc}); "
+            "re-record it with --update-baseline",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
     entries: Counter[Key] = Counter()
-    data = json.loads(path.read_text())
     for file, findings in data.get("files", {}).items():
         for finding in findings:
             entries[(file, finding["startColumn"], finding["rule"])] += 1
@@ -124,15 +134,49 @@ def gate_env() -> dict[str, str]:
     return {**os.environ, "PYTHONPATH": ""}
 
 
+def plural(count: int, singular: str, plural_form: str) -> str:
+    """The count with the right noun form: 1 entry, 2 entries."""
+    if count == 1:
+        return f"1 {singular}"
+    return f"{count} {plural_form}"
+
+
+def report_missing_ty(ty: str) -> None:
+    """Fail readably when the ty binary does not resolve."""
+    print(
+        f"check_ty_baseline: FAIL — ty not found at '{ty}'. The gate needs "
+        "the devenv shell, where ty comes from the devenv packages; run "
+        "the commit or msks-ty inside one.",
+        file=sys.stderr,
+    )
+
+
+def spawn(
+    ty: str, root: Path, extra: list[str]
+) -> subprocess.CompletedProcess:
+    """Run ty from the tree root with the gate's environment.
+
+    ``PYTHONPATH`` is set to an empty string on purpose (see the
+    module docstring); everything else passes through, so the pinned
+    venv from pyproject.toml resolves third-party imports. A missing
+    binary exits the gate with a named failure, not a traceback.
+    """
+    try:
+        return subprocess.run(
+            [ty, "check", *extra, "--no-progress"],
+            cwd=root,
+            env=gate_env(),
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        report_missing_ty(ty)
+        raise SystemExit(2) from None
+
+
 def run_ty(ty: str, root: Path) -> subprocess.CompletedProcess:
     """Type-check the whole tree, one diagnostic per output line."""
-    return subprocess.run(
-        [ty, "check", "--no-progress", "--output-format", "concise"],
-        cwd=root,
-        env=gate_env(),
-        capture_output=True,
-        text=True,
-    )
+    return spawn(ty, root, ["--output-format", "concise"])
 
 
 def print_new(entries: list[Entry], new: Counter[Key]) -> bool:
@@ -155,8 +199,9 @@ def print_new(entries: list[Entry], new: Counter[Key]) -> bool:
     if not lines:
         return False
     print(
-        f"check_ty_baseline: FAIL — {len(lines)} new diagnostic(s) the "
-        "baseline does not carry:",
+        f"check_ty_baseline: FAIL — "
+        f"{plural(len(lines), 'diagnostic', 'diagnostics')} the baseline "
+        "does not carry:",
         file=sys.stderr,
     )
     for line in lines:
@@ -174,15 +219,19 @@ def print_stale(stale: Counter[Key]) -> bool:
     """Name the baseline entries no live diagnostic matches."""
     if not stale:
         return False
+    total = sum(stale.values())
     print(
-        f"check_ty_baseline: FAIL — {sum(stale.values())} baseline entry "
-        "(entries) no live diagnostic matches:",
+        f"check_ty_baseline: FAIL — {plural(total, 'entry', 'entries')} in "
+        "the baseline without a live diagnostic:",
         file=sys.stderr,
     )
     for path, column, rule in sorted(stale):
         count = stale[(path, column, rule)]
         suffix = f" x{count}" if count > 1 else ""
-        print(f"  {path}:{column + 1}: [{rule}]{suffix}", file=sys.stderr)
+        print(
+            f"  {path}: [{rule}] at column {column + 1}{suffix}",
+            file=sys.stderr,
+        )
     print(
         "A diagnostic was fixed or removed; prune the baseline so it only "
         "names live findings: run\n"
@@ -235,25 +284,17 @@ def update_baseline(ty: str, root: Path, baseline: Path) -> int:
 
     ty writes the file itself, keeping its JSON shape (rule, columns,
     and line count per file); this script never synthesizes entries.
+    ty writes a staging sibling and the rename lands it, so a ty that
+    dies mid-write cannot leave a half-written tracked baseline.
     """
-    done = subprocess.run(
-        [
-            ty,
-            "check",
-            "--baseline",
-            str(baseline),
-            "--update-baseline",
-            "--no-progress",
-        ],
-        cwd=root,
-        env=gate_env(),
-        capture_output=True,
-        text=True,
-    )
+    staged = baseline.with_name(baseline.name + ".staged")
+    done = spawn(ty, root, ["--baseline", str(staged), "--update-baseline"])
     sys.stdout.write(done.stdout)
     sys.stderr.write(done.stderr)
     if done.returncode != 0:
+        staged.unlink(missing_ok=True)
         return done.returncode
+    os.replace(staged, baseline)
     print(
         "check_ty_baseline: baseline updated — review the diff and commit it "
         "with the reason (growth) or the shrinkage (fixes)."
@@ -282,6 +323,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     baseline = args.baseline or args.root / "scripts" / "ty-baseline.json"
+    if not (args.root / "pyproject.toml").is_file():
+        print(
+            f"check_ty_baseline: FAIL — {args.root} holds no pyproject.toml. "
+            "ty discovers the project, and its [tool.ty] config, from one; "
+            "run from a root that has its own, or an ancestor's tree gets "
+            "checked instead.",
+            file=sys.stderr,
+        )
+        return 2
     if args.update_baseline:
         return update_baseline(args.ty, args.root, baseline)
     return check(args.ty, args.root, baseline)
