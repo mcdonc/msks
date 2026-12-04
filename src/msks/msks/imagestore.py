@@ -268,18 +268,6 @@ def hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def first_layer_name(blob: bytes | None) -> str:
-    """The first layer path from the manifest.json member's bytes;
-    None when the archive held no regular manifest.json."""
-    if blob is None:
-        raise ImageError("no manifest.json: not a container image")
-    try:
-        layers = json.loads(blob)
-    except json.JSONDecodeError as exc:
-        raise ImageError(f"malformed container image: {exc}") from exc
-    return layer_of(layers)
-
-
 def layer_of(layers) -> str:
     if (
         isinstance(layers, list)
@@ -292,12 +280,10 @@ def layer_of(layers) -> str:
 
 
 class HashingTee(RawIOBase):
-    """The import's single read pass over the source (#1360):
-    every chunk feeds the digest, lands in the retained copy, and
-    flows on to the tar parser, so the bytes hashed are the bytes
-    retained and unpacked — no window remains for the source to
-    change between hashing and unpacking. Reads stay chunked, so a
-    huge archive never loads into memory."""
+    """The import's single read pass over the source (#1360): every
+    chunk feeds the digest, lands in the retained copy, and flows on
+    to the tar parser — the bytes hashed are the bytes retained and
+    unpacked."""
 
     def __init__(self, source, retained) -> None:
         self.source = source
@@ -305,16 +291,16 @@ class HashingTee(RawIOBase):
         self.digest = hashlib.sha256()
 
     def read(self, size: int = -1) -> bytes:
-        chunk = self.source.read(size if size > 0 else 1 << 20)
+        chunk = self.source.read(1 << 20 if size < 0 else size)
         if chunk:
             self.digest.update(chunk)
             self.retained.write(chunk)
         return chunk
 
 
-#: The layer members the cache keeps, by the cache file each stages
-#: as. The manifest leads the order: a layer missing it is named
-#: before a layer missing a boot member.
+#: The layer members the cache keeps, by the cache file each stages.
+#: The manifest leads: a layer missing it is named before a layer
+#: missing a boot member.
 CACHE_FILES = {
     "disk/image.json": "image.json",
     "boot/vmlinuz": "kernel",
@@ -322,12 +308,10 @@ CACHE_FILES = {
     "disk/rootfs.ext4": "rootfs.ext4",
 }
 
-#: A member this size is read as the layer itself while it streams
-#: by (docker-style bookkeeping members are kilobytes); smaller
-#: members buffer in memory, so the layer-first shapes keep a small
-#: layer whole and an import never holds a real layer's 2 GB in RAM.
-#: Per-member with no total bound: the import path is authenticated,
-#: and manifest.json is read whole already.
+#: A member this size, met before the manifest names the layer, is
+#: read as the layer itself; smaller pre-manifest members buffer in
+#: memory, and an import never holds a real layer's 2 GB in RAM
+#: (per member, no total bound — the import path is authenticated).
 LAYER_PRESUME_BYTES = 64 * 1024 * 1024
 
 #: The stream block size (the default 10 KiB costs a per-call hash
@@ -344,8 +328,7 @@ def stage_member(handle, dest: Path) -> None:
 
 def capture_layer(fileobj, staging: Path) -> dict:
     """Stream the containerDisk layer as it passes, staging every
-    member the cache keeps in the layer's own order (a stream
-    cannot seek), then check the set that arrived."""
+    member the cache keeps, then check the set that arrived."""
     seen = set()
     try:
         layer = tarfile.open(fileobj=fileobj, mode="r|*", bufsize=STREAM_CHUNK)
@@ -363,8 +346,7 @@ def capture_layer(fileobj, staging: Path) -> dict:
 
 
 def require_layer(staging: Path, seen: set) -> dict:
-    """The layer's end checks: every member the cache keeps arrived,
-    and the staged image.json validates."""
+    """Every member the cache keeps arrived; image.json validates."""
     for member_name in CACHE_FILES:
         if member_name in seen:
             continue
@@ -376,48 +358,62 @@ def require_layer(staging: Path, seen: set) -> dict:
     return validate_manifest((staging / "image.json").read_bytes())
 
 
-def walk_archive(
-    path: Path, source, retained, staging: Path
-) -> tuple[str, dict]:
+def walk_archive(path, source, retained, staging) -> tuple[str, dict]:
     """One streaming pass over the archive (#1360): hash the bytes,
     tee them into the retained copy, and pull the boot files out of
-    the layer. Returns (digest, manifest). Small members buffer
-    (manifest.json and its bookkeeping are kilobytes); a member past
-    the presume bound is read as the layer itself, and the manifest,
-    parsed once the pass ends, must name the layer that won."""
+    the layer."""
     tee = HashingTee(source, retained)
+    layer_name = None
     captured = None
     manifest = None
     buffered: dict[str, bytes] = {}
-    seen = set()
+    unusable = set()
 
     def note(archive, info) -> None:
-        """One streamed member: a directory skips, a member past the
-        presume bound is read as the layer, the rest buffer."""
-        nonlocal captured, manifest
-        seen.add(info.name)
+        """Route one member by what is known yet."""
         if not info.isreg():
+            unusable.add(info.name)
             return
-        if info.size > LAYER_PRESUME_BYTES:
-            captured = info.name
-            manifest = capture_layer(archive.extractfile(info), staging)
+        if info.name == "manifest.json":
+            note_manifest(archive, info)
         else:
-            buffered[info.name] = archive.extractfile(info).read()
+            read_or_buffer(archive, info)
 
-    def finish() -> None:
-        """The pass is over: the buffered manifest names the layer;
-        read it back when it buffered, else name the miss."""
-        nonlocal captured, manifest
-        layer_name = first_layer_name(buffered.pop("manifest.json", None))
-        if captured != layer_name and layer_name in buffered:
+    def note_manifest(archive, info) -> None:
+        nonlocal layer_name, captured, manifest
+        try:
+            layer_name = layer_of(json.loads(archive.extractfile(info).read()))
+        except json.JSONDecodeError as exc:
+            raise ImageError(f"malformed container image: {exc}") from exc
+        if layer_name in buffered and captured != layer_name:
             manifest = capture_layer(
                 BytesIO(buffered.pop(layer_name)), staging
             )
             captured = layer_name
-        if captured != layer_name:
-            if layer_name in seen:
-                raise ImageError("layer member missing from archive")
-            raise ImageError(f"malformed container image: {layer_name!r}")
+
+    def read_or_buffer(archive, info) -> None:
+        """The named member is the layer; unnamed ones buffer or presume."""
+        nonlocal captured, manifest
+        if layer_name is not None and info.name != layer_name:
+            return
+        if info.name == layer_name:
+            captured = info.name
+            manifest = capture_layer(archive.extractfile(info), staging)
+        elif info.size <= LAYER_PRESUME_BYTES:
+            buffered[info.name] = archive.extractfile(info).read()
+        else:
+            with contextlib.suppress(ImageError):
+                manifest = capture_layer(archive.extractfile(info), staging)
+                captured = info.name
+
+    def finish() -> None:
+        if layer_name is None:
+            raise ImageError("no manifest.json: not a container image")
+        if captured == layer_name:
+            return
+        if layer_name in unusable:
+            raise ImageError("layer member missing from archive")
+        raise ImageError(f"malformed container image: {layer_name!r}")
 
     try:
         archive = tarfile.open(fileobj=tee, mode="r|*", bufsize=STREAM_CHUNK)
@@ -425,6 +421,9 @@ def walk_archive(
             note(archive, info)
     except tarfile.TarError as exc:
         raise ImageError(f"not a tar archive: {path} ({exc})") from exc
+    # Bytes past the end marker still key the identity: drain them
+    while tee.read(1 << 20):
+        pass
     finish()
     return tee.digest.hexdigest(), manifest
 
@@ -712,8 +711,9 @@ def import_archive(
             staging.rename(cache)
         except OSError:  # pragma: no cover
             # A concurrent identical import won the swap; discard
-            # our duplicate. Only reachable under a tight race —
-            # test_concurrent_import_swap_paths walks it.
+            # our duplicate. Only reachable when one importer's
+            # renames straddle another's; the concurrent-swap test
+            # overlaps the window without pinning the loser.
             shutil.rmtree(staging, ignore_errors=True)  # pragma: no cover
         shutil.rmtree(aside, ignore_errors=True)
         # The pass's retained copy IS the archived image; POSIX

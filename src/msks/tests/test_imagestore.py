@@ -447,6 +447,64 @@ def test_import_reads_a_large_layer_before_the_manifest(
     assert (tmp_path / "images" / f"archive-{record.hash}.tar").is_file()
 
 
+def test_import_skips_a_large_junk_member_before_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unnamed large member that is no tar at all was never the
+    layer: the presumption misses quietly, and the layer the
+    manifest names (still ahead of it) wins (#1360 review)."""
+    monkeypatch.setattr(imagestore, "LAYER_PRESUME_BYTES", 512)
+    archive = tmp_path / "junk-first.tar"
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {"schema": 2, "name": "jf", "version": "1", "cmdline": "c"}
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel-bytes"),
+            ("./boot/initrd.img", b"initrd-bytes"),
+            ("./disk/rootfs.ext4", b"rootfs-bytes"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    with tarfile.open(archive, "w") as outer:
+        for name, blob in (
+            ("big.bin", b"J" * 600),
+            ("layer.tar", layer.getvalue()),
+            (
+                "manifest.json",
+                json.dumps([{"Layers": ["layer.tar"]}]).encode(),
+            ),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(blob)
+            outer.addfile(info, BytesIO(blob))
+    record = import_archive(archive, tmp_path)
+    assert record.kernel.read_bytes() == b"kernel-bytes"
+    assert record.rootfs.read_bytes() == b"rootfs-bytes"
+
+
+def test_import_covers_bytes_past_the_end_marker(tmp_path: Path) -> None:
+    """The digest keys the whole file, not the tar inside it (#1360
+    review): bytes past the end marker — padding, trailing garbage —
+    still hash and retain, so the warm path keeps hitting for a
+    source the daemon re-imports every start otherwise."""
+    archive = tmp_path / "trailing.tar"
+    build_containerdisk(archive, name="trailing", version="1")
+    with archive.open("ab") as handle:
+        handle.write(b"trailing garbage" * (2 << 20))
+    record = import_archive(archive, tmp_path)
+    assert record.hash == imagestore.hash_file(archive)
+    retained = tmp_path / "images" / f"archive-{record.hash}.tar"
+    assert retained.read_bytes() == archive.read_bytes()
+    warm = warm_import(archive, tmp_path)
+    assert warm is not None and warm.hash == record.hash
+
+
 def test_walk_archive_reads_the_source_once(tmp_path: Path) -> None:
     """#1360's contract: one forward walk. The digest, the retained
     copy, and the boot-file extraction all key the same in-flight
@@ -1355,7 +1413,9 @@ def test_import_archive_retained_wins_race(tmp_path: Path) -> None:
 
 
 async def test_concurrent_import_swap_paths(tmp_path, monkeypatch) -> None:
-    """Deterministic cover of the losing swap branches."""
+    """Concurrent identical imports overlap at the swap: both hold
+    the digest and separate stagings, and whichever renames second
+    still lands an identical cache."""
 
     archive = tmp_path / "s.tar"
     build_containerdisk(archive, name="ss", version="1")
