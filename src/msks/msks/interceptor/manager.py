@@ -273,9 +273,10 @@ class Interceptor:
         """One connection's leaf from the daemon CA (SNI-keyed)."""
         authority = self.ca_for(workspace_id)
         # The only caller (the engine's TLS hook) checks armed
-        # first, and this fetch can race a disarm in the window
-        # between — the assert names that violated contract
-        # instead of crashing half a leaf later on None.
+        # first, and no await runs between that check and this
+        # fetch — the invariant holds by the call order, and the
+        # assert names a broken caller instead of crashing on a
+        # half-built leaf later.
         assert authority is not None
         return ca.mint_leaf(authority, sni)
 

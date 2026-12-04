@@ -13,6 +13,7 @@ import contextlib
 import json
 import logging
 import socket
+from collections.abc import Generator
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -91,6 +92,21 @@ def bind_to_device(sock: socket.socket, tap: str) -> None:
     sock.setsockopt(
         socket.SOL_SOCKET, socket.SO_BINDTODEVICE, tap.encode() + b"\0"
     )
+
+
+def _signal_free() -> Generator[None]:
+    """The no-op signal context uvicorn's slot is swapped to.
+
+    ``Server.serve`` enters ``capture_signals`` unconditionally,
+    and that method installs (and on exit restores) process-wide
+    SIGTERM/SIGINT handlers. A generator context wrapped in
+    :func:`contextlib.contextmanager` matches the slot's declared
+    type exactly — an instance-level replacement the type check
+    still accepts — while entering and exiting without touching
+    the signal table. The body is the bare ``yield``: nothing
+    before it, nothing after it.
+    """
+    yield
 
 
 class TapListener:
@@ -204,16 +220,8 @@ class TapListener:
         # e2e started failing with once the probe listener (#424)
         # put a second embedded server on a tap. Neutralized
         # per-instance; the process's signals stay the outer
-        # server's own. The swap is the mechanism: uvicorn's
-        # serve() arms the handlers unconditionally and offers no
-        # opt-out, so this replaces the per-instance method with
-        # the no-op context manager the call site below enters;
-        # the method's declared type cannot express an instance
-        # override of that shape, hence the ignore on the
-        # assignment alone.
-        server.capture_signals = (  # ty: ignore[invalid-assignment]
-            contextlib.nullcontext
-        )
+        # server's own.
+        server.capture_signals = contextlib.contextmanager(_signal_free)
         self._server = server
         # bind_if_needed above guarantees the socket: bind raises
         # in the caller's frame on a taken port, so a live _sock
