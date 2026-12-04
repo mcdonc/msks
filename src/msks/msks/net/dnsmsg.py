@@ -124,7 +124,7 @@ def follow(
     return target, jumps, end
 
 
-def name_token(message: bytes, pos: int) -> tuple[str, int, int]:
+def name_token(message: bytes, pos: int) -> tuple[str | None, int, int]:
     """One name token at ``pos``: ``("end", 0, pos+1)`` for the
     zero byte, ``("ptr", target, pos+2)`` for a compression
     pointer, ``("label", length, pos)`` for a length byte, or
@@ -141,7 +141,7 @@ def name_token(message: bytes, pos: int) -> tuple[str, int, int]:
     return "label", length, pos
 
 
-def pointer_token(message: bytes, pos: int) -> tuple[str, int, int]:
+def pointer_token(message: bytes, pos: int) -> tuple[str | None, int, int]:
     """The pointer token at ``pos``, or the malformed answer when
     the pointer itself is truncated."""
     if pos + 2 > len(message):
@@ -223,11 +223,12 @@ def read_answers(wire: bytes, pos: int) -> list[tuple[str, int]]:
         _, after = decode_name(wire, pos)
         if after == 0:
             return records
-        record, pos = read_rr(wire, after)
+        record, next_pos = read_rr(wire, after)
         if record is not None:
             records.append(record)
-        if pos is None:
+        if next_pos is None:
             return records
+        pos = next_pos
     return records
 
 
