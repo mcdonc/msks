@@ -761,8 +761,21 @@ in
       MD034 = false;
       MD060 = false;
     };
-    # GitHub Actions workflows (#72).
-    actionlint.enable = true;
+    # GitHub Actions workflows (#72). One narrow ignore rides the
+    # args (#1400): GitHub's concurrency groups gained a `queue`
+    # property (2026-05-07, pending runs wait in line past the
+    # default single replacement), and actionlint 1.7.12, the
+    # newest release, rejects the key as unknown
+    # (rhysd/actionlint#657). The pattern suppresses only that
+    # schema complaint; drop the args when a release carries the
+    # key.
+    actionlint = {
+      enable = true;
+      args = [
+        "-ignore"
+        ''unexpected key "queue" for "concurrency" section''
+      ];
+    };
     # Secrets (#72): trufflehog over the staged file contents. The
     # pin's stock hook runs `git --since-commit HEAD`, which scans
     # commits strictly newer than HEAD — the empty set at commit time
