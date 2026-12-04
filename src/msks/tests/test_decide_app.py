@@ -742,7 +742,7 @@ async def test_the_popup_guards() -> None:
         # No popup wiring: every viewer path is a no-op.
         app.schedule_hide()
         app.action_hide()
-        app.action_quit()  # standalone: the quit path exits
+        await app.action_quit()  # standalone: the quit path exits
         await until(lambda: not app.is_running)
 
     hid = []
@@ -755,7 +755,7 @@ async def test_the_popup_guards() -> None:
     ).run_test() as pilot:
         await until(lambda: len(row_texts(pilot.app)) == 1)
         pilot.app.schedule_hide = lambda: hid.append(True)
-        pilot.app.action_quit()  # the persistent quit hides instead
+        await pilot.app.action_quit()  # the persistent quit hides instead
         await until(lambda: pilot.app.is_running and hid == [True])
 
 

@@ -31,7 +31,6 @@ from textual.widgets import (
     Button,
     Footer,
     Input,
-    ListItem,
     ListView,
     Select,
     Static,
@@ -51,6 +50,7 @@ from .detail import (
 )
 from .forms import FormSelect, SeededForm
 from .help import HelpKeys
+from .items import ProxyItem
 from .link import AuditLink, proxy_frame
 from .rows import (
     COLUMN_GAP,
@@ -616,10 +616,10 @@ class ProxiesScreen(HelpKeys, Screen):
         focus_attr(fresh, "proxy_key", focused)
         self.sync_status()
 
-    def row_item(self, row: dict) -> ListItem:
+    def row_item(self, row: dict) -> ProxyItem:
         """One proxy row at the terminal's column widths, tagged
         with its (workspace, id) key."""
-        item = ListItem(
+        item = ProxyItem(
             Static(
                 proxy_row_content(
                     row,

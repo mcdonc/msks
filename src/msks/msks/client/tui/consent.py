@@ -163,6 +163,8 @@ class SecretEvent:
 
 def parse_request(obj: object) -> ConsentRequest | None:
     """One frame's request object, or None on an unusable shape."""
+    if not isinstance(obj, dict):
+        return None
     fields = string_pair(obj, "id", "workspace_id")
     if fields is None:
         return None
@@ -316,6 +318,8 @@ def parse_secret_event(seq: int, kind: str, obj: object) -> SecretEvent | None:
     id or timestamp. The strings ride unbounded (the frame is
     daemon-authored and TLS/token-gated, the same exposure
     ``parse_rules`` carries) — the log's row count is the bound."""
+    if not isinstance(obj, dict):
+        return None
     fields = string_pair(obj, "workspace_id", "name")
     if fields is None:
         return None

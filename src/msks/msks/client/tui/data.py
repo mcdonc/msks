@@ -12,9 +12,15 @@ it) while the methods live on the shared layer; the GUI's data
 (:mod:`msks.client.gui.data`) builds on the same one — the two
 clients share the door, and the per-client surface grows here
 and there as their screens diverge.
+
+``RestFailure`` re-exports from here for the same purpose
+(#1379): the tree's modules — the app shell, the screens — take
+the failure type through the door they already hold instead of
+each carrying its own edge to the shared layer, holding that
+layer's fan-in at its ceiling.
 """
 
-from ..data import RestData
+from ..data import RestData, RestFailure  # noqa: F401 — the TUI's failure seam
 
 
 class TuiData(RestData):

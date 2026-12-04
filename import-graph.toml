@@ -48,6 +48,12 @@ facades = [
   "msks.client.gui.consent",
   "msks.client.context",
   "msks.client.tui.consent_ui",
+  # #1379: the TUI's data door re-exports RestFailure for the
+  # tree's modules (the app shell, the screens), so each stops
+  # holding its own edge to msks.client.data and that layer's
+  # fan-in stays at its ceiling — the same relief
+  # msks.client.tui.secrets.ui gives rows and consent_ui.
+  "msks.client.tui.data",
   "msks.interceptor",
   "msks.microvm",
   # #874: the local driver split into a package (console, procs,
