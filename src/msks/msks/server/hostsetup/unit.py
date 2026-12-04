@@ -311,6 +311,9 @@ def install_service(
     cause = service_skip_cause(msksd)
     if cause is not None:
         return cause
+    # service_skip_cause answered the no-msksd case above (its
+    # skip line), so the sibling is a path from here.
+    assert msksd is not None
     verify_daemon_binary(msksd)
     try:
         changed = write_unit(msksd, uplink_name, profile)

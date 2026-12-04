@@ -682,7 +682,7 @@ def compose_user_data(
     ca_pem: str | None = None,
     mounts_block: str = "",
     timezone: str | None = None,
-) -> str:
+) -> str | None:
     """The seed's user-data document: what cidata actually carries.
 
     With no minted key, no proxy environment, no mounts, and no

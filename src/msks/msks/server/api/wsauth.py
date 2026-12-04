@@ -11,6 +11,8 @@ split keeps the fan-in ceiling honest: the one deps module
 every route reached was one import over it."""
 
 import asyncio
+from collections.abc import MutableMapping
+from typing import Any
 
 from fastapi import WebSocket
 
@@ -18,7 +20,7 @@ from ...model.workspaces import daemon_uid
 from .. import localsocket
 
 
-async def local_peer_ok(scope: dict, app) -> bool:
+async def local_peer_ok(scope: MutableMapping[str, Any], app) -> bool:
     """True when *scope* carries a peer credential the local
     listener's policy accepts (#555). The policy's group walk
     runs in a worker thread: it is a libc NSS call, and a
@@ -31,7 +33,7 @@ async def local_peer_ok(scope: dict, app) -> bool:
     return await asyncio.to_thread(localsocket.peer_allowed, uid, gid)
 
 
-def caller_uid(scope: dict) -> int:
+def caller_uid(scope: MutableMapping[str, Any]) -> int:
     """The uid a request acts as (#1082): the local listener's peer
     credential when the kernel vouched for one, else the daemon's
     own uid — the mapping the TCP/token surface takes, which the

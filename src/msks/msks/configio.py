@@ -193,7 +193,12 @@ def render_scalar(value) -> str:
 
 def key_line_key(line: str) -> str:
     """The key a top-level line spells, as the operator wrote it."""
-    return KEY_LINE.match(line).group(1)
+    match = KEY_LINE.match(line)
+    # Callers pass key lines only (key_line_index answered a
+    # matching one; open_line's inline check matched), so the
+    # match is present here.
+    assert match is not None
+    return match.group(1)
 
 
 def key_line_index(lines: list[str], key: str) -> int | None:

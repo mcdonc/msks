@@ -109,7 +109,7 @@ def virtiofsd_version_result(
 ) -> CheckResult:
     """The version half of the virtiofsd row: the floor verdict
     for a binary whose ``--version`` answered."""
-    if not virtiofsd_meets_floor(version):
+    if version is None or not virtiofsd_meets_floor(version):
         return CheckResult(
             name=binary,
             ok=False,

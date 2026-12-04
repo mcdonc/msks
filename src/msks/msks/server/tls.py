@@ -154,7 +154,11 @@ def generate_leaf(
             ),
             critical=False,
         )
-        .sign(ca_key, hashes.SHA256())
+        # The CA this module mints is always an EC key
+        # (generate_ca's SECP256R1); load_pem_private_key's
+        # PrivateKeyTypes union has no annotation that narrows to
+        # it, so the sign call carries the ignore here.
+        .sign(ca_key, hashes.SHA256())  # ty: ignore[invalid-argument-type]
     )
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,
@@ -262,9 +266,15 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
     # calls leaves a new cert beside an old key — both parse, the
     # cert carries its SKI, and the mint path would sign a leaf
     # with the wrong key: a served-but-never-verifiable chain with
-    # no crash to name it (#148 review finding).
-    return (
-        cert.public_key().public_numbers() == key.public_key().public_numbers()
+    # no crash to name it (#148 review finding). The Subject
+    # Public Key Info bytes carry the comparison: equal DER is an
+    # equal key, for every key type the loader can answer.
+    return cert.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ) == key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
 

@@ -665,6 +665,7 @@ def test_compose_merges_script_and_script_payload() -> None:
     operator's shell payload second with its sniffed type."""
     payload = "#!/bin/sh\necho operator\n"
     composed = compose_user_data(payload, PUBLIC)
+    assert composed is not None
     assert composed.startswith(
         f'Content-Type: multipart/mixed; boundary="{MIME_BOUNDARY}"'
     )
@@ -679,6 +680,7 @@ def test_compose_merges_cloud_config_payload() -> None:
     """A #cloud-config operator payload rides as text/cloud-config."""
     payload = "#cloud-config\npackages: []\n"
     composed = compose_user_data(payload, PUBLIC)
+    assert composed is not None
     assert 'Content-Type: text/cloud-config; charset="utf-8"' in composed
 
 
@@ -687,6 +689,7 @@ def test_compose_appends_missing_trailing_newline() -> None:
     boundary must start on its own line."""
     payload = "#!/bin/sh\necho operator"
     composed = compose_user_data(payload, PUBLIC)
+    assert composed is not None
     assert f"\n--{MIME_BOUNDARY}--" in composed
 
 
@@ -888,6 +891,7 @@ def test_compose_with_only_a_port_builds_a_seed() -> None:
     and proxy blocks make (the seed's presence condition includes
     the port)."""
     script = compose_user_data(None, None, llm_port=8770)
+    assert script is not None
     assert 'MSKSWS_API_KEY="msks-local-proxy"' in script
     assert script.startswith("#!/bin/sh\n")
     # Neither a key nor a token: the operator's payload verbatim (the
@@ -1060,8 +1064,10 @@ def test_compose_user_data_carries_the_ca() -> None:
     """The composed document includes the CA wherever a seed script
     exists — with a key, and keyless with a token alone."""
     with_key = compose_user_data(None, PUBLIC, ca_pem=CA_PEM)
+    assert with_key is not None
     assert "ca_cert=" in with_key
     keyless = compose_user_data(None, None, llm_port=8770, ca_pem=CA_PEM)
+    assert keyless is not None
     assert "ca_cert=" in keyless
     # Without key, token, or CA the operator payload travels alone.
     assert compose_user_data("payload", None) == "payload"
@@ -1074,9 +1080,11 @@ def test_compose_user_data_carries_the_mounts_block() -> None:
     multipart carries the script half with the block inside it."""
     block = "#!/bin/sh\nthe-block\n"
     doc = compose_user_data(None, None, mounts_block=block)
+    assert doc is not None
     assert doc.startswith("#!/bin/sh")
     assert "the-block" in doc
     with_payload = compose_user_data("payload", PUBLIC, mounts_block=block)
+    assert with_payload is not None
     assert with_payload.startswith("Content-Type: multipart/mixed")
     assert "the-block" in with_payload
     assert compose_user_data("payload", None) == "payload"
@@ -1123,9 +1131,11 @@ def test_the_timezone_rides_beside_the_payload() -> None:
     # A timezone and no key: the keyless script carries it.
     keyless = compose_user_data(None, None, timezone=zone)
     assert keyless == keyless_seed_script(0, None, "", zone)
+    assert keyless is not None
     assert "timedatectl set-timezone 'Europe/Berlin'" in keyless
     # A timezone with a payload: multipart, block inside.
     composed = compose_user_data(payload, None, timezone=zone)
+    assert composed is not None
     assert composed.startswith(
         f'Content-Type: multipart/mixed; boundary="{MIME_BOUNDARY}"'
     )

@@ -15,7 +15,7 @@ import asyncio
 import contextlib
 import logging
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -70,7 +70,8 @@ def cmdline_image() -> str | None:
     return None
 
 
-async def microvm_error(_request, exc: MicrovmError) -> JSONResponse:
+async def microvm_error(_request: Request, exc: Exception) -> JSONResponse:
+    """A 503 naming the driver's refusal."""
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
@@ -103,14 +104,14 @@ def build_api(app) -> FastAPI:
     (#258, #340).
     """
     hub = app.state.hub
-    app.state.create_locks: dict[str, asyncio.Lock] = {}
+    app.state.create_locks = {}
     # The starts in flight (#620, part #621): a launch writes
     # ``starting`` before it begins so the rw-exclusivity
     # derivation holds through the pre-socket window, and the
     # watcher consults this set to leave the mark alone while the
     # launch lives in this process (a crashed daemon leaves no
     # marker, and the next scan reconciles the row).
-    app.state.starting_workspaces: set[str] = set()
+    app.state.starting_workspaces = set()
     # The stops in flight (#789): a stop writes ``stopping``
     # before the graceful shutdown begins so the row tells the
     # truth through a window that lasts up to the shutdown
@@ -118,7 +119,7 @@ def build_api(app) -> FastAPI:
     # mark alone while the stop lives in this process (a crashed
     # daemon leaves no marker, and the next scan reconciles the
     # row against the seam).
-    app.state.stopping_workspaces: set[str] = set()
+    app.state.stopping_workspaces = set()
     # Catalog mutations serialize daemon-wide (#258, #340): the
     # floor check under concurrent URL imports would each clamp to
     # the same headroom and stream real bytes in parallel — the
@@ -130,10 +131,10 @@ def build_api(app) -> FastAPI:
     # that window would write its override into the cache the
     # import then deletes — a committed rename silently lost.
     catalog_lock = asyncio.Lock()
-    app.state.home_locks: dict[str, asyncio.Lock] = {}
+    app.state.home_locks = {}
 
     @contextlib.asynccontextmanager
-    async def lifespan(api: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(api: FastAPI) -> AsyncGenerator[None]:
         watcher: asyncio.Task | None = None
         try:
             app.state.model.migrate()
@@ -204,7 +205,11 @@ def build_api(app) -> FastAPI:
 
     api.add_exception_handler(MicrovmError, microvm_error)
     api.add_exception_handler(
-        RequestValidationError, redacted_validation_error
+        RequestValidationError,
+        # starlette types the handler parameter as Exception; the
+        # registry dispatches by the class above, so the narrowed
+        # exc is exactly what starlette hands this handler.
+        redacted_validation_error,  # ty: ignore[invalid-argument-type]
     )
     for sub_router in (
         tokens.router(app),
