@@ -16,27 +16,32 @@
 # #1358: the lane ran its whole suite serially in one job and was
 # the smoke matrix's critical path (454-528s a run, the slowest
 # lane by 100s+). It runs as three parallel jobs over one cached
-# guest build, the shape #723 gave smoke-nixos: conformance (the
-# checker's own egress pass, one self-contained test), daemon
-# (the tests that drive a real msksd process), and driver (the
-# tests that boot through microvm.launch against the guest files).
-# Each job pays its own bring-up (about 75s today; #1357 tracks
-# shrinking it), so the split stays coarse on purpose: a fine
-# split would spend its savings on bring-up. The two NixOS e2e
-# files ride the daemon job and skip there, because the lane's
-# guest dir holds the Debian assets; smoke-nixos runs them for
-# real by path.
+# guest build, the shape #723 gave smoke-nixos. The conformance
+# job runs the checker's own egress pass. The daemon job runs the
+# daemon e2e and the probe e2e, both against a real msksd process,
+# beside the LLM tap gate and the shared-socket chain: those two
+# stay in-process and need the same root env. The driver job runs
+# the tests that boot through microvm.launch against the guest
+# files. Each job pays its own bring-up, about 75s today (#1357
+# tracks shrinking it). The split stays coarse on purpose: a
+# fine split would spend its savings on bring-up. The two NixOS
+# e2e files are collected in the daemon job and skip there,
+# because the lane's guest dir holds the Debian assets. The
+# smoke-nixos lane runs them for real by path.
 #
 # #723's cache pattern, carried to the egress lane: the build
-# step below is the Debian guest build — the same pure function
-# of the same inputs smoke-debian.yml hashes — so this workflow
-# restores-or-builds against the byte-identical key, and one
-# saved build serves both lanes (a run where both lanes miss
-# builds the same guest twice; actions/cache never overwrites a
-# saved key, so the second save is skipped). No restore-keys
-# fallback exists on purpose: a partial hit pairing a new kernel
-# with an old rootfs would test an image no input set ever
-# produced.
+# step below is the Debian guest build, the same pure function
+# of the same inputs smoke-debian.yml hashes. This workflow
+# restores-or-builds against the byte-identical key, and a saved
+# build serves both lanes. A miss run builds the guest in every
+# job that shares the key: actions/cache hides one job's save
+# from its siblings in the same run, the builds run in parallel,
+# and the first save wins the key. Later saves skip, because a
+# saved key is never overwritten. Runner-minutes scale with the
+# job count on a miss. The lane's wall clock does not. No
+# restore-keys fallback exists on purpose: a partial hit pairing
+# a new kernel with an old rootfs would test an image no input
+# set ever produced.
 name: Smoke (egress)
 
 on:
@@ -97,18 +102,19 @@ concurrency:
 
 jobs:
   # The conformance checker's egress pass alone (#258): the whole
-  # check_image run against the built Debian guest (the archive
-  # import, the core pass's boot, the persistence re-boot, and the
-  # egress pass's DHCP leg). It was the longest single test of the
-  # old serial lane (112s in the run that sized #1358) and it is
-  # self-contained: it imports its own archive and boots its own
-  # VMs, so it shares nothing with the sibling jobs.
+  # check_image run against the built Debian guest, from the
+  # archive import through the core pass's boot, the persistence
+  # re-boot, and the egress pass's DHCP leg. It was the longest
+  # single test of the old serial lane, 112s in the run that sized
+  # #1358, and it is self-contained: it imports its own archive
+  # and boots its own VMs, so it shares nothing with the sibling
+  # jobs.
   conformance:
     runs-on: ubuntu-latest
-    # The warm path is this one test (about 2m); the cold path
-    # adds the guest build (the lane's first run measured 7m50)
-    # and the bring-up. 20 holds both, the budget smoke-debian's
-    # lane carries for the same shape.
+    # The warm path is this one test, about 2m. The cold path adds
+    # the guest build, which the lane's first run measured at
+    # 7m50, and the bring-up. 20 holds both, the budget
+    # smoke-debian's lane carries for the same shape.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
@@ -191,7 +197,7 @@ jobs:
       # path-depth reason as ci.yml; the devenv PATH rides along so
       # the tests resolve ip/nft and the scratch sshd/git the
       # git-out smoke spawns. nftables itself comes from the devenv
-      # profile (devenv.nix), resolved through that PATH; the
+      # profile (devenv.nix), resolved through that PATH. The
       # apt-get install this step once paid ahead of the suite
       # bought the same binary twice (#1358). The closing grep
       # guards the same quietly-skipped-everything failure as the
@@ -223,15 +229,17 @@ jobs:
           retention-days: 7
 
   # The daemon-flow tests: the full msksd e2e (#234: TLS, REST,
-  # the console websocket, graceful SIGTERM), the probe e2e (#424:
-  # a workspace curl through the interception CA), the LLM tap
-  # gate, and the shared-socket chain — every leg drives a real
-  # daemon process under root egress. The two NixOS e2e files ride
-  # here and skip (this lane's guest dir holds the Debian assets);
-  # smoke-nixos runs them for real.
+  # the console websocket, graceful SIGTERM) and the probe e2e
+  # (#424: a workspace curl through the interception CA), both
+  # against a real daemon process under root egress. The LLM tap
+  # gate and the shared-socket chain exercise in-process code and
+  # need the same root env, so they run in this job. The two
+  # NixOS e2e files are collected here and skip, because the
+  # lane's guest dir holds the Debian assets. The smoke-nixos
+  # lane runs them for real.
   daemon:
     runs-on: ubuntu-latest
-    # The warm path is about 90s of suite; the cold path adds the
+    # The warm path is about 90s of suite. The cold path adds the
     # guest build. The daemon e2e's own budgets (health 180s,
     # exit 90s) sit inside either path. 20 holds both.
     timeout-minutes: 20
@@ -260,13 +268,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .devenv/state/guest
-          # The same key smoke-debian.yml hashes — byte-identical,
-          # so one saved Debian guest build serves both lanes and
-          # every job of this lane.
+          # The same key smoke-debian.yml hashes. A hit restores
+          # one build into both lanes and every job here. A miss
+          # builds the guest in each job: sibling jobs in one run
+          # cannot see each other's saves, the builds run in
+          # parallel, and the first save wins the key.
           key: smoke-debian-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', 'nix/guest-debian.nix', 'nix/guest-overlay.nix', 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
 
       - name: Free runner disk for the guest build
-        # The same reclaim the NixOS lane took (#723); a restored
+        # The same reclaim the NixOS lane took (#723). A restored
         # cache skips the build, so the reclaim stays behind the
         # same guard.
         if: steps.guest.outputs.cache-hit != 'true'
@@ -280,10 +290,12 @@ jobs:
           devenv --quiet -O dotenv.enable:bool false shell --
           msks-build-guest
 
-      # The same precondition every egress boot needs: the runner's
-      # docker leaves FORWARD policy DROP, and the daemon's own nft
-      # tables cannot override it (see the conformance job's copy
-      # of this step for the full story).
+      # This job boots egress VMs through the daemon, and each
+      # needs the runner's FORWARD chain handed to the daemon's
+      # own nft tables: the runner's docker leaves FORWARD policy
+      # DROP for traffic not its own, and the daemon's tables
+      # cannot override it. See the conformance job's copy of
+      # this step for the full story.
       - name: Egress smoke forwarding precondition
         run: |
           echo "::group::forward/firewall state before"
@@ -331,19 +343,24 @@ jobs:
           retention-days: 7
 
   # The driver-direct tests: every boot goes through
-  # microvm.launch against the guest files with the net stack the
-  # app builds in-process (egress boot, consent, git-out, the
-  # minted identity, sshd+rsync over the forward, the screenshot
-  # pipe), plus the virtiofsd setuid wrapper and the systemd unit
-  # tests, which boot nothing.
+  # microvm.launch against the guest files, with the net stack
+  # the app builds in-process. These are the egress boot, the
+  # consent pair, git-out, the minted identity, sshd+rsync over
+  # the forward, and the screenshot pipe. The virtiofsd setuid
+  # wrapper tests and the systemd unit tests boot no VM and
+  # finish in seconds.
   driver:
     runs-on: ubuntu-latest
-    # This job carries the serial lane's slowest legs: git-out's
-    # 900s ceiling and the per-test 30m pytest timeouts. A tighter
-    # ceiling kills the run mid-test with no failure evidence
-    # (#481 CI); 30 keeps the healthy path (about 3m of suite plus
-    # the bring-up and a possible cold build) and leaves a hung leg
-    # its own timeout to fire first.
+    # This job carries the lane's slowest legs, git-out's 900s
+    # ceiling among them. A healthy run fits well inside 30
+    # minutes: the warm path measured 5m, and a cold guest build
+    # adds about 8. A slow leg is bounded by its own deadline
+    # first, git-out at 900s and the boot and console ceilings
+    # below that. The 30m job ceiling is the backstop above them.
+    # On a cold run it can fire before the per-test 30m pytest
+    # ceiling and cost a hung test its failure evidence. The old
+    # lane's 35m budget made the same backstop-before-ceiling
+    # trade (#481).
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -370,13 +387,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .devenv/state/guest
-          # The same key smoke-debian.yml hashes — byte-identical,
-          # so one saved Debian guest build serves both lanes and
-          # every job of this lane.
+          # The same key smoke-debian.yml hashes. A hit restores
+          # one build into both lanes and every job here. A miss
+          # builds the guest in each job: sibling jobs in one run
+          # cannot see each other's saves, the builds run in
+          # parallel, and the first save wins the key.
           key: smoke-debian-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', 'nix/guest-debian.nix', 'nix/guest-overlay.nix', 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
 
       - name: Free runner disk for the guest build
-        # The same reclaim the NixOS lane took (#723); a restored
+        # The same reclaim the NixOS lane took (#723). A restored
         # cache skips the build, so the reclaim stays behind the
         # same guard.
         if: steps.guest.outputs.cache-hit != 'true'
@@ -390,10 +409,12 @@ jobs:
           devenv --quiet -O dotenv.enable:bool false shell --
           msks-build-guest
 
-      # The same precondition every egress boot needs: the runner's
-      # docker leaves FORWARD policy DROP, and the daemon's own nft
-      # tables cannot override it (see the conformance job's copy
-      # of this step for the full story).
+      # This job boots egress VMs with the daemon's net stack, and
+      # each needs the runner's FORWARD chain handed to the
+      # daemon's own nft tables: the runner's docker leaves
+      # FORWARD policy DROP for traffic not its own, and the
+      # daemon's tables cannot override it. See the conformance
+      # job's copy of this step for the full story.
       - name: Egress smoke forwarding precondition
         run: |
           echo "::group::forward/firewall state before"
