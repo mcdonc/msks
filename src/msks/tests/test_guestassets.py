@@ -402,7 +402,8 @@ def test_the_image_ships_the_screenshot_extension() -> None:
     # The CI lanes that build or reuse a guest image key on the
     # directory too: a follow-up touching only the extension must
     # rebuild the cached image and re-run the smoke lanes (review
-    # #1199).
+    # #1199) — and the arm64 legs cache the image since #1367, so
+    # guest-assets grades by the quoted key form with the rest.
     for lane in (
         "smoke-debian",
         "smoke-fedora",
@@ -414,8 +415,7 @@ def test_the_image_ships_the_screenshot_extension() -> None:
             REPO_ROOT / ".github" / "workflows" / f"{lane}.yml"
         ).read_text()
         assert "- nix/guest-pi-screenshot/**" in workflow, lane
-        if lane != "guest-assets":  # the smoke lanes cache the image by it
-            assert "'nix/guest-pi-screenshot/**'" in workflow, lane
+        assert "'nix/guest-pi-screenshot/**'" in workflow, lane
 
 
 def test_the_image_bakes_the_agent_toolchain() -> None:
@@ -1041,7 +1041,8 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
     # — a pack-tail change that skips the lanes (path filters) or
     # reuses a stale cached image (hashFiles key) would test
     # nothing or test an input set no build ever produced
-    # (#1312 review).
+    # (#1312 review; guest-assets joined the cached lanes in
+    # #1367).
     for lane in (
         "smoke-debian",
         "smoke-fedora",
@@ -1053,8 +1054,7 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
             REPO_ROOT / ".github" / "workflows" / f"{lane}.yml"
         ).read_text()
         assert "- nix/guest-common.nix" in workflow, lane
-        if lane != "guest-assets":  # the smoke lanes cache the image by it
-            assert "'nix/guest-common.nix'" in workflow, lane
+        assert "'nix/guest-common.nix'" in workflow, lane
 
 
 def test_the_egress_lane_runs_every_egress_file() -> None:
@@ -1087,6 +1087,117 @@ def test_the_egress_lane_runs_every_egress_file() -> None:
     expected = on_disk - {"test_dev_workspace.py"}
     assert set(listed) == expected, sorted(expected ^ set(listed))
     assert len(listed) == len(set(listed))
+
+
+def test_the_arm64_lane_builds_one_flavor_per_leg() -> None:
+    """#1367: the arm64 lane is the matrix over flavor the x86_64
+    job holds (#1366) — one leg per flavor, each on its own
+    runner with its own budget, so the wall is the longest leg
+    instead of the serial sum the issue measured at 539s, and the
+    NixOS flavor joins the coverage the x86_64 legs hold. The
+    legs restore-or-build against the smoke lanes' byte-identical
+    key form (the arch segment keeps the ARM64 entries apart), so
+    a tests-tree-only trigger restores the archive and runs only
+    the import test, and a guest-input change misses the key and
+    builds from cold. The NixOS leg carries the budget its
+    16K-pages kernel needs — a derivation no binary cache serves,
+    whose cold build measured 1h49m."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "guest-assets.yml").read_text()
+    )
+    job = workflow["jobs"]["build-guest-arm64"]
+    assert job["runs-on"] == "ubuntu-24.04-arm"
+    # The check names carry the flavor alone; the include's other
+    # values would otherwise appear in the default matrix names.
+    assert job["name"] == "build-guest-arm64 (${{ matrix.flavor }})"
+    # A cancelled cold leg writes no cache entry (the save is a
+    # success-only post step), and the nixos leg's compile is a
+    # two-hour one: main pushes queue instead of cancelling, while
+    # PR pushes still cancel a stale verdict.
+    assert (
+        workflow["concurrency"]["cancel-in-progress"]
+        == "${{ github.event_name == 'pull_request' }}"
+    )
+    # A pin-hash typo in one leg names its flavor; the other legs
+    # keep their signal.
+    assert job["strategy"]["fail-fast"] is False
+    legs = {leg["flavor"]: leg for leg in job["strategy"]["matrix"]["include"]}
+    assert set(legs) == {"debian", "fedora", "nixos"}
+    # The x86_64 matrix's field names and values, so the legs hash
+    # the lanes' keys identically (the byte-identity test in
+    # test_smoke_lane_triggers grades that protocol across the
+    # five files): one guest dir, two flavor nix files, and the
+    # closing-grep test name per flavor — the dir the import test
+    # resolves, the files the smoke lanes' keys hold, and the
+    # guard the x86_64 legs carry.
+    for flavor, guest_dir, flavor_nix, flavor_nix_2, test in (
+        (
+            "debian",
+            ".devenv/state/guest",
+            "nix/guest-debian.nix",
+            "nix/guest-overlay.nix",
+            "test_import_of_the_real_built_image",
+        ),
+        (
+            "fedora",
+            ".devenv/state/guest-fedora",
+            "nix/guest-fedora.nix",
+            "nix/guest-overlay.nix",
+            "test_import_of_the_real_built_fedora_image",
+        ),
+        (
+            "nixos",
+            ".devenv/state/guest-nixos",
+            "nix/guest-nixos.nix",
+            "nix/guest-nixos-configuration.nix",
+            "test_import_of_the_real_built_nixos_image",
+        ),
+    ):
+        assert legs[flavor]["guest_dir"] == guest_dir, flavor
+        assert legs[flavor]["flavor_nix"] == flavor_nix, flavor
+        assert legs[flavor]["flavor_nix_2"] == flavor_nix_2, flavor
+        assert legs[flavor]["test"] == test, flavor
+    # The NixOS leg's budget: its cold build compiles the kernel
+    # natively, so it carries the larger budget the split buys —
+    # the job reads the number from the matrix.
+    assert job["timeout-minutes"] == "${{ matrix.timeout-minutes }}"
+    assert legs["debian"]["timeout-minutes"] == 60
+    assert legs["fedora"]["timeout-minutes"] == 60
+    # The floor holds the measured 1h49m cold compile with margin;
+    # a 60-minute leg would time out on every cold run and never
+    # reach the cache save.
+    assert legs["nixos"]["timeout-minutes"] >= 120
+    steps = job["steps"]
+    restore = next(s for s in steps if s.get("uses") == "actions/cache@v4")
+    assert restore["with"]["path"] == "${{ matrix.guest_dir }}"
+    key = restore["with"]["key"]
+    # The lanes' key form: the flavor names the entry, the arch
+    # keeps the ARM64 entries apart from the x86_64 ones, and the
+    # flavor's two nix files reach hashFiles through the matrix
+    # at the lanes' argument positions (the two flavor files
+    # hashed per flavor keep a Debian-only change from
+    # recompiling the NixOS leg's kernel).
+    assert key.startswith("smoke-${{ matrix.flavor }}-guest-")
+    assert "${{ runner.arch }}" in key
+    # The pair, contiguously: a bare substring assert would let
+    # matrix.flavor_nix_2 stand in for the pair's first member.
+    assert "matrix.flavor_nix, matrix.flavor_nix_2" in key
+    # No restore-keys fallback: a partial hit pairing a new kernel
+    # with an old rootfs would test an image no input set ever
+    # produced.
+    assert "restore-keys" not in restore["with"]
+    build = next(s for s in steps if "msks-build-guest" in s.get("run", ""))
+    assert build["if"] == "steps.guest.outputs.cache-hit != 'true'"
+    assert "msks-build-guest ${{ matrix.flavor }}" in build["run"]
+    imports = next(
+        s for s in steps if "test_imagestore.py" in s.get("run", "")
+    )
+    # The closing guard the x86_64 legs hold: the leg's own
+    # flavor's import test is the one that must run — a skip
+    # would report green while proving nothing.
+    assert "real_built" in imports["run"]
+    assert "'${{ matrix.test }} SKIPPED'" in imports["run"]
+    assert "if" not in imports
 
 
 def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
