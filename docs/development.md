@@ -387,6 +387,23 @@ The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.
 
+On the self-hosted pool the lane holds a pool-wide slot (#1400).
+Only one `host-module` job runs at a time, whatever refs pushed
+the runs, and a job that arrives while another holds the slot
+waits in line. The job prints the runner's memory numbers beside
+the build: the host's `/proc/meminfo`, the load average, and the
+runner container's cgroup limit. When the pool host's OOM killer
+takes the nix builder, the build log ends at "builder failed due
+to signal 9". The job retries the build once. A red check whose
+log holds no such kill stays red. The retry answers a failed
+environment, not a failed tree.
+
+The slot covers this lane's own jobs only. The dispatched pool
+lanes still share the host. The nested-VM profile runs the same
+check under its profilers. The bench boots one test VM. A smoke
+dispatch can be forced onto the pool. A probe dispatched beside
+this lane can still exhaust the host's memory the same way.
+
 ### The NixOS host TCP listener test
 
 The TCP-listener lane (#1269), the sibling of the socket lane

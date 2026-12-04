@@ -18,6 +18,15 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The NixOS host module lane holds a pool-wide slot (#1400).**
+  One `host-module` job runs on the self-hosted pool at a time
+  and the rest wait in line, so the lane's ~14 GB of guest RAM
+  never stacks with itself. Every run logs the runner's memory
+  numbers beside the build, and a build the host's OOM killer
+  takes (`builder failed due to signal 9`) retries once in-job.
+  See
+  [docs/development.md](development.md#the-nixos-host-module-test).
+
 - **`fastapi` is capped below 0.142 (#1396).** A fresh
   `pip install msks` could resolve fastapi 0.165.1 with
   opentelemetry-api 1.46.0, a pair that raises `TypeError` inside
