@@ -5,7 +5,11 @@ binary: a recorded diagnostic set passes, a diagnostic the baseline
 lacks fails and is named, a fixed diagnostic fails as a stale entry,
 and a line shift above an unchanged diagnostic passes (the baseline
 keys carry no line numbers, so unrelated churn does not touch the
-file). The parser is pinned against ty's concise output shape,
+file). The failure-mode tests drive stand-in binaries, so they run
+wherever the checker does; the rest skip where ty is absent — the
+macOS lane pip-installs the project on a stock runner with no
+devenv toolchain, and the lint lane runs every gate with ty. The
+parser is pinned against ty's concise output shape,
 including the trailer lines it drops and the one-off column shift
 between ty's printed columns and the baseline's 0-based keys.
 """
@@ -15,6 +19,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[3]
 SCRIPT = REPO / "scripts" / "check_ty_baseline.py"
@@ -42,15 +48,25 @@ def make_tree(tmp_path: Path, code: str) -> Path:
 def make_fake_ty(tmp_path: Path, body: str) -> Path:
     """A stand-in ty binary the failure-mode tests drive."""
     fake = tmp_path / "fake-ty"
-    fake.write_text("#!/usr/bin/env bash\n" + body)
+    fake.write_text("#!/bin/sh\n" + body)
     fake.chmod(0o755)
     return fake
 
 
 def run_gate(
-    root: Path, baseline: Path, *extra: str
+    root: Path, baseline: Path, *extra: str, ty: str | None = None
 ) -> subprocess.CompletedProcess:
-    assert TY is not None, "ty is not on PATH — run inside the devenv shell"
+    """Drive the checker over a throwaway tree.
+
+        ``ty`` names a stand-in binary (the failure-mode tests); the
+    default resolves the real ty. Where ty is absent the test skips
+    (the macOS lane has no devenv toolchain; the lint lane runs every
+    gate with ty).
+    """
+    if ty is None:
+        if TY is None:  # pragma: no cover — foreign hosts, per the docstring
+            pytest.skip("ty is not on PATH")
+        ty = TY
     return subprocess.run(
         [
             sys.executable,
@@ -60,7 +76,7 @@ def run_gate(
             "--baseline",
             str(baseline),
             "--ty",
-            TY,
+            ty,
             *extra,
         ],
         capture_output=True,
@@ -163,7 +179,7 @@ def test_missing_ty_binary_fails_with_the_devenv_hint(tmp_path: Path) -> None:
     root = make_tree(tmp_path, "def f(x: int) -> str:\n    return x\n")
     baseline = tmp_path / "baseline.json"
     baseline.write_text("{}\n")
-    done = run_gate(root, baseline, "--ty", "/nonexistent/ty")
+    done = run_gate(root, baseline, ty="/nonexistent/ty")
     assert done.returncode == 2
     assert "ty not found at '/nonexistent/ty'" in done.stderr
     assert "devenv shell" in done.stderr
@@ -176,7 +192,7 @@ def test_ty_crash_fails_with_the_tool_exit(tmp_path: Path) -> None:
     baseline = tmp_path / "baseline.json"
     baseline.write_text("{}\n")
     fake = make_fake_ty(tmp_path, "echo boom >&2\nexit 3\n")
-    done = run_gate(root, baseline, "--ty", str(fake))
+    done = run_gate(root, baseline, ty=str(fake))
     assert done.returncode == 3
     assert "ty exited 3" in done.stderr
     assert "boom" in done.stderr
@@ -190,7 +206,7 @@ def test_update_failure_leaves_the_tracked_baseline_alone(
     baseline = tmp_path / "baseline.json"
     baseline.write_text("{}\n")
     fake = make_fake_ty(tmp_path, "exit 4\n")
-    done = run_gate(root, baseline, "--ty", str(fake), "--update-baseline")
+    done = run_gate(root, baseline, "--update-baseline", ty=str(fake))
     assert done.returncode == 4
     assert baseline.read_text() == "{}\n"
     assert list(tmp_path.glob("*.staged")) == []

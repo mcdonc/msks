@@ -102,8 +102,9 @@ def load_baseline(path: Path) -> Counter[Key]:
     A count above one means the same rule fired at the same column of
     the same file more than once; the multiset keeps both sides of
     the comparison honest. Corrupt JSON fails with the re-record
-    flow, not a traceback: an interrupted update is the one way a
-    tracked baseline turns unreadable.
+    flow, not a traceback: a hand edit or a merge conflict is how a
+    tracked baseline turns unreadable (the staged rename in
+    update_baseline keeps a dying ty out of that set).
     """
     try:
         data = json.loads(path.read_text())
@@ -144,9 +145,9 @@ def plural(count: int, singular: str, plural_form: str) -> str:
 def report_missing_ty(ty: str) -> None:
     """Fail readably when the ty binary does not resolve."""
     print(
-        f"check_ty_baseline: FAIL — ty not found at '{ty}'. The gate needs "
-        "the devenv shell, where ty comes from the devenv packages; run "
-        "the commit or msks-ty inside one.",
+        f"check_ty_baseline: FAIL — ty not found at '{ty}'. ty comes from "
+        "the devenv packages; run msks-ty (or the checker) inside the "
+        "devenv shell.",
         file=sys.stderr,
     )
 
@@ -322,7 +323,9 @@ def main(argv: list[str] | None = None) -> int:
         help="re-record the live diagnostic set into the baseline",
     )
     args = parser.parse_args(argv)
-    baseline = args.baseline or args.root / "scripts" / "ty-baseline.json"
+    baseline = (
+        args.baseline or args.root / "scripts" / "ty-baseline.json"
+    ).resolve()
     if not (args.root / "pyproject.toml").is_file():
         print(
             f"check_ty_baseline: FAIL — {args.root} holds no pyproject.toml. "
