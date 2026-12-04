@@ -41,6 +41,12 @@ on:
       - nix/guest-pi-screenshot/**
       - nix/guest-pi-settings.json
       - scripts/build-guest.sh
+      - src/msks/tests/conftest.py
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/test_imagestore.py
+      - src/msks/tests/test_api.py
+      - src/msks/tests/testkeys.py
+      - src/msks/tests/ext4tools.py
   pull_request:
     paths:
       - .github/workflows/guest-assets.yml
@@ -62,6 +68,12 @@ on:
       - nix/guest-pi-screenshot/**
       - nix/guest-pi-settings.json
       - scripts/build-guest.sh
+      - src/msks/tests/conftest.py
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/test_imagestore.py
+      - src/msks/tests/test_api.py
+      - src/msks/tests/testkeys.py
+      - src/msks/tests/ext4tools.py
 
 permissions:
   contents: read
