@@ -39,7 +39,10 @@ class Zoom(QtCore.QObject):
         super().__init__(window)
         self.hub = hub
         self.term_pt = fonts.DEFAULT_PT
+        # The application stands: the zoom installs on a window
+        # a running application owns.
         app = QtGui.QGuiApplication.instance()
+        assert isinstance(app, QtGui.QGuiApplication)
         self.ui_pt = app.font().pointSizeF()
         self.ui_default = self.ui_pt
         self.hub.shell_opened.connect(self.shell_joined)
@@ -108,7 +111,9 @@ class Zoom(QtCore.QObject):
         on the fresh size: their explicit bold face is the one
         font the application write does not move."""
         self.ui_pt = size
+        # The write rides the same standing application.
         app = QtGui.QGuiApplication.instance()
+        assert isinstance(app, QtGui.QGuiApplication)
         font = app.font()
         font.setPointSizeF(size)
         app.setFont(font)

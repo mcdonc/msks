@@ -652,6 +652,9 @@ class EgressTab(QtWidgets.QWidget):
         rules the composition builds on stand."""
         if self.current != "static":
             return False
+        # current's own read stands on a landed rules: the
+        # static answer implies the parsed posture.
+        assert self.rules is not None
         composed = replace(self.rules, allow_list=tuple(entries))
         return not effective_allows(composed)
 

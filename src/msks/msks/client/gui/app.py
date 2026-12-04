@@ -1,6 +1,10 @@
 """The GUI entry: what a bare ``msks`` and the ``msks gui`` command
 run.
 
+Typing-only imports ride ``TYPE_CHECKING``: the module stays
+Qt-free at parse time (the CLI imports it at load), and the
+annotations name the classes the window path builds.
+
 The Qt import lives inside :func:`run` — the CLI imports this
 module at load time (``wscommands.py``), so a module-scope
 PySide6 import would break every command on a base install. The
@@ -11,6 +15,8 @@ window over the daemon's REST API whose central tab strip
 through the bridge.
 """
 
+from __future__ import annotations
+
 import json
 import math
 import os
@@ -19,6 +25,23 @@ import sys
 from importlib.util import find_spec
 from pathlib import Path
 from types import ModuleType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Protocol
+
+    class DpiScreen(Protocol):
+        """A screen read for its font dpi: the Qt screen the
+        application names, the suite's own fake."""
+
+        def logicalDotsPerInch(self) -> float: ...
+
+    class ScreenSession(Protocol):
+        """The session read for its primary screen: the GUI
+        application the window builds, the suite's own fake."""
+
+        def primaryScreen(self) -> DpiScreen | None: ...
+
 
 from ..sshsessions import state_dir
 from .data import GuiData
@@ -173,7 +196,7 @@ def scale_from_env(name: str, default: float) -> float:
     return default
 
 
-def screen_dpi(app: object) -> float:
+def screen_dpi(app: ScreenSession) -> float:
     """The primary screen's font dpi (#1056): the divisor the
     chrome's pixel anchor converts through. The floor answers
     a session that carries no screen at all — defensive, for

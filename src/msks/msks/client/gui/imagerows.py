@@ -185,7 +185,7 @@ def checked_row(row: object) -> dict:
     instead of crashing the page half-built (a hand-written
     manifest is exactly the fork/self-hosted case the setting
     exists for)."""
-    if not has_pair(row):
+    if not isinstance(row, dict) or not has_pair(row):
         raise ValueError(f"manifest row lacks ref/url: {row!r}")
     for field in ("ref", "url", "description", "hash", "built_at", "arch"):
         require_str_field(row, field)

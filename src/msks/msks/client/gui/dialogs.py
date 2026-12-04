@@ -9,9 +9,13 @@ center. Plain Python, no Qt in it: the mixins ride whatever
 calls for the coverage gate.
 """
 
+import concurrent.futures
 import re
+from typing import TYPE_CHECKING
 
+from ..data import RestFailure
 from ..volumes import MIB, human_bytes
+from .hostbases import HostDialog
 
 #: The size fields the dialogs read in the human forms (#1164):
 #: memory and the two volumes, the body's MiB counts.
@@ -157,16 +161,18 @@ def center_on_parent(dialog) -> None:
     dialog.move(frame.topLeft())
 
 
-class Centered:
+class Centered(HostDialog):
     """A dialog that opens on its parent window's center
     (#1014): a dialog the caller parents to a widget of the
     main window is transient for it, so most window managers
     place it over the app — but placement stays the manager's,
     and a manager may answer with a screen corner. The mixin
-    rides whatever ``QDialog`` subclass takes it: the parent
-    argument lands on the subclass's own ``super().__init__``,
-    and the centering runs once, on the ``exec`` every popup
-    opens through, before the modal loop starts."""
+    rides the host's ``QDialog`` base through the checker-only
+    :class:`~msks.client.gui.hostbases.HostDialog` the same
+    way: the parent argument lands on the subclass's own
+    ``super().__init__``, and the centering runs once, on the
+    ``exec`` every popup opens through, before the modal loop
+    starts."""
 
     def exec(self) -> int:
         """The dialog's open, centered first (#1014): the frame
@@ -176,7 +182,7 @@ class Centered:
         return super().exec()
 
 
-class BridgeClose:
+class BridgeClose(HostDialog):
     """A dialog's bridge seams (#962, #986): the flight handle,
     the bridge, and the two slots are the subclass's own — this
     mixin owns the hookup and the close path. A dialog closed
@@ -188,7 +194,25 @@ class BridgeClose:
     close unhooks those: a ``QtCore.Slot``-decorated method can
     hand out a fresh wrapper per access, and a close that
     re-looked the slots up could fail to recognize its own
-    hookup."""
+    hookup.
+
+    The subclass's seam is declared on the class: the flight
+    handle as an annotation-only attribute, the two landing
+    slots as checker-only stubs whose shape every host's own
+    methods carry."""
+
+    #: The standing flight's handle — the host dialog's own,
+    #: cancelled here when the dialog closes mid-call.
+    flight: concurrent.futures.Future | None
+
+    if TYPE_CHECKING:
+        # The host dialog's landing slots, borrowed for the
+        # checker: the dialog defines them, and the mixin only
+        # hooks them up and unhooks them again. The failure slot
+        # carries the RestFailure the bridge guarantees.
+        def on_succeeded(self, key: str, result: object) -> None: ...
+
+        def on_failed(self, key: str, failure: RestFailure) -> None: ...
 
     def hook_bridge(self, bridge) -> None:
         """The bridge's signals hooked: the subclass's two slots

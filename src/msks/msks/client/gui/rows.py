@@ -222,7 +222,11 @@ def detail_text(model: WorkspaceRow, used_bytes: int | None) -> str:
     row the operator can select and copy whole. Every fact but
     storage reads the row model; storage reads the screen's
     cached report, an honest dash until one lands."""
-    pairs = [(None, model.label), ("id", model.id), ("image", model.image)]
+    pairs: list[tuple[str | None, str]] = [
+        (None, model.label),
+        ("id", model.id),
+        ("image", model.image),
+    ]
     pairs += detail_pairs(model, used_bytes)
     return "  ·  ".join(
         value if label is None else f"{label} {value}"
@@ -239,7 +243,7 @@ def detail_pairs(
     storage the capacity report charges. A pair's label reads
     ``None`` when the value is its own sentence — the restart
     note carries no "label value" shape."""
-    pairs = [
+    pairs: list[tuple[str | None, str]] = [
         ("cpu", cpu_value(model)),
         ("mem", mem_value(model)),
         ("egress", model.egress_mode or "-"),

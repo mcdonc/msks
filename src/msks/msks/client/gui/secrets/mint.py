@@ -190,7 +190,7 @@ class MintDialog(Centered, QtWidgets.QDialog):
         """The workspace seed's landing (#966): the picker fills
         with the tree's rows — the label the TUI picker shows,
         the value the id."""
-        for row in rows or []:
+        for row in rows if isinstance(rows, list) else []:
             label = row.get("name") or row["id"]
             item = QtWidgets.QListWidgetItem(label)
             item.setData(QtCore.Qt.ItemDataRole.UserRole, row["id"])

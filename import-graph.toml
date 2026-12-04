@@ -46,6 +46,14 @@ facades = [
   # #1001: the panel shares consent duration vocabulary through its
   # presenter module, keeping the TUI controller's fan-in unchanged.
   "msks.client.gui.consent",
+  # #1382: the shared chrome re-exports the tinted label for the
+  # edit tab's note line — the label's own module sits at the
+  # fan-in ceiling and the status flash mixin (every flashing
+  # screen mixes it) just took its 13th importer slot, so the
+  # tab takes the class through the chrome module it already
+  # imports; the same relief tui/data.py gives the shared data
+  # layer.
+  "msks.client.gui.forms",
   "msks.client.context",
   "msks.client.tui.consent_ui",
   # #1379: the TUI's data door re-exports RestFailure for the

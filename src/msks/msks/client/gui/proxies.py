@@ -315,7 +315,7 @@ class ProxiesTab(QtWidgets.QWidget):
         it, whole."""
         self.list_pending = False
         self.list_flight = None
-        self.rows = list(result or [])
+        self.rows = list(result) if isinstance(result, list) else []
         self.repaint_rows()
 
     def change_landed(self) -> None:

@@ -245,12 +245,13 @@ def row_option(row: dict, plain: dict[str, str]) -> tuple[str, str]:
     return value, label
 
 
-def image_options(rows: object) -> list[tuple[str, str]]:
+def image_options(rows: list[dict] | None) -> list[tuple[str, str]]:
     """The image picker's options (#962, the TUI select's own
     arithmetic): one per catalog row, distro ascending and
     newest import first, a shared reference riding the hash in
-    every value but the daemon's own pick."""
-    listed = list(rows or [])
+    every value but the daemon's own pick. None holds no rows
+    (the picker's placeholder stands)."""
+    listed = rows or []
     plain = image_plain_refs(listed)
     return [row_option(row, plain) for row in ordered_image_rows(listed)]
 
@@ -348,7 +349,9 @@ def placeholder_for(field: str) -> str:
     return ""
 
 
-def field_widget(field: str, on_edit) -> QtWidgets.QWidget:
+def field_widget(
+    field: str, on_edit
+) -> QtWidgets.QComboBox | QtWidgets.QLineEdit:
     """One form field's widget (#962, #1164): the image picker
     for the image, a line edit for the rest — its standing
     placeholder, and the summary restated on every edit of a
@@ -406,7 +409,7 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         notice_row.addWidget(self.notice, stretch=1)
         notice_row.addWidget(self.setup_button)
         form = QtWidgets.QFormLayout()
-        self.fields: dict[str, QtWidgets.QWidget] = {}
+        self.fields: dict[str, QtWidgets.QComboBox | QtWidgets.QLineEdit] = {}
         for field, label in FORM_FIELDS:
             self.fields[field] = field_widget(field, self.restate)
             form.addRow(label, self.fields[field])
@@ -482,14 +485,14 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
     def values(self) -> dict:
         """The form's values by field: the picker's data value,
         every other field's text."""
-        return {
-            field: (
-                self.fields[field].currentData()
-                if isinstance(self.fields[field], QtWidgets.QComboBox)
-                else self.fields[field].text()
-            )
-            for field, _label in FORM_FIELDS
-        }
+        values = {}
+        for field, _label in FORM_FIELDS:
+            widget = self.fields[field]
+            if isinstance(widget, QtWidgets.QComboBox):
+                values[field] = widget.currentData()
+            else:
+                values[field] = widget.text()
+        return values
 
     @QtCore.Slot()
     def restate(self) -> None:
@@ -513,6 +516,19 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
             self.bridge.call(DEFAULTS_KEY, "create_defaults")
             QtCore.QTimer.singleShot(0, self, self.probe)
 
+    def fill_picker(self, result: object) -> None:
+        """The catalog hint into the image picker (#962): one
+        option per row, the placeholder's stand-in holding the
+        field until the rows land."""
+        picker = self.fields["image"]
+        # The image field's own widget: the form builds the
+        # picker for it alone.
+        assert isinstance(picker, QtWidgets.QComboBox)
+        for value, label in image_options(
+            result if isinstance(result, list) else None
+        ):
+            picker.addItem(label, value)
+
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:
         """One answered call (#962): a hint fills its field, a
@@ -528,13 +544,15 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         image picker after its default stand-in, the defaults the
         size placeholders and the summary's blanks."""
         if key == IMAGES_KEY:
-            picker = self.fields["image"]
-            for value, label in image_options(result):
-                picker.addItem(label, value)
+            self.fill_picker(result)
         else:
             named = size_defaults(result)
             for field, hint in size_placeholders(named).items():
-                self.fields[field].setPlaceholderText(hint)
+                edit = self.fields[field]
+                # Every size field is a line edit: the form
+                # builds the picker for the image alone.
+                assert isinstance(edit, QtWidgets.QLineEdit)
+                edit.setPlaceholderText(hint)
             self.defaults.update(named)
             self.restate()
 

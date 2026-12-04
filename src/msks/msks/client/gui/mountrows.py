@@ -64,15 +64,16 @@ def dialog_seeds(entry: dict | None) -> dict:
     }
 
 
-def mount_pair(mount: dict) -> tuple[str, str]:
+def mount_pair(mount: dict) -> tuple[str | None, str | None]:
     """The mount's wire identity (#987, the TUI's own rule): the
     host path beside the guest path — the pair the derived
     issues match on, the one identity a reply that re-created
-    every dict keeps."""
+    every dict keeps. The raw dict's reads answer None for an
+    absent path, the matching's own shape."""
     return (mount.get("host"), mount.get("guest"))
 
 
-def resolved_index(mounts: list, pair: tuple[str, str]) -> int:
+def resolved_index(mounts: list, pair: tuple[str | None, str | None]) -> int:
     """The pair's slot on the working list (#987): re-resolved
     after a form's wait — a reply that landed mid-dialog
     re-created every dict, and a pair that left the list

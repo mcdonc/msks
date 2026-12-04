@@ -237,7 +237,7 @@ def test_large_queue_leaves_terminal_space(qt, consent_tab):
     tab.timer.timeout.emit()
     qt.app.processEvents()
     assert tab.shells.height() > tab.consent_panel.height()
-    assert tab.consent_panel.scroll.verticalScrollBar().maximum() > 0
+    assert tab.consent_panel.scroller.verticalScrollBar().maximum() > 0
 
 
 def make_shell(qt, terminal_cmd=None):

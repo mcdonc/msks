@@ -117,6 +117,8 @@ def rebold_headers() -> None:
     only explicitly-set fonts, so this walk is the whole gap
     between the zoom's write and the chrome following it."""
     app = QtWidgets.QApplication.instance()
+    if not isinstance(app, QtWidgets.QApplication):
+        return  # no application stands, no header to re-seat
     for widget in app.allWidgets():
         if widget.property(BOLD_SEAT):
             header_font(widget)

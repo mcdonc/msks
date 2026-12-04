@@ -39,7 +39,7 @@ at parse time, and ``.app``'s window path loads it after its
 guards.
 """
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...data import RestFailure
 from ...frames import secrets_frame
@@ -54,6 +54,7 @@ from ..listtable import (
 from ..secretrows import (
     SECRET_TTL_SECONDS,
     SECRET_TTLS,
+    SecretRow,
     coverage_words,
     deadline_stamp,
     expires_text,
@@ -162,7 +163,7 @@ class SecretsTab(FeedPage, StatusFlash, QtWidgets.QWidget):
         self.pending = False
         self.refresh_due = False
         self.action_pending = False
-        self.action_model = None
+        self.action_model: SecretRow | None = None
         self.action_choice: str | None = None
         self.flash_seq = 0
         self.daemon_down = False  # the mixin's state (#1132)
@@ -689,6 +690,9 @@ class SecretsTab(FeedPage, StatusFlash, QtWidgets.QWidget):
         reads it back."""
         model = self.action_model
         self.action_landed()
+        # The gate the flight left set the row and the landing
+        # reads it back before the clear above takes it.
+        assert model is not None
         if key == RENEW_KEY:
             reply = result if isinstance(result, dict) else {}
             self.outcome(cells.renewed_text(model, reply))
@@ -819,6 +823,17 @@ class SecretsTab(FeedPage, StatusFlash, QtWidgets.QWidget):
             event.type() != QtCore.QEvent.Type.KeyPress
         ):
             return super().eventFilter(watched, event)
+        return self.bar_key(watched, event)
+
+    def bar_key(self, watched: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        """One key press on a bar button (#962's rule): Up climbs
+        the reading order and Down hands the keyboard out of the
+        page, onward down the chain (the strip the wrap reaches),
+        so the arrows cross the page in reading order without a
+        Tab. The buttons are widgets and the press a key event —
+        the filter stands on the buttons themselves."""
+        assert isinstance(watched, QtWidgets.QWidget)
+        assert isinstance(event, QtGui.QKeyEvent)
         if event.key() == QtCore.Qt.Key.Key_Up:
             QtWidgets.QWidget.focusNextPrevChild(watched, False)
             return True

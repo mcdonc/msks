@@ -31,7 +31,7 @@ from PySide6 import QtCore
 INTERRUPT_EXIT = 128 + signal.SIGINT
 
 
-def arm_sigint(qapp: object) -> Callable[[int], int]:
+def arm_sigint(qapp: QtCore.QCoreApplication) -> Callable[[int], int]:
     """Wire the starting terminal's SIGINT to the window's quit
     (#1037), and return the settle callable the close path
     calls with the event loop's own exit code. The settle

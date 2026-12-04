@@ -14,10 +14,14 @@ contract: nothing imports it at CLI parse time, and the screens'
 modules load it on the window path.
 """
 
+from typing import TYPE_CHECKING
+
 from PySide6 import QtCore
 
+from .hostbases import HostWidget
 
-class FeedPage:
+
+class FeedPage(HostWidget):
     """A strip page's feed-driven reads (#1019, #1060): the page
     re-reads whole when the feed serves and flashes when it
     drops, both only while it owns the window — a hidden page
@@ -27,7 +31,20 @@ class FeedPage:
     frame or no frame (#1129), reconnects included, and the
     re-read's own status line tells the story. The host page
     supplies ``refresh``, ``flash``, and the QWidget it mixes
-    beside."""
+    beside — the two methods declared here as checker-only
+    stubs, every host's own shape."""
+
+    if TYPE_CHECKING:
+        # The host page's own read and flash, borrowed for the
+        # checker: the page defines the read, and the flash
+        # arrives through the StatusFlash the host mixes in
+        # beside this one — the stub carries its exact shape so
+        # the two bases merge as one method.
+        def refresh(self) -> None: ...
+
+        def flash(
+            self, message: str, *, outage: bool = False, error: bool = False
+        ) -> None: ...
 
     @QtCore.Slot()
     def feed_served(self) -> None:
