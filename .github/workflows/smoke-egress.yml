@@ -13,16 +13,35 @@
 # workspace bootstrap smoke stays out of the default run (its
 # ceiling is an hour) — it runs by hand with the same env.
 #
+# #1358: the lane ran its whole suite serially in one job and was
+# the smoke matrix's critical path (454-528s a run, the slowest
+# lane by 100s+). It runs as three parallel jobs over one cached
+# guest build, the shape #723 gave smoke-nixos. The conformance
+# job runs the checker's own egress pass. The daemon job runs the
+# daemon e2e and the probe e2e, both against a real msksd process,
+# beside the LLM tap gate and the shared-socket chain: those two
+# stay in-process and need the same root env. The driver job runs
+# the tests that boot through microvm.launch against the guest
+# files. Each job pays its own bring-up, about 75s today (#1357
+# tracks shrinking it). The split stays coarse on purpose: a
+# fine split would spend its savings on bring-up. The two NixOS
+# e2e files are collected in the daemon job and skip there,
+# because the lane's guest dir holds the Debian assets. The
+# smoke-nixos lane runs them for real by path.
+#
 # #723's cache pattern, carried to the egress lane: the build
-# step below is the Debian guest build — the same pure function
-# of the same inputs smoke-debian.yml hashes — so this workflow
-# restores-or-builds against the byte-identical key, and one
-# saved build serves both lanes (a run where both lanes miss
-# builds the same guest twice; actions/cache never overwrites a
-# saved key, so the second save is skipped). No restore-keys
-# fallback exists on purpose: a partial hit pairing a new kernel
-# with an old rootfs would test an image no input set ever
-# produced.
+# step below is the Debian guest build, the same pure function
+# of the same inputs smoke-debian.yml hashes. This workflow
+# restores-or-builds against the byte-identical key, and a saved
+# build serves both lanes. A miss run builds the guest in every
+# job that shares the key: actions/cache hides one job's save
+# from its siblings in the same run, the builds run in parallel,
+# and the first save wins the key. Later saves skip, because a
+# saved key is never overwritten. Runner-minutes scale with the
+# job count on a miss. The lane's wall clock does not. No
+# restore-keys fallback exists on purpose: a partial hit pairing
+# a new kernel with an old rootfs would test an image no input
+# set ever produced.
 name: Smoke (egress)
 
 on:
@@ -82,13 +101,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  smoke-egress:
+  # The conformance checker's egress pass alone (#258): the whole
+  # check_image run against the built Debian guest, from the
+  # archive import through the core pass's boot, the persistence
+  # re-boot, and the egress pass's DHCP leg. It was the longest
+  # single test of the old serial lane, 112s in the run that sized
+  # #1358, and it is self-contained: it imports its own archive
+  # and boots its own VMs, so it shares nothing with the sibling
+  # jobs.
+  conformance:
     runs-on: ubuntu-latest
-    # The suite's own budgets (per-test 30m ceiling, the git-out
-    # leg's 900s) need more than 20m of runner time once early
-    # tests take their share; a tighter ceiling kills the run
-    # mid-test with no failure evidence (#481 CI).
-    timeout-minutes: 35
+    # The warm path is this one test, about 2m. The cold path adds
+    # the guest build, which the lane's first run measured at
+    # 7m50, and the bring-up. 20 holds both, the budget
+    # smoke-debian's lane carries for the same shape.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -169,14 +196,16 @@ jobs:
       # do not apply to `sudo -n env`; TMPDIR=/tmp for the AF_UNIX
       # path-depth reason as ci.yml; the devenv PATH rides along so
       # the tests resolve ip/nft and the scratch sshd/git the
-      # git-out smoke spawns. The dev workspace bootstrap stays out
-      # (hour-long ceiling); the closing grep guards the same
-      # quietly-skipped-everything failure as the core lanes.
-      - name: Egress smoke (root)
+      # git-out smoke spawns. nftables itself comes from the devenv
+      # profile (devenv.nix), resolved through that PATH. The
+      # apt-get install this step once paid ahead of the suite
+      # bought the same binary twice (#1358). The closing grep
+      # guards the same quietly-skipped-everything failure as the
+      # core lanes.
+      - name: Egress conformance (root)
         env:
           TMPDIR: /tmp
         run: >-
-          sudo apt-get update -qq && sudo apt-get install -y -qq nftables &&
           devenv --quiet -O dotenv.enable:bool false shell -- bash -c "
           set -eo pipefail;
           sudo -n env TEST_EGRESS=1 TMPDIR=/tmp
@@ -186,16 +215,253 @@ jobs:
           TEST_SSH_TIMEOUT_S=120
           TEST_GIT_OUT_TIMEOUT_S=900
           PATH=\"\$PATH\" HOME=/root
-          python -m pytest src/msks/tests/test_smoke/egress
-          --ignore=src/msks/tests/test_smoke/egress/test_dev_workspace.py
-          -v -rs -p no:cacheprovider --no-cov 2>&1 | tee /tmp/smoke-egress.log;
-          ! grep -q 'test_local_egress_boot.*SKIPPED' /tmp/smoke-egress.log"
+          python -m pytest src/msks/tests/test_smoke/egress/test_conformance.py
+          -v -rs -p no:cacheprovider --no-cov 2>&1 | tee /tmp/smoke-egress-conformance.log;
+          ! grep -q 'test_conformance_egress.*SKIPPED' /tmp/smoke-egress-conformance.log"
 
       - name: Collect smoke state on failure
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-egress-evidence
+          name: smoke-egress-conformance-evidence
+          path: /tmp/msks-smoke-failed/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The daemon-flow tests: the full msksd e2e (#234: TLS, REST,
+  # the console websocket, graceful SIGTERM) and the probe e2e
+  # (#424: a workspace curl through the interception CA), both
+  # against a real daemon process under root egress. The LLM tap
+  # gate and the shared-socket chain exercise in-process code and
+  # need the same root env, so they run in this job. The two
+  # NixOS e2e files are collected here and skip, because the
+  # lane's guest dir holds the Debian assets. The smoke-nixos
+  # lane runs them for real.
+  daemon:
+    runs-on: ubuntu-latest
+    # The warm path is about 90s of suite. The cold path adds the
+    # guest build. The daemon e2e's own budgets (health 180s,
+    # exit 90s) sit inside either path. 20 holds both.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: cachix/cachix-action@v17
+        with:
+          name: devenv
+
+      - name: Install devenv.sh
+        run: nix profile add github:cachix/devenv/v2.3.1
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Restore the built guest
+        id: guest
+        uses: actions/cache@v4
+        with:
+          path: .devenv/state/guest
+          # The same key smoke-debian.yml hashes. A hit restores
+          # one build into both lanes and every job here. A miss
+          # builds the guest in each job: sibling jobs in one run
+          # cannot see each other's saves, the builds run in
+          # parallel, and the first save wins the key.
+          key: smoke-debian-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', 'nix/guest-debian.nix', 'nix/guest-overlay.nix', 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
+
+      - name: Free runner disk for the guest build
+        # The same reclaim the NixOS lane took (#723). A restored
+        # cache skips the build, so the reclaim stays behind the
+        # same guard.
+        if: steps.guest.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
+
+      - name: Build guest assets
+        if: steps.guest.outputs.cache-hit != 'true'
+        run: >-
+          devenv --quiet -O dotenv.enable:bool false shell --
+          msks-build-guest
+
+      # This job boots egress VMs through the daemon, and each
+      # needs the runner's FORWARD chain handed to the daemon's
+      # own nft tables: the runner's docker leaves FORWARD policy
+      # DROP for traffic not its own, and the daemon's tables
+      # cannot override it. See the conformance job's copy of
+      # this step for the full story.
+      - name: Egress smoke forwarding precondition
+        run: |
+          echo "::group::forward/firewall state before"
+          sysctl net.ipv4.ip_forward
+          sudo iptables -S FORWARD || true
+          sudo nft list tables || true
+          echo "::endgroup::"
+          sudo iptables -F FORWARD
+          sudo iptables -P FORWARD ACCEPT
+          sudo iptables -S FORWARD
+
+      # Root, serial, verbose, with the same env and PATH shape the
+      # conformance job's suite step documents. nftables comes from
+      # the devenv profile (devenv.nix) through that PATH.
+      - name: Egress daemon flows (root)
+        env:
+          TMPDIR: /tmp
+        run: >-
+          devenv --quiet -O dotenv.enable:bool false shell -- bash -c "
+          set -eo pipefail;
+          sudo -n env TEST_EGRESS=1 TMPDIR=/tmp
+          TEST_GUEST_UP_TIMEOUT_S=180
+          TEST_CONSOLE_TIMEOUT_S=120
+          TEST_SHUTDOWN_TIMEOUT_S=180
+          TEST_SSH_TIMEOUT_S=120
+          TEST_GIT_OUT_TIMEOUT_S=900
+          PATH=\"\$PATH\" HOME=/root
+          python -m pytest
+          src/msks/tests/test_smoke/egress/test_daemon_e2e.py
+          src/msks/tests/test_smoke/egress/test_probe_e2e.py
+          src/msks/tests/test_smoke/egress/test_llm_tap_gate.py
+          src/msks/tests/test_smoke/egress/test_shared_socket.py
+          src/msks/tests/test_smoke/egress/test_nixos_fold_e2e.py
+          src/msks/tests/test_smoke/egress/test_nixos_user_nix_e2e.py
+          -v -rs -p no:cacheprovider --no-cov 2>&1 | tee /tmp/smoke-egress-daemon.log;
+          ! grep -q 'test_daemon_e2e_full_path.*SKIPPED' /tmp/smoke-egress-daemon.log"
+
+      - name: Collect smoke state on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-egress-daemon-evidence
+          path: /tmp/msks-smoke-failed/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # The driver-direct tests: every boot goes through
+  # microvm.launch against the guest files, with the net stack
+  # the app builds in-process. These are the egress boot, the
+  # consent pair, git-out, the minted identity, sshd+rsync over
+  # the forward, and the screenshot pipe. The virtiofsd setuid
+  # wrapper tests and the systemd unit tests boot no VM and
+  # finish in seconds.
+  driver:
+    runs-on: ubuntu-latest
+    # This job carries the lane's slowest legs, git-out's 900s
+    # ceiling among them. A healthy run fits well inside 30
+    # minutes: the warm path measured 5m, and a cold guest build
+    # adds about 8. A slow leg is bounded by its own deadline
+    # first, git-out at 900s and the boot and console ceilings
+    # below that. The 30m job ceiling is the backstop above them.
+    # It fires before the per-test 30m pytest ceiling on every
+    # run: about 75s ahead warm, about 9m cold. A hung test can
+    # lose its failure evidence to the backstop. The old lane's
+    # 35m budget kept the pytest ceiling ahead on the warm path.
+    # This budget spends that margin (#481).
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: cachix/install-nix-action@v31
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: cachix/cachix-action@v17
+        with:
+          name: devenv
+
+      - name: Install devenv.sh
+        run: nix profile add github:cachix/devenv/v2.3.1
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Restore the built guest
+        id: guest
+        uses: actions/cache@v4
+        with:
+          path: .devenv/state/guest
+          # The same key smoke-debian.yml hashes. A hit restores
+          # one build into both lanes and every job here. A miss
+          # builds the guest in each job: sibling jobs in one run
+          # cannot see each other's saves, the builds run in
+          # parallel, and the first save wins the key.
+          key: smoke-debian-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', 'nix/guest-debian.nix', 'nix/guest-overlay.nix', 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
+
+      - name: Free runner disk for the guest build
+        # The same reclaim the NixOS lane took (#723). A restored
+        # cache skips the build, so the reclaim stays behind the
+        # same guard.
+        if: steps.guest.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h /
+
+      - name: Build guest assets
+        if: steps.guest.outputs.cache-hit != 'true'
+        run: >-
+          devenv --quiet -O dotenv.enable:bool false shell --
+          msks-build-guest
+
+      # This job boots egress VMs with the app's in-process net
+      # stack, and each boot needs the runner's FORWARD chain
+      # handed to msks's own nft tables: the runner's docker
+      # leaves FORWARD policy DROP for traffic not its own, and
+      # msks's tables cannot override it. See the conformance
+      # job's copy of this step for the full story.
+      - name: Egress smoke forwarding precondition
+        run: |
+          echo "::group::forward/firewall state before"
+          sysctl net.ipv4.ip_forward
+          sudo iptables -S FORWARD || true
+          sudo nft list tables || true
+          echo "::endgroup::"
+          sudo iptables -F FORWARD
+          sudo iptables -P FORWARD ACCEPT
+          sudo iptables -S FORWARD
+
+      # Root, serial, verbose, with the same env and PATH shape the
+      # conformance job's suite step documents. nftables comes from
+      # the devenv profile (devenv.nix) through that PATH. The
+      # guarded grep keeps the driver leg's canary: the egress boot
+      # test is the one a missing asset or /dev/kvm would skip.
+      - name: Egress driver-direct (root)
+        env:
+          TMPDIR: /tmp
+        run: >-
+          devenv --quiet -O dotenv.enable:bool false shell -- bash -c "
+          set -eo pipefail;
+          sudo -n env TEST_EGRESS=1 TMPDIR=/tmp
+          TEST_GUEST_UP_TIMEOUT_S=180
+          TEST_CONSOLE_TIMEOUT_S=120
+          TEST_SHUTDOWN_TIMEOUT_S=180
+          TEST_SSH_TIMEOUT_S=120
+          TEST_GIT_OUT_TIMEOUT_S=900
+          PATH=\"\$PATH\" HOME=/root
+          python -m pytest
+          src/msks/tests/test_smoke/egress/test_egress.py
+          src/msks/tests/test_smoke/egress/test_identity.py
+          src/msks/tests/test_smoke/egress/test_ssh_forward.py
+          src/msks/tests/test_smoke/egress/test_screenshot.py
+          src/msks/tests/test_smoke/egress/test_virtiofsd_as.py
+          src/msks/tests/test_smoke/egress/test_system_unit.py
+          -v -rs -p no:cacheprovider --no-cov 2>&1
+          | tee /tmp/smoke-egress-driver.log;
+          ! grep -q 'test_local_egress_boot.*SKIPPED'
+          /tmp/smoke-egress-driver.log"
+
+      - name: Collect smoke state on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-egress-driver-evidence
           path: /tmp/msks-smoke-failed/
           if-no-files-found: ignore
           retention-days: 7

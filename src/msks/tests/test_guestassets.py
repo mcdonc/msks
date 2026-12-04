@@ -11,6 +11,7 @@ from pathlib import Path
 
 import guestassets
 import pytest
+import yaml
 from guestassets import GuestAssets
 
 
@@ -1054,6 +1055,38 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         assert "- nix/guest-common.nix" in workflow, lane
         if lane != "guest-assets":  # the smoke lanes cache the image by it
             assert "'nix/guest-common.nix'" in workflow, lane
+
+
+def test_the_egress_lane_runs_every_egress_file() -> None:
+    """#1358: the egress lane's three jobs enumerate their test
+    files by path (the smoke-nixos pattern), so a new file in the
+    directory would trigger the workflow through the ``egress/**``
+    path filter and then run in no job. The enumeration must stay
+    exact: every file in the directory except the dev-workspace
+    bootstrap runs once, and nothing runs twice. The scan reads
+    the jobs' folded ``run:`` commands through a YAML parse, so a
+    comment citing a path cannot satisfy the guard."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "smoke-egress.yml").read_text()
+    )
+    listed: list[str] = []
+    for job in workflow["jobs"].values():
+        for step in job["steps"]:
+            listed += re.findall(
+                r"test_smoke/egress/(test_\w+\.py)", step.get("run", "")
+            )
+    on_disk = {
+        path.name
+        for path in (
+            REPO_ROOT / "src" / "msks" / "tests" / "test_smoke" / "egress"
+        ).glob("test_*.py")
+    }
+    # The dev-workspace bootstrap stays out of the lane: its
+    # ceiling is an hour, and the lane's own header says it runs
+    # by hand with the same env.
+    expected = on_disk - {"test_dev_workspace.py"}
+    assert set(listed) == expected, sorted(expected ^ set(listed))
+    assert len(listed) == len(set(listed))
 
 
 def test_the_non_varying_arch_facts_live_in_the_shared_module() -> None:
