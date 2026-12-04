@@ -17,7 +17,19 @@ dependencies = [
   # pin below it.
   "certifi>=2026.10.23",
   "cryptography>=44",
-  "fastapi>=0.115",
+  # The REST API's framework. The <0.142 ceiling holds every
+  # resolver on the line uv.lock tests (0.141.1) and keeps
+  # fastapi's always-on telemetry layer out of the daemon: the
+  # layer arrived in 0.142, and its get_logger call crashed
+  # against opentelemetry-api 1.46.0 the day that release
+  # shipped (#1396). The lock-driven lanes never resolve the
+  # pair — uv.lock's 0.141.1 predates the layer and pulls no
+  # opentelemetry — but the macOS verify job installs with plain
+  # pip, matched the broken pair, and failed every server-API
+  # test. Lift the ceiling only alongside a deliberate fastapi
+  # upgrade: a lock refresh, a full suite run, and a look at the
+  # telemetry layer's opentelemetry call.
+  "fastapi>=0.115,<0.142",
   "httpx>=0.28",
   "pydantic>=2.5",
   "pyyaml>=6.0",

@@ -18,6 +18,13 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **`fastapi` is capped below 0.142 (#1396).** A fresh
+  `pip install msks` could resolve fastapi 0.165.1 with
+  opentelemetry-api 1.46.0, a pair that raises `TypeError` inside
+  fastapi's telemetry layer; the macOS verify job failed every
+  server-API test on it. Installs now resolve fastapi 0.141.1, the
+  version `uv.lock` pins, which ships no telemetry layer.
+
 - **`msks rsync` no longer crashes on a remembered ssh option a
   probe cannot carry (#1378).** A config or `MSKSC_SSH_OPTIONS`
   value that names a login user in a shape ssh refuses outright

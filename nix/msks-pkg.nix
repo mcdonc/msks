@@ -3,8 +3,9 @@
 # pinned nixpkgs that builds the guest assets.
 #
 # Version pinning is looser than uv.lock (nixpkgs carries its own
-# fastapi/uvicorn/sqlalchemy minor versions within the >= floors of
-# pyproject.toml); test_pkg_mirror.py pins the dependency NAME set
+# fastapi/uvicorn/sqlalchemy minor versions within the floors and
+# ceilings pyproject.toml declares); test_pkg_mirror.py pins the
+# dependency NAME set
 # against pyproject, so a missing dependency fails a test, not a
 # build. Nothing boots the nix-built daemon in CI today.
 {
