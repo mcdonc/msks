@@ -1404,7 +1404,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.14" },
     { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=44" },
-    { name = "fastapi", specifier = ">=0.115" },
+    { name = "fastapi", specifier = ">=0.115,<0.142" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "litellm", specifier = ">=1.110.2,<2" },
     { name = "mitmproxy", specifier = ">=12.2,<13" },
