@@ -4,13 +4,48 @@ swap, its two-phase commit, and the interception tables.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
+
 from .. import alloc, nft
-from .helpers import EgressPolicy
+from .helpers import (
+    EgressPolicy,
+    NetAttachment,
+    NetServices,
+    WorkspaceGuard,
+)
 
 
 class SwitchMixin:
     """Composed into NetManager; every method speaks the
     manager's own attributes."""
+
+    # The manager core's own attributes (its ``__init__`` sets
+    # them; ``app`` and the consumer seam stay Any — the App type
+    # sits above this layer's rank, and the factory is
+    # ``FlowConsumer`` or a test fake).
+    app: Any
+    _attachments: dict[str, NetAttachment]
+    _services: dict[str, NetServices]
+    _consumer_factory: Callable[..., Any]
+
+    if TYPE_CHECKING:
+        # The composed manager's methods this half calls — the
+        # core's and the consent and forward halves'. The stubs
+        # mirror the real signatures; a drift between them is an
+        # override error the gate names.
+
+        def workspace_guard(self, workspace_id: str) -> WorkspaceGuard: ...
+
+        def queue_for(self, slice_: int) -> int: ...
+
+        async def replay_forever(self, workspace_id: str) -> None: ...
+
+        async def consent_snapshot(
+            self, workspace_id: str, services
+        ) -> dict: ...
+
+        async def remote_ports(self, workspace_id: str) -> list[int]: ...
 
     async def apply_policy(
         self, workspace_id: str, policy: EgressPolicy

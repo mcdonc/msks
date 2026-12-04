@@ -5,14 +5,39 @@ net manager.
 from __future__ import annotations
 
 import contextlib
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from ...spec.failures import MicrovmError
-from .helpers import NetAttachment, dial_with_retry
+from .helpers import NetAttachment, WorkspaceGuard, dial_with_retry
 
 
 class ForwardMixin:
     """Composed into NetManager; every method speaks the
     manager's own attributes."""
+
+    # The manager core's own attributes (its ``__init__`` sets
+    # them; ``app`` and the dial seam stay Any — the App type
+    # sits above this layer's rank, and the dialer is
+    # ``open_connection`` or a test fake with the same shape).
+    app: Any
+    dialer: Callable[[str, int], Any]
+    _attachments: dict[str, NetAttachment]
+    _forwards: dict[str, list]
+
+    if TYPE_CHECKING:
+        # The composed manager's methods this half calls — the
+        # core's and the switch half's. The stubs mirror the
+        # real signatures; a drift between them is an override
+        # error the gate names.
+
+        def workspace_guard(self, workspace_id: str) -> WorkspaceGuard: ...
+
+        def interceptor_port(self, workspace_id: str) -> int | None: ...
+
+        async def swap_interception(
+            self, workspace_id: str, port: int | None
+        ) -> None: ...
 
     async def forward_stream(self, workspace_id: str, port: int):
         """(reader, writer) dialed to the guest's address on ``port``.

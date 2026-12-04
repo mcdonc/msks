@@ -1293,6 +1293,23 @@ async def test_forever_pins_skip_portless_denies(gated_app) -> None:
     assert log_lines(nft_log) == []
 
 
+async def test_apply_pin_skips_a_portless_deny(gated_app) -> None:
+    """A hand-built deny pin without a port installs nothing:
+    the RST element is keyed by a port (``pin_for_row`` filters
+    these at the row, the pin guard keeps the manager honest
+    for one built any other way)."""
+    app, _consumers, nft_log = gated_app
+    await app.state.net.start()
+    await app.state.net.attach("ws-i", want=True, policy=interactive_policy())
+    open(nft_log, "w").close()
+    from msks.spec.egress import VerdictPin
+
+    await app.state.net.apply_pin(
+        "ws-i", VerdictPin(False, "198.51.100.9", None, 60)
+    )
+    assert log_lines(nft_log) == []
+
+
 # --- the interceptor wiring (#199) ------------------------------------------
 
 
