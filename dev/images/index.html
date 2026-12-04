@@ -1987,10 +1987,12 @@ download itself cannot spend the state disk's headroom.</p>
 hands its API token to operators it trusts to import images, and
 the URL form reaches whatever network the daemon can reach.
 That is the same trust a daemon-side path import already
-carries. Either way, the daemon copies privately and hashes
-that copy. A source file changing underneath the import
-therefore cannot desync the recorded hash from the imported
-content, and importing the same content twice is idempotent.</p>
+carries. Either way, the import reads the archive in one
+streaming pass: the recorded hash, the retained archive copy, and
+the unpacked boot files all come from the same in-flight bytes. A
+source file changing underneath the import therefore cannot
+desync the recorded hash from the imported content, and importing
+the same content twice is idempotent.</p>
 <p>An import registers the archive under an operator-chosen pair
 when <code>name</code>/<code>version</code> are in the request: <code>msks image import
 &lt;path&gt; --name mine --version 1.0</code> on the CLI, or the keys
