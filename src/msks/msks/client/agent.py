@@ -263,8 +263,8 @@ class AgentHandler(socketserver.BaseRequestHandler):
 
     def exchange(self) -> None:
         """Frames in, frames out, until the peer's EOF."""
-        # The handler serves the one agent that owns it (its class
-        # is the handler AgentServer's own super() call binds).
+        # socketserver sets self.server to the AgentServer that
+        # bound this handler as its handler class.
         assert isinstance(self.server, AgentServer)
         while True:
             payload = self.receive()

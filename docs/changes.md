@@ -16,6 +16,15 @@ tagged `vX.Y.Z`.
   reason. `msks-ty --update-baseline` re-records the file, and
   `docs/development.md` documents the loop.
 
+### Fixed
+
+- **`msks rsync` no longer crashes on a remembered ssh option a
+  probe cannot carry (#1378).** A config or `MSKSC_SSH_OPTIONS`
+  value that names a login user in a shape ssh refuses outright
+  (a dangling `-l`) used to raise a `TypeError` traceback on a
+  first-boot copy; the wait now stands down and the copy runs,
+  the same rule `msks ssh` follows.
+
 ### Changed
 
 - **The arm64 NixOS guest runs the stock 4K-page nixpkgs kernel
