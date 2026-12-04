@@ -38,9 +38,10 @@ from test_smoke import (
     needs_egress,
 )
 
-#: The daemon's startup owns the listener budget: a fresh state dir
-#: imports (hashes) the default image archive before uvicorn binds,
-#: and a slow disk makes that seconds-to-tens-of-seconds.
+#: The daemon's startup owns the listener budget: the default-image
+#: bootstrap hashes the archive before uvicorn binds (the primed
+#: store spares the import itself, #1359), and a slow disk makes
+#: even the hash seconds-to-tens-of-seconds.
 HEALTH_TIMEOUT_S = float(os.environ.get("TEST_DAEMON_HEALTH_TIMEOUT_S", "180"))
 
 #: SIGTERM → exit: the graceful path covers the console bridge and
@@ -182,13 +183,15 @@ async def console_exec(
 
 
 @needs_egress
-async def test_daemon_e2e_full_path() -> None:
+async def test_daemon_e2e_full_path(prime_image_store) -> None:
     """The whole workspace path against a real msksd process.
 
     The daemon the deployment host runs — env-configured, TLS on its
-    own generated CA, bootstrap token, default image imported at
-    startup — serves one workspace through every wire surface: the
-    REST create/start/stop/delete, the #123-challenge console
+    own generated CA, bootstrap token, default image warm-imported
+    at startup from the store the session fixture primes (#1359;
+    the fresh import is the unit suite's pin) — serves one
+    workspace through every wire surface: the REST
+    create/start/stop/delete, the #123-challenge console
     websocket, and the egress stack (DHCP, resolver, NAT, tap
     containment) behind the API. The daemon then exits cleanly on
     SIGTERM: the process lifecycle the NixOS module and the dev
@@ -203,6 +206,10 @@ async def test_daemon_e2e_full_path() -> None:
 
     state_dir = Path(f"/tmp/msks-daemon-e2e-{uuid.uuid4().hex[:8]}")
     state_dir.mkdir(parents=True)
+    # The session-primed store (#1359): the startup bootstrap below
+    # takes the warm path over the default image — the archive hash
+    # before the listener binds, not a full import.
+    prime_image_store(archive, state_dir)
     # The bootstrap token, minted the way dev-daemon.sh mints one:
     # urlsafe bytes under a private umask.
     token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=\n")

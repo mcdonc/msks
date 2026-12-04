@@ -46,7 +46,9 @@ from test_smoke.egress.test_daemon_e2e import (
 
 
 @needs_egress
-async def test_probe_e2e_curl_from_the_workspace() -> None:
+async def test_probe_e2e_curl_from_the_workspace(
+    prime_image_store,
+) -> None:
     """One workspace, one placeholder, one curl: ``ok`` (#424)."""
     archives = sorted(GUEST_DIR.glob("workspace-*.tar"))
     assert archives, (
@@ -56,6 +58,9 @@ async def test_probe_e2e_curl_from_the_workspace() -> None:
 
     state_dir = Path(f"/tmp/msks-probe-e2e-{uuid.uuid4().hex[:8]}")
     state_dir.mkdir(parents=True)
+    # The session-primed store (#1359): the daemon's startup
+    # warm-imports the archive instead of paying the full import.
+    prime_image_store(archives[-1], state_dir)
     token = base64.urlsafe_b64encode(os.urandom(32)).decode().rstrip("=\n")
     (state_dir / "bootstrap-token").write_text(token + "\n")
     port = free_port()
