@@ -376,6 +376,117 @@ def test_gzip_layer_supported(tmp_path: Path) -> None:
     assert record.kernel.read_bytes() == b"k"
 
 
+def test_import_of_the_producer_shape_manifest_first(tmp_path: Path) -> None:
+    """The packers' own layout (#1360's target shape): manifest.json
+    first, the layer under an image-id directory with its config and
+    VERSION beside it, and repositories last. The walk reads the
+    layer by name, skips the bookkeeping members, and skips a layer
+    member the cache keeps no file for."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        image = json.dumps(
+            {
+                "schema": 2,
+                "name": "podman",
+                "version": "1.0",
+                "cmdline": "console=ttyS0",
+            }
+        ).encode()
+        # --sort=name order, the real packer's: image.json before
+        # the rootfs, a bookkeeping member the cache ignores.
+        for name, content in (
+            ("./disk/image.json", image),
+            ("./boot/vmlinuz", b"kernel-bytes"),
+            ("./boot/initrd.img", b"initrd-bytes"),
+            ("./disk/rootfs.ext4", b"rootfs-bytes"),
+            ("./etc/hostname", b"podman"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    image_id = "msks0123456789abcdef"
+    archive = tmp_path / "podman.tar"
+    with tarfile.open(archive, "w") as outer:
+        manifest = json.dumps(
+            [
+                {
+                    "Config": f"{image_id}/json",
+                    "RepoTags": ["workspace-podman:1.0"],
+                    "Layers": [f"{image_id}/layer.tar"],
+                }
+            ]
+        ).encode()
+        for name, blob in (
+            ("manifest.json", manifest),
+            (f"{image_id}/json", b'{"architecture":"amd64"}'),
+            (f"{image_id}/layer.tar", layer.getvalue()),
+            (f"{image_id}/VERSION", b"1.0"),
+            ("repositories", b"{}"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(blob)
+            outer.addfile(info, BytesIO(blob))
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("podman", "1.0")
+    assert record.kernel.read_bytes() == b"kernel-bytes"
+    assert record.rootfs.read_bytes() == b"rootfs-bytes"
+    assert (tmp_path / "images" / f"archive-{record.hash}.tar").is_file()
+
+
+def test_import_reads_a_large_layer_before_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A layer that streams by before the manifest (the dockerTools
+    shape) is read as the layer itself once it passes the presume
+    bound, and the manifest's own Layers[0] must agree (#1360)."""
+    monkeypatch.setattr(imagestore, "LAYER_PRESUME_BYTES", 512)
+    archive = tmp_path / "early-layer.tar"
+    build_containerdisk(archive, name="early", version="1")
+    record = import_archive(archive, tmp_path)
+    assert record.kernel.read_bytes() == b"kernel-bytes"
+    assert (tmp_path / "images" / f"archive-{record.hash}.tar").is_file()
+
+
+def test_walk_archive_reads_the_source_once(tmp_path: Path) -> None:
+    """#1360's contract: one forward walk. The digest, the retained
+    copy, and the boot-file extraction all key the same in-flight
+    bytes; the source is read exactly once and never rewound."""
+    archive = tmp_path / "one-pass.tar"
+    build_containerdisk(archive, name="once", version="1")
+    size = archive.stat().st_size
+    retained = tmp_path / "retained.tar"
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    class ForwardSpy:
+        """Delegating reader recording the walk's read positions."""
+
+        def __init__(self, handle) -> None:
+            self.handle = handle
+            self.total = 0
+            self.backwards = 0
+
+        def read(self, size: int = -1) -> bytes:
+            before = self.handle.tell()
+            chunk = self.handle.read(size)
+            if self.handle.tell() < before:
+                self.backwards += 1
+            self.total += len(chunk)
+            return chunk
+
+    with archive.open("rb") as handle, retained.open("wb") as sink:
+        spy = ForwardSpy(handle)
+        digest, manifest = imagestore.walk_archive(archive, spy, sink, staging)
+
+    assert spy.backwards == 0
+    assert spy.total == size
+    assert digest == imagestore.hash_file(archive)
+    assert retained.read_bytes() == archive.read_bytes()
+    assert (manifest["name"], manifest["version"]) == ("once", "1")
+    assert (staging / "kernel").read_bytes() == b"kernel-bytes"
+    assert (staging / "rootfs.ext4").read_bytes() == b"rootfs-bytes"
+
+
 @pytest.mark.timeout(300)
 @pytest.mark.real_guest
 def test_import_of_the_real_built_image(tmp_path: Path) -> None:
@@ -604,8 +715,26 @@ def test_import_rejects_not_a_tar(tmp_path: Path) -> None:
         import_archive(junk, tmp_path)
 
 
+def test_import_rejects_a_layer_that_is_not_a_tar(tmp_path: Path) -> None:
+    """The manifest names a member whose content is no tar at all:
+    a named refusal, nothing installed."""
+    archive = tmp_path / "junk-layer.tar"
+    with tarfile.open(archive, "w") as outer:
+        blob = b"this is not a tar archive at all"
+        info = tarfile.TarInfo("layer.tar")
+        info.size = len(blob)
+        outer.addfile(info, BytesIO(blob))
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    with pytest.raises(ImageError, match="malformed container image"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
 def test_import_rejects_directory_manifest(tmp_path: Path) -> None:
-    """extractfile on a directory yields None, not KeyError."""
+    """A directory named manifest.json is no manifest at all."""
     archive = tmp_path / "d.tar"
     with tarfile.open(archive, "w") as outer:
         outer.addfile(
@@ -1232,19 +1361,25 @@ async def test_concurrent_import_swap_paths(tmp_path, monkeypatch) -> None:
     build_containerdisk(archive, name="ss", version="1")
 
     barrier = threading.Barrier(2, timeout=10)
-    real_hash = imagestore.hash_file
+    real_read_override = imagestore.read_override
+    synced = False
 
-    def slow_hash(path):
-        digest = real_hash(path)
-        # Both importers hash (different private copies), then enter
-        # extraction together: the swap window overlaps by force.
-        try:
-            barrier.wait()
-        except threading.BrokenBarrierError:
-            pass
-        return digest
+    def slow_read_override(cache):
+        nonlocal synced
+        override = real_read_override(cache)
+        if not synced:
+            # Both importers have finished their single pass (same
+            # digest, separate stagings) and sit at the swap's door:
+            # the swap window overlaps by force. One sync — the
+            # listing's own read_override calls skip the barrier.
+            try:
+                barrier.wait()
+            except threading.BrokenBarrierError:
+                pass
+            synced = True
+        return override
 
-    monkeypatch.setattr(imagestore, "hash_file", slow_hash)
+    monkeypatch.setattr(imagestore, "read_override", slow_read_override)
 
     async def run():
         return await asyncio.to_thread(
@@ -2175,11 +2310,11 @@ async def test_rename_serializes_against_a_reimport(
             assert imported.status_code == 201, imported.text
             first = imagestore.list_images(state)[0]
 
-            real_member = imagestore.member
+            real_stage_member = imagestore.stage_member
             loop = asyncio.get_running_loop()
             rename_future = None
 
-            def racing_member(layer, dest, member_name):
+            def racing_stage_member(handle, dest):
                 nonlocal rename_future
                 # Mid-import, with the catalog lock held: fire the
                 # rename and give it time to reach the lock. Under the
@@ -2195,9 +2330,11 @@ async def test_rename_serializes_against_a_reimport(
                         loop,
                     )
                     time.sleep(0.2)
-                return real_member(layer, dest, member_name)
+                return real_stage_member(handle, dest)
 
-            monkeypatch.setattr(imagestore, "member", racing_member)
+            monkeypatch.setattr(
+                imagestore, "stage_member", racing_stage_member
+            )
 
             # The re-import goes through the route, so it holds the
             # catalog lock across its cache swap.
