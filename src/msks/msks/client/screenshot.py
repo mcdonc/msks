@@ -610,7 +610,11 @@ class ScreenshotPipe:
         env = dict(os.environ)
         env[WORKSPACE_ENV] = self.name
         try:
-            child = self.helper_runner(
+            child = self.helper_runner(  # ty: ignore[no-matching-overload]
+                # A socket is a std stream for Popen (it hands over
+                # its fileno()); typeshed admits only IO objects and
+                # descriptor ints, and the test seam reads the
+                # socket object itself.
                 module_argv(HELPER_MODULE),
                 stdin=conn,
                 stdout=conn,

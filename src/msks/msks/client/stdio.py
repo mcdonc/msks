@@ -65,7 +65,7 @@ async def flush_draining(buffered, fd: int, loop) -> None:
             await await_writable(loop, fd)
 
 
-async def write_raw(fd: int, message: bytes, loop) -> None:
+async def write_raw(fd: int, message: bytes | bytearray, loop) -> None:
     """The message through the raw fd: ``os.write`` reports
     exactly how much it took, so a retry resumes where it
     stopped — the buffered layer is never re-fed."""

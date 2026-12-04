@@ -418,6 +418,9 @@ def screenshot_port_value(value: object, path: str) -> int | None:
         raise ValueError(
             f"{path}: screenshot_port must be a port number, got {kind}"
         )
+    # port_value_shape's rule admits an int or a digit string
+    # alone; the assert narrows the object for int().
+    assert isinstance(value, (int, str))
     return port_in_range(int(value), path)
 
 

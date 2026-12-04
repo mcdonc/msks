@@ -312,20 +312,22 @@ def run_workspace_rsync(argv: list[str], transport=None) -> int:
             user,
         )
         if booted:
-            wait_for_identity(
-                workspace_id,
-                probe_args(
-                    pin,
-                    served.server_address,
-                    served.identity_path,
-                    known_hosts,
-                    [],
-                    user,
-                    "msks rsync",
-                ),
-                time.monotonic() + SSH_SEED_WAIT_S,
+            probe_argv = probe_args(
+                pin,
+                served.server_address,
+                served.identity_path,
+                known_hosts,
+                [],
+                user,
                 "msks rsync",
             )
+            if probe_argv is not None:
+                wait_for_identity(
+                    workspace_id,
+                    probe_argv,
+                    time.monotonic() + SSH_SEED_WAIT_S,
+                    "msks rsync",
+                )
         return exec_child(
             build_args(config_path, passthrough, extra),
             "msks rsync: rsync not found on PATH",

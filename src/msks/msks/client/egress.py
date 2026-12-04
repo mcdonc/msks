@@ -288,7 +288,7 @@ async def watch_one(ws, workspace_id, decide, duration, url, token) -> None:
 
 
 async def handle_frame(
-    frame: dict, decide: bool, duration: str, url: str, token: str
+    frame: dict, decide: bool, duration: str, url: str, token: str | None
 ) -> None:
     """Print one frame; optionally prompt for a verdict."""
     event = frame.get("event")
@@ -307,7 +307,9 @@ async def handle_frame(
         print(rules_line(data), flush=True)
 
 
-async def maybe_decide(row: dict, duration: str, url: str, token: str) -> None:
+async def maybe_decide(
+    row: dict, duration: str, url: str, token: str | None
+) -> None:
     """The y/n prompt for a pending request (``--decide``): y
     allows for the duration; anything else denies now — the held
     connection fails fast instead of waiting out the timeout."""

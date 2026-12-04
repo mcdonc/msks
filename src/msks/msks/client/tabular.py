@@ -63,9 +63,10 @@ def framed_table(headers: list[str], rows: list[list[str]]) -> Table:
 
 def rendered(table: Table, width: int) -> str:
     """The table as text at a width, each line right-trimmed."""
-    console = Console(file=io.StringIO(), width=width)
+    sink = io.StringIO()
+    console = Console(file=sink, width=width)
     console.print(table)
-    lines = console.file.getvalue().splitlines()
+    lines = sink.getvalue().splitlines()
     return "\n".join(line.rstrip() for line in lines)
 
 

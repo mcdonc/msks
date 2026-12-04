@@ -196,7 +196,7 @@ SSH_RETRY_PAUSE_S = 1.0
 async def prepare(
     workspace_id: str,
     url: str,
-    token: str,
+    token: str | None,
     ssl_ctx=None,
     transport=None,
 ) -> tuple[dict, bool]:

@@ -70,19 +70,22 @@ def dial(
 ):
     """The websocket connection, in hand for a clean close on
     failure (either transport)."""
+    # A None token dials unauthenticated: the local listener's
+    # peer-credential policy (#555), and a TCP daemon that wanted
+    # one answers the handshake with its 4401 close — either way
+    # the header set is decided before the transport branch.
+    headers = wsauth.auth_headers(token) if token is not None else []
     if address.startswith(UNIX_WS):
         socket_path, path = unix_parts(address)
         return websockets.unix_connect(
             socket_path,
             uri=f"{UNIX_AUTHORITY}{path}",
-            additional_headers=(
-                wsauth.auth_headers(token) if token is not None else []
-            ),
+            additional_headers=headers,
             max_size=max_size,
         )
     return websockets.connect(
         address,
-        additional_headers=wsauth.auth_headers(token),
+        additional_headers=headers,
         ssl=None if address.startswith("ws://") else ssl_ctx,
         max_size=max_size,
     )

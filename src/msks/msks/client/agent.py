@@ -200,6 +200,12 @@ class AgentServer(socketserver.ThreadingUnixStreamServer):
 
     daemon_threads = True
 
+    #: The public half's path, written beside the socket by
+    #: :func:`serve` (ssh names the identity with ``-i`` under
+    #: IdentitiesOnly; :class:`Adopted` carries the same name for
+    #: the operator's agent).
+    identity_path: str
+
     def __init__(self, socket_path: str, private, comment: str) -> None:
         self.private = private
         self.comment = comment
@@ -257,6 +263,9 @@ class AgentHandler(socketserver.BaseRequestHandler):
 
     def exchange(self) -> None:
         """Frames in, frames out, until the peer's EOF."""
+        # socketserver sets self.server to the AgentServer that
+        # bound this handler as its handler class.
+        assert isinstance(self.server, AgentServer)
         while True:
             payload = self.receive()
             if payload is None:
