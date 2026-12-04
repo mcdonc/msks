@@ -8,6 +8,7 @@ import contextlib
 import json
 import logging
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -33,7 +34,7 @@ async def decider_loop(app, socket: WebSocket, client_id: int) -> None:
             await register_decider(app, socket, client_id, message)
 
 
-async def next_frame(socket: WebSocket) -> dict | None | bool:
+async def next_frame(socket: WebSocket) -> dict | None | Literal[False]:
     """The next inbound frame: a decoded decider frame, None for
     an ignored message, or False when the socket closed (the
     loop's stop signal)."""

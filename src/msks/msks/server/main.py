@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 from pathlib import Path
+from typing import Literal
 
 import uvicorn
 
@@ -43,9 +44,12 @@ def server_config(app, api=None) -> uvicorn.Config:
     """The uvicorn config for one msks App (testable, not run here)."""
     server = app.state.settings.server
     cert, key = ssl_paths(app)
-    ssl_kwargs = (
-        {"ssl_certfile": cert, "ssl_keyfile": key} if cert and key else {}
-    )
+    # A half-configured pair reads as TLS off, the same as an
+    # absent pair: uvicorn takes None for both as no TLS, exactly
+    # what passing no ssl kwargs always meant (arm_tls refuses a
+    # half-pair on the serve path before any config is built).
+    if not (cert and key):
+        cert = key = None
     return uvicorn.Config(
         api if api is not None else build_api(app),
         host=server.host,
@@ -57,11 +61,14 @@ def server_config(app, api=None) -> uvicorn.Config:
         # very pair the local listener's policy trusts (#555
         # review: a forged X-Forwarded-For reached the unix marker).
         proxy_headers=False,
-        **ssl_kwargs,
+        ssl_certfile=cert,
+        ssl_keyfile=key,
     )
 
 
-def socket_config(app, api, lifespan: str = "off") -> uvicorn.Config:
+def socket_config(
+    app, api, lifespan: Literal["auto", "on", "off"] = "off"
+) -> uvicorn.Config:
     """The local listener's uvicorn config (#555).
 
     Same app, no TLS (the kernel vouches for both ends of a unix

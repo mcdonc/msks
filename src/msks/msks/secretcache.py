@@ -44,12 +44,6 @@ def now_utc() -> datetime:
     return datetime.now(UTC)
 
 
-#: The absence marker for served lookups: a served marker can be
-#: session-held (a None deadline, alive), so None itself cannot
-#: mean "absent" there.
-_UNSERVED = object()
-
-
 class SecretLockedError(Exception):
     """A plaintext read against a cold or expired cache (#514).
 
@@ -174,9 +168,9 @@ class PlaintextCache:
     def served_alive(self, placeholder_id: int) -> bool:
         """Whether a row's ciphertext was served under the live
         window — the unlock's precondition."""
-        deadline = self._served.get(placeholder_id, _UNSERVED)
-        if deadline is _UNSERVED:
+        if placeholder_id not in self._served:
             return False
+        deadline = self._served[placeholder_id]
         if self.live(deadline, self._clock()):
             return True
         del self._served[placeholder_id]

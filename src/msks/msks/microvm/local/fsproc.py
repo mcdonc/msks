@@ -8,7 +8,9 @@ import contextlib
 import os
 import signal
 import socket as socket_module
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from ...hostshares import check_host_share
 from ...spec.mounts import MODE_RW, mount_tag
@@ -256,6 +258,17 @@ class FsDaemonMixin:
     #: above); an attribute so the hermetic suite runs the wait
     #: at milliseconds, not the shipping budget.
     serve_grace_s: float = FD_SERVE_GRACE_S
+
+    #: The driver's own surface this mixin speaks (the docstring
+    #: above names the composition): declared here so the methods
+    #: see them on Self — LocalCloudHypervisor defines them. The
+    #: settings accessor answers the app's settings object, a
+    #: type the driver seam deliberately does not pin.
+    _fs_procs: dict[str, list[asyncio.subprocess.Process]]
+    _settings: Callable[..., Any]
+    _dir: Callable[..., Path]
+    _log_tail: Callable[..., str]
+    _unlink_residue: Callable[..., None]
 
     async def _start_fs_daemons(
         self, spec: VmSpec, vm_dir: Path

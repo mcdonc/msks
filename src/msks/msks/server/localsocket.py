@@ -25,8 +25,11 @@ import pwd
 import socket
 import struct
 import sys
+from asyncio import Protocol
+from collections.abc import MutableMapping
 from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 import uvicorn
 
@@ -84,9 +87,12 @@ def wrap_protocols(config: uvicorn.Config) -> None:
         config.ws_protocol_class = _peer_creds_ws(config.ws_protocol_class)
 
 
-def _peer_creds_http(base: type) -> type:
-    class PeerCredsHttpProtocol(base):  # type: ignore[misc, valid-type]
-        def connection_made(self, transport) -> None:  # type: ignore[override]
+def _peer_creds_http(base: type[Protocol]) -> type[Protocol]:
+    # The base is the protocol class uvicorn picked at load time
+    # (h11 or httptools); ty cannot type a subclass of a
+    # runtime-chosen class, hence the ignore on the class line.
+    class PeerCredsHttpProtocol(base):  # ty: ignore[unsupported-base]
+        def connection_made(self, transport) -> None:
             super().connection_made(transport)
             uid = peer_credentials(transport)
             # The wrapped classes serve the unix listener alone; a
@@ -97,9 +103,11 @@ def _peer_creds_http(base: type) -> type:
     return PeerCredsHttpProtocol
 
 
-def _peer_creds_ws(base: type) -> type:
-    class PeerCredsWebSocketProtocol(base):  # type: ignore[misc, valid-type]
-        def connection_made(self, transport) -> None:  # type: ignore[override]
+def _peer_creds_ws(base: type[Protocol]) -> type[Protocol]:
+    # As above: the websocket protocol class (websockets or
+    # wsproto) resolved at load, subclassed at run time.
+    class PeerCredsWebSocketProtocol(base):  # ty: ignore[unsupported-base]
+        def connection_made(self, transport) -> None:
             super().connection_made(transport)
             uid = peer_credentials(transport)
             # As above: unix transports answer, and only they serve.
@@ -307,7 +315,7 @@ def peer_allowed(uid: int, socket_gid: int | None) -> bool:
     return False
 
 
-def is_unix_scope(scope: dict) -> int | None:
+def is_unix_scope(scope: MutableMapping[str, Any]) -> int | None:
     """The peer uid a scope carries, or None.
 
     The one read the auth dependencies make: a scope whose client

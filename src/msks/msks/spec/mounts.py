@@ -606,7 +606,7 @@ HOST_MODE_PREFIX = "prefix"
 HOST_MODES = (HOST_MODE_IDENTITY, HOST_MODE_PREFIX)
 
 
-def canonical_host_path(host_path: str) -> str:
+def canonical_host_path(host_path: object) -> str:
     """One operator-typed host path in canonical form: absolute,
     no ``..`` component, separators collapsed, trailing slash
     dropped. The same shape rule the guest paths take (a ``..``
@@ -735,7 +735,7 @@ class ShareRoot:
     mount_point: str
 
 
-def share_root_row(location: str, mount_point: str | None) -> ShareRoot:
+def share_root_row(location: object, mount_point: object) -> ShareRoot:
     """Validate one rendered template mount (#667): the location
     is a canonical host path and the mountPoint is exactly
     SHARE_ROOT_PREFIX plus it — the WSL shape, checked on the

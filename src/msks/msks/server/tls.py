@@ -121,6 +121,11 @@ def generate_leaf(
 ) -> tuple[bytes, bytes]:
     """A leaf certificate for ``host`` signed by the CA PEMs."""
     ca_key = serialization.load_pem_private_key(ca_key_pem, password=None)
+    # The CA this module mints is always an EC key (generate_ca's
+    # SECP256R1); a PEM that parses into any other key type is not
+    # a pair this module wrote, and the sign call below would only
+    # fail more opaquely without the named refusal here.
+    assert isinstance(ca_key, ec.EllipticCurvePrivateKey)
     ca_cert = x509.load_pem_x509_certificate(ca_cert_pem)
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.datetime.now(datetime.UTC)
@@ -262,9 +267,15 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
     # calls leaves a new cert beside an old key — both parse, the
     # cert carries its SKI, and the mint path would sign a leaf
     # with the wrong key: a served-but-never-verifiable chain with
-    # no crash to name it (#148 review finding).
-    return (
-        cert.public_key().public_numbers() == key.public_key().public_numbers()
+    # no crash to name it (#148 review finding). The Subject
+    # Public Key Info bytes carry the comparison: equal DER is an
+    # equal key, for every key type the loader can answer.
+    return cert.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ) == key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
     )
 
 
