@@ -59,6 +59,8 @@ on:
       - src/msks/tests/test_smoke/egress/test_probe_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_fold_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_user_nix_e2e.py
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/testkeys.py
   pull_request:
     paths:
       - .github/workflows/smoke-nixos.yml
@@ -88,6 +90,8 @@ on:
       - src/msks/tests/test_smoke/egress/test_probe_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_fold_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_user_nix_e2e.py
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/testkeys.py
 
 permissions:
   contents: read

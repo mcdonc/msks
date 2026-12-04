@@ -70,6 +70,8 @@ on:
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/*.py
       - src/msks/tests/test_smoke/core/**
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/testkeys.py
   pull_request:
     paths:
       - .github/workflows/smoke-debian.yml
@@ -93,6 +95,8 @@ on:
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/*.py
       - src/msks/tests/test_smoke/core/**
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/testkeys.py
 
   workflow_dispatch:
     inputs:

@@ -69,6 +69,10 @@ on:
       - src/msks/tests/conftest.py
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/egress/**
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/test_smoke/conftest.py
+      - src/msks/tests/test_smoke/core/__init__.py
+      - src/msks/tests/test_smoke/core/test_conformance.py
   pull_request:
     paths:
       - .github/workflows/smoke-egress.yml
@@ -92,6 +96,10 @@ on:
       - src/msks/tests/conftest.py
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/egress/**
+      - src/msks/tests/guestassets.py
+      - src/msks/tests/test_smoke/conftest.py
+      - src/msks/tests/test_smoke/core/__init__.py
+      - src/msks/tests/test_smoke/core/test_conformance.py
 
 permissions:
   contents: read
