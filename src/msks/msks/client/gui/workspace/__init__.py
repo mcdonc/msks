@@ -441,7 +441,11 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
         find. A listing without it emits ``removed``; a standing
         outage resolves with it."""
         self.row_pending = False
-        fresh = find_row(rows, self.workspace_id)
+        # The bridge answers decoded JSON; an answer that is not
+        # a listing holds no row, the same as one without it.
+        fresh = find_row(
+            rows if isinstance(rows, list) else None, self.workspace_id
+        )
         if fresh is None:
             # The TUI's own-current guard (#309's close_removed):
             # an answer landing after Back hands the operator the
@@ -486,7 +490,9 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
         the read went with the Info pane (#1017)."""
         self.storage_pending = False
         self.resolve_outage()
-        self.storage_costs = workspace_costs(report or {})
+        self.storage_costs = workspace_costs(
+            report if isinstance(report, dict) else {}
+        )
         self.rebuild()
         self.serve_due()
 

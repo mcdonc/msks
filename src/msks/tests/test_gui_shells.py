@@ -866,7 +866,7 @@ def test_the_external_action_spawns_the_launcher_argv(
         qt.QtCore.QProcess,
         "startDetached",
         staticmethod(
-            lambda program, args: seen.append((program, args)) or True
+            lambda program, args: seen.append((program, args)) or (True, 4321)
         ),
     )
     shell.open_detail("ws-a")
@@ -903,7 +903,7 @@ def test_the_failed_launcher_flashes(qt, launcher_shell, monkeypatch):
     monkeypatch.setattr(
         qt.QtCore.QProcess,
         "startDetached",
-        staticmethod(lambda program, args: False),
+        staticmethod(lambda program, args: (False, -1)),
     )
     shell.detail.external_button.click()
     assert "failed" in shell.detail.status.text()

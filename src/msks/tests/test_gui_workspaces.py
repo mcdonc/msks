@@ -282,6 +282,17 @@ def test_a_later_answer_replaces_the_rows(qt) -> None:
     window.close()
 
 
+def test_a_shapeless_listing_answer_reads_as_no_rows(qt) -> None:
+    """A listing answer that is not a list (#939): the bridge
+    answers decoded JSON, and the table reads a shapeless
+    answer as no rows — the same empty rebuild an empty
+    listing makes — instead of a crash."""
+    screen, window, _bridge = make_screen(qt)
+    screen.on_succeeded("workspaces-list", "not a listing")
+    assert screen.table.rowCount() == 0
+    window.close()
+
+
 def test_a_refresh_in_flight_is_carried(qt) -> None:
     """The in-flight guard carries the ask (#939, #470's one
     flight at a time, #1129's carry — the TUI listing's own arm
@@ -1640,6 +1651,11 @@ def test_the_storage_cache_keeps_standing_figures(qt) -> None:
         },
     )
     assert "storage 1G" in screen.detail.text()
+    # An answer that is not a mapping reads as no report: the
+    # figure reads its dash, the same as a report with no
+    # entries — not a crash.
+    screen.on_succeeded("workspaces-storage", "not a report")
+    assert "storage -" in screen.detail.text()
     screen.on_succeeded("workspaces-storage", {"workspaces": []})
     assert "storage -" in screen.detail.text()
     # The next listing answer takes another storage flight out.
