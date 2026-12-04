@@ -1855,6 +1855,21 @@ microvm. No smoke run has hung the way this lane's AMD draws did.
 The lane builds the Debian
 guest archive as an input, so a first run after a guest input changes
 builds it.</p>
+<p>On the self-hosted pool the lane holds a pool-wide slot (#1400).
+Only one <code>host-module</code> job runs at a time, whatever refs pushed
+the runs, and a job that arrives while another holds the slot
+waits in line. The job prints the runner's memory numbers beside
+the build: the host's <code>/proc/meminfo</code>, the load average, and the
+runner container's cgroup limit. When the pool host's OOM killer
+takes the nix builder, the build log ends at "builder failed due
+to signal 9". The job retries the build once. A red check whose
+log holds no such kill stays red. The retry answers a failed
+environment, not a failed tree.</p>
+<p>The slot covers this lane's own jobs only. The dispatched pool
+lanes still share the host. The nested-VM profile runs the same
+check under its profilers. The bench boots one test VM. A smoke
+dispatch can be forced onto the pool. A probe dispatched beside
+this lane can still exhaust the host's memory the same way.</p>
 <h3 id="the-nixos-host-tcp-listener-test">The NixOS host TCP listener test<a class="headerlink" href="#the-nixos-host-tcp-listener-test" title="Permanent link">&para;</a></h3>
 <p>The TCP-listener lane (#1269), the sibling of the socket lane
 above. Two NixOS VMs boot: the module's daemon on one, serving the
