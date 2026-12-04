@@ -372,7 +372,7 @@ class MintScreen(FormWalk, ModalScreen[dict | None]):
         self.note(MINT_NOTE)
         self.app.push_screen(FailurePanel(verb, identity, str(exc)))
 
-    def dismiss_with(self, row: dict | None) -> None:
+    def dismiss_with(self, answer: dict | None) -> None:
         """Dismiss and hand the reply to the callback (async — the
         exchange runs as a task, so the modal closes without
         waiting on it). The value field clears first: the typed
@@ -387,4 +387,4 @@ class MintScreen(FormWalk, ModalScreen[dict | None]):
         # DOM's prune machinery reads (AwaitRemove awaits a
         # node's ``_task`` at removal): a task parked on the
         # mint's flight there would park the pump with it.
-        self._submitted_task = asyncio.create_task(self.submitted(row))
+        self._submitted_task = asyncio.create_task(self.submitted(answer))

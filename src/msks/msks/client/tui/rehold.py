@@ -15,9 +15,15 @@ way ``HelpKeys`` does — the app, the standing rows, the
 connection — and owns no state of its own.
 """
 
+from typing import TYPE_CHECKING
+
+from textual.dom import DOMNode
+
 from ..bridge import GAVE_UP, became_running, bridge_serving, holder_lost
-from .consent_ui import flash_safe
+from .flash import flash_safe
+from .link import AuditLink
 from .rows import workspace_label
+from .tree_app import TreeApp
 
 
 class ReholdWatch:
@@ -26,7 +32,34 @@ class ReholdWatch:
     tick's drain — :class:`~msks.client.tui.main_screen.MainScreen`
     composes them and provides the rows read, ``weigh_rehold``.
     A plain mixin, so its bindings list never reaches the screen
-    and its workers start on the host."""
+    and its workers start on the host. The seam it borrows is
+    declared on the class — the app, the standing rows, the
+    connection, the host's worker starter — annotation-only and
+    checker-only: the host screen answers every member at
+    runtime, and the watch owns no state of its own."""
+
+    #: The tree app the host screen stands in.
+    app: TreeApp
+
+    #: The host's standing rows — the re-hold line's label read.
+    rows: list[dict]
+
+    #: The host's connection — a screen without one decides
+    #: nothing (its signals land on the connection it would
+    #: hold).
+    link: AuditLink | None
+
+    if TYPE_CHECKING:
+        # The host's worker starter, borrowed for the checker: the
+        # real method arrives through the host's Screen base (the
+        # mixin itself is never a widget).
+        run_worker = DOMNode.run_worker
+
+    async def weigh_rehold(self, workspace_id: str) -> None:
+        """One weighed signal's rows read — the host screen's own
+        (MainScreen keeps the daemon call beside its other reads):
+        the refreshed rows gate the spawn."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
 
     def bridge_frame(self, msg: dict) -> None:
         """One bridge-relevant frame to the app's re-hold watch

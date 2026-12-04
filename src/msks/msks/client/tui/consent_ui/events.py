@@ -9,10 +9,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from rich.markup import escape
-from textual.widgets import ListItem, Static
+from textual.widgets import Static
 
 from ...ages import clock_label
 from ..consent import SecretEvent
+from ..items import EventItem
 
 
 def event_time(ts: float, now: datetime | None = None) -> str:
@@ -70,10 +71,10 @@ def render_order(events: list[SecretEvent]) -> list[SecretEvent]:
     return sorted(events, key=lambda event: (event.ts, event.seq))
 
 
-def event_item(event: SecretEvent) -> ListItem:
+def event_item(event: SecretEvent) -> EventItem:
     """One audit row as a list item; the sighting carries the
     highlight class (the color pairs with the ``!`` marker)."""
-    item = ListItem(Static(event_line(event)))
+    item = EventItem(Static(event_line(event)))
     item.event_seq = event.seq
     if event.kind == "sighting":
         item.add_class("sighting")

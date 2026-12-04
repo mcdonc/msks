@@ -4,6 +4,8 @@ panel over the screen. Any key dismisses it; the overlay takes no
 focus, so no key traps (the spatial-navigation rule).
 """
 
+from collections.abc import Iterable
+
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -13,8 +15,10 @@ from textual.dom import DOMNode
 from textual.screen import ModalScreen
 from textual.widgets import Static
 
+from .tree_app import TreeApp
 
-def own_bindings(base) -> list[Binding]:
+
+def own_bindings(base) -> Iterable[Binding]:
     """One class's declared bindings (#851): empty for the bases
     the overlay skips — a plain mixin's list never reaches the
     screen (Textual merges ``BINDINGS`` from ``DOMNode`` bases
@@ -121,6 +125,11 @@ class HelpKeys:
     ``DOMNode`` bases alone, so a plain mixin's list would never
     reach the screen (FormWalk's rule); the mixin carries the
     action and the screen's title."""
+
+    #: The tree app every host screen stands in — annotation-only:
+    #: the host's own app property answers at runtime, and the
+    #: declaration lets the mixin's action resolve it.
+    app: TreeApp
 
     #: The overlay's title: the screen's docs name, set by each
     #: screen that carries the mixin.

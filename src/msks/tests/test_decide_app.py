@@ -742,7 +742,7 @@ async def test_the_popup_guards() -> None:
         # No popup wiring: every viewer path is a no-op.
         app.schedule_hide()
         app.action_hide()
-        app.action_quit()  # standalone: the quit path exits
+        await app.action_quit()  # standalone: the quit path exits
         await until(lambda: not app.is_running)
 
     hid = []
@@ -755,7 +755,7 @@ async def test_the_popup_guards() -> None:
     ).run_test() as pilot:
         await until(lambda: len(row_texts(pilot.app)) == 1)
         pilot.app.schedule_hide = lambda: hid.append(True)
-        pilot.app.action_quit()  # the persistent quit hides instead
+        await pilot.app.action_quit()  # the persistent quit hides instead
         await until(lambda: pilot.app.is_running and hid == [True])
 
 
@@ -1109,6 +1109,31 @@ async def test_rules_frames_write_the_status_rows_mode_half(
             "allow",
         )
         await until(lambda: tp.mode_argv(SOCKET, "allow") in ran)
+    assert posted == []
+
+
+async def test_a_modeless_rules_frame_still_lands_on_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rules frame whose mode reads empty is a landed change,
+    not the unwritten state (#1398 review): the row's sentinel is
+    None only before the first frame lands, so the empty mode
+    writes the row like any other — the half goes blank beside
+    the hint — and a repeat of it writes nothing more."""
+    posted, seam = verdict_seam()
+    ran = record_tmux(monkeypatch)
+    frames = [rules_frame(mode=""), request_frame("r1")]
+    async with build(
+        frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
+    ).run_test() as pilot:
+        queue = pilot.app.query_one("#requests")
+        await until(lambda: len(queue.children) == 1)
+        await until(lambda: tp.mode_argv(SOCKET, "") in ran)
+        ran.clear()
+        frames.append(request_frame("r2"))
+        await until(lambda: len(queue.children) == 2)
+        await asyncio.sleep(0.3)
+        assert tp.mode_argv(SOCKET, "") not in ran
     assert posted == []
 
 

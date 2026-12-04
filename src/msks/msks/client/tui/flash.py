@@ -1,7 +1,12 @@
 """The flash line.
 
 The one-line notices that age out (hold warnings, sightings) and
-the markup-safe text they render through.
+the markup-safe text they render through. Every surface of the
+tree owns a status line — the app's standing line, the pushed
+pages' own, the decider app's — and the app shell
+(:mod:`msks.client.tui.tree_app`) holds the one flash every
+screen reads, so the module sits at the tree's root as a leaf
+both reach without the consent page's import chain.
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ import time
 from rich.markup import escape
 from textual.content import Content
 
-from ..consent import SecretEvent
+from .consent import SecretEvent
 
 #: How long a flashed message owns the status line.
 FLASH_TTL = 5.0

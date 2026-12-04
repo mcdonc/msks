@@ -12,11 +12,12 @@ from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.events import Resize
 from textual.screen import Screen
-from textual.widgets import Footer, ListItem, ListView, Static
+from textual.widgets import Footer, ListView, Static
 
 from ...unlock import unlock_flow
 from ..detail import status_content
 from ..help import HelpKeys
+from ..items import SecretItem
 from ..link import AuditLink
 from ..unlock import unlock_flash
 from .audit import SecretAuditScreen
@@ -176,10 +177,10 @@ class SecretsScreen(HelpKeys, Screen):
         focus_attr(fresh, "secret_id", focused)
         self.sync_status()
 
-    def row_item(self, row: dict) -> ListItem:
+    def row_item(self, row: dict) -> SecretItem:
         """One placeholder row at the terminal's column widths,
         tagged with the row's id."""
-        item = ListItem(Static(secret_row_text(row, columns=self.columns)))
+        item = SecretItem(Static(secret_row_text(row, columns=self.columns)))
         item.secret_id = row["id"]
         return item
 

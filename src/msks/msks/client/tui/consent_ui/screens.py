@@ -20,8 +20,8 @@ from ..consent import (
     DURATIONS,
     EGRESS_MODES,
 )
+from ..flash import flash_safe, panel_safe
 from ..refusal import refusal_detail
-from .flash import flash_safe, panel_safe
 
 
 class PickerScreen(ModalScreen[str | None]):

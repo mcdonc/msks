@@ -33,9 +33,8 @@ from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.events import Click, Resize
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Footer, Input, ListItem, ListView, Static
+from textual.widgets import Footer, Input, ListView, Static
 
-from ..data import RestFailure
 from ..frames import decode_frame, listing_frame
 from ..sshsessions import count_sessions
 from .consent_ui import (
@@ -46,6 +45,7 @@ from .consent_ui import (
     focused_attr,
     guarded_power,
 )
+from .data import RestFailure  # through the TUI's door
 from .detail import (
     DAEMON_DOWN_MARKER,
     detail_strip,
@@ -56,6 +56,7 @@ from .detail import (
 from .forms import CreateScreen
 from .help import HelpKeys
 from .importer import ImagesScreen
+from .items import RowItem
 from .link import CONNECTED, AuditLink
 from .rehold import ReholdWatch
 from .rows import (
@@ -247,8 +248,9 @@ class MainScreen(ReholdWatch, HelpKeys, Screen):
         super().__init__()
         self.rows: list[dict] = []
         # The listing's subscriber connection (#1019): None until
-        # the screen mounts it, stopped at unmount.
-        self.link: ListingLink | None = None
+        # the screen mounts it, stopped at unmount — typed at the
+        # shared link base the re-hold watch's mixin declares.
+        self.link: AuditLink | None = None
         # The link's last watched state (#1019): the local watch
         # reads the transition off it — a socket that dropped is
         # the outage's earliest signal.
@@ -668,7 +670,7 @@ class MainScreen(ReholdWatch, HelpKeys, Screen):
         self.sync_status()
         self.paint_detail()
 
-    def swap_target(self, focused, items: list[ListItem]) -> str | None:
+    def swap_target(self, focused, items: list[RowItem]) -> str | None:
         """The workspace id the fresh list highlights once it
         mounts (#1179): the focused row's when a fresh item carries
         its key, else the top item's — :func:`focus_attr`'s rule,
@@ -677,11 +679,11 @@ class MainScreen(ReholdWatch, HelpKeys, Screen):
         kept = focused if focused in keys else (keys[0] if keys else None)
         return None if kept is None else kept[1]
 
-    def row_item(self, row: dict) -> ListItem:
+    def row_item(self, row: dict) -> RowItem:
         """One listing row at the terminal's column widths, tagged
         with the workspace's id and a class from its status
         (#348)."""
-        item = ListItem(
+        item = RowItem(
             Static(
                 row_content(
                     row, self.app.theme_variables, columns=self.columns

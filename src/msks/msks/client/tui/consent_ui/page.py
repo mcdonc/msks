@@ -11,16 +11,17 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.css.query import NoMatches
 from textual.screen import Screen
-from textual.widgets import Footer, ListItem, ListView, Static
+from textual.widgets import Footer, ListView, Static
 
 from ..consent import (
     DURATION_DEFAULT,
     ConsentController,
 )
 from ..detail import header_meta
+from ..flash import FlashLine, flash_safe
 from ..help import HelpKeys
+from ..items import RequestItem, RuleItem
 from ..rows import header_name
-from .flash import FlashLine, flash_safe
 from .focus import (
     ensure_focus,
     focus_by_id,
@@ -390,9 +391,9 @@ class ConsentPage(HelpKeys, Screen):
             self.set_focus(fresh)
             focus_by_id(fresh, focused)
 
-    def render_hold(self, request) -> ListItem:
+    def render_hold(self, request) -> RequestItem:
         """One holds-zone row."""
-        item = ListItem(
+        item = RequestItem(
             Static(dest_line(request, self.controller.remaining(request)))
         )
         item.request_id = request.id
@@ -487,7 +488,7 @@ class ConsentPage(HelpKeys, Screen):
         id — ``x``'s target through the swap-safe read."""
         items = []
         for rule in ordered:
-            item = ListItem(
+            item = RuleItem(
                 Static(rule_line(rule, self.controller.rule_remaining(rule)))
             )
             item.rule_id = rule.id
@@ -671,7 +672,7 @@ class ConsentPage(HelpKeys, Screen):
             DurationScreen(self.finish_pick(decision, request_id))
         )
 
-    def finish_pick(self, decision: str, request_id: str | None):
+    def finish_pick(self, decision: str, request_id: str):
         """The callback the picker calls with the picked duration
         (or None on cancel)."""
 
