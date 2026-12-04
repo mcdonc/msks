@@ -25,22 +25,30 @@ button.
 
 The failure arrives typed — the bridge's ``failed`` signal
 carries :class:`~msks.client.data.RestFailure`, the shape every
-screen's slot takes.
+screen's slot takes. The classes the flow's seams name ride
+``TYPE_CHECKING``: the flow holds them only as annotations, and
+the modules stay unloaded where nothing else pulls them.
 
 This module imports PySide6 at module scope — the screens' own
 contract: nothing imports it at CLI parse time, and ``.app``'s
 window path loads it after its guards.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from PySide6 import QtCore
 
 from ..data import RestFailure
 from ..unlock import SPENT_PROMPT_LINE, prompt_refusal
-from .bridge import Bridge
 from .forms import prompt_password
-from .secrets.tab import SecretsTab
-from .statusflash import StatusFlash
-from .workspaces import WorkspaceList
+
+if TYPE_CHECKING:
+    from .bridge import Bridge
+    from .secrets.tab import SecretsTab
+    from .statusflash import StatusFlash
+    from .workspaces import WorkspaceList
 
 #: The two flights' key stems (#1147): each landing's flights
 #: carry the landing's generation after the stem, the bridge

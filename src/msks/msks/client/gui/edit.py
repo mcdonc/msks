@@ -333,8 +333,8 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         answer is not this dialog's to take."""
         if key == RENAME_KEY:
             # The rename's answer is the workspace's own row; a
-            # stranger's shape keeps the seed the operator's
-            # edit left.
+            # stranger's shape keeps the standing seed the row
+            # left.
             answer = result if isinstance(result, dict) else {}
             self.seeds[NAME_FIELD] = str(
                 answer.get("name", self.seeds[NAME_FIELD])
