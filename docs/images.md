@@ -233,11 +233,11 @@ the guest's page size is the host's or larger (#635's Stage-2
 scoping). The 16K kernel qualifies on a 4K host and on a 16K
 host. The 4K kernel qualifies on a 4K host. A flat guest's page
 size is guest-internal, so both images boot on any arm64 host.
-The 16K hosts are the Asahi class and a Linux VM under macOS
-Virtualization.framework whose operator chose a 16K kernel. On
-Asahi, #649's interrupt limitation stalls a workspace before ssh
-answers. The NixOS image boots on that VM, and its workspaces run
-without nested KVM. The console differs by arch:
+A 16K host is the Asahi class or any host whose operator chose a
+16K kernel. On Asahi, #649's interrupt limitation stalls a
+workspace before ssh answers. On any other 16K host, the NixOS
+image boots and its workspaces run without nested KVM. The
+console differs by arch:
 the cmdline carries `ttyS0` on x86_64 and `ttyAMA0` on aarch64,
 where cloud-hypervisor presents a PL011 UART. The manifest
 records the arch, the kernel format, and the cmdline together,

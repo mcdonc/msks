@@ -30,8 +30,8 @@
 # anti-rot property this workflow has always carried.
 #
 # The arm64 job holds the same matrix split (#1367), with the
-# NixOS flavor joining it under a budget its native kernel
-# compile needs — the job's own comment holds that story.
+# NixOS flavor joining it on the stock 4K kernel cache.nixos.org
+# serves (#1371) — the job's own comment holds that story.
 #
 # Needs none of the test-run plumbing (no TMPDIR pin, no coverage
 # env): just the devenv shell and the msks-build-guest script.
@@ -110,10 +110,11 @@ concurrency:
   # A PR push cancels the in-flight run: the branch moved, and
   # that run's verdict and cache entries serve only the PR. A
   # main push queues instead. A cancelled job writes no cache
-  # entry (the save is a success-only post step), and the cold
-  # nixos arm64 leg (#1367) is a two-hour compile — a cancelled
-  # main run throws that away, and the entry it never wrote is
-  # the one every later run restores.
+  # entry (the save is a success-only post step), and the entry
+  # it never wrote is the one every later run restores; the
+  # cold legs are minutes of downloads since the stock kernel
+  # replaced the compile (#1371), so queueing costs the mirror
+  # time, not the build.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:

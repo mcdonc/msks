@@ -147,10 +147,9 @@ let
       # build downloads it instead of compiling it. Nested KVM
       # inside the guest initializes where the guest's page size is
       # the host's or larger (#635's Stage-2 scoping). The hosts
-      # that boot workspaces run 4K stock kernels, except a Linux
-      # VM under macOS Virtualization.framework whose operator
-      # chose a 16K kernel; the other 16K hosts are the Asahi
-      # class, which #649 keeps from booting workspaces at all.
+      # that boot workspaces run 4K stock kernels, except the
+      # Asahi class (which #649 keeps from booting workspaces at
+      # all) and any host whose operator chose a 16K kernel.
       modules = [
         ./guest-nixos-configuration.nix
         { _module.args.imageBuild = true; }

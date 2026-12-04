@@ -807,9 +807,9 @@ def test_the_nixos_guest_splits_the_module_set_by_arch() -> None:
         in configuration
     )
     # The build guard: the image build pins the split on the
-    # modules-load file and the unit the built system carries —
-    # the arm64 closure has no CI leg, so the build wherever it
-    # runs is what catches a regression.
+    # modules-load file and the unit the built system carries
+    # — the guest-assets arm64 leg builds the closure (#1367,
+    # #1371), so the guard runs on every guest-input change.
     assert "grep -qx 'crc32c-generic' \"$modulesLoad\"" in build
     assert "grep -qx 'gpio_keys' \"$modulesLoad\"" in build
     assert "! grep -qx 'crc32c-intel' \"$modulesLoad\"" in build
