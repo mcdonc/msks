@@ -121,6 +121,11 @@ def generate_leaf(
 ) -> tuple[bytes, bytes]:
     """A leaf certificate for ``host`` signed by the CA PEMs."""
     ca_key = serialization.load_pem_private_key(ca_key_pem, password=None)
+    # The CA this module mints is always an EC key (generate_ca's
+    # SECP256R1); a PEM that parses into any other key type is not
+    # a pair this module wrote, and the sign call below would only
+    # fail more opaquely without the named refusal here.
+    assert isinstance(ca_key, ec.EllipticCurvePrivateKey)
     ca_cert = x509.load_pem_x509_certificate(ca_cert_pem)
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.datetime.now(datetime.UTC)
@@ -154,11 +159,7 @@ def generate_leaf(
             ),
             critical=False,
         )
-        # The CA this module mints is always an EC key
-        # (generate_ca's SECP256R1); load_pem_private_key's
-        # PrivateKeyTypes union has no annotation that narrows to
-        # it, so the sign call carries the ignore here.
-        .sign(ca_key, hashes.SHA256())  # ty: ignore[invalid-argument-type]
+        .sign(ca_key, hashes.SHA256())
     )
     key_pem = key.private_bytes(
         serialization.Encoding.PEM,

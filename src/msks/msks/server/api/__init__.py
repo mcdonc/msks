@@ -209,6 +209,8 @@ def build_api(app) -> FastAPI:
         # starlette types the handler parameter as Exception; the
         # registry dispatches by the class above, so the narrowed
         # exc is exactly what starlette hands this handler.
+        # microvm_error widens to Exception instead — its body
+        # needs nothing narrower than str(exc).
         redacted_validation_error,  # ty: ignore[invalid-argument-type]
     )
     for sub_router in (
