@@ -184,7 +184,7 @@ def reject_is_per_flow(
 
 
 def per_flow_sport(
-    services, ip: str, sport: int | None, named: bool
+    services: NetServices, ip: str, sport: int | None, named: bool
 ) -> int | None:
     """The connection's source port a deny's per-flow RST element
     keys on (#304), None when the deny pins the blanket element

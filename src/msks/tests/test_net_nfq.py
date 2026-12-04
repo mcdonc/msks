@@ -603,14 +603,19 @@ async def test_stop_before_start_leaves_no_loop(consumer_app) -> None:
     assert flow._tasks == set()
 
 
-async def test_drain_before_start_is_silent(consumer_app) -> None:
-    """A drain with no queue bound does nothing and raises
-    nothing: the reader exists only between start and stop, so
-    only a hand-driven call can land on the empty slot."""
+async def test_drain_before_start_is_silent(consumer_app, caplog) -> None:
+    """A drain with no queue bound does nothing and logs nothing:
+    the reader exists only between start and stop, so only a
+    hand-driven call can land on the empty slot — and it must not
+    report that nothing as a failure."""
+    import logging
+
     app, _net = consumer_app
     flow = consumer(app, app.state.net)
-    flow.drain()
+    with caplog.at_level(logging.ERROR):
+        flow.drain()
     assert flow._nfq is None
+    assert not any("drain failed" in r.message for r in caplog.records)
 
 
 async def test_session_gate_skips_portless_flows(consumer_app) -> None:

@@ -31,8 +31,6 @@ from .switch import SwitchMixin
 
 logger = logging.getLogger(__name__)
 
-logger = logging.getLogger(__name__)
-
 
 class NetManager(ConsentMixin, SwitchMixin, ForwardMixin):
     """Owns every workspace's egress plumbing."""

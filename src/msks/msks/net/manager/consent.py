@@ -20,8 +20,6 @@ from .helpers import (
 
 logger = logging.getLogger(__name__)
 
-logger = logging.getLogger(__name__)
-
 
 class ConsentMixin:
     """Composed into NetManager; every method speaks the
