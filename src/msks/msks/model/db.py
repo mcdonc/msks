@@ -3,8 +3,10 @@
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any, cast
 
 from sqlalchemy import MetaData
+from sqlalchemy.engine import CursorResult, Result
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -109,3 +111,16 @@ def engine_for(db_path: Path) -> AsyncEngine:
 def sessionmaker_for(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """The session factory bound to one engine."""
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+def rowcount_of(result: Result[Any]) -> int:
+    """The DML row count of a session ``execute`` result.
+
+    ``AsyncSession.execute`` is declared to return ``Result`` —
+    sqlalchemy's own declaration — while the runtime object DML
+    hands back is a ``CursorResult``, the only class that carries
+    ``rowcount``. The cast crosses that one gap; every DML call
+    site stays un-suppressed (verified live: an async update
+    returns a real ``CursorResult`` whose ``rowcount`` answers).
+    """
+    return cast("CursorResult[Any]", result).rowcount

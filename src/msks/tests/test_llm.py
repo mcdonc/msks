@@ -643,8 +643,6 @@ async def test_tap_listener_leaves_process_logging_and_signals_alone() -> None:
     disarmed. The listener's config carries no level and no config,
     and its serve captures no signals.
     """
-    import contextlib
-
     proxy = proxy_under_test({}, llm_settings(()))
     # The pin uses "lo" here: the listener serves loopback in
     # this test, and packets from 127.0.0.1 arrive on lo — the
@@ -657,7 +655,16 @@ async def test_tap_listener_leaves_process_logging_and_signals_alone() -> None:
         config = listener._server.config
         assert config.log_level is None
         assert config.log_config is None
-        assert listener._server.capture_signals is contextlib.nullcontext
+        # The signal slot is a context manager that enters and
+        # exits without touching the process's handler table —
+        # SIGTERM's handler is the same inside the window as
+        # outside it (uvicorn's own capture would have installed
+        # a fresh handler inside).
+        import signal
+
+        before = signal.getsignal(signal.SIGTERM)
+        with listener._server.capture_signals():
+            assert signal.getsignal(signal.SIGTERM) is before
         assert not hasattr(listener._server, "install_signal_handlers")
     finally:
         await proxy.stop_listener("ws1")

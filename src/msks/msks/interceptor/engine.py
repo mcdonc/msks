@@ -321,11 +321,26 @@ async def swap_on_flow(owner, workspace, entry, host, flow) -> None:
     await owner.publish_swap(workspace, entry, host)
 
 
+def response_of(flow: http.HTTPFlow) -> http.Response:
+    """The flow's response, asserted present.
+
+    mitmproxy runs every reader below in the response phase —
+    after the server answered and the flow's response slot was
+    filled. The dataclass declaration keeps ``Optional`` for the
+    request phase; this accessor carries the phase contract to
+    the type check (and names a violated contract loudly
+    instead of answering an AttributeError one frame later).
+    """
+    response = flow.response
+    assert response is not None
+    return response
+
+
 def bodiless(flow: http.HTTPFlow) -> bool:
     """Whether this exchange's response carries no body by
     definition: an informational (1xx) status, 204, 304, or a HEAD
     request — framing its status already settles."""
-    response = flow.response
+    response = response_of(flow)
     if 100 <= response.status_code < 200 or response.status_code in (
         204,
         304,
@@ -337,7 +352,7 @@ def bodiless(flow: http.HTTPFlow) -> bool:
 def buffered(flow: http.HTTPFlow) -> bool:
     """Whether the response's body arrived whole: nothing streamed,
     and the raw bytes are present."""
-    response = flow.response
+    response = response_of(flow)
     return not response.stream and response.raw_content is not None
 
 
@@ -360,7 +375,7 @@ def frames_with_a_length(flow: http.HTTPFlow) -> bool:
     the wire and its body never buffers, so no length exists to
     name — such a response keeps the close-delimited framing the
     streaming path chose."""
-    response = flow.response
+    response = response_of(flow)
     if not (response.is_http2 or response.is_http3):
         return False  # an HTTP/1.x origin frames its own responses
     if bodiless(flow) or not buffered(flow):
@@ -579,8 +594,13 @@ class InterceptorAddon:
         becomes a Content-Length, so the guest frames the response
         itself and the kept-alive connection stays reusable."""
         if frames_with_a_length(flow):
-            response = flow.response
-            response.headers["content-length"] = str(len(response.raw_content))
+            response = response_of(flow)
+            content = response.raw_content
+            # frames_with_a_length's buffered() gate proved the body
+            # arrived whole; the gate cannot carry that narrowing
+            # out to this reader, so the guard restates it.
+            assert content is not None
+            response.headers["content-length"] = str(len(content))
 
 
 class LogBridge:
