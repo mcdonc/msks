@@ -1,11 +1,12 @@
 """One shared image store for the daemon-flow egress smokes (#1359).
 
-Every daemon-flow e2e here boots its own msksd against a fresh
-state dir, and the daemon's startup bootstrap imports
-MSKSD_DEFAULT_IMAGE before uvicorn binds. A full import of the
-2.26GB guest archive copies the archive privately, hashes the
-copy, and extracts the 2.25GB rootfs member: about 10GB of I/O
-per test, paid once per test in the lane. The session-scoped
+Every daemon-flow e2e here (daemon, probe, and the two NixOS
+lane tests: the four that point a daemon at MSKSD_DEFAULT_IMAGE)
+boots its own msksd against a fresh state dir, and the daemon's
+startup bootstrap imports that archive before uvicorn binds. A
+full import of the 2.26GB guest archive copies the archive
+privately, hashes the copy, and extracts the 2.25GB rootfs member:
+about 10GB of I/O per test, paid once per test in the lane. The session-scoped
 fixture below pays it once per session instead: the first test
 that asks for an archive imports it into one shared state dir,
 and every test hardlinks the unpacked ``images/<digest>`` entry
@@ -69,9 +70,11 @@ def prime_image_store() -> Iterator[Callable[[Path, Path], None]]:
         if retained.is_file():
             link_file(retained, state_dir / "images" / retained.name)
         set_default(digest, state_dir)
-        # The warm hit the daemon's startup takes: the record must
-        # load from the cloned entry, or the daemon silently pays
-        # the full import this primer exists to spare.
+        # The clone's own check: the record must load from the
+        # cloned entry, or the daemon silently re-imports. An
+        # archive rebuilt mid-session under the same path passes
+        # this too — the daemon's warm hash is what notices, and a
+        # miss self-heals into the full import.
         record = load_record(state_dir / "images" / digest)
         assert record is not None, (
             f"the primed entry {digest[:12]} does not load as a record"
