@@ -188,9 +188,9 @@ class NetManager(ConsentMixin, SwitchMixin, ForwardMixin):
                 await self.stop_proxies(workspace_id)
             with contextlib.suppress(Exception):
                 await self.stop_bridge(workspace_id)
-            if attachment is None and residue is None:
-                return
             if attachment is None:
+                if residue is None:
+                    return
                 attachment, services = residue
             try:
                 await self.teardown_plumbing(

@@ -603,6 +603,16 @@ async def test_stop_before_start_leaves_no_loop(consumer_app) -> None:
     assert flow._tasks == set()
 
 
+async def test_drain_before_start_is_silent(consumer_app) -> None:
+    """A drain with no queue bound does nothing and raises
+    nothing: the reader exists only between start and stop, so
+    only a hand-driven call can land on the empty slot."""
+    app, _net = consumer_app
+    flow = consumer(app, app.state.net)
+    flow.drain()
+    assert flow._nfq is None
+
+
 async def test_session_gate_skips_portless_flows(consumer_app) -> None:
     """A portless SYN never consults the session gates (no port to
     match): straight to the hold."""

@@ -410,10 +410,11 @@ class DnsForwarder:
     ) -> None:
         if self.answer_local_host(sock, query, client):
             return
-        if self._gate is None:
+        gate = self._gate
+        if gate is None:
             await self.relay_verbatim(sock, query, client)
             return
-        await self.relay_gated(sock, query, client)
+        await self.relay_gated(gate, sock, query, client)
 
     def answer_local_host(
         self, sock: socket.socket, query: bytes, client: tuple[str, int]
@@ -455,26 +456,32 @@ class DnsForwarder:
             sendto(sock, answer, client)
 
     async def relay_gated(
-        self, sock: socket.socket, query: bytes, client: tuple[str, int]
+        self,
+        gate: ResolverGate,
+        sock: socket.socket,
+        query: bytes,
+        client: tuple[str, int],
     ) -> None:
-        """One gated query: malformed drops, then the gate decides
-        — classify runs BEFORE the cache, so a fresh deny (a forever
-        row, a session memory) overrides a cached positive answer —
-        and a cache hit answers without the upstream round-trip."""
+        """One gated query (the gate the dispatcher narrowed rides
+        along): malformed drops, then the gate decides — classify
+        runs BEFORE the cache, so a fresh deny (a forever row, a
+        session memory) overrides a cached positive answer — and a
+        cache hit answers without the upstream round-trip."""
         parsed = dnsmsg.parse_query(query)
         if parsed is None or not parsed.name:
             return  # malformed: dropped (fail-closed)
-        decision = await self._gate.classify(parsed.name)
+        decision = await gate.classify(parsed.name)
         if decision.action == NXDOMAIN:
             sendto(sock, dnsmsg.nxdomain_for(query), client)
             return
         if (cached := self.cache_get(parsed)) is not None:
             sendto(sock, dnsmsg.rewrite_id(cached, parsed.id), client)
             return
-        await self.gated_exchange(sock, query, parsed, client, decision)
+        await self.gated_exchange(gate, sock, query, parsed, client, decision)
 
     async def gated_exchange(
         self,
+        gate: ResolverGate,
         sock: socket.socket,
         query: bytes,
         parsed: dnsmsg.Question,
@@ -489,7 +496,7 @@ class DnsForwarder:
         records = dnsmsg.parse_a_records(answer)
         await self.note_resolution(parsed.name, records)
         if decision.action == LEARN and records:
-            await self.learn_quietly(records, decision)
+            await self.learn_quietly(gate, records, decision)
         self.cache_put(parsed, answer, records)
         sendto(sock, answer, client)
 
@@ -499,23 +506,29 @@ class DnsForwarder:
         """Feed the naming memory and retract what a newly shared
         address carries (#304) — the caller owns the answer."""
         shared = self.remember(name, records)
-        if shared and self._gate is not None:
-            await self.retract_quietly(shared)
+        gate = self._gate
+        if shared and gate is not None:
+            await self.retract_quietly(gate, shared)
 
     async def learn_quietly(
-        self, records: list[tuple[str, int]], decision: QueryDecision
+        self,
+        gate: ResolverGate,
+        records: list[tuple[str, int]],
+        decision: QueryDecision,
     ) -> None:
         """Pin a learn decision's addresses, best-effort: a failed
         pin re-prompts at the SYN; DNS itself still works."""
         with contextlib.suppress(Exception):
-            await self._gate.learn(records, decision.ports, decision.cap)
+            await gate.learn(records, decision.ports, decision.cap)
 
-    async def retract_quietly(self, ips: list[str]) -> None:
+    async def retract_quietly(
+        self, gate: ResolverGate, ips: list[str]
+    ) -> None:
         """Retract the pins addresses carried before becoming
         shared, best-effort: a missed retraction is a leak window
         bounded by the pin's own timeout, and DNS still works."""
         with contextlib.suppress(Exception):
-            await self._gate.retract(ips)
+            await gate.retract(ips)
 
     async def exchange(self, query: bytes) -> bytes | None:
         """One upstream round-trip; None on timeout or send

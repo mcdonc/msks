@@ -181,9 +181,18 @@ class FlowConsumer:
             task.cancel()
 
     def drain(self) -> None:
-        """Process pending queue messages (readability callback)."""
+        """Process pending queue messages (readability callback).
+
+        The slot is empty only before ``start`` or after ``stop``
+        clears it — the reader is gone by then, so only a
+        hand-driven drain can meet the cleared slot, and it does
+        nothing.
+        """
+        nfq = self._nfq
+        if nfq is None:
+            return
         try:
-            self._nfq.run()
+            nfq.run()
         except Exception:
             logger.exception("nfq: drain failed for queue %s", self.queue_num)
 

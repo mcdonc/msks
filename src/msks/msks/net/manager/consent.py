@@ -5,10 +5,18 @@ pins, retracts, and the flow drops a reject takes.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from ...spec.failures import MicrovmError
 from .. import conntrack, nft
-from .helpers import EgressPolicy, VerdictPin, is_ipv4, reject_is_per_flow
+from .helpers import (
+    EgressPolicy,
+    NetAttachment,
+    NetServices,
+    VerdictPin,
+    is_ipv4,
+    per_flow_sport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +27,19 @@ class ConsentMixin:
     """Composed into NetManager; every method speaks the
     manager's own attributes."""
 
+    # The manager core's own attributes (its ``__init__`` sets
+    # them), typed here so the mixin's methods resolve them.
+    # ``app`` stays Any: the App type sits at a rank above this
+    # layer, and the manager reaches it by attribute — the
+    # layering the import-graph ranks pin.
+    app: Any
+    _attachments: dict[str, NetAttachment]
+    _services: dict[str, NetServices]
+
     async def consent_snapshot(self, workspace_id: str, services) -> dict:
         """The consent elements a swap must carry: gated modes only —
         an allow-mode workspace has no sets to carry."""
-        if services.policy is None or not services.policy.gated:
+        if not services.policy.gated:
             return {}
         return await nft.dump_consent_elements(
             self.app.state.settings, workspace_id
@@ -100,9 +117,10 @@ class ConsentMixin:
         if services is None or not services.policy.gated:
             return
         settings = self.app.state.settings
-        if reject_is_per_flow(services, ip, sport, named):
+        flow_sport = per_flow_sport(services, ip, sport, named)
+        if flow_sport is not None:
             await nft.reject_flow_element(
-                settings, workspace_id, ip, sport, port, ttl_s
+                settings, workspace_id, ip, flow_sport, port, ttl_s
             )
             return
         await nft.reject_element(settings, workspace_id, ip, port, ttl_s)
@@ -110,10 +128,11 @@ class ConsentMixin:
         # blanket RST on a now-shared address answers the
         # co-resident's connections too — swap it for the
         # connection's own per-flow element (#304 review, round 2).
-        if reject_is_per_flow(services, ip, sport, named):
+        flow_sport = per_flow_sport(services, ip, sport, named)
+        if flow_sport is not None:
             await nft.clear_elements(settings, workspace_id, ip, port)
             await nft.reject_flow_element(
-                settings, workspace_id, ip, sport, port, ttl_s
+                settings, workspace_id, ip, flow_sport, port, ttl_s
             )
 
     async def clear_consent_dest(
@@ -246,6 +265,12 @@ class ConsentMixin:
             await self.consent_allow(
                 workspace_id, pin.ip, pin.port, pin.ttl_s, named=False
             )
+            return
+        if pin.port is None:
+            # A deny pins a port's RST; ``pin_for_row`` never
+            # builds a portless deny (the row-level filter), and a
+            # hand-built one installs nothing rather than an
+            # element keyed by nothing.
             return
         await self.consent_reject(
             workspace_id, pin.ip, pin.port, pin.ttl_s, named=False

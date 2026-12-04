@@ -130,8 +130,8 @@ class NetServices:
     dns: DnsForwarder
     tasks: list[asyncio.Task]
     gate: ResolverGate
+    policy: EgressPolicy
     consumer: FlowConsumer | None = None
-    policy: EgressPolicy | None = None
     queue_num: int | None = None
 
     def stop_consumer(self) -> None:
@@ -181,6 +181,19 @@ def reject_is_per_flow(
         and services.policy.interactive
         and services.dns.shared(ip)
     )
+
+
+def per_flow_sport(
+    services, ip: str, sport: int | None, named: bool
+) -> int | None:
+    """The connection's source port a deny's per-flow RST element
+    keys on (#304), None when the deny pins the blanket element
+    instead: the per-flow shape is a NAME verdict on a shared
+    address in an interactive posture, and it needs a real source
+    port to key the element by."""
+    if sport and reject_is_per_flow(services, ip, sport, named):
+        return sport
+    return None
 
 
 async def stop_services(services: NetServices) -> None:
