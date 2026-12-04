@@ -43,6 +43,7 @@ class Screen(Protocol):
 
     cols: int
     rows: int
+    color_scheme: int | None
     lib: gt.Lib
     terminal: int
 
@@ -156,10 +157,9 @@ def color_scheme(_terminal, userdata, out) -> bool:
     reached answers nothing — the library ignores the query,
     the same fallback a desktop that names no scheme keeps."""
     screen = screen_for(userdata)
-    scheme = getattr(screen, "color_scheme", None)
-    if scheme is None:
+    if screen is None or screen.color_scheme is None:
         return False
-    out[0] = scheme
+    out[0] = screen.color_scheme
     return True
 
 
