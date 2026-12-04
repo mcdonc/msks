@@ -43,8 +43,9 @@ import time
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
+from textual.content import Content
 from textual.message import Message
-from textual.widgets import Footer, ListItem, ListView, Static
+from textual.widgets import Footer, ListView, Static
 
 from .. import context, term_popup
 from ..context import shared_ssl
@@ -64,6 +65,7 @@ from .consent_ui import (
     flash_safe,
     switch_mode_path,
 )
+from .items import HoldItem
 from .link import DeciderLink
 
 #: The app's repaint beat: the countdowns move once a second.
@@ -283,8 +285,8 @@ class ConsentDeciderApp(App[None]):
             held = self.selected_id(queue)
             queue.clear()
             for row in rows:
-                item = ListItem(Static(self.row_text(row)))
-                item.hold_id = row.id  # type: ignore[attr-defined]
+                item = HoldItem(Static(self.row_text(row)))
+                item.hold_id = row.id
                 queue.append(item)
             if rows:
                 # The selection rides its hold across the swap (a
@@ -329,7 +331,7 @@ class ConsentDeciderApp(App[None]):
             return True
         return any(not item.children for item in queue.children)
 
-    def row_text(self, request: ConsentRequest) -> str:
+    def row_text(self, request: ConsentRequest) -> Content:
         """One hold's row: the page's own destination line."""
         return dest_line(request, self.remaining(request))
 
@@ -341,7 +343,7 @@ class ConsentDeciderApp(App[None]):
             return 0.0
         return max(0.0, request.expires_at - self.clock())
 
-    def status_text(self) -> str:
+    def status_text(self) -> str | Content:
         """The status line: the flash while it lives, else the
         link's state beside the mode (once a rules frame named
         it) and the queue's count."""
@@ -462,9 +464,9 @@ class ConsentDeciderApp(App[None]):
         pre-selects a posture the app has not seen."""
         rules = self.link.controller.rules
         current = rules.mode if rules is not None else ""
-        self.push_screen(ModeScreen(current, self.switch_mode))
+        self.push_screen(ModeScreen(current, self.mode_picked))
 
-    async def switch_mode(self, mode: str | None) -> None:
+    async def mode_picked(self, mode: str | None) -> None:
         """One picked mode (#465): the pick goes to the shared
         switch path — the same gate and confirmation the consent
         page's ``m`` takes."""
@@ -588,6 +590,12 @@ class ConsentDeciderApp(App[None]):
         again, so the row never rests on a stale mode."""
         while True:
             mode = self.bar_mode
+            if mode is None:
+                # refresh_bar lands a mode before it starts this
+                # worker, and nothing clears it while the worker
+                # runs — the guard only narrows the thread call's
+                # argument.
+                return  # pragma: no cover — unreachable by construction
             await asyncio.to_thread(self.write_bar_mode, mode)
             if mode == self.bar_mode:
                 return
@@ -616,7 +624,7 @@ class ConsentDeciderApp(App[None]):
 
     # --- the viewer ---------------------------------------------------------
 
-    def action_quit(self) -> None:
+    async def action_quit(self) -> None:
         """``q``/``Q``/``Esc``: quit standalone; hide the viewer
         in the popup, where the decider outlives its window on
         the shell."""

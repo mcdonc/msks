@@ -13,6 +13,7 @@ cancels — no form traps focus.
 
 import asyncio
 import re
+from typing import TYPE_CHECKING
 
 from rich.markup import escape
 from textual.app import ComposeResult
@@ -24,6 +25,7 @@ from textual.widgets import Button, Footer, Input, Select, Static
 from ..create import invoking_user
 from ..images import ordered_image_rows, stamp_moment
 from .rows import clip, workspace_label
+from .tree_app import TreeApp
 
 
 class FormSelect(Select):
@@ -58,6 +60,17 @@ class FormWalk:
     merges ``BINDINGS`` from ``DOMNode`` bases alone, so a plain
     mixin's list would never reach the screen."""
 
+    #: The tree app every host form stands in — annotation-only:
+    #: the host screen's own app property answers at runtime, and
+    #: the declaration lets the walk's actions resolve it.
+    app: TreeApp
+
+    if TYPE_CHECKING:
+        # The modal screen's dismiss, borrowed for the checker:
+        # the real method arrives through the host's ModalScreen
+        # base (the mixin itself is never a screen).
+        dismiss = ModalScreen.dismiss
+
     def __init__(self, submitted) -> None:
         super().__init__()
         self.submitted = submitted
@@ -90,6 +103,12 @@ class FormWalk:
         pair)."""
         return "do-add"
 
+    def submit(self) -> None:
+        """The primary button's press — every concrete form's own
+        (the create/edit exchange, the mint's flight, the two
+        editors')."""
+        raise NotImplementedError  # pragma: no cover — abstract hook
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         """The buttons' row: the primary button submits, Cancel
         decides nothing (a form that guards its cancel overrides
@@ -104,7 +123,7 @@ class FormWalk:
         """Escape or q — the cancel button's own answer."""
         self.dismiss_with(None)
 
-    def dismiss_with(self, answer) -> None:
+    def dismiss_with(self, answer: dict | None) -> None:
         """Dismiss and hand the answer to the callback (async —
         the exchange runs as a task, so the modal closes without
         waiting on it)."""

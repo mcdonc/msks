@@ -34,6 +34,7 @@ from ..config import DEFAULT_IMAGE_MANIFEST_URL
 from ..images import fetch_manifest, imported_cell
 from .consent_ui import ConfirmScreen, FailurePanel, panel_safe
 from .help import HelpKeys
+from .tree_app import TreeApp
 
 #: The published description's cap when no width is known (a
 #: caller outside the screen); the screen computes its own cap
@@ -283,13 +284,6 @@ def catalog_label(row: dict, widths: list[int]) -> str:
     )
 
 
-def check_present(row: object) -> None:
-    """The row is a mapping carrying the pair the pick needs, or
-    it refuses."""
-    if not isinstance(row, dict) or not row.get("ref") or not row.get("url"):
-        raise ValueError(f"manifest row lacks ref/url: {row!r}")
-
-
 def check_str_fields(row: dict, fields: tuple[str, ...]) -> None:
     """Every named field is a string, or the row refuses by
     name."""
@@ -321,7 +315,8 @@ def manifest_row(row: object) -> dict:
     broken channel, and it refuses by name instead of crashing
     the page half-mounted (a hand-written manifest is exactly
     the fork/self-hosted case the setting exists for)."""
-    check_present(row)
+    if not isinstance(row, dict) or not row.get("ref") or not row.get("url"):
+        raise ValueError(f"manifest row lacks ref/url: {row!r}")
     check_str_fields(row, ("ref", "url"))
     for field in ("description", "hash", "built_at", "arch"):
         check_optional(row, field, check_str)
@@ -732,6 +727,9 @@ class ImportingScreen(ModalScreen):
     A refusal lands on the failure panel with the daemon's
     reason; a success flashes and the catalog (and the create
     form's image select) carries the image from there."""
+
+    #: The tree app the screen stands in, typed at the shared leaf.
+    app: TreeApp
 
     BINDINGS = [
         Binding("q", "cancel", "Cancel", show=False),

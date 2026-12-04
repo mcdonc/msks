@@ -31,7 +31,15 @@ the surfaces name the state rather than implying silence.
 """
 
 from ..consent import EMPTY_STATIC_QUESTION, effective_allows, fmt_duration
-from . import events, flash, focus, lines, modes, page, screens, wire
+from ..flash import (
+    FLASH_TTL,
+    FlashLine,
+    flash_safe,
+    hold_flash,
+    panel_safe,
+    sighting_flash,
+)
+from . import events, focus, lines, modes, page, screens, wire
 from .events import (
     event_dest,
     event_id_suffix,
@@ -40,14 +48,6 @@ from .events import (
     event_time,
     events_note,
     render_order,
-)
-from .flash import (
-    FLASH_TTL,
-    FlashLine,
-    flash_safe,
-    hold_flash,
-    panel_safe,
-    sighting_flash,
 )
 from .focus import (
     ensure_focus,
@@ -116,7 +116,6 @@ SUBMODULES = (
     lines,
     focus,
     events,
-    flash,
     modes,
     screens,
     page,
