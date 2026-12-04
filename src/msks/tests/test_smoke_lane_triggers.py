@@ -53,6 +53,15 @@ LANES = (
 #: One tests-tree path a step's run command names.
 PYTEST_PATH = re.compile(r"src/msks/tests/[\w./-]+")
 
+#: The lane files whose built-guest cache key each guest-assets
+#: matrix leg claims byte-identically (the club the lanes' own
+#: comments document).
+GUEST_KEY_TWINS = {
+    "debian": ("smoke-debian", "smoke-egress"),
+    "nixos": ("smoke-nixos",),
+    "fedora": ("smoke-fedora",),
+}
+
 
 def test_each_lane_names_its_tests_tree_closure() -> None:
     """Every tests-tree file a lane's pytest run reads — the entry
@@ -77,9 +86,7 @@ def test_each_lane_names_its_tests_tree_closure() -> None:
         if directory == REPO_ROOT:
             break
     for lane in LANES:
-        workflow = yaml.safe_load(
-            (REPO_ROOT / ".github" / "workflows" / f"{lane}.yml").read_text()
-        )
+        workflow = load_workflow(lane)
         pytest_paths = lane_pytest_paths(workflow)
         assert pytest_paths, (
             f"{lane}: no src/msks/tests path in any run command"
@@ -94,6 +101,67 @@ def test_each_lane_names_its_tests_tree_closure() -> None:
             assert listed(listed_path, pull), (
                 f"{lane}: the pull_request triggers omit {listed_path}"
             )
+
+
+def test_guest_assets_legs_hash_the_lanes_keys_identically() -> None:
+    """Each guest-assets matrix leg's restore key, its matrix values
+    substituted, equals the key every guest-cache step in the
+    matching lanes hashes, and the restored path equals theirs. The
+    equality is an ordered protocol across five files no compiler
+    sees: the key prefix, the runner.arch segment, and the
+    hashFiles argument order and membership must all match, or the
+    keys fork and the repo caches two guest builds per input set
+    where one would serve. Quoting and spacing normalize away (a
+    matrix value and a quoted literal hash the same file); the
+    order and the file list do not. The leg's closing-grep test
+    name must name a real test in test_imagestore.py, or the grep
+    goes inert and the quietly-skipped guard it exists for holds
+    nothing."""
+    legs = load_workflow("guest-assets")["jobs"]["build-guest"]["strategy"][
+        "matrix"
+    ]["include"]
+    assert {leg["flavor"] for leg in legs} == set(GUEST_KEY_TWINS)
+    restores = [
+        step
+        for step in load_workflow("guest-assets")["jobs"]["build-guest"][
+            "steps"
+        ]
+        if str(step.get("uses", "")).startswith("actions/cache")
+    ]
+    assert len(restores) == 1
+    imagestore = (TESTS_DIR / "test_imagestore.py").read_text()
+    for leg in legs:
+        assert f"def {leg['test']}(" in imagestore, leg["test"]
+        substituted = restores[0]["with"]["key"]
+        for field in ("flavor_nix_2", "flavor_nix", "guest_dir", "flavor"):
+            substituted = substituted.replace(
+                "${{ matrix." + field + " }}", leg[field]
+            ).replace("matrix." + field, leg[field])
+        restored_path = restores[0]["with"]["path"].replace(
+            "${{ matrix.guest_dir }}", leg["guest_dir"]
+        )
+        assert "matrix." not in substituted, substituted
+        for lane in GUEST_KEY_TWINS[leg["flavor"]]:
+            caches = [
+                step
+                for job in load_workflow(lane)["jobs"].values()
+                for step in job["steps"]
+                if str(step.get("uses", "")).startswith("actions/cache")
+                and ".devenv/state/guest"
+                in str(step.get("with", {}).get("path", ""))
+            ]
+            assert caches, f"{lane}: no guest-dir cache step to compare"
+            for step in caches:
+                assert normalized(step["with"]["key"]) == normalized(
+                    substituted
+                ), (
+                    f"{lane}: the guest-assets {leg['flavor']} leg's key "
+                    "diverged from the lane's"
+                )
+                assert step["with"]["path"] == restored_path, (
+                    f"{lane}: the guest-assets {leg['flavor']} leg restores "
+                    "a different guest dir than the lane caches"
+                )
 
 
 def test_the_closure_machinery_reads_imports_and_globs() -> None:
@@ -121,6 +189,20 @@ def test_the_closure_machinery_reads_imports_and_globs() -> None:
     assert not listed("a", ["a/b"])
     assert not listed("a/b", ["a"])
     assert not listed("a", ["**/b"])
+
+
+def load_workflow(lane: str) -> dict:
+    """One lane's workflow document, parsed."""
+    return yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / f"{lane}.yml").read_text()
+    )
+
+
+def normalized(key: str) -> str:
+    """A cache key with quoting and spacing removed: the comparison
+    is over the argument order and membership, not the spelling of
+    each argument."""
+    return key.replace("'", "").replace(" ", "")
 
 
 def trigger_paths(workflow: dict, event: str) -> list[str]:

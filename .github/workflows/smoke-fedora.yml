@@ -30,7 +30,8 @@
 # partial hit pairing a new kernel with an old rootfs would test
 # an image no input set ever produced. The lane runs one suite,
 # so there is no sibling job to split the way smoke-nixos did —
-# the cache is the whole win. The key is this lane's own; the
+# the cache is the whole win. The key is shared with the
+# guest-assets workflow's fedora leg, byte-identically; the
 # Debian lanes' shared key lives in smoke-debian.yml and
 # smoke-egress.yml.
 name: Smoke (Fedora)
