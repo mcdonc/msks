@@ -224,12 +224,20 @@ NixOS closure wants its native evaluator: the arm64 busybox
 guard in the initrd build refuses a cross-eval and reports the
 cause.
 
-The arm64 guests run 16K-page kernels (Debian's own `arm64-16k`
-flavour, and a kernel patch on the NixOS side). A flat guest's
-page size is guest-internal, so the image boots on any arm64
-host, while nested KVM inside the guest initializes only where
-the guest's page size matches a 16K host's (#635's Stage-2
-scoping): one image covers both. The console differs by arch:
+The two arm64 flavors differ in kernel page size. The Debian
+flavor runs Debian's own `arm64-16k` kernel. The NixOS flavor
+runs nixpkgs' stock 4K kernel (#1371), which `cache.nixos.org`
+serves. Its image build downloads the kernel instead of
+compiling it. Nested KVM inside a workspace initializes where
+the guest's page size is the host's or larger (#635's Stage-2
+scoping). The 16K kernel qualifies on a 4K host and on a 16K
+host. The 4K kernel qualifies on a 4K host. A flat guest's page
+size is guest-internal, so both images boot on any arm64 host.
+A 16K host is the Asahi class or any host whose operator chose a
+16K kernel. On Asahi, #649's interrupt limitation stalls a
+workspace before ssh answers. On any other 16K host, the NixOS
+image boots and its workspaces run without nested KVM. The
+console differs by arch:
 the cmdline carries `ttyS0` on x86_64 and `ttyAMA0` on aarch64,
 where cloud-hypervisor presents a PL011 UART. The manifest
 records the arch, the kernel format, and the cmdline together,
