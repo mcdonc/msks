@@ -141,32 +141,19 @@ let
       # reads that path at rebuild time in the guest (after the
       # seed staged it), and an image-build host carrying it would
       # fold a foreign CA into every guest's trust store.
+      #
+      # The aarch64 guest runs nixpkgs' stock 4K-page kernel
+      # (#1371): the binary cache serves that kernel, so the image
+      # build downloads it instead of compiling it. Nested KVM
+      # inside the guest initializes where the guest's page size is
+      # the host's or larger (#635's Stage-2 scoping). The hosts
+      # that boot workspaces run 4K stock kernels, except a Linux
+      # VM under macOS Virtualization.framework whose operator
+      # chose a 16K kernel; the other 16K hosts are the Asahi
+      # class, which #649 keeps from booting workspaces at all.
       modules = [
         ./guest-nixos-configuration.nix
         { _module.args.imageBuild = true; }
-      ]
-      ++ lib.optionals (system == "aarch64-linux") [
-        # 16K pages on the aarch64 guest (#637): a flat guest's
-        # page size is stage-1, guest-internal — the image boots
-        # on any arm64 host — and nested KVM inside it
-        # initializes on 16K hosts (the Asahi class); a 4K guest
-        # kernel's own KVM init refuses at Stage-2 under a 16K
-        # host (#635's scoping).
-        (
-          { lib, ... }:
-          {
-            boot.kernelPatches = [
-              {
-                name = "msks-16k-pages";
-                patch = null;
-                structuredExtraConfig = with lib.kernel; {
-                  ARM64_16K_PAGES = yes;
-                  ARM64_4K_PAGES = no;
-                };
-              }
-            ];
-          }
-        )
       ];
     }).config;
 
@@ -497,9 +484,10 @@ let
         # no-op, silently — nixpkgs maps modules-load's failure
         # exit to success, so nothing shows failed either way)
         # and gpio_keys was named nowhere, leaving the arm64
-        # power button dead. The arm64 closure builds nowhere in
-        # CI (a cold build owns a whole job's budget), so the
-        # build itself is the guard wherever it runs.
+        # power button dead. The arm64 closure builds in the
+        # guest-assets arm64 leg (#1367's matrix, #1371's cached
+        # kernel), so the build itself runs these guards on every
+        # guest-input change.
         modulesLoad="$toplevel"/etc/modules-load.d/nixos.conf
         kvmUnit="$toplevel"/etc/systemd/system/msks-kvm.service
         case "${system}" in
