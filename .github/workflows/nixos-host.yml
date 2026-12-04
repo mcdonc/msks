@@ -141,11 +141,22 @@ jobs:
     # queue: max holds the waiting jobs in line FIFO (the
     # default replaces a waiting job with each newer arrival).
     # cancel-in-progress stays off: a waiting job never kills
-    # the running one. The workflow-level group's cancellation
-    # still removes a waiting job when its own run is
-    # superseded. A manual runner: stock dispatch joins its own
+    # the running one. Cancelling a run cancels its jobs,
+    # waiting ones included, so the workflow-level group's
+    # supersession still clears this line of the superseded
+    # run's job. A manual runner: stock dispatch joins its own
     # group. The hosted runners draw from a separate pool, so a
     # forced stock run waits on none of this.
+    #
+    # The slot covers this lane's own jobs only. The dispatched
+    # pool lanes still share the host with it: pool-vm-profile
+    # runs the same check under its profilers, pool-nestbench
+    # boots a test VM, and a smoke-debian dispatch can be forced
+    # onto the pool. A dispatched probe beside this lane can
+    # still meet the same memory pressure; those runs are
+    # manual, rare, and human-watched, and queueing this lane's
+    # pushes behind a 50-minute profile run would cost every PR
+    # the wait.
     concurrency:
       group: nixos-host-module${{ inputs.runner == 'stock' && '-stock' || '' }}
       queue: max
@@ -227,9 +238,11 @@ jobs:
       # same class as the #1266 AMD draw, and that lane's remedy
       # is the rerun; here the rerun runs in-job, once. A
       # genuine red (an assertion, an eval error) carries no
-      # signature and stays red untouched. A runner that lacks
-      # the memory deterministically fails the retry too, with
-      # the numbers printed beside it saying why.
+      # signature and stays red untouched; an OOM that takes a
+      # test VM's QEMU instead of the builder lands the same
+      # way, a subtest's own red with no retry. A runner that
+      # lacks the memory deterministically fails the retry too,
+      # with the numbers printed beside it saying why.
       - name: Build the module's host check
         run: |
           set -uo pipefail
@@ -251,7 +264,7 @@ jobs:
             exit 0
           fi
 
-          if ! grep -q 'signal 9' "$log"; then
+          if ! grep -q 'failed due to signal 9' "$log"; then
             exit 1
           fi
 
