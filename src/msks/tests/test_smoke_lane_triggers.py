@@ -17,9 +17,13 @@ The guard computes each lane's closure from the tree itself — the
 pytest paths the lane's jobs actually name — and fails naming every
 file neither the push nor the pull_request block lists, so a new
 tests-tree import a lane reads fails here, not as a quietly skipped
-CI lane. The macOS and nix workflows stay out on purpose: their
-filters are opt-ins (the client surfaces, the flake), not a claim to
-cover the suite they run.
+CI lane. The closure is a deliberate superset of what one lane's
+run executes: a module any collected file imports counts, wherever
+the import sits, so an import only a deselected test reads still
+re-runs the lane — the conservative direction. The macOS and nix
+workflows stay out on purpose: their filters are opt-ins (the
+client surfaces, the flake), not a claim to cover the suite they
+run.
 """
 
 from __future__ import annotations
@@ -54,10 +58,27 @@ def test_each_lane_names_its_tests_tree_closure() -> None:
     """Every tests-tree file a lane's pytest run reads — the entry
     files its jobs name, the conftests and package inits above
     them, and the tree modules those import — is a path both
-    trigger blocks list."""
+    trigger blocks list. A lane whose commands name no tests-tree
+    path fails at once: an extraction miss would otherwise grade
+    an empty closure and pass having verified nothing."""
+    # read_at_import walks ancestors only up to the tests tree;
+    # pytest (confcutdir at the repo root) would also read any
+    # conftest above it, so the guard pins that none exists — the
+    # day one appears this fails and the walk must grow to match.
+    for directory in TESTS_DIR.parents:
+        assert not (directory / "conftest.py").is_file(), (
+            f"a conftest above the tests tree ({directory}) is read "
+            "by every lane the guard grades; extend read_at_import"
+        )
+        if directory == REPO_ROOT:
+            break
     for lane in LANES:
         workflow = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / f"{lane}.yml").read_text()
+        )
+        pytest_paths = lane_pytest_paths(workflow)
+        assert pytest_paths, (
+            f"{lane}: no src/msks/tests path in any run command"
         )
         push = trigger_paths(workflow, "push")
         pull = trigger_paths(workflow, "pull_request")
@@ -211,19 +232,20 @@ def from_names(node: ast.ImportFrom, package: list[str]) -> list[str]:
 
 
 def resolve(name: str) -> list[Path]:
-    """The tests-tree files a dotted import reads: the module file
-    (or package ``__init__.py``) for the name and for every package
-    prefix — importing ``test_smoke.core.test_x`` reads both
-    ``__init__.py`` files on the way down. A name that resolves
-    nowhere in the tree (stdlib, third-party, ``msks``) reads
-    nothing."""
+    """The tests-tree files a dotted import reads: the package
+    ``__init__.py`` or module file for the name and for every
+    package prefix — importing ``test_smoke.core.test_x`` reads
+    both ``__init__.py`` files on the way down, and a name that is
+    both a package and a module resolves to the package, the way
+    Python's importer picks. A name that resolves nowhere in the
+    tree (stdlib, third-party, ``msks``) reads nothing."""
     files: list[Path] = []
     parts = name.split(".")
     for depth in range(1, len(parts) + 1):
         relative = Path(*parts[:depth])
         for module in (
-            TESTS_DIR / f"{relative}.py",
             TESTS_DIR / relative / "__init__.py",
+            TESTS_DIR / f"{relative}.py",
         ):
             if module.is_file():
                 files.append(module)
