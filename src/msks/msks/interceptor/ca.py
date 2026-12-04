@@ -139,6 +139,12 @@ def load_or_mint(
         key = serialization.load_pem_private_key(
             key_path.read_bytes(), password=None
         )
+        # The only writer of this pair is mint_ca below, which
+        # mints an Ed25519 key; a PEM that parses into any other
+        # key type is residue this module never wrote, and the
+        # authority shape below would only fail more opaquely on
+        # it (the same narrowing tls.py's leaf signer takes).
+        assert isinstance(key, ed25519.Ed25519PrivateKey)
         cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
         # A pair that does not match is the residue of two writers
         # racing the mint (key and cert are two files, two writes) —

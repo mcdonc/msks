@@ -420,6 +420,9 @@ def wrap_ed25519(target: Recipient, file_key: bytes) -> Stanza:
     point stay distinct recipients."""
     ephemeral = pysecrets.token_bytes(32)
     epk = x25519_shared(ephemeral, (9).to_bytes(32, "little"))
+    # kind gates the fields: ed25519_recipient always fills
+    # montgomery (and never rsa_pub); rsa_recipient the reverse.
+    assert target.montgomery is not None
     shared = x25519_shared(ephemeral, target.montgomery)
     tweak = hkdf_key(b"", target.blob, ED25519_LABEL)
     shared = x25519_shared(tweak, shared)
@@ -435,6 +438,9 @@ def wrap_rsa(target: Recipient, file_key: bytes) -> Stanza:
     """The RSA recipient: OAEP with SHA-256 and the age label —
     the one construction the reference pinned, so the label bytes
     are part of the format."""
+    # kind gates the fields: rsa_recipient always fills rsa_pub
+    # (and never montgomery); ed25519_recipient the reverse.
+    assert target.rsa_pub is not None
     return Stanza(
         kind="ssh-rsa",
         args=[target.fp],
@@ -486,16 +492,32 @@ class SshIdentity:
             ) from None
         if len(epk) != 32:
             raise AgeCryptoError("an ssh-ed25519 stanza with a bad share")
+        montgomery, _ = self.ed25519_material()
         shared = x25519_shared(self.x25519_scalar(), epk)
         tweak = hkdf_key(b"", self.blob, ED25519_LABEL)
         shared = x25519_shared(tweak, shared)
-        key = hkdf_key(shared, epk + self.montgomery, ED25519_LABEL)
+        key = hkdf_key(shared, epk + montgomery, ED25519_LABEL)
         return aead_open(key, stanza.body)
+
+    def ed25519_material(
+        self,
+    ) -> tuple[bytes, x25519.X25519PrivateKey]:
+        """The identity's Montgomery point and key object.
+
+        Kind gates the fields: an ed25519 identity always carries
+        both (an RSA identity neither) — the two guards below name
+        a broken kind dispatch instead of answering an opaque
+        AttributeError a frame later.
+        """
+        assert self.montgomery is not None
+        assert self.x25519_key is not None
+        return self.montgomery, self.x25519_key
 
     def x25519_scalar(self) -> bytes:
         """The identity's X25519 scalar — seed → SHA-512 → 32
         bytes (stored as the key object; derived once at load)."""
-        return self.x25519_key.private_bytes(
+        _, key = self.ed25519_material()
+        return key.private_bytes(
             serialization.Encoding.Raw,
             serialization.PrivateFormat.Raw,
             serialization.NoEncryption(),
@@ -508,6 +530,9 @@ class SshIdentity:
             raise AgeCryptoError("an ssh-rsa stanza needs one argument")
         if stanza.args[0] != self.fp:
             raise NotForThisKey("another key's fingerprint")
+        # kind gates the fields: an RSA identity always carries
+        # rsa_key (an ed25519 identity never does).
+        assert self.rsa_key is not None
         try:
             return self.rsa_key.decrypt(
                 stanza.body,

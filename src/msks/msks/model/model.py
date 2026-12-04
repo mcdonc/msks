@@ -14,7 +14,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ..agecrypto import secret_key_hash  # noqa: F401 — the suite reads it here
 from ..spec.tokens import validate_token_plaintext
 from ..spec.vm import VmSpec
-from .db import Base, engine_for, sessionmaker_for, tighten_db_mode
+from .db import (
+    Base,
+    engine_for,
+    rowcount_of,
+    sessionmaker_for,
+    tighten_db_mode,
+)
 from .egress_consent import EgressConsentModel
 from .keys import hash_token, new_token
 from .proxies import WorkspaceProxy
@@ -180,7 +186,7 @@ class Model(SecretOpsMixin):
                 update(Token).where(Token.id == token_id).values(revoked=True)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def bootstrap_token(self) -> str | None:
         """The configured bootstrap token, inserted when absent.
@@ -322,7 +328,7 @@ class Model(SecretOpsMixin):
                 .values(name=name)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_status(self, workspace_id: str, status: str) -> bool:
         """Record an observed lifecycle status; False when absent."""
@@ -336,7 +342,7 @@ class Model(SecretOpsMixin):
                 .values(status=status)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_sizes(
         self, workspace_id: str, root_mib: int | None, home_mib: int | None
@@ -362,7 +368,7 @@ class Model(SecretOpsMixin):
                 )
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_topology(
         self, workspace_id: str, cpus: int | None, mem_mib: int | None
@@ -391,7 +397,7 @@ class Model(SecretOpsMixin):
                 )
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_mounts(
         self, workspace_id: str, mounts: list[dict] | None
@@ -413,7 +419,7 @@ class Model(SecretOpsMixin):
                 .values(mounts=encoded)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_attached_mounts(
         self, workspace_id: str, mounts: list[dict] | None
@@ -438,7 +444,7 @@ class Model(SecretOpsMixin):
                 .values(attached_mounts=encoded)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_booted_sizes(
         self,
@@ -468,7 +474,7 @@ class Model(SecretOpsMixin):
                 .values(booted_sizes=encoded)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_egress_policy(
         self, workspace_id: str, mode: str, allowlist: list[str] | None
@@ -500,7 +506,7 @@ class Model(SecretOpsMixin):
                 )
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def set_secret_coverage(
         self, workspace_id: str, coverage: str
@@ -517,7 +523,7 @@ class Model(SecretOpsMixin):
                 .values(secret_coverage=coverage)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def egress_slice(self, workspace_id: str) -> int | None:
         """The workspace's recorded egress pool slice, None when never
@@ -536,7 +542,7 @@ class Model(SecretOpsMixin):
                 .values(egress_slice=slice_)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def get_ssh_key(
         self, ref: str, viewer: int | None = None
@@ -602,7 +608,7 @@ class Model(SecretOpsMixin):
                 .values(disk_epoch=Workspace.disk_epoch + 1)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def bump_seed_epoch(self, workspace_id: str) -> bool:
         """Advance the workspace's seed epoch by one (#803); False
@@ -618,7 +624,7 @@ class Model(SecretOpsMixin):
                 .values(seed_epoch=Workspace.seed_epoch + 1)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def delete_workspace(self, workspace_id: str) -> bool:
         """Remove a workspace row, its consent rows, and its proxy

@@ -325,6 +325,10 @@ class ForwardingGuard:
         return self
 
     def __exit__(self, *exc) -> None:
+        # Exit runs only after Enter's read assigned ``was``; the
+        # None in the declaration exists only for the pre-Enter
+        # window the protocol never exposes.
+        assert self.was is not None
         with contextlib.suppress(OSError):
             FORWARDING.write_text(self.was)
 
@@ -333,6 +337,28 @@ def seed_payload(marker: str) -> str:
     """The user_data script the boot carries: writes its marker to
     /root for the user-data point to read back."""
     return f"#!/bin/sh\necho {marker} > /root/msks-conformance-ud\n"
+
+
+def pass_subsystems(app: App):
+    """The live (microvm, model, net) a conformance pass drives.
+
+    A built app's subsystems are live by construction: App's
+    __init__ fills every slot before the object escapes, and the
+    None window in the declarations lives only between the two
+    __init__ halves. The passes run on such an app — the harness's
+    app_factory builds one — so the guards below name a broken
+    contract instead of answering an AttributeError a frame
+    later. (Left unannotated: the inferred tuple is the narrowed
+    triple, and importing the three classes here would widen the
+    import graph for one comment.)
+    """
+    microvm = app.state.microvm
+    model = app.state.model
+    net = app.state.net
+    assert microvm is not None
+    assert model is not None
+    assert net is not None
+    return microvm, model, net
 
 
 def vm_spec(
@@ -602,7 +628,7 @@ async def run_core_pass(
     again to prove the overlay and home volume persist. It lives in
     the throwaway state dir and is discarded with it.
     """
-    microvm = app.state.microvm
+    microvm, model, _ = pass_subsystems(app)
     ud_marker = (
         f"UD-{uuid.uuid4().hex[:8]}"
         if record.provisioner == "cloud-init"
@@ -621,7 +647,7 @@ async def run_core_pass(
         # disk epoch (#697), so the workspaces table must exist
         # before the launch touches it — this pass never enters the
         # lifespan that would have done it.
-        app.state.model.migrate()
+        model.migrate()
         try:
             await microvm.launch(spec)
         except Exception as exc:
@@ -684,7 +710,7 @@ async def run_egress_pass(
 ) -> None:
     """Boot with a NIC through the daemon's net stack; the guest
     must take a global address over DHCP."""
-    microvm = app.state.microvm
+    microvm, model, net = pass_subsystems(app)
     spec = vm_spec(
         record,
         f"conf-eg-{uuid.uuid4().hex[:8]}",
@@ -692,10 +718,10 @@ async def run_egress_pass(
         egress=True,
     )
     try:
-        app.state.model.migrate()
-        await app.state.model.create_workspace(spec)
+        model.migrate()
+        await model.create_workspace(spec)
         with ForwardingGuard():
-            await app.state.net.start()
+            await net.start()
             try:
                 await microvm.launch(spec)
                 await await_console(microvm, spec.workspace_id, boot_timeout_s)
@@ -718,7 +744,7 @@ async def run_egress_pass(
         append_failure(results, exc, EGRESS_DHCP)
     finally:
         with contextlib.suppress(Exception):
-            await app.state.net.stop()
+            await net.stop()
 
 
 def settings_for(

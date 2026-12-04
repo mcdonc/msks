@@ -6,11 +6,13 @@ halves compose.
 """
 
 import json
+from collections.abc import Callable
 from datetime import UTC
 
 from sqlalchemy import delete, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .db import sessionmaker_for, utcnow
+from .db import rowcount_of, sessionmaker_for, utcnow
 from .keys import classify_blobs, coverage_key
 from .secrets import AUDIT_KINDS, Placeholder, SecretAudit, SecretBlob
 from .serialize import audit_dict, placeholder_dict
@@ -20,6 +22,25 @@ from .workspaces import Workspace, daemon_uid, sees_all_rows
 class SecretOpsMixin:
     """The placeholder, blob, and audit operations; every method
     speaks the composing Model's own attributes."""
+
+    # Composition contract, the #1376 fsproc pattern: ``engine``
+    # is an annotation-only entry (no runtime attribute is
+    # created; the composing Model carries the real definition,
+    # which the ellipsis parameter accepts). ``get_workspace``
+    # cannot take that spelling — ty's mutable-override rule
+    # rejects every narrower attribute form for a coroutine —
+    # so it is declared as a raising method instead, which the
+    # Model's own definition overrides through the MRO and which
+    # keeps the call sites below checked against the dict shape.
+    engine: Callable[..., AsyncEngine]
+
+    async def get_workspace(
+        self, ref: str, viewer: int | None = None
+    ) -> dict | None:
+        """The composing Model's workspace lookup (see its own
+        definition for the contract); the stub stands only for a
+        composition that forgot to bring it."""
+        raise NotImplementedError  # pragma: no cover — the composer's def
 
     # --- placeholders (#198) ------------------------------------------
 
@@ -143,7 +164,7 @@ class SecretOpsMixin:
                 .values(expires_at=expires_at)
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def delete_placeholder(self, placeholder_id: int) -> bool:
         """Remove a placeholder row and its ciphertext blobs, in
@@ -247,7 +268,7 @@ class SecretOpsMixin:
                 )
             )
             await session.commit()
-            return result.rowcount > 0
+            return rowcount_of(result) > 0
 
     async def secret_blob_staleness(self, placeholder_id: int) -> dict | None:
         """Which of a placeholder's recipients need a refresh
