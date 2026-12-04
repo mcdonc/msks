@@ -48,6 +48,8 @@ from .actions import (
     ACTION_CONSENT,
     ACTION_SHELL_WINDOW,
     PAGE_ACTIONS,
+    ActionItem,
+    CaptionItem,
     CloneNameScreen,
     PageAction,
     action_content,
@@ -456,13 +458,13 @@ class WorkspaceScreen(HelpKeys, PageWatches, Screen):
         for spec in PAGE_ACTIONS:
             if spec.group != group:
                 group = spec.group
-                caption = ListItem(Static(f" {group}"), disabled=True)
+                caption = CaptionItem(Static(f" {group}"), disabled=True)
                 caption.page_caption = group
                 caption.add_class("caption")
                 if items:
                     caption.add_class("spaced")
                 items.append(caption)
-            item = ListItem(Static(self.row_paint(spec, focused=False)))
+            item = ActionItem(Static(self.row_paint(spec, focused=False)))
             item.page_action = spec.kind
             item.page_key = ("action", spec.kind)
             items.append(item)
@@ -806,6 +808,9 @@ class WorkspaceScreen(HelpKeys, PageWatches, Screen):
         it is, sizes untouched."""
         body = self.pending_edit
         self.pending_edit = None
+        # apply_sizes parks the body before the question stands,
+        # so the answer always carries one.
+        assert body is not None
         if not yes:
             self.flash(
                 flash_safe(
