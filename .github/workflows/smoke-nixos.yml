@@ -53,6 +53,9 @@ on:
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/*.py
       - src/msks/tests/test_smoke/core/**
+      - src/msks/tests/test_smoke/egress/__init__.py
+      - src/msks/tests/test_smoke/egress/conftest.py
+      - src/msks/tests/test_smoke/egress/test_daemon_e2e.py
       - src/msks/tests/test_smoke/egress/test_probe_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_fold_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_user_nix_e2e.py
@@ -79,6 +82,9 @@ on:
       - src/msks/tests/test_smoke/__init__.py
       - src/msks/tests/test_smoke/*.py
       - src/msks/tests/test_smoke/core/**
+      - src/msks/tests/test_smoke/egress/__init__.py
+      - src/msks/tests/test_smoke/egress/conftest.py
+      - src/msks/tests/test_smoke/egress/test_daemon_e2e.py
       - src/msks/tests/test_smoke/egress/test_probe_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_fold_e2e.py
       - src/msks/tests/test_smoke/egress/test_nixos_user_nix_e2e.py
