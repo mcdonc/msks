@@ -399,8 +399,9 @@ log holds no such kill stays red. The retry answers a failed
 environment, not a failed tree.
 
 The slot covers this lane's own jobs only. The dispatched pool
-lanes (the nested-VM profile, the bench, a smoke run forced onto
-the pool) still share the host, and a probe dispatched beside
+lanes still share the host. The nested-VM profile runs the same
+check under its profilers. The bench boots one test VM. A smoke
+dispatch can be forced onto the pool. A probe dispatched beside
 this lane can still exhaust the host's memory the same way.
 
 ### The NixOS host TCP listener test

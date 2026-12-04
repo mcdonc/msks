@@ -141,10 +141,10 @@ jobs:
     # queue: max holds the waiting jobs in line FIFO (the
     # default replaces a waiting job with each newer arrival).
     # cancel-in-progress stays off: a waiting job never kills
-    # the running one. Cancelling a run cancels its jobs,
-    # waiting ones included, so the workflow-level group's
-    # supersession still clears this line of the superseded
-    # run's job. A manual runner: stock dispatch joins its own
+    # the running one. Cancelling a run cancels its jobs, and a
+    # waiting job should leave this line with its run when the
+    # workflow-level group supersedes it (no run here exercised
+    # that path). A manual runner: stock dispatch joins its own
     # group. The hosted runners draw from a separate pool, so a
     # forced stock run waits on none of this.
     #
