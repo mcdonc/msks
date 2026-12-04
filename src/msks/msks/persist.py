@@ -535,18 +535,21 @@ async def create_seed(
         else None
     )
     try:
-        (stage / "user-data").write_text(
-            compose_user_data(
-                spec.user_data,
-                spec.ssh_pubkey,
-                spec.login_user,
-                llm_port,
-                ca_pem,
-                mounts_block_for(spec, target.parent),
-                spec.timezone,
-            ),
-            encoding="utf-8",
+        # The bake gate (seed_bake_pending) reached this seed only
+        # because something rides it; compose_user_data answers
+        # None when nothing does, and that answer never gets here
+        # — a riderless workspace bakes no seed at all.
+        user_data = compose_user_data(
+            spec.user_data,
+            spec.ssh_pubkey,
+            spec.login_user,
+            llm_port,
+            ca_pem,
+            mounts_block_for(spec, target.parent),
+            spec.timezone,
         )
+        assert user_data is not None
+        (stage / "user-data").write_text(user_data, encoding="utf-8")
         (stage / "meta-data").write_text(
             seed_metadata(
                 spec.workspace_id,

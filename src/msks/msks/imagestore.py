@@ -365,7 +365,7 @@ def walk_archive(path, source, retained, staging) -> tuple[str, dict]:
     tee = HashingTee(source, retained)
     layer_name = None
     captured = None
-    manifest = None
+    manifest: dict = {}
     buffered: dict[str, bytes] = {}
     unusable = set()
 
@@ -553,7 +553,7 @@ def override_keys(raw: dict) -> dict:
     override: dict = {}
     for key in KEYS:
         with contextlib.suppress(ImageError):
-            override[key] = checked_pair(key, raw.get(key))
+            override[key] = checked_pair(key, raw.get(key, ""))
     return override
 
 

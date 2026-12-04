@@ -34,7 +34,9 @@ class SecretMint(BaseModel):
     # mint half of what the operator sent.
     model_config = ConfigDict(extra="forbid")
 
-    workspaces: list[str] = Field(default=None, min_length=1, max_length=32)
+    workspaces: list[str] | None = Field(
+        default=None, min_length=1, max_length=32
+    )
     workspace_id: str | None = None
     name: str = Field(min_length=1, max_length=128)
     dests: list[str] = Field(min_length=1, max_length=32)

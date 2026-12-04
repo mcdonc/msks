@@ -70,4 +70,7 @@ def downgrade() -> None:
         # The pre-#1082 shape returns: the daemon-wide unique on
         # ``name``, unnamed exactly as 0010 left it, so a re-upgrade
         # of 0024 (the torn test's round trip) finds and re-drops it.
-        batch.create_unique_constraint(None, ["name"])
+        # alembic types BatchOperations.create_unique_constraint's
+        # name as str; None is its documented unnamed-constraint
+        # form, the one 0010's own shape needs.
+        batch.create_unique_constraint(None, ["name"])  # ty: ignore[invalid-argument-type]

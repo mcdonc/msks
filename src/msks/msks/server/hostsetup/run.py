@@ -74,6 +74,16 @@ from .wrapper import (
 )
 
 
+def version_meets_floor(
+    host: tuple[int, ...] | None, floor: tuple[int, ...] | None
+) -> bool:
+    """Whether the host's version is known and at or above the
+    floor. An unknown version on either side meets nothing: a
+    floor that does not parse is a floor no host can prove, and a
+    host that reports no VERSION_ID cannot prove anything."""
+    return host is not None and floor is not None and host >= floor
+
+
 def refuse_below_floor(profile: HostProfile, release: str) -> None:
     """The archive floor (#639): a floored ID under its minimum
     VERSION_ID is refused with the floor named — the release's
@@ -81,8 +91,9 @@ def refuse_below_floor(profile: HostProfile, release: str) -> None:
     floor = profile.version_floors.get(release)
     if floor is None:
         return
-    version = version_tuple(os_release_version_id())
-    if version is None or version < version_tuple(floor):
+    if not version_meets_floor(
+        version_tuple(os_release_version_id()), version_tuple(floor)
+    ):
         raise HostSetupError(
             f"this tool targets {release} {floor} or newer hosts — "
             f"older releases lack packages the setup installs "
