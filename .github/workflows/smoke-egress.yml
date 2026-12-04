@@ -33,7 +33,8 @@
 # step below is the Debian guest build, the same pure function
 # of the same inputs smoke-debian.yml hashes. This workflow
 # restores-or-builds against the byte-identical key, and a saved
-# build serves both lanes. A miss run builds the guest in every
+# build serves both lanes and the guest-assets workflow's debian
+# leg. A miss run builds the guest in every
 # job that shares the key: actions/cache hides one job's save
 # from its siblings in the same run, the builds run in parallel,
 # and the first save wins the key. Later saves skip, because a
@@ -150,7 +151,8 @@ jobs:
         with:
           path: .devenv/state/guest
           # The same key smoke-debian.yml hashes — byte-identical,
-          # so one saved Debian guest build serves both lanes. The
+          # so one saved Debian guest build serves both lanes and
+          # the guest-assets workflow's debian leg. The
           # hashFiles call lives here, at step level, because a
           # workflow-level env evaluates before checkout.
           key: smoke-debian-guest-${{ runner.arch }}-${{ hashFiles('devenv.lock', 'devenv.nix', 'scripts/build-guest.sh', 'nix/guest.nix', 'nix/guest-common.nix', 'nix/guest-debian.nix', 'nix/guest-overlay.nix', 'nix/image-archive.nix', 'nix/agent-toolchain.nix', 'nix/guest-pi-extension.ts', 'nix/guest-pi-screenshot/**', 'nix/guest-pi-settings.json', 'nix/pi-shrinkwrap-patch.py', 'nix/pi-shrinkwrap-integrity.json') }}
