@@ -12,7 +12,9 @@ through ``getattr`` (a list's children answer as plain widgets
 whatever their class), so a screen's rows and its focus-keep
 share one shape. Each screen constructs its own item class,
 assigns the attributes, and reads them back through the typed
-class on the paths that know it.
+class on the paths that know it. The workspace page's action
+rows stay outside this leaf: their keys are the page's own
+vocabulary, still baselined (#1379's slice is the tree's root).
 """
 
 from textual.widgets import ListItem

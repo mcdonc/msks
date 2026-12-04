@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from textual.dom import DOMNode
 
 from ..bridge import GAVE_UP, became_running, bridge_serving, holder_lost
-from .consent_ui import flash_safe
+from .flash import flash_safe
 from .link import AuditLink
 from .rows import workspace_label
 from .tree_app import TreeApp
