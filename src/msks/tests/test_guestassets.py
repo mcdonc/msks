@@ -1163,7 +1163,10 @@ def test_the_arm64_lane_builds_one_flavor_per_leg() -> None:
     assert job["timeout-minutes"] == "${{ matrix.timeout-minutes }}"
     assert legs["debian"]["timeout-minutes"] == 60
     assert legs["fedora"]["timeout-minutes"] == 60
-    assert legs["nixos"]["timeout-minutes"] > 60
+    # The floor holds the measured 1h49m cold compile with margin;
+    # a 60-minute leg would time out on every cold run and never
+    # reach the cache save.
+    assert legs["nixos"]["timeout-minutes"] >= 120
     steps = job["steps"]
     restore = next(s for s in steps if s.get("uses") == "actions/cache@v4")
     assert restore["with"]["path"] == "${{ matrix.guest_dir }}"
@@ -1176,8 +1179,9 @@ def test_the_arm64_lane_builds_one_flavor_per_leg() -> None:
     # recompiling the NixOS leg's kernel).
     assert key.startswith("smoke-${{ matrix.flavor }}-guest-")
     assert "${{ runner.arch }}" in key
-    assert "matrix.flavor_nix" in key
-    assert "matrix.flavor_nix_2" in key
+    # The pair, contiguously: a bare substring assert would let
+    # matrix.flavor_nix_2 stand in for the pair's first member.
+    assert "matrix.flavor_nix, matrix.flavor_nix_2" in key
     # No restore-keys fallback: a partial hit pairing a new kernel
     # with an old rootfs would test an image no input set ever
     # produced.

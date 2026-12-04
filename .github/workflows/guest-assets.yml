@@ -14,24 +14,24 @@
 # other flavors' import tests skip, as they do on any runner whose
 # guest dir does not hold that flavor.
 #
-# #723's guest-dir cache, joined with byte-identical keys: each leg
-# restores-or-builds against the same
+# #723's guest-dir cache, joined with byte-identical keys: each
+# x86_64 leg restores-or-builds against the same
 # `smoke-<flavor>-guest-<arch>-<hash>` key the matching smoke lane
-# hashes, so one saved build per input set serves both workflows,
-# and GitHub's 10 GB cache budget still holds three guest-dir
-# entries, not six. A trigger that leaves the flavor's inputs
-# unchanged (this file, another flavor's inputs, or the tests-tree
-# files the import test reads) restores the dir and runs only the
-# import. A guest-input change or a devenv pin move misses the key
-# and builds from cold — the anti-rot property this workflow has
-# always carried.
+# hashes, so one saved build per input set serves both workflows
+# and the x86_64 legs add no cache entries of their own. The
+# arm64 legs hash the same key form with the arch segment apart
+# (#1367); no arm64 smoke lane exists to share them with yet, and
+# their three entries join the lanes' three — six together,
+# measured ~7.5 GB of GitHub's 10 GB cache budget. A trigger that
+# leaves the flavor's inputs unchanged (this file, another
+# flavor's inputs, or the tests-tree files the import test reads)
+# restores the dir and runs only the import. A guest-input change
+# or a devenv pin move misses the key and builds from cold — the
+# anti-rot property this workflow has always carried.
 #
-# The arm64 job holds the same split and the same key form (#1367):
-# its legs hash the same key shape with the arch segment in it, so
-# the ARM64 entries never collide with the x86_64 ones. No arm64
-# smoke lane exists to share them with yet — the entry set is the
-# arm64 job's own — and the NixOS flavor builds there under a
-# budget its native kernel compile needs.
+# The arm64 job holds the same matrix split (#1367), with the
+# NixOS flavor joining it under a budget its native kernel
+# compile needs — the job's own comment holds that story.
 #
 # Needs none of the test-run plumbing (no TMPDIR pin, no coverage
 # env): just the devenv shell and the msks-build-guest script.
@@ -185,8 +185,8 @@ jobs:
           # (smoke-debian and smoke-egress for debian, smoke-nixos
           # for nixos, smoke-fedora for fedora): one saved build per
           # input set serves this workflow and the lane both, and
-          # the repo's 10 GB cache budget holds three guest-dir
-          # entries, not six. The two flavor-specific nix files sit
+          # the x86_64 legs add no cache entries of their own. The
+          # two flavor-specific nix files sit
           # at the lanes' argument positions, so the hash value
           # matches theirs. The hashFiles call lives here, at step
           # level, because a workflow-level env evaluates before
