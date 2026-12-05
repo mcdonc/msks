@@ -238,7 +238,11 @@ class DeciderLink:
         if outcome != FRAME_REJECTED:
             return False
         self.state = REJECTED
-        self.reject_reason = payload or "registration rejected"
+        # The controller's reject payload is the reason text (or
+        # None when the frame carried none); the attribute stays
+        # a str so its readers can match on it directly.
+        reason = payload if isinstance(payload, str) else None
+        self.reject_reason = reason or "registration rejected"
         return True
 
     def note_proxy_event(self, msg) -> None:

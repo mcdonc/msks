@@ -68,6 +68,7 @@ def rsync_flavor() -> str:
     word-splitting and the last-``-e`` semantics msks leans on
     but spell the ``user@host`` destination differently — the
     stock-argv pins branch on it (#1038)."""
+    assert RSYNC_BIN is not None  # the flavor read needs the binary
     done = subprocess.run(
         [RSYNC_BIN, "--version"], capture_output=True, timeout=30
     )
@@ -410,7 +411,11 @@ def test_run_workspace_rsync_refuses_the_old_call_shape() -> None:
     character-slice into nonsense workspaces — so it refuses
     loudly instead."""
     with pytest.raises(TypeError, match="whole argument list"):
-        rsync.run_workspace_rsync("alpha", ["-av", "alpha:/d/"])
+        # The bare string is the pre-#1337 call shape this refusal pins.
+        rsync.run_workspace_rsync(
+            "alpha",  # ty: ignore[invalid-argument-type]
+            ["-av", "alpha:/d/"],
+        )
 
 
 def test_run_workspace_rsync_rides_the_operator_agent(
@@ -650,6 +655,7 @@ def ssh_g(config_path: str, *extra: str) -> dict[str, str]:
     """ssh's resolved configuration for a destination, as a
     keyword→value map (``ssh -G`` answers the parse the real
     connection would use)."""
+    assert SSH_BIN is not None  # the -G read needs the binary
     done = subprocess.run(
         [SSH_BIN, "-G", "-F", config_path, *extra, "alpha"],
         capture_output=True,
@@ -714,6 +720,7 @@ def test_stock_rsync_shapes_the_remote_shell_argv(tmp_path: Path) -> None:
     would parse rsync's first remote-command word as its
     destination), and openrsync refuses outright — why the
     command's one form spells the host, never an empty one."""
+    assert RSYNC_BIN is not None  # the skipif above guarantees it
     flavor = rsync_flavor()
     argv_log = tmp_path / "rsh-argv.txt"
     standin = tmp_path / "ssh"
@@ -727,6 +734,7 @@ def test_stock_rsync_shapes_the_remote_shell_argv(tmp_path: Path) -> None:
     source.write_text("x")
 
     def recorded(*call: str) -> list[str]:
+        assert RSYNC_BIN is not None  # the outer skipif guarantees it
         argv_log.write_text("")
         done = subprocess.run(
             [RSYNC_BIN, *call], capture_output=True, timeout=30
@@ -814,6 +822,10 @@ def test_rsync_copies_both_directions_through_the_agent(
     :func:`rsync.write_ssh_config` build on."""
     import os
     import pwd
+
+    # The skipifs above guarantee the binaries the copy runs need.
+    assert KEYGEN_BIN is not None
+    assert SSHD_BIN is not None and RSYNC_BIN is not None
 
     user = pwd.getpwuid(os.getuid()).pw_name
     hostkey = tmp_path / "host_ed25519"

@@ -668,6 +668,7 @@ async def test_the_flow_names_an_unreadable_key_file(
     monkeypatch.setenv("MSKSC_IDENTITY_FILE", str(missing))
     data = FlowData([pending_row(1, "a", [("h", b"x")])])
     line = await unlock_flow(data, never_ask)
+    assert line is not None  # an unreadable file answers one line
     assert "cannot read the identity file" in line
     assert "no-such-key" in line
 
@@ -688,6 +689,7 @@ async def test_the_flow_names_a_wrong_passphrase(
         return "wrong"
 
     line = await unlock_flow(data, ask)
+    assert line is not None  # the miss answers one line
     assert line.startswith("unlock refused:")
     assert "passphrase" in line
     assert data.uploads == []
@@ -766,6 +768,7 @@ def test_the_key_file_state_reads_the_passphrase_need(tmp_path: Path) -> None:
     missing = tmp_path / "missing"
     flag, line = key_file_state(missing)
     assert flag is False
+    assert line is not None  # the unreadable file answers one line
     assert "cannot read the identity file" in line
     junk = tmp_path / "junk"
     junk.write_text("not a key at all")
@@ -789,14 +792,17 @@ def test_the_key_file_opens_under_the_answer(tmp_path: Path) -> None:
 
     identity, refused = open_key_file(keyfile, "wrong")
     assert identity is None
+    assert refused is not None  # the wrong passphrase refuses
     assert refused.startswith("unlock refused:")
 
     junk = tmp_path / "junk"
     junk.write_text("not a key at all")
     identity, refused = open_key_file(junk, "")
     assert identity is None
+    assert refused is not None  # a non-key file refuses
     assert refused.startswith("unlock refused:")
 
     identity, refused = open_key_file(tmp_path / "missing", "")
     assert identity is None
+    assert refused is not None  # the unreadable file refuses
     assert "cannot read the identity file" in refused

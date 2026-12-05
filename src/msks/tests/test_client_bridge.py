@@ -426,8 +426,12 @@ def test_close_code_message_separates_the_three_ends() -> None:
         "msks: no such workspace: gone"
     )
     dropped = websockets.ConnectionClosed(None, None)
-    assert "ended unexpectedly" in bridge.close_code_message(dropped)
-    assert "ended unexpectedly" in bridge.close_code_message(closed_with(1014))
+    unexpected = bridge.close_code_message(dropped)
+    assert unexpected is not None  # a dropped connection names its end
+    assert "ended unexpectedly" in unexpected
+    tail = bridge.close_code_message(closed_with(1014))
+    assert tail is not None
+    assert "ended unexpectedly" in tail
 
 
 async def test_guarded_open_isolates_a_failed_spawn() -> None:

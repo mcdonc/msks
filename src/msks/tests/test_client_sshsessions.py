@@ -11,6 +11,7 @@ import json
 import os
 import threading
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -273,8 +274,8 @@ class FixedPicker:
     """A rigged token picker: every draw answers the same five
     characters, so a collision is arranged, not won by chance."""
 
-    def choice(self, chars: str) -> str:
-        return chars[0]
+    def choice(self, seq: Sequence[str]) -> str:
+        return seq[0]
 
 
 def test_mint_token_draws_from_the_alphabet(tmp_path: Path) -> None:
@@ -285,9 +286,9 @@ def test_mint_token_draws_from_the_alphabet(tmp_path: Path) -> None:
         def __init__(self) -> None:
             self.draws = 0
 
-        def choice(self, chars: str) -> str:
+        def choice(self, seq: Sequence[str]) -> str:
             self.draws += 1
-            return chars[len(chars) // 2]
+            return seq[len(seq) // 2]
 
     picker = Counting()
     token = rec.mint_token("ws", now=100.0, base=tmp_path, rng=picker)
@@ -422,7 +423,9 @@ def test_beat_loop_leaves_at_once_when_stopped(tmp_path: Path) -> None:
     stop = threading.Event()
     stop.set()
     rec.beat_loop(path, "ws", 10, "aa11b", stop, 0.01, lambda: 200.0)
-    assert rec.read_record(path)["heartbeat"] == 100.0
+    record = rec.read_record(path)
+    assert record is not None  # the stopped loop wrote nothing
+    assert record["heartbeat"] == 100.0
 
 
 def test_a_swept_record_unlink_stays_quiet(tmp_path: Path) -> None:

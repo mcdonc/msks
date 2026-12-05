@@ -47,8 +47,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import IO, Any, Protocol
 
 from .config_keys import SCREENSHOT_PORT_ENV
 from .hold import pipe_due
@@ -225,6 +227,37 @@ def port_file_argv(
     ]
 
 
+class Proc(Protocol):
+    """A child the pipe spawned: the Popen surface the pipe itself
+    touches — terminate, the timed and untimed wait, the piped
+    stderr — stated structurally so the test fakes answer the
+    same seam the default runner does. The stderr reads
+    read-only (a property) so the concrete's own narrower stream
+    type satisfies it."""
+
+    def terminate(self) -> None: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
+
+    @property
+    def stderr(self) -> IO[bytes] | None: ...
+
+
+# The spawn seam both runners answer: the full Popen call surface
+# (argv first, the std streams and env by keyword), answered by
+# :class:`subprocess.Popen` and the test fakes.
+ProcRunner = Callable[..., Proc]
+
+
+class Accepting(Protocol):
+    """The listener surface the accept loop reads: one accept
+    answering the connection and its peer address — the seam the
+    loop's own thread gets a socket through and the tests answer
+    with their stand-ins."""
+
+    def accept(self) -> Any: ...
+
+
 class ScreenshotPipe:
     """One holder's pipe: the unix listener, the reverse-forward
     child, the port-file exec, and the threads that serve them —
@@ -252,15 +285,15 @@ class ScreenshotPipe:
         self.name = name or workspace_id
         self.port = pipe_port()
         self.target = socket_path(workspace_id)
-        self.ssh_runner = subprocess.Popen
-        self.helper_runner = subprocess.Popen
+        self.ssh_runner: ProcRunner = subprocess.Popen
+        self.helper_runner: ProcRunner = subprocess.Popen
         self.stopping = threading.Event()
         self.reported = False
         self.listener: socket.socket | None = None
-        self.ssh: subprocess.Popen | None = None
-        self.port_child: subprocess.Popen | None = None
+        self.ssh: Proc | None = None
+        self.port_child: Proc | None = None
         self.port_reported = False
-        self.children: set[subprocess.Popen] = set()
+        self.children: set[Proc] = set()
         self.lock = threading.Lock()
         self.threads: list[threading.Thread] = []
 
@@ -383,7 +416,7 @@ class ScreenshotPipe:
             if not self.stopping.is_set():
                 self.stopping.wait(self.retry_after(refused))
 
-    def end_forward_child(self, child) -> None:
+    def end_forward_child(self, child: Proc) -> None:
         """The stop path's view of a forward child that spawned under
         it: SIGTERM, the exit waited out, and the record cleared.
         The child never reaches the stderr watch, so a line it wrote
@@ -393,7 +426,7 @@ class ScreenshotPipe:
         child.wait()
         self.ssh = None
 
-    def start_forward_child(self):
+    def start_forward_child(self) -> Proc | None:
         """Spawn one forward child, or None when it cannot start
         (a missing binary — the named line says so, and the slow
         retry paces the next attempt)."""
@@ -442,7 +475,8 @@ class ScreenshotPipe:
             )
         return BIND_RETRY_S
 
-    def watch_stderr(self, child) -> bool:
+    @staticmethod
+    def watch_stderr(child: Proc) -> bool:
         """The forward child's stderr, line by line, until it ends:
         True when a line named the refused remote bind, and every
         other line relayed to the holder's own stderr — a quiet
@@ -489,7 +523,7 @@ class ScreenshotPipe:
             if self.wait_port_child(child):
                 return
 
-    def wait_port_child(self, child) -> bool:
+    def wait_port_child(self, child: Proc) -> bool:
         """One exec's outcome: True when the writer is done (the
         file landed, or the stop path took the exec), False when
         the write is retried. A child past
@@ -515,14 +549,14 @@ class ScreenshotPipe:
         self.port_file_failed(f"ssh exited {code}")
         return False
 
-    def end_port_child(self, child) -> None:
+    def end_port_child(self, child: Proc) -> None:
         """The stop path's view of the exec in flight: SIGTERM, and
         the record cleared."""
         with suppress(OSError):
             child.terminate()
         self.port_child = None
 
-    def start_port_child(self):
+    def start_port_child(self) -> Proc | None:
         """Spawn the port-file exec, or None when it cannot start
         (a missing binary — the named line says so, and the retry
         paces the next attempt)."""
@@ -563,7 +597,7 @@ class ScreenshotPipe:
             )
         self.stopping.wait(RETRY_S)
 
-    def accept_loop(self, listener: socket.socket) -> None:
+    def accept_loop(self, listener: Accepting) -> None:
         """Serve connections until the pipe stops: each accepted
         connection goes to :meth:`answer`, and a listener error
         the stop path did not cause is reported and retried — the
@@ -610,11 +644,10 @@ class ScreenshotPipe:
         env = dict(os.environ)
         env[WORKSPACE_ENV] = self.name
         try:
-            child = self.helper_runner(  # ty: ignore[no-matching-overload]
-                # A socket is a std stream for Popen (it hands over
-                # its fileno()); typeshed admits only IO objects and
-                # descriptor ints, and the test seam reads the
-                # socket object itself.
+            # A socket is a std stream for Popen (it hands over its
+            # fileno()); the seam's Callable surface admits it, and
+            # the test fakes read the socket object itself.
+            child = self.helper_runner(
                 module_argv(HELPER_MODULE),
                 stdin=conn,
                 stdout=conn,
@@ -648,7 +681,7 @@ class ScreenshotPipe:
         with self.lock:
             return len(self.children) >= MAX_CONCURRENT
 
-    def reap(self, child) -> None:
+    def reap(self, child: Proc) -> None:
         """One helper's exit, waited out and discarded from the
         children the stop path terminates."""
         child.wait()

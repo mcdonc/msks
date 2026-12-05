@@ -31,6 +31,8 @@ import json
 import signal
 import sys
 import time
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
 from urllib.parse import quote
 
 import websockets
@@ -157,6 +159,28 @@ def parse_control(message: str) -> tuple[str, int, int | None, str | None]:
     return kind, cid, port, host
 
 
+class Channel(Protocol):
+    """An ssh channel the holder spawned: the asyncio Process
+    surface the bridge itself touches — the piped std streams,
+    the exit code, wait, terminate — stated structurally so the
+    test stand-ins answer the same seam."""
+
+    stdin: Any
+    stdout: Any
+
+    @property
+    def returncode(self) -> int | None: ...
+
+    def terminate(self) -> None: ...
+    def wait(self) -> Awaitable[Any]: ...
+
+
+# The spawn seam the holder dials: the full
+# :func:`asyncio.create_subprocess_exec` call surface, answered
+# by that function and the tests' fake spawners.
+Spawner = Callable[..., Awaitable[Channel]]
+
+
 class Holder:
     """The serving loop's state: the websocket, one ssh channel
     per connection id, the workspace's login user, and the
@@ -170,10 +194,8 @@ class Holder:
         self.workspace_id = workspace_id
         self.user = user
         self.known_hosts = known_hosts
-        self.channels: dict[
-            int, tuple[asyncio.subprocess.Process, asyncio.Task[None]]
-        ] = {}
-        self.spawner = asyncio.create_subprocess_exec
+        self.channels: dict[int, tuple[Channel, asyncio.Task[None]]] = {}
+        self.spawner: Spawner = asyncio.create_subprocess_exec
 
     async def open(
         self,

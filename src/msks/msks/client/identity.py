@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import os
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 from cryptography.hazmat.primitives import serialization
@@ -168,7 +169,7 @@ def operator_identity(recovery: str) -> tuple[str, Path] | None:
     return named_identity_file(configured, recovery), configured
 
 
-def agent_held(served: list[str]) -> str | None:
+def agent_held(served: Sequence[str]) -> str | None:
     """The operator's agent socket when the agent holds the
     session's key (#490) — the rung ahead of every file: when
     ``SSH_AUTH_SOCK`` names a live agent, the identities it lists
