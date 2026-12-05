@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **`msks-setup-macos-host` under sudo (#1421).** A root run now
+  refuses up front and prints the remedy: re-run as the
+  installing user, since the tool escalates itself for
+  `/opt/msks` through its own sudo step. Before, an
+  `--uninstall` under sudo removed the login agent and then
+  aborted at limactl's root refusal, leaving the VM, the client
+  links, the venv, and the dictation shims behind.
+
 ## \[v0.14.2] - 2026-12-05
 
 ### Added

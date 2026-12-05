@@ -8,6 +8,7 @@ console script calls.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -219,12 +220,34 @@ def refuse_readonly_shape(args: argparse.Namespace) -> None:
         )
 
 
+def refuse_root() -> None:
+    """#1421: the tool runs as the installing user, never as
+    root. limactl refuses a root run outright (its guard covers
+    every subcommand, ``--version`` included), and each phase
+    writes the running account's own ground — the VM under
+    ``~/.lima``, the agent and its plist under ``~/Library``, the
+    preset under ``~/.config`` — so a sudo run dies mid-arm (an
+    ``--uninstall`` lost its agent before the VM refusal) or
+    lands state the installing user cannot reach. The refusal
+    prints the remedy: the one root-owned directory, ``/opt/msks``,
+    is taken through the tool's own sudo step, so a wholesale
+    sudo was never needed."""
+    if os.geteuid() == 0:
+        raise MacSetupError(
+            "the tool runs as the installing user, not root — "
+            "re-run without sudo; limactl refuses to run as root, "
+            "and the tool escalates itself for /opt/msks through "
+            "its own sudo step"
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     """The console entry: 0 on success, 1 on a named refusal; the
     preset and the check rows print on stdout, progress and
     refusals on stderr."""
     args = parse_args(argv)
     try:
+        refuse_root()
         refuse_readonly_shape(args)
         if args.uninstall:
             say(f"removing the login agent and the {VM_NAME} VM")

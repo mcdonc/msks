@@ -408,6 +408,12 @@ same shared install. `--wheel <path>` (a wheel in hand) and
 removes the tree's contents as the installing user, then the
 emptied `/opt/msks` root through one sudo step.
 
+The tool runs as the installing user and refuses a root run up
+front, printing the remedy. `limactl` rejects root, and every
+phase writes the running account's home. A root run could never
+reach the installing user's VM, agent, or config. The one sudo
+step above is the only escalation a run needs.
+
 The run also writes the client config, `~/.config/msks/msks.yaml`,
 with a daemon alias that points a bare `msks` at the VM. The
 run's last line names that file. An existing file stays as it is.
