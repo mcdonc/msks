@@ -117,9 +117,7 @@ async def client(tmp_path: Path):
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = stub  # ty: ignore[invalid-assignment]
+    app.state.microvm = stub
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -143,9 +141,7 @@ async def catalog_daemon(
         ),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -549,9 +545,7 @@ async def test_lifespan_exit_stops_running_workspaces(tmp_path) -> None:
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = stub  # ty: ignore[invalid-assignment]
+    app.state.microvm = stub
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -4416,9 +4410,7 @@ async def test_the_seed_leaves_an_occupied_table_alone(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     model = app.state.model
     assert model is not None
@@ -4454,9 +4446,7 @@ async def test_a_store_that_cannot_serve_skips_the_seed(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     # A keyed workspace stands before the boot, so the seed's arm
     # reaches the blob write it fails on (a keyless daemon's arm
@@ -4518,9 +4508,7 @@ async def test_a_seed_race_lost_on_the_unique_index_stands_down(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     model = app.state.model
     assert model is not None
@@ -4960,9 +4948,7 @@ def test_a_zero_window_drops_plaintext_on_operator_disconnect(
         secret_store=SecretStoreSettings(unlock_timeout_s=0.0),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     with TestClient(api) as client:
         probe_id = client.get("/api/v1/probe", headers=auth()).json()[
@@ -5141,11 +5127,7 @@ async def test_the_probe_row_rearms_on_every_boot(client) -> None:
         ),
     )
     second = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    second.state.microvm = (  # ty: ignore[invalid-assignment]
-        StubMicrovm()
-    )
+    second.state.microvm = StubMicrovm()
     api2 = build_api(second)
     async with api2.router.lifespan_context(api2):
         # The second boot re-armed the probe row without an
@@ -5192,11 +5174,7 @@ async def test_a_failing_re_arm_never_kills_the_boot(
         "msks.server.api.secrets.probe.arm_probe_row", refuse_write
     )
     second = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    second.state.microvm = (  # ty: ignore[invalid-assignment]
-        StubMicrovm()
-    )
+    second.state.microvm = StubMicrovm()
     api2 = build_api(second)
     async with api2.router.lifespan_context(api2):
         # The daemon stood the boot up: the row lives, simply not
