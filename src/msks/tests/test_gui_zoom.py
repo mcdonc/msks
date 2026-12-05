@@ -48,6 +48,9 @@ def qt(tmp_path: Path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -292,6 +295,7 @@ def test_the_grid_holds_through_the_windows_real_chrome(qt, zoomed):
     qt.app.processEvents()
     assert (widget.cols, widget.rows) == held
     action = shells.findChild(qt.QtWidgets.QToolButton, "allow-req")
+    assert action is not None  # the hosted row carries one
     assert action.isVisible()
     assert (
         action.mapTo(shells, action.rect().bottomRight()).x() < shells.width()

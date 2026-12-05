@@ -41,7 +41,7 @@ from ...frames import images_frame
 from ...images import info_lines
 from ..bridge import Bridge
 from ..dialogs import Centered, center_on_parent
-from ..dictatepill import seat_pill
+from ..dictatepill import DictationPill, seat_pill
 from ..feedpage import FeedPage
 from ..forms import confirm
 from ..imagerows import (
@@ -149,6 +149,13 @@ class ImagesTab(FeedPage, StatusFlash, ButtonRows, QtWidgets.QWidget):
     slots, and a failure flashes the status line while the
     groups already on screen stand.
     """
+
+    #: The seated dictate pill (#1214) and the footer row it is
+    #: pinned into: both stand only after
+    #: :func:`..dictatepill.seat_pill` builds the row, the pill
+    #: None when the page was built without a controller.
+    pill: DictationPill | None
+    footer_row: QtWidgets.QWidget
 
     def __init__(
         self, bridge: Bridge, manifest_url: str, dictation=None

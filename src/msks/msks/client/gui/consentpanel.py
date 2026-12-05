@@ -6,10 +6,11 @@ not with CLI argument parsing.
 """
 
 from functools import partial
+from typing import Protocol
 
 from PySide6 import QtCore, QtWidgets
 
-from .consent import DURATION_DEFAULT, DURATIONS, ConsentPresenter
+from .consent import DURATION_DEFAULT, DURATIONS
 from .kinds import ERROR
 from .tintedlabel import TintedLabel
 
@@ -22,6 +23,24 @@ def countdown_kind(remaining: float):
     """The countdown's tint (#1160): the error tint under
     :data:`LAST_SECONDS`, the chrome's own text above."""
     return ERROR if remaining <= LAST_SECONDS else None
+
+
+class Presenter(Protocol):
+    """The presenter seam the panel renders and decides through
+    (#1000): the rows to show, the verdict flights out, and the
+    outstanding keys the answers retire. The page's live
+    :class:`~msks.client.gui.consent.ConsentPresenter` answers
+    it; the suite's fakes answer the same shape."""
+
+    decide_keys: set[str]
+
+    def rows(self) -> list: ...
+
+    def decide(
+        self, request_id: str, decision: str, duration: str
+    ) -> object: ...
+
+    def retire(self, key: str) -> None: ...
 
 
 class HoldRow(QtWidgets.QWidget):
@@ -113,7 +132,7 @@ class ConsentPanel(QtWidgets.QWidget):
 
     def __init__(self, bridge, parent=None) -> None:
         super().__init__(parent)
-        self.presenter: ConsentPresenter | None = None
+        self.presenter: Presenter | None = None
         self.epoch = 0
         self.flash_seq = 0
         self.cells: dict[str, HoldRow] = {}
@@ -146,7 +165,7 @@ class ConsentPanel(QtWidgets.QWidget):
         bridge.failed.connect(self.on_failed)
         self.hide()
 
-    def host(self, presenter: ConsentPresenter | None) -> None:
+    def host(self, presenter: Presenter | None) -> None:
         """Replace the presenter and invalidate the old visit's callbacks."""
         self.presenter = presenter
         self.epoch += 1

@@ -34,6 +34,7 @@ from msks.client.tui.consent import (  # noqa: E402
     RESOLVED,
     RULES,
     ConsentController,
+    ConsentRequest,
 )
 
 
@@ -238,6 +239,7 @@ def test_the_registration_lands_the_snapshot() -> None:
             RESOLVED,
         ]
         held = seen.outcomes[1][1]
+        assert isinstance(held, ConsentRequest)
         assert held.dest_host == "api.github.com"
         assert held.dest_port == 443
 

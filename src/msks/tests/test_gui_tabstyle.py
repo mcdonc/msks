@@ -46,6 +46,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -122,7 +125,7 @@ def tab_fill(qt, bar, index: int):
     for x in band:
         color = qt.QtGui.QColor(image.pixel(x, rect.top() + 3)).name()
         counts[color] = counts.get(color, 0) + 1
-    return qt.QtGui.QColor(max(counts, key=counts.get))
+    return qt.QtGui.QColor(max(counts, key=lambda c: counts[c]))
 
 
 def palette_colors(qt, bar):

@@ -15,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
@@ -22,6 +23,12 @@ from msks.client import config as client_config
 from msks.client import dictate
 from msks.client.gui.dictatekeys import DictateSettings, resolve
 from msks.client.validate import parse_config_doc
+
+if TYPE_CHECKING:
+    # Annotations only: the binding stays lazy the tests' own
+    # way, loaded inside the tests that use it.
+    from msks.client.gui.dictatepill import DictationPill
+    from msks.client.gui.settingspage.dictate import DictatePanel
 
 SLEEPER = textwrap.dedent(
     """
@@ -97,6 +104,9 @@ def qt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     model = tmp_path / "cache" / "msks" / "whisper" / "ggml-small.bin"
     model.parent.mkdir(parents=True, exist_ok=True)
     model.write_bytes(b"ggml")
@@ -145,6 +155,14 @@ def spin(qt, ms: int = 50) -> None:
         qt.app.processEvents()
         time.sleep(0.005)
     qt.app.processEvents()
+
+
+def join_flight(panel: DictatePanel) -> None:
+    """The panel's download thread joined after the test asked
+    for the download: the assert states the ask started one."""
+    flight = panel.flight
+    assert flight is not None
+    flight.join(5)
 
 
 def user_file(qt) -> Path:
@@ -220,6 +238,7 @@ def test_every_page_seats_its_pill_and_the_floating_one_serves_terminal_only(
     assert floating is not None and floating.floating is True
     # The list's pill: in the detail row, under the picker, laid out.
     pill = listing.pill
+    assert pill is not None  # the list was built with a controller
     assert pill.floating is False and pill.isVisible()
     assert pill.geometry().bottom() <= listing.height()
     assert pill.y() >= listing.detail.y() - 2
@@ -252,9 +271,12 @@ def test_every_page_seats_its_pill_and_the_floating_one_serves_terminal_only(
     # plain top-level widget, not a main window): the seated pill's
     # show finds no floating pill and links nothing.
     unlinked = WorkspaceList(StubBridge(), held)
+    assert unlinked.pill is not None  # built with a controller
     plain = QtWidgets.QWidget(None, qt.QtCore.Qt.WindowType.Window)
     plain.setLayout(QtWidgets.QVBoxLayout())
-    plain.layout().addWidget(unlinked)
+    layout = plain.layout()
+    assert layout is not None  # set just above
+    layout.addWidget(unlinked)
     plain.show()
     spin(qt, 20)
     assert unlinked.pill.isVisible() and not getattr(
@@ -266,6 +288,7 @@ def test_every_page_seats_its_pill_and_the_floating_one_serves_terminal_only(
     # pill's to stand down for: the link refuses.
     other_window = QtWidgets.QMainWindow()
     other_list = WorkspaceList(StubBridge(), held)
+    assert other_list.pill is not None  # built with a controller
     other_window.setCentralWidget(other_list)
     other_window.show()
     spin(qt, 20)
@@ -284,7 +307,16 @@ def test_every_page_seats_its_pill_and_the_floating_one_serves_terminal_only(
     dialog = QtWidgets.QDialog(window)
     dialog.show()
     box = QtWidgets.QMessageBox(window)
-    progress = QtWidgets.QProgressDialog("Importing…", None, 0, 100, window)
+    # The binding takes None as the empty cancel text, which
+    # leaves the progress box no cancel button; its stubs name
+    # str alone.
+    progress = QtWidgets.QProgressDialog(
+        "Importing…",
+        None,  # ty: ignore[invalid-argument-type]
+        0,
+        100,
+        window,
+    )
     progress.show()
     popup = QtWidgets.QFrame(None, qt.QtCore.Qt.WindowType.Popup)
     popup.show()
@@ -378,6 +410,7 @@ def test_a_click_on_any_pill_toggles_the_one_recording(qt):
     torn.show()
     spin(qt)
     first, second = pill_in(window), pill_in(torn)
+    assert first is not None and second is not None  # both windows seat one
     # The capture fails to start at once under the stand-in
     # command, so a click runs the whole arc: recording, then
     # failed with the binary named — on both pills alike.
@@ -425,6 +458,7 @@ def test_the_pill_takes_no_focus_and_joins_no_tab_chain(qt):
     while True:
         chain.append(node)
         node = node.nextInFocusChain()
+        assert node is not None  # the chain loops back to the edit
         if node is edit or len(chain) > 50:
             break
     TabFocus = qt.QtCore.Qt.FocusPolicy.TabFocus
@@ -481,7 +515,9 @@ def test_the_terminal_only_corner_parks_clear_of_the_pill(qt):
     # The page's right margin is the mode's own, whatever the pill:
     # the terminal still runs to the window's right edge, and no
     # column forms beside it.
-    assert page.layout().contentsMargins().right() == 0
+    layout = page.layout()
+    assert layout is not None  # the page sets one at its build
+    assert layout.contentsMargins().right() == 0
     strip_right = page.shells.mapTo(window, qt.QtCore.QPoint(0, 0)).x() + (
         page.shells.width()
     )
@@ -639,6 +675,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
 
     def fake_download(name, cache_root, progress=None, cancel=None):
         assert name == "small"
+        assert progress is not None  # the panel passes its callback
         for done in (25, 50, 75, 100):
             progress(done, 100)
         path = cache_root / "whisper" / "ggml-small.bin"
@@ -649,7 +686,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
 
     page.dictate.downloader = fake_download
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert landed and page.dictate.bar.isHidden()
     assert page.status.text() == "saved ggml-small.bin"
@@ -671,7 +708,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
 
     page.dictate.downloader = broken
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "download failed: reset"
     assert (
@@ -683,7 +720,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
     broken_file = user_file(qt)
     broken_file.write_text("dictate_model: [")
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "download failed: reset"
     assert held.state == "nomodel"
@@ -692,6 +729,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
 
     # Cancel: the flag the worker reads; the landing hides the bar.
     def stalled(name, cache_root, progress=None, cancel=None):
+        assert cancel is not None  # the panel passes its flag
         while not cancel():
             time.sleep(0.01)
         raise dictate.DictateFailure("download cancelled")
@@ -706,7 +744,7 @@ def test_the_model_download_shows_progress_and_lands(qt):
         and not page.dictate.cancel_button.isHidden()
     )
     page.dictate.abandon_download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "download cancelled"
     assert page.dictate.bar.isHidden()
@@ -729,7 +767,7 @@ def test_a_download_thread_that_raises_anything_lands(qt):
 
     page.dictate.downloader = explode
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "RuntimeError: socket gone"
     assert page.dictate.flight is None
@@ -1074,6 +1112,7 @@ def test_download_asks_once_and_the_busy_bar_runs(qt):
     started = threading.Event()
 
     def stalled(name, cache_root, progress=None, cancel=None):
+        assert cancel is not None  # the panel passes its flag
         started.set()
         while not cancel():
             time.sleep(0.01)
@@ -1088,7 +1127,7 @@ def test_download_asks_once_and_the_busy_bar_runs(qt):
     assert started.wait(5)
     page.dictate.download()  # a flight stands: refused
     page.dictate.abandon_download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 50)
 
 
@@ -1134,7 +1173,7 @@ def test_a_failed_download_leaves_the_pick_for_a_retry(qt):
 
     page.dictate.downloader = broken
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "download failed: reset"
     assert page.dictate.model_value() == "large-v3-turbo"  # the pick stands
@@ -1165,7 +1204,7 @@ def test_a_landed_download_saves_the_model_alone(qt):
 
     page.dictate.downloader = fake_download
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert page.status.text() == "saved ggml-small.bin"
     assert file_doc(qt) == {"dictate_model": "small"}  # the model alone
@@ -1193,12 +1232,17 @@ def test_a_hand_typed_label_resolves_to_its_model(qt):
     assert page.dictate.model_value() == "/nix/store/x.bin"
 
 
-def one_pill(window, *seated) -> bool:
+def one_pill(window, *seated: DictationPill) -> bool:
     """The invariant: of the window's floating pill and the seated
     pills, exactly one shows to the window."""
     from msks.client.gui.dictatepill import pill_in
 
-    showing = [p for p in (pill_in(window), *seated) if p.isVisibleTo(window)]
+    floating = pill_in(window)
+    showing = [
+        p
+        for p in (floating, *seated)
+        if p is not None and p.isVisibleTo(window)
+    ]
     return len(showing) == 1
 
 
@@ -1234,16 +1278,21 @@ def test_one_pill_holds_through_every_page_round_trip(qt):
     window.show()
     spin(qt, 50)
     floating = pill_in(window)
+    assert floating is not None  # the host equips the window
     listing = shell.listing
     detail = shell.detail
+    list_pill = listing.pill
+    detail_pill = detail.pill
+    assert list_pill is not None  # built with a controller
+    assert detail_pill is not None  # built with a controller
 
     def showing():
         return [
             name
             for name, pill in (
                 ("floating", floating),
-                ("list", listing.pill),
-                ("detail", detail.pill),
+                ("list", list_pill),
+                ("detail", detail_pill),
             )
             if pill.isVisibleTo(window)
         ]
@@ -1260,7 +1309,7 @@ def test_one_pill_holds_through_every_page_round_trip(qt):
     for index in (1, 2, 3):
         tabs.setCurrentIndex(index)
         spin(qt, 50)
-        assert floating.isVisibleTo(window) and not listing.pill.isVisibleTo(
+        assert floating.isVisibleTo(window) and not list_pill.isVisibleTo(
             window
         )
     tabs.setCurrentIndex(0)
@@ -1315,7 +1364,7 @@ def test_a_landed_download_saves_the_model_that_was_fetched(qt):
 
     page.dictate.downloader = fake_download
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert picked == ["small"]
     assert file_doc(qt) == {"dictate_model": "small"}
@@ -1348,7 +1397,7 @@ def test_a_clean_landing_settles_apply(qt):
     page.dictate.pick_model("large-v3-turbo")
     assert page.apply_button.isEnabled()
     page.dictate.download()
-    page.dictate.flight.join(5)
+    join_flight(page.dictate)
     spin(qt, 100)
     assert file_doc(qt) == {"dictate_model": "large-v3-turbo"}
     assert not page.apply_button.isEnabled()
@@ -1409,6 +1458,8 @@ def test_the_floating_pill_destroyed_first_raises_nothing(qt):
         window.show()
         spin(qt, 50)
         floating = pill_in(window)
+        assert floating is not None  # the host equips the window
+        assert listing.pill is not None  # built with a controller
         assert listing.pill in floating.seated
         # The floating pill goes first.
         floating.deleteLater()

@@ -245,7 +245,7 @@ def display_value(value) -> str:
 TOKEN_PINNED = "(the token, set through MSKSC_TOKEN)"
 
 
-def effective(key: str, environ, doc: dict) -> tuple[str, bool]:
+def effective(key: str, environ, doc: dict | None) -> tuple[str, bool]:
     """One key's value for its field (#1226): ``(value, pinned)``, the
     variable's non-blank text first, then the merged document's value
     in its display form. A key with no variable (``active_daemon``)

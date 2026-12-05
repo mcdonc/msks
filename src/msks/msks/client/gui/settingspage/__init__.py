@@ -81,7 +81,7 @@ from ...config import (
 from ...dictate import download_model, list_sources
 from ..connection import launchless
 from ..dictatekeys import DictateSettings, resolve
-from ..dictatepill import seat_pill
+from ..dictatepill import DictationPill, seat_pill
 from ..focuswalk import first_tab_stop
 from ..statusflash import StatusFlash
 from ..tabstyle import mark_active
@@ -158,6 +158,13 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
     fakes."""
 
     settings_saved = QtCore.Signal(object)
+
+    #: The seated dictate pill (#1214) and the footer row it is
+    #: pinned into: both stand only after
+    #: :func:`..dictatepill.seat_pill` builds the row, the pill
+    #: None when the page was built without a controller.
+    pill: DictationPill | None
+    footer_row: QtWidgets.QWidget
 
     def __init__(
         self,

@@ -35,7 +35,7 @@ from ..arrival import stagger_on_change
 from ..bridge import Bridge
 from ..consent import ConsentPresenter
 from ..detail import frame_names
-from ..dictatepill import seat_pill
+from ..dictatepill import DictationPill, seat_pill
 from ..edittab import EditTab
 from ..egress import EgressTab
 from ..events import EventsTab
@@ -151,6 +151,13 @@ class WorkspaceDetail(StatusFlash, QtWidgets.QWidget):
     #: hides the window's chrome — the window's composition
     #: wires it to the top-level strip's bar.
     chrome_hidden = QtCore.Signal(bool)
+
+    #: The seated dictate pill (#1214) and the footer row it is
+    #: pinned into: both stand only after
+    #: :func:`..dictatepill.seat_pill` builds the row, the pill
+    #: None when the page was built without a controller.
+    pill: DictationPill | None
+    footer_row: QtWidgets.QWidget
 
     def __init__(self, bridge: Bridge, hub: ShellHub, dictation=None) -> None:
         super().__init__()

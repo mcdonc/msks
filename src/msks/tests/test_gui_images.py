@@ -25,6 +25,8 @@ from msks.client.config import DEFAULT_IMAGE_MANIFEST_URL  # noqa: E402
 from msks.client.data import RestFailure  # noqa: E402
 from msks.client.frames import images_frame  # noqa: E402
 from msks.client.gui import statusflash  # noqa: E402
+from msks.client.gui.bridge import Bridge  # noqa: E402
+from msks.client.gui.data import GuiData  # noqa: E402
 from msks.client.gui.imagerows import IMPORTED_MARKER  # noqa: E402
 from msks.client.gui.images import cells as cells  # noqa: E402
 from msks.client.gui.images import layout as layout_mod  # noqa: E402
@@ -33,35 +35,18 @@ from msks.client.gui.images import tab as images_mod  # noqa: E402
 CHANNEL = "https://ch.example/manifest.json"
 
 
-class FakeSignal:
-    """A Qt signal's connect/emit surface for the stub bridge:
-    an emit calls the connected slots at once, in the GUI thread
-    the real signal's queued delivery would land them in."""
-
-    def __init__(self) -> None:
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
-
-
-class StubBridge:
+class StubBridge(Bridge):
     """The bridge's surface for the tab's tests: the signals the
     tab reads — the calls' answers, the pushed frames, the
     feed's state (#1060) — and the one verb it calls, every
-    call recorded — no worker, no network."""
+    call recorded — no worker, no network. The real bridge's
+    own signals carry the answers (an emit lands the tab's slot
+    at once, the same thread), and the loop never starts, so
+    ``call`` stays the tests' own record."""
 
     def __init__(self) -> None:
+        super().__init__(GuiData())
         self.calls: list[tuple] = []
-        self.succeeded = FakeSignal()
-        self.failed = FakeSignal()
-        self.landed = FakeSignal()
-        self.feed_served = FakeSignal()
-        self.feed_dropped = FakeSignal()
 
     def call(self, key: str, method: str, *args: object) -> None:
         self.calls.append((key, method, args))
@@ -83,6 +68,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -1180,7 +1168,9 @@ def test_the_hash_ellipsizes_only_after_the_description_floor(
     window.resize(360, 700)
     qt.app.processEvents()
     assert table.horizontalScrollBar().maximum() == 0
-    desc_cell = table.item(0, cells.DESC_COLUMN).text()
+    desc_item = table.item(0, cells.DESC_COLUMN)
+    assert desc_item is not None  # the row's cell exists
+    desc_cell = desc_item.text()
     assert "…" in desc_cell and not desc_cell.startswith("x" * 10)
     # The description paid the budget: its column sits under a
     # tenth of its natural width (400 characters), wherever the
@@ -1290,7 +1280,9 @@ def test_the_hold_follows_the_build_not_the_ref(qt) -> None:
     window.show()
     tab.on_succeeded(images_mod.PAGE_KEY, page_answer(twins))
     tab.catalog_table.selectRow(1)  # the older build of the ref
-    held = tab.catalog_table.item(1, 2).text()
+    held_item = tab.catalog_table.item(1, 2)
+    assert held_item is not None  # the row's cell exists
+    held = held_item.text()
     assert held == "b" * 12
     # The rebuild flips the import stamps: the held build now
     # leads the block — the hold follows it to the top slot.
@@ -1298,7 +1290,8 @@ def test_the_hold_follows_the_build_not_the_ref(qt) -> None:
     tab.refresh_catalog()
     tab.on_succeeded(images_mod.CATALOG_KEY, flipped)
     assert tab.catalog_table.currentRow() == 0
-    assert tab.catalog_table.item(0, 2).text() == held
+    moved = tab.catalog_table.item(0, 2)
+    assert moved is not None and moved.text() == held
     window.close()
 
 
@@ -1309,7 +1302,8 @@ def test_the_first_rows_hold_the_first_row(qt) -> None:
     tab, window, _bridge = make_tab(qt)
     assert tab.catalog_table.currentRow() == 0
     assert tab.published_table.currentRow() == 0
-    assert tab.catalog_table.item(0, 0).text() == "debian:13.6"
+    first = tab.catalog_table.item(0, 0)
+    assert first is not None and first.text() == "debian:13.6"
     window.close()
 
 
@@ -1409,8 +1403,10 @@ def test_a_dash_import_date_sorts_as_the_oldest(qt) -> None:
         cells.IMPORTED_COLUMN,
         qt.QtCore.Qt.SortOrder.DescendingOrder,
     )
-    assert catalog.item(0, cells.IMPORTED_COLUMN).text() == "2026-01-03 03:04"
-    assert catalog.item(1, cells.IMPORTED_COLUMN).text() == "-"
+    newest = catalog.item(0, cells.IMPORTED_COLUMN)
+    oldest = catalog.item(1, cells.IMPORTED_COLUMN)
+    assert newest is not None and newest.text() == "2026-01-03 03:04"
+    assert oldest is not None and oldest.text() == "-"
     window.close()
 
 

@@ -980,10 +980,14 @@ def test_the_no_model_click_opens_the_dictation_subtab(qt) -> None:
 
     gui_app.show_settings_page(Win(), {"settings": page})
     assert shown == [page]
+    from PySide6 import QtWidgets
+
     dictation = page.panels.index(page.dictate)
     assert page.bar.currentIndex() == dictation
     assert page.stack.currentIndex() == dictation
-    assert page.stack.currentWidget().widget() is page.dictate
+    current = page.stack.currentWidget()
+    assert isinstance(current, QtWidgets.QScrollArea)
+    assert current.widget() is page.dictate
 
 
 def test_the_aliases_list_leaves_upward_from_its_first_row(qt) -> None:
@@ -1806,10 +1810,14 @@ def test_show_identity_opens_the_strip_on_identity(qt) -> None:
             pass
 
     identity = page.panels.index(page.identity)
+    from PySide6 import QtWidgets
+
     gui_app.show_settings_page(Win(), {"settings": page}, "identity")
     assert shown == [page]
     assert page.bar.currentIndex() == identity
-    assert page.stack.currentWidget().widget() is page.identity
+    current = page.stack.currentWidget()
+    assert isinstance(current, QtWidgets.QScrollArea)
+    assert current.widget() is page.identity
     # The opener over a listing: the same page, the same subtab.
     gui_app.open_identity_settings(Win(), {"settings": page}, page.status)
     assert shown == [page, page]

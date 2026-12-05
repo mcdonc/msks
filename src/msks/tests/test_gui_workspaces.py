@@ -33,6 +33,8 @@ from msks.client.gui import (
     statusflash,  # noqa: E402
 )
 from msks.client.gui import rows as gui_rows  # noqa: E402
+from msks.client.gui.bridge import Bridge  # noqa: E402
+from msks.client.gui.data import GuiData  # noqa: E402
 
 #: The poll cadence for the offscreen event loop, seconds — the
 #: timer test pumps Qt's queue until the tick lands.
@@ -51,31 +53,17 @@ def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class FakeSignal:
-    """A Qt signal's connect/emit surface for the stub bridge:
-    an emit calls the connected slots at once, in the GUI thread
-    the real signal's queued delivery would land them in."""
-
-    def __init__(self) -> None:
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
-
-
-class StubBridge:
+class StubBridge(Bridge):
     """The bridge's surface for the screen's tests: the two
     signals the screen reads and the one verb it calls, every
-    call recorded — no worker, no network."""
+    call recorded — no worker, no network. The real bridge's
+    own signals carry the answers (an emit lands the screen's
+    slot at once, the same thread), and the loop never starts,
+    so ``call`` stays the tests' own record."""
 
     def __init__(self) -> None:
+        super().__init__(GuiData())
         self.calls: list[tuple] = []
-        self.succeeded = FakeSignal()
-        self.failed = FakeSignal()
 
     def call(self, key: str, method: str, *args: object) -> None:
         self.calls.append((key, method, args))
@@ -159,6 +147,9 @@ def qt(tmp_path: Path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -1389,7 +1380,7 @@ def test_the_context_menu_carries_the_rows_actions(qt, monkeypatch) -> None:
     window.close()
 
 
-def fake_editor(monkeypatch, qt) -> tuple[list, list]:
+def fake_editor(monkeypatch, qt) -> tuple[list, list, list]:
     """The editor's stub (#986): the constructor's row recorded,
     the accepted signal's connect surface with it, and an exec
     that returns at once — the stub never enters a loop. A
@@ -1399,17 +1390,24 @@ def fake_editor(monkeypatch, qt) -> tuple[list, list]:
     accepted: list[object] = []
     parents: list[object] = []
 
-    class FakeDialog:
-        def __init__(self, bridge: object, row: dict, parent=None) -> None:
-            opened.append((row["id"],))
-            parents.append(parent)
-
     class FakeAccepted:
         def connect(self, slot: object) -> None:
             accepted.append(slot)
 
-    FakeDialog.accepted = FakeAccepted()  # type: ignore[attr-defined]
-    FakeDialog.exec = lambda self: 0  # type: ignore[method-assign]
+    class FakeDialog:
+        """The editor's stub: the constructor's row recorded, the
+        accepted signal's connect surface, and an exec that
+        returns at once."""
+
+        accepted = FakeAccepted()
+
+        def __init__(self, bridge: object, row: dict, parent=None) -> None:
+            opened.append((row["id"],))
+            parents.append(parent)
+
+        def exec(self) -> int:
+            return 0
+
     monkeypatch.setattr(qt.screen_mod, "EditDialog", FakeDialog)
     return opened, accepted, parents
 

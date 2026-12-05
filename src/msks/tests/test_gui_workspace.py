@@ -35,6 +35,8 @@ if importlib.util.find_spec("PySide6") is None:
 from msks.client import ages as ages_mod  # noqa: E402
 from msks.client import data as clientdata  # noqa: E402
 from msks.client.bridge import ReHolder  # noqa: E402
+from msks.client.gui.bridge import Bridge  # noqa: E402
+from msks.client.gui.data import GuiData  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -49,42 +51,18 @@ def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class FakeSignal:
-    """A Qt signal's connect/emit surface for the stub bridge:
-    an emit calls the connected slots at once, in the GUI thread
-    the real signal's queued delivery would land them in."""
-
-    def __init__(self) -> None:
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
-
-
-class StubBridge:
+class StubBridge(Bridge):
     """The bridge's surface for the screens' tests: the signals
     the screens and the shell read — the calls' answers, the
     feed's frames and state (#946) — and the one verb they call,
-    every call recorded — no worker, no network."""
+    every call recorded — no worker, no network. The real
+    bridge's own signals carry the answers (an emit lands the
+    screen's slot at once, the same thread), and the loop never
+    starts, so ``call`` stays the tests' own record."""
 
     def __init__(self) -> None:
+        super().__init__(GuiData())
         self.calls: list[tuple] = []
-        self.succeeded = FakeSignal()
-        self.failed = FakeSignal()
-        self.landed = FakeSignal()
-        self.feed_dropped = FakeSignal()
-        self.feed_reconnected = FakeSignal()
-        self.feed_served = FakeSignal()
-        self.decider_landed = FakeSignal()
-        self.decider_rejected = FakeSignal()
-        #: The decider registration's bracket (#999): the page's
-        #: asks and retires, recorded for the lifetime asserts,
-        #: with the controller each ask carried beside it — the
-        #: presenter's state seam (#1000).
         self.decider_starts: list[str] = []
         self.decider_controllers: list[object] = []
         self.decider_stops = 0
@@ -97,7 +75,14 @@ class StubBridge:
             self.holder_spawns.append(ws)
             return True
 
-        self.reholder = ReHolder(spawn=record_spawn)
+        self._reholder = ReHolder(spawn=record_spawn)
+
+    @property
+    def reholder(self) -> ReHolder:
+        """The tests' own re-hold policy: the spawn-recording one
+        above, in the seat the real bridge answers from its data
+        seam."""
+        return self._reholder
 
     def call(self, key: str, method: str, *args: object) -> None:
         self.calls.append((key, method, args))
@@ -170,6 +155,9 @@ def qt(tmp_path: Path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -957,16 +945,6 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     parents: list[object] = []
     requested: list[object] = []
 
-    class FakeDialog:
-        """The dialog's stub: the constructor's bridge, the
-        accepted signal's connect surface, the key notice's
-        request's, and an exec that returns at once (the stub
-        never enters a loop)."""
-
-        def __init__(self, bridge: object, parent=None) -> None:
-            opened.append(bridge)
-            parents.append(parent)
-
     class FakeAccepted:
         def connect(self, slot: object) -> None:
             accepted.append(slot)
@@ -975,13 +953,22 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
         def connect(self, slot: object) -> None:
             requested.append(slot)
 
-    FakeDialog.accepted = FakeAccepted()  # type: ignore[attr-defined]
-    FakeDialog.key_setup_requested = FakeRequested()  # type: ignore[attr-defined]
+    class FakeDialog:
+        """The dialog's stub: the constructor's bridge, the
+        accepted signal's connect surface, the key notice's
+        request's, and an exec that returns at once (the stub
+        never enters a loop)."""
 
-    def fake_exec(self: FakeDialog) -> int:
-        return 0
+        accepted = FakeAccepted()
+        key_setup_requested = FakeRequested()
 
-    FakeDialog.exec = fake_exec  # type: ignore[method-assign]
+        def __init__(self, bridge: object, parent=None) -> None:
+            opened.append(bridge)
+            parents.append(parent)
+
+        def exec(self) -> int:
+            return 0
+
     from msks.client.gui.workspace import shell as shell_mod
 
     monkeypatch.setattr(shell_mod, "CreateDialog", FakeDialog)
@@ -998,7 +985,9 @@ def test_the_create_opener_opens_the_dialog_over_the_list(
     heard: list[bool] = []
     shell.key_setup_requested.connect(lambda: heard.append(True))
     assert len(requested) == 1
-    requested[0].emit()
+    notice = requested[0]
+    assert notice is shell.key_setup_requested
+    notice.emit()
     assert heard == [True]
     shell.listing.opened.emit("ws-a")
     page = shell.detail
