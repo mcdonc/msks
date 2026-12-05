@@ -1606,8 +1606,12 @@ virtual machine system (via Brew), and runs msksd within a Lima VM.
 The msks client runs on the Mac itself. The installer is expected to
 work on M3 and newer Macs (it refuses older Apple Silicon hosts by
 name).</p>
-<p>Install <code>uv</code> (from Brew or <a href="https://docs.astral.sh/uv/">astral.sh</a>),
-then run the tool through it. The tool provisions its own Python 3.14:</p>
+<p>Install Homebrew (<a href="https://brew.sh">brew.sh</a>) before the run.
+The tool installs Lima and the dictation engines through brew. A
+Mac without brew stops the run with the message <code>brew is not on
+PATH</code>. Install <code>uv</code> (from Brew or
+<a href="https://docs.astral.sh/uv/">astral.sh</a>), then run the tool through
+it. The tool provisions its own Python 3.14:</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">uvx --python 3.14 --from msks msks-setup-macos-host</span>
 </span></code></pre></div>
 <p>The tool creates <code>/opt/msks</code> through one sudo step (<code>/opt</code> is
