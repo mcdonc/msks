@@ -735,12 +735,18 @@ class Lib:
             "ghostty_key_event_new", r, v, ctypes.POINTER(v)
         )
         self.key_event_free = self.prototype("ghostty_key_event_free", None, v)
-        for name in ("set_key", "set_action", "set_mods", "set_consumed_mods"):
-            setattr(
-                self,
-                "key_event_" + name,
-                self.prototype("ghostty_key_event_" + name, None, v, u16),
-            )
+        self.key_event_set_key = self.prototype(
+            "ghostty_key_event_set_key", None, v, u16
+        )
+        self.key_event_set_action = self.prototype(
+            "ghostty_key_event_set_action", None, v, u16
+        )
+        self.key_event_set_mods = self.prototype(
+            "ghostty_key_event_set_mods", None, v, u16
+        )
+        self.key_event_set_consumed_mods = self.prototype(
+            "ghostty_key_event_set_consumed_mods", None, v, u16
+        )
         self.key_event_set_unshifted_codepoint = self.prototype(
             "ghostty_key_event_set_unshifted_codepoint",
             None,

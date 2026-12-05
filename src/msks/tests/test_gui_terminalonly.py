@@ -36,6 +36,8 @@ if importlib.util.find_spec("PySide6") is None:
     )
 
 from msks.client import ages as ages_mod  # noqa: E402
+from msks.client.gui.bridge import Bridge  # noqa: E402
+from msks.client.gui.data import GuiData  # noqa: E402
 from msks.client.gui.terminalonly import (  # noqa: E402
     RESTORE_TIP,
     STATUS_MAX_PX,
@@ -43,6 +45,7 @@ from msks.client.gui.terminalonly import (  # noqa: E402
     TOGGLE_KEYS,
     CornerLabel,
 )
+from PySide6 import QtCore, QtWidgets  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -56,37 +59,17 @@ def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-class FakeSignal:
-    """A Qt signal's connect/emit surface for the stub bridge:
-    an emit calls the connected slots at once, in the GUI thread
-    the real signal's queued delivery would land them in."""
-
-    def __init__(self) -> None:
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
-
-
-class StubBridge:
+class StubBridge(Bridge):
     """The bridge's surface for the page's tests: the signals
     the page reads and the one verb it calls, every call
-    recorded — no worker, no network."""
+    recorded — no worker, no network. The real bridge's own
+    signals carry the answers (an emit lands the page's slot at
+    once, the same thread), and the loop never starts, so
+    ``call`` stays the tests' own record."""
 
     def __init__(self) -> None:
+        super().__init__(GuiData())
         self.calls: list[tuple] = []
-        self.succeeded = FakeSignal()
-        self.failed = FakeSignal()
-        self.landed = FakeSignal()
-        self.feed_dropped = FakeSignal()
-        self.feed_reconnected = FakeSignal()
-        self.feed_served = FakeSignal()
-        self.decider_landed = FakeSignal()
-        self.decider_rejected = FakeSignal()
         self.decider_starts: list[str] = []
         self.decider_stops = 0
 
@@ -137,6 +120,9 @@ def qt(tmp_path: Path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     # The faces go in before any widget this fixture's tests
     # build, the terminal's own fixture's step: the silent
     # fontconfig answers an empty database, and until the faces
@@ -941,17 +927,15 @@ def settle(qt, rounds: int = 4) -> None:
         qt.app.processEvents()
 
 
-def window_rect(widget) -> object:
+def window_rect(widget: QtWidgets.QWidget) -> QtCore.QRect:
     """A widget's rect in its window's coordinates — the frame a
     window's move on the screen leaves alone."""
-    from PySide6 import QtCore
-
     return QtCore.QRect(
         widget.mapTo(widget.window(), QtCore.QPoint(0, 0)), widget.size()
     )
 
 
-def from_right(window, widget) -> int:
+def from_right(window: QtWidgets.QWidget, widget: QtWidgets.QWidget) -> int:
     """The widget's right-edge distance from its window's right
     edge — the number a resize of the window leaves true (#1152,
     #1189: the distance the restore button's edge parks at)."""

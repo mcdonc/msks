@@ -993,6 +993,11 @@ def test_paint_without_a_palette_draws_nothing(screen, qt):
     class Paletteless:
         """A screen whose render state answers no palette."""
 
+        #: The paint plan's own verdict member (#1386): the
+        #: paint module moves its plan onto the screen, the
+        #: unplanned one clearing this flag.
+        repaint_full = False
+
         class lib:
             render_state_get = None  # the stub's get ignores it
 
@@ -4115,7 +4120,10 @@ def test_a_non_text_osc52_write_answers_unsupported(screen, qt):
     write.location = 0
     write.contents = contents
     write.contents_len = 1
-    write.reply = ctypes.cast(None, gt.CLIPBOARD_WRITE_REPLY_FN)
+    # typeshed's cast takes C data alone, while None is the
+    # binding's null function pointer — a write with no reply
+    # callback.
+    write.reply = ctypes.cast(None, gt.CLIPBOARD_WRITE_REPLY_FN)  # ty: ignore[invalid-argument-type]
     qt.QtWidgets.QApplication.clipboard().clear()
     screen.osc52_clipboard(write)
     assert qt.QtWidgets.QApplication.clipboard().text() == ""

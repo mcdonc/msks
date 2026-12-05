@@ -19,6 +19,8 @@ if importlib.util.find_spec("PySide6") is None:
         allow_module_level=True,
     )
 
+from msks.client.gui.bridge import Bridge  # noqa: E402
+from msks.client.gui.data import GuiData  # noqa: E402
 from msks.client.gui.tabs import WORKSPACES_LABEL, MainTabs  # noqa: E402
 
 
@@ -38,6 +40,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -57,21 +62,6 @@ def qt(tmp_path):
         None, QtCore.QEvent.Type.DeferredDelete
     )
     app.processEvents()
-
-
-class Signal:
-    """A Qt signal's connect/emit surface for the stub bridge:
-    an emit calls the connected slots at once."""
-
-    def __init__(self) -> None:
-        self.slots: list = []
-
-    def connect(self, slot) -> None:
-        self.slots.append(slot)
-
-    def emit(self, *args) -> None:
-        for slot in self.slots:
-            slot(*args)
 
 
 def press(qt, widget, key) -> None:
@@ -226,13 +216,14 @@ def test_return_on_a_held_row_activates_it(qt) -> None:
     assert opened == ["ws-a", "ws-a"]
 
 
-class ListBridge:
+class ListBridge(Bridge):
     """The list's bridge stub: the signals it connects and the
-    verb it calls."""
+    verb it calls — the real bridge's own, an emit landing the
+    screen's slot at once, the same thread, the loop never
+    started so ``call`` answers nothing."""
 
     def __init__(self) -> None:
-        self.succeeded = Signal()
-        self.failed = Signal()
+        super().__init__(GuiData())
 
     def call(self, key, method, *args):
         return None

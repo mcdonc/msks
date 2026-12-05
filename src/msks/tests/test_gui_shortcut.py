@@ -540,6 +540,9 @@ def test_the_window_names_the_entry_and_carries_the_icon() -> None:
     application = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(application, QtWidgets.QApplication)
     app_mod.apply_identity(application)
     assert application.applicationName() == rows.WINDOW_TITLE
     assert application.desktopFileName() == shortcut.DESKTOP_ID

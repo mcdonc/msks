@@ -26,6 +26,7 @@ from msks.client.tui.consent import (  # noqa: E402
     IGNORED,
     RESOLVED,
     RULES,
+    ConsentRequest,
 )
 
 #: The pinned clock's now: every countdown reads against it.
@@ -117,6 +118,7 @@ def test_frames_add_and_drop_holds() -> None:
     assert payload is held.controller.rules
     outcome, payload = held.controller.apply_frame(request_raw("req-1"))
     assert outcome == ADDED
+    assert isinstance(payload, ConsentRequest)
     assert payload.dest_host == "api.github.com"
     assert [row.id for row in held.rows()] == ["req-1"]
     # A foreign workspace's hold plants nothing.
@@ -126,7 +128,9 @@ def test_frames_add_and_drop_holds() -> None:
     assert [row.id for row in held.rows()] == ["req-1"]
     # The posture snapshot replaces whole.
     assert held.controller.apply_frame(rules_raw(mode="static"))[0] == RULES
-    assert held.controller.rules.mode == "static"
+    rules = held.controller.rules
+    assert rules is not None
+    assert rules.mode == "static"
     # The resolved frame drops the hold; another workspace's
     # resolution of an unknown id drops nothing.
     outcome, _ = held.controller.apply_frame(resolved_raw("req-8", ws="ws-b"))
