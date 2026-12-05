@@ -675,6 +675,28 @@ def test_the_uninstall_takes_no_wheel(capsys) -> None:
     assert "--uninstall takes no --wheel" in capsys.readouterr().err
 
 
+def test_a_root_run_refuses_before_any_phase(
+    monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """#1421: a run under sudo refuses before the first side
+    effect of every arm, printing the remedy — the phases record
+    themselves and stay empty, or a reordered guard would
+    reintroduce the bug on a dev Mac: an --uninstall under sudo
+    removed the login agent and then died at limactl's root
+    refusal, leaving the VM, the client links, the venv, and the
+    shims behind."""
+    phases: list[str] = []
+    for name in ("remove_agent", "check_host", "run_setup"):
+        patch_phase(monkeypatch, name, lambda name=name: phases.append(name))
+    monkeypatch.setattr(mac.os, "geteuid", lambda: 0)
+    for argv in (["--uninstall"], ["--check"], []):
+        assert mac.main(argv) == 1
+        words = capsys.readouterr().err
+        assert "re-run without sudo" in words
+        assert "escalates itself for /opt/msks" in words
+    assert phases == []
+
+
 # --- the bootstrap ----------------------------------------------------
 
 
