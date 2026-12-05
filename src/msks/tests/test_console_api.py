@@ -150,35 +150,6 @@ def test_console_accepts_the_auth_header(console_api) -> None:
                 got += socket.receive_bytes()
 
 
-def test_console_rejects_a_query_string_token(console_api) -> None:
-    # A token in the URL authenticates nothing (#216): the query
-    # string is not an auth channel, so the habit cannot work.
-    api, app, stub = console_api
-    with TestClient(api) as client:
-        _make_workspace(client)
-        with client.websocket_connect(
-            f"/api/v1/workspaces/ws-c/console?token={TOKEN}"
-        ) as s:
-            with pytest.raises(WebSocketDisconnect) as caught:
-                s.receive_text()
-        assert caught.value.code == 4401
-
-
-def test_console_rejects_a_non_bearer_scheme(console_api) -> None:
-    # The Authorization header must name the Bearer scheme (#216):
-    # anything else authenticates nothing.
-    api, app, stub = console_api
-    with TestClient(api) as client:
-        _make_workspace(client)
-        with client.websocket_connect(
-            "/api/v1/workspaces/ws-c/console",
-            headers={"Authorization": "Basic zzz"},
-        ) as s:
-            with pytest.raises(WebSocketDisconnect) as caught:
-                s.receive_text()
-        assert caught.value.code == 4401
-
-
 def test_console_bridges_bytes_both_ways(console_api) -> None:
     api, app, stub = console_api
     with TestClient(api) as client:

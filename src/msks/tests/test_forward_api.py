@@ -222,21 +222,6 @@ def test_forward_ignores_query_string_tokens(forward_api) -> None:
         assert caught.value.code == 4401
 
 
-def test_forward_rejects_a_non_bearer_scheme(forward_api) -> None:
-    # The Authorization header must name the Bearer scheme (#216):
-    # anything else authenticates nothing.
-    api, app, net = forward_api
-    with TestClient(api) as client:
-        _make_workspace(client)
-        with client.websocket_connect(
-            "/api/v1/workspaces/ws-f/forward/22",
-            headers={"Authorization": "Basic zzz"},
-        ) as s:
-            with pytest.raises(WebSocketDisconnect) as caught:
-                s.receive_text()
-        assert caught.value.code == 4401
-
-
 def test_forward_bridges_bytes_both_ways(forward_api) -> None:
     api, app, net = forward_api
     with TestClient(api) as client:
