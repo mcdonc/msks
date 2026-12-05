@@ -6,6 +6,14 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Changed
+
+- **The GUI zoom keys (#1425).** Ctrl+Plus, Ctrl+Equal, and
+  Ctrl+Minus now step the terminal faces only. The window's
+  chrome and every dialog the window builds keep the size the
+  window opened with. Ctrl+0 restores the terminal faces'
+  default. See [docs/gui.md](gui.md#the-zoom-keys).
+
 ## \[v0.14.3] - 2026-12-05
 
 ### Fixed

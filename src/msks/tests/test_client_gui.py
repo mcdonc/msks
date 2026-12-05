@@ -552,7 +552,7 @@ def test_the_gui_window_opens_offscreen(
     kind, label = opened["picker"][0]
     assert kind == "ConnectionButton"
     assert label
-    # The whole-client zoom's keys (#976): three application
+    # The terminal zoom's keys (#976): three application
     # shortcuts on the window — both plus spellings on the grow
     # one — so the focus never gates them.
     from PySide6 import QtCore, QtGui
@@ -848,7 +848,7 @@ def test_open_window_reuses_an_existing_app(
     retargets: list[object] = []
 
     class FakeZoom:
-        """The whole-client zoom's stub (#976, #1009): the window
+        """The terminal zoom's stub (#976, #1009): the window
         path builds it over the shell's hub and the window — the
         recording pins both — and a reconnect retargets it at
         the fresh hub."""

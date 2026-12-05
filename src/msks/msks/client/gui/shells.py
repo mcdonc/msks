@@ -140,7 +140,7 @@ class ShellHub(QtCore.QObject):
 
     def terminals(self) -> list:
         """Every live terminal across the workspaces (#976): the
-        whole-client zoom steps them together — the hosted one
+        terminal zoom steps them together — the hosted one
         and the ones running on behind their tabs."""
         return [
             session.widget

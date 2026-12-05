@@ -542,6 +542,15 @@ def test_activation_on_a_published_row_imports_behind_the_dialog(
         )
     ]
     assert tab.progress is not None and tab.progress.isVisible()
+    # The popup the zoom cannot reach (#1425): the dialog's
+    # label inherits the application font — no explicit font
+    # on its chain — and the zoom writes no application font,
+    # so the import wait keeps the chrome's size through every
+    # step the operator takes.
+    label = tab.progress.findChild(qt.QtWidgets.QLabel)
+    assert label is not None
+    assert not label.testAttribute(qt.QtCore.Qt.WidgetAttribute.WA_SetFont)
+    assert label.font().pointSizeF() == qt.app.font().pointSizeF()
     assert (
         tab.progress.geometry().center() == window.geometry().center()
     )  # the wait sits on the main window's center (#1014)
@@ -2006,9 +2015,9 @@ def test_enter_on_a_held_row_takes_the_groups_action(qt, monkeypatch) -> None:
 
 def test_the_button_rows_inherit_the_whole_client(qt) -> None:
     """The rows' chrome (#1161): the buttons set no font and no
-    palette of their own, so the whole-client zoom's application
-    font and either desktop scheme's application palette reach
-    them like every other widget on the page."""
+    palette of their own, so an application font write and
+    either desktop scheme's application palette reach them
+    like every other widget on the page."""
     tab, window, _bridge = make_tab(qt)
     attributes = qt.QtCore.Qt.WidgetAttribute
     buttons = tab.findChildren(qt.QtWidgets.QPushButton)
