@@ -80,7 +80,9 @@ async def daemon(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     clients = {}
 

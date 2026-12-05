@@ -66,6 +66,7 @@ def test_apply_frame_lifecycle() -> None:
     controller = ConsentController()
     action, payload = controller.apply_frame(request_frame("r1"))
     assert action == consent.ADDED
+    assert isinstance(payload, consent.ConsentRequest)
     assert payload.id == "r1"
     assert payload.dest_host == "api.example"
     assert list(controller.pending) == ["r1"]
@@ -79,6 +80,7 @@ def test_apply_frame_lifecycle() -> None:
     # Rules replace the snapshot.
     action, payload = controller.apply_frame(rules_frame())
     assert action == consent.RULES
+    assert isinstance(payload, consent.EgressRules)
     assert payload.mode == "interactive"
     assert [rule.id for rule in payload.allowed] == ["a1"]
     assert [rule.id for rule in payload.denied] == ["d1"]
@@ -101,6 +103,7 @@ def test_secret_events_append_to_the_log() -> None:
         )
     )
     assert outcome == consent.SECRET_EVENT
+    assert isinstance(first, consent.SecretEvent)
     assert (first.kind, first.seq) == ("mint", 1)
     assert first.dests == ("api.example",)
     outcome, swap = controller.apply_frame(
@@ -116,6 +119,7 @@ def test_secret_events_append_to_the_log() -> None:
         )
     )
     assert outcome == consent.SECRET_EVENT
+    assert isinstance(swap, consent.SecretEvent)
     assert (swap.kind, swap.seq, swap.host) == ("swap", 2, "api.example")
     for name, kind in (
         ("secret.revoke", "revoke"),
@@ -126,6 +130,7 @@ def test_secret_events_append_to_the_log() -> None:
             frame(name, {"workspace_id": "ws", "name": "api"})
         )
         assert outcome == consent.SECRET_EVENT
+        assert isinstance(payload, consent.SecretEvent)
         assert payload.kind == kind
     assert [e.kind for e in controller.events] == [
         "mint",
@@ -152,6 +157,7 @@ def test_secret_events_ignore_malformed_without_a_slot() -> None:
     outcome, payload = controller.apply_frame(
         frame("secret.revoke", {"workspace_id": "ws", "name": "api"})
     )
+    assert isinstance(payload, consent.SecretEvent)
     assert payload.seq == 1
 
 
@@ -166,6 +172,7 @@ def test_secret_events_degrade_on_older_daemon_fields() -> None:
     outcome, payload = controller.apply_frame(
         frame("secret.swap", {"workspace_id": "ws", "name": "api"})
     )
+    assert isinstance(payload, consent.SecretEvent)
     assert payload.placeholder_id is None
     assert payload.host is None
     assert payload.dests == ()
@@ -184,6 +191,7 @@ def test_secret_events_degrade_on_older_daemon_fields() -> None:
         )
     )
     assert outcome == consent.SECRET_EVENT
+    assert isinstance(payload, consent.SecretEvent)
     assert payload.placeholder_id is None
     assert payload.dests == ()
     assert payload.ts == 0.0
@@ -209,6 +217,7 @@ def test_foreign_workspace_secret_frames_are_ignored() -> None:
     )
     outcome, payload = controller.apply_frame(own)
     assert outcome == consent.SECRET_EVENT
+    assert isinstance(payload, consent.SecretEvent)
     assert payload.seq == 1  # the ignored frame used no slot
     unscoped = ConsentController()
     assert unscoped.apply_frame(sighting)[0] == consent.SECRET_EVENT
@@ -233,6 +242,7 @@ def test_coverage_frames_land_on_every_covered_workspace() -> None:
     )
     outcome, payload = controller.apply_frame(wide)
     assert outcome == consent.SECRET_EVENT
+    assert isinstance(payload, consent.SecretEvent)
     assert payload.workspaces == ()
     member = frame(
         "secret.revoke",
@@ -460,8 +470,10 @@ def test_rule_countdowns() -> None:
     clock = [400.0]
     controller = ConsentController(clock=lambda: clock[0])
     controller.apply_frame(rules_frame())
-    allowed = controller.rules.allowed[0]
-    denied = controller.rules.denied[0]
+    rules = controller.rules
+    assert rules is not None
+    allowed = rules.allowed[0]
+    denied = rules.denied[0]
     assert controller.rule_remaining(allowed) == pytest.approx(
         200.0 + 300.0 - 400.0, abs=0.01
     )
@@ -545,7 +557,9 @@ def test_foreign_workspace_frames_are_ignored() -> None:
     assert controller.apply_frame(rules_frame(workspace="ws-other"))[0] == (
         consent.IGNORED
     )
-    assert controller.rules.workspace_id == "ws-mine"
+    rules = controller.rules
+    assert rules is not None
+    assert rules.workspace_id == "ws-mine"
     # The empty own-id (the protocol default) accepts every frame.
     bare = consent.ConsentController()
     assert bare.apply_frame(request_frame("r3", workspace="anywhere"))[0] == (

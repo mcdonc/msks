@@ -59,13 +59,15 @@ async def build_engine_app(tmp_path: Path, consent_timeout_s: float):
             ),
         )
     )
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None
+    model.migrate()
     for wid, mode in (
         ("ws-allow", MODE_ALLOW),
         ("ws-static", MODE_STATIC),
         ("ws-interactive", MODE_INTERACTIVE),
     ):
-        await app.state.model.create_workspace(
+        await model.create_workspace(
             VmSpec(
                 workspace_id=wid,
                 kernel=Path("/k"),
@@ -73,7 +75,10 @@ async def build_engine_app(tmp_path: Path, consent_timeout_s: float):
                 egress_mode=mode,
             )
         )
-    app.state.net = RecordingNet()
+    # The net and hub stubs are duck-typed stand-ins; the
+    # state's annotations name the concrete classes the
+    # daemon ships.
+    app.state.net = RecordingNet()  # ty: ignore[invalid-assignment]
     frames: list[tuple[str, dict]] = []
     hub = EventHub()
     queue = hub.subscribe()
@@ -83,7 +88,7 @@ async def build_engine_app(tmp_path: Path, consent_timeout_s: float):
             frames.append((event, data))
             await hub.publish(event, data, owner=owner)
 
-    app.state.hub = Capture()
+    app.state.hub = Capture()  # ty: ignore[invalid-assignment]
     return app, frames, queue
 
 
@@ -669,7 +674,9 @@ async def test_stop_fail_closes_before_reaping(engine_app) -> None:
     assert future.done() and future.result()["decision"] == "deny"
 
 
-async def test_stop_and_stop_workspace_skip_vanished_holds(engine_app) -> None:
+async def test_stop_and_stop_workspace_skip_vanished_holds(
+    engine_app, monkeypatch
+) -> None:
     """A hold popped between the loop's snapshot and its reap (the
     racing-timeout shape) skips the task cancel instead of crashing
     — in both stop paths."""
@@ -691,7 +698,9 @@ async def test_stop_and_stop_workspace_skip_vanished_holds(engine_app) -> None:
     real_owner = coordinator_mod.hold_owner
     stolen_tasks: list[asyncio.Task] = []
 
-    def owner_and_steal(holds, request_id):
+    def owner_and_steal(
+        holds: dict, request_id: str
+    ) -> tuple[str | None, asyncio.Task | None]:
         owner, task = real_owner(holds, request_id)
         if task is not None and request_id == second_id:
             holds.pop(request_id, None)  # the racing timeout wins it
@@ -699,9 +708,8 @@ async def test_stop_and_stop_workspace_skip_vanished_holds(engine_app) -> None:
             return owner, None
         return owner, task
 
-    coordinator_mod.hold_owner = owner_and_steal
+    monkeypatch.setattr(coordinator_mod, "hold_owner", owner_and_steal)
     await engine.stop()
-    coordinator_mod.hold_owner = real_owner
     assert (await verdict_of(first))["reason"] == "shutdown"
     # The stolen hold's future stays pending: the hook pops the
     # hold without resolving it (a real racing timeout would
@@ -727,7 +735,9 @@ async def test_stop_and_stop_workspace_skip_vanished_holds(engine_app) -> None:
         "task": asyncio.create_task(asyncio.sleep(3600)),
     }
 
-    def steal_vanished(holds, request_id):
+    def steal_vanished(
+        holds: dict, request_id: str
+    ) -> tuple[str | None, asyncio.Task | None]:
         owner, task = real_owner(holds, request_id)
         if task is not None and request_id == stolen_id:
             holds.pop(request_id, None)
@@ -735,9 +745,8 @@ async def test_stop_and_stop_workspace_skip_vanished_holds(engine_app) -> None:
             return owner, None
         return owner, task
 
-    coordinator_mod.hold_owner = steal_vanished
+    monkeypatch.setattr(coordinator_mod, "hold_owner", steal_vanished)
     await engine2.on_workspace_stop("ws-interactive")
-    coordinator_mod.hold_owner = real_owner
     assert "foreign" in engine2._holds
     assert (await verdict_of(kept))["reason"] == "stopped"
     # Same simulated shape as stop()'s above: the vanish arm skipped

@@ -8,6 +8,7 @@ live where the scheduler gives them a clean worker.
 import json
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 from msks.client.tui import consent as consent_mod
 from msks.client.tui.consent_ui import (
@@ -34,6 +35,7 @@ class FakeChild:
         self.request_id = rid
         self.rule_id = rule_id
         self.disabled = disabled
+        self.event_seq = None
 
 
 class FakeRows:
@@ -122,7 +124,7 @@ def test_row_and_focus_helpers() -> None:
 
 def event(kind: str = "swap", **kw) -> consent_mod.SecretEvent:
     """One SecretEvent with test-friendly defaults."""
-    fields = {
+    fields: dict[str, Any] = {
         "seq": 1,
         "kind": kind,
         "workspace_id": "ws-a",

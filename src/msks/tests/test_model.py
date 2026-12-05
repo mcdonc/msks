@@ -6,6 +6,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -43,14 +44,16 @@ async def app_for(tmp_path: Path):
 
     yield factory
     for app in made:
-        await app.state.model.close()
+        model = app.state.model
+        assert model is not None
+        await model.close()
 
 
 def spec(wid: str = "ws1", **kw) -> VmSpec:
-    fields = {
+    fields: dict[str, Any] = {
         "workspace_id": wid,
-        "kernel": "/k",
-        "rootfs": "/r",
+        "kernel": Path("/k"),
+        "rootfs": Path("/r"),
         "initrd": None,
         "cpus": 2,
         "mem_mib": 512,
@@ -253,6 +256,7 @@ async def test_migration_survives_a_torn_head_and_downgrades(
     command.upgrade(config, "head")
     script = ScriptDirectory.from_config(config)
     parent = next(script.walk_revisions()).down_revision
+    assert parent is not None
     command.stamp(config, parent)
     app.state.model.migrate()  # re-runs the torn head, no-op, stamps
     row = await app.state.model.get_placeholder(1)
@@ -1305,7 +1309,7 @@ async def test_booted_sizes_roundtrip_and_pending(app_for) -> None:
     model = app.state.model
     model.migrate()
     await model.create_workspace(
-        VmSpec(workspace_id="ws-s", kernel="/k", rootfs="/r")
+        VmSpec(workspace_id="ws-s", kernel=Path("/k"), rootfs=Path("/r"))
     )
     row = await model.get_workspace("ws-s")
     assert row["sizes_pending"] is True  # no start has booted one
