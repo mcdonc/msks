@@ -232,7 +232,7 @@ _EDGE_VARIANTS = [  # exploratory: canonicalization edges
 # Names the static/scope phases resolve never appear in the fuzz
 # pool: those workspaces carry their own allow-lists and their own
 # per-workspace resolver caches.
-FRESH = {
+FRESH: dict[str, str] = {
     "multi_x": "stackoverflow.com",
     "multi_y": "reddit.com",
     "snap_a": "sqlite.org",
@@ -242,15 +242,7 @@ FRESH = {
     "audit_e": "ietf.org",
     "audit_d": "python.org",
     "revoke": "openssl.org",
-    "fanouts": [
-        "rust-lang.org",
-        "gnupg.org",
-        "isc.org",
-        "w3.org",
-        "iana.org",
-    ],
     "dedupe": "mozilla.org",
-    "static_off": ["duckduckgo.com", "news.ycombinator.com"],
     "lifecycle_allow": "kernel.org",
     "lifecycle_deny": "debian.org",
     "restart_forever_allow": "cloudflare.com",
@@ -270,6 +262,16 @@ FRESH = {
     "coresident_a": "httpbin.org",
     "coresident_b": "archive.org",
 }
+# The two multi-host groups stay out of FRESH so every FRESH
+# lookup types as one str host.
+FRESH_FANOUTS: list[str] = [
+    "rust-lang.org",
+    "gnupg.org",
+    "isc.org",
+    "w3.org",
+    "iana.org",
+]
+FRESH_STATIC_OFF: list[str] = ["duckduckgo.com", "news.ycombinator.com"]
 _FUZZ_DURATIONS = [
     DURATION_ONCE,
     DURATION_5M,
@@ -309,7 +311,7 @@ def gen_plan(seed: int, count: int) -> list[Step]:
     steps: list[Step] = []
     recent: list[str] = []
     for i in range(count):
-        host, kind, expl = draw_dest(rng, recent, None)
+        host, kind, expl = draw_dest(rng, recent)
         recent.append(host)
         recent = recent[-6:]
         steps.append(
@@ -325,9 +327,7 @@ def gen_plan(seed: int, count: int) -> list[Step]:
     return steps
 
 
-def draw_dest(
-    rng: random.Random, recent: list[str], meta: dict
-) -> tuple[str, str, bool]:
+def draw_dest(rng: random.Random, recent: list[str]) -> tuple[str, str, bool]:
     """One drawn destination: a fresh pool host, a recent repeat
     (the carryover bias), the raw IP, or an edge variant."""
     roll = rng.random()
@@ -1035,10 +1035,12 @@ class Daemon:
     async def wait_ready(self) -> None:
         """The CA file, then /health, then the client context."""
         if self.proc is not None:
+            assert self.state_dir is not None  # boot() made both
             await self.wait_file(
                 self.state_dir / "msks-ca.pem", "write its CA"
             )
         if self.cafile is None:
+            assert self.state_dir is not None  # a self-booted run
             self.cafile = str(self.state_dir / "msks-ca.pem")
         client = self.client()
         await self.wait_health(client)
@@ -1128,7 +1130,10 @@ class Daemon:
         """SIGTERM -> exit, with the graceful-path check.  A daemon
         that will not exit is SIGKILLed and the problem returned,
         not raised, so teardown continues (#307)."""
-        proc, self.proc = self.proc, None
+        proc = self.proc
+        self.proc = None
+        if proc is None:  # an attached daemon: nothing to stop
+            return None
         proc.terminate()
         try:
             rc = await asyncio.to_thread(proc.wait, 90)
@@ -1167,14 +1172,8 @@ DNS_CONTROLLED_ADDR = "127.0.0.54"
 
 
 def fresh_hostnames() -> list[str]:
-    """Every hostname in the FRESH map, flattened."""
-    hosts: list[str] = []
-    for val in FRESH.values():
-        if isinstance(val, list):
-            hosts.extend(val)
-        else:
-            hosts.append(val)
-    return hosts
+    """Every fresh hostname, the two multi-host groups flattened."""
+    return [*FRESH.values(), *FRESH_FANOUTS, *FRESH_STATIC_OFF]
 
 
 def all_harness_hostnames() -> list[str]:
@@ -1204,7 +1203,10 @@ def resolve_hostnames(hostnames: list[str]) -> dict[str, str]:
             ) from exc
         if not results:
             raise SystemExit(f"controlled DNS: no A record for {host!r}")
-        mapping[host] = results[0][4][0]
+        # AF_INET's sockaddr is (address, port)
+        addr = results[0][4][0]
+        assert isinstance(addr, str)
+        mapping[host] = addr
     return mapping
 
 
@@ -1281,6 +1283,7 @@ class ControlledDNS:
 
     async def serve(self) -> None:
         """Serve queries until cancelled or the socket closes."""
+        assert self.sock is not None  # start() bound it
         loop = asyncio.get_running_loop()
         while True:
             data, addr = await loop.sock_recvfrom(self.sock, 65535)
@@ -1373,6 +1376,7 @@ class RawDecider:
 
     async def recv_loop(self) -> None:
         """File every frame until the socket closes."""
+        assert self.ws is not None  # connect() opened it
         try:
             async for raw in self.ws:
                 self.file_frame(json.loads(raw))
@@ -1726,17 +1730,39 @@ class Harness:
         self.daemon = Daemon(args)
         self.summary = Summary()
         self.abort = False
-        self.client: httpx.AsyncClient | None = None
+        self._client: httpx.AsyncClient | None = None
         self.ws_id = ""
         self.extra_ws: list[str] = []
         self.consoles: dict[str, Console] = {}
-        self.console: Console | None = None
-        self.decider: RawDecider | None = None
+        self._console: Console | None = None
+        self._decider: RawDecider | None = None
         self.model = EgressModel(ALLOW_LIST)
         self.tag_seq = 0
         self.dns: ControlledDNS | None = None
         self._dns_task: asyncio.Task | None = None
         self.reaper: subprocess.Popen | None = None
+
+    # The three live handles are None until setup() builds them
+    # (a run that dies inside setup leaves them for teardown's
+    # None checks); the properties assert the run is past setup.
+
+    @property
+    def client(self) -> httpx.AsyncClient:
+        """The REST client (setup() built it)."""
+        assert self._client is not None
+        return self._client
+
+    @property
+    def console(self) -> Console:
+        """The primary workspace's console (setup() made it)."""
+        assert self._console is not None
+        return self._console
+
+    @property
+    def decider(self) -> RawDecider:
+        """The primary decider (setup() connected it)."""
+        assert self._decider is not None
+        return self._decider
 
     def tag(self) -> str:
         """A fresh probe marker tag."""
@@ -1819,7 +1845,7 @@ class Harness:
     async def delete_workspace(self, wid: str) -> None:
         """Stop + delete one workspace (best-effort, skipped when
         setup died before the client existed)."""
-        if self.client is None:
+        if self._client is None:
             return
         with contextlib.suppress(Exception):
             await self.client.post(f"/api/v1/workspaces/{wid}/stop")
@@ -1909,17 +1935,17 @@ class Harness:
                 "them under .devenv/state/msksd)"
             )
         await self.daemon.wait_ready()
-        self.client = self.daemon.client()
+        self._client = self.daemon.client()
         self.ws_id = await self.create_workspace(
             f"fuzz-{uuid.uuid4().hex[:6]}", "interactive", ALLOW_LIST
         )
         print(
             f"workspace {self.ws_id} (interactive, allow-list: {ALLOW_LIST})"
         )
-        self.console = self.console_for(self.ws_id)
-        self.decider = RawDecider(self.daemon, self.ws_id)
-        await self.decider.connect()
-        await self.decider.settle()
+        self._console = self.console_for(self.ws_id)
+        self._decider = RawDecider(self.daemon, self.ws_id)
+        await self._decider.connect()
+        await self._decider.settle()
         await self.readiness_probe()
 
     async def readiness_probe(self) -> None:
@@ -1971,11 +1997,11 @@ class Harness:
         a live daemon), the daemon and any leftover VMMs next, the
         watchdog and the DNS server last."""
         steps = []
-        if self.decider is not None:
-            steps.append(self.decider.close)
+        if self._decider is not None:
+            steps.append(self._decider.close)
         steps.append(self.teardown_workspaces)
-        if self.client is not None:
-            steps.append(self.client.aclose)
+        if self._client is not None:
+            steps.append(self._client.aclose)
         steps.append(self.stop_daemon)
         steps.append(self.stand_down_reaper)
         steps.append(self.stop_dns)
@@ -2072,8 +2098,10 @@ class Harness:
         ends its poll without a reap."""
         if self.reaper is None:
             return
+        state_dir = self.daemon.state_dir
+        assert state_dir is not None  # arm_reaper() armed with one
         with contextlib.suppress(OSError):
-            (self.daemon.state_dir / REAP_SENTINEL).touch()
+            (state_dir / REAP_SENTINEL).touch()
         self.reaper = None
 
     async def stop_dns(self) -> None:
@@ -2094,6 +2122,8 @@ class Harness:
         covered, cov_decision, cov_src = self.model.covers(canon, time.time())
         self.model.touched.add(canon)
         if covered:
+            # covers() fills both when it reports coverage
+            assert cov_decision is not None and cov_src is not None
             return await self.covered_step(step, cov_decision, cov_src)
         expect_conn = {
             "allow": EXPECT_RELEASED,
@@ -2705,7 +2735,7 @@ class Harness:
         requests; a once-allow releases only its own connection.
         Then concurrent connections to one destination dedupe to
         one prompt."""
-        hosts = FRESH["fanouts"]
+        hosts = FRESH_FANOUTS
         tags = [self.tag() for _ in hosts]
         task = asyncio.create_task(
             self.probe_batch(list(zip(tags, hosts, strict=True)))
@@ -3605,7 +3635,7 @@ class Harness:
                 detail=detail,
             )
         )
-        for host in FRESH["static_off"]:
+        for host in FRESH_STATIC_OFF:
             if self.abort:
                 return
             await self.no_decider_case(host)
