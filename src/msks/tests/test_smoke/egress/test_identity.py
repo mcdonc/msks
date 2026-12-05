@@ -83,6 +83,27 @@ async def test_local_operator_identity() -> None:
     )
     app = build_app(settings)
     microvm = app.state.microvm
+    # build_app constructs every state member; the needs_local
+    # marker's guest assets and the needs_ssh_tools binaries
+    # (ssh, ssh-keygen) resolved — those asserts restate the
+    # markers' env resolution for the type checker. ssh-agent and
+    # ssh-add sit under needs_git_tools, which this test does not
+    # wear: their asserts are runtime guards that name a missing
+    # tool the run itself requires (the command line would fail on
+    # the same missing binary). The tool locals carry their narrowed
+    # names into the nested run_ssh and the threaded lambdas below
+    # — narrowing of an imported name stops at a nested function's
+    # edge, a local's does not.
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    ssh_bin = SSH_BIN
+    ssh_keygen_bin = SSH_KEYGEN_BIN
+    ssh_agent_bin = SSH_AGENT_BIN
+    ssh_add_bin = SSH_ADD_BIN
+    assert ssh_bin is not None
+    assert ssh_keygen_bin is not None
+    assert ssh_agent_bin is not None
+    assert ssh_add_bin is not None
     wid = f"ident-{uuid.uuid4().hex[:8]}"
     # The #495 phase's second workspace: created (never started)
     # with the operator's public half named in configuration.
@@ -100,7 +121,7 @@ async def test_local_operator_identity() -> None:
     key = workdir / "operator-key"
     keygen = await asyncio.to_thread(
         subprocess.run,
-        [SSH_KEYGEN_BIN, "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
+        [ssh_keygen_bin, "-q", "-t", "ed25519", "-N", "", "-f", str(key)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -200,26 +221,28 @@ async def test_local_operator_identity() -> None:
         # to_thread, never a bare subprocess.run: the API server rides
         # this loop (the #110 harness lesson).
         result = await asyncio.to_thread(
-            subprocess.run,
-            [SSH_BIN, *ssh_opts(port), f"{user}@127.0.0.1", command],
-            capture_output=True,
-            text=True,
-            timeout=SSH_CMD_TIMEOUT_S,
-        )
-        if result.returncode != 0:
-            verbose = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    SSH_BIN,
-                    *ssh_opts(port),
-                    "-o",
-                    "LogLevel=DEBUG3",
-                    f"{user}@127.0.0.1",
-                    command,
-                ],
+            lambda: subprocess.run(
+                [ssh_bin, *ssh_opts(port), f"{user}@127.0.0.1", command],
                 capture_output=True,
                 text=True,
                 timeout=SSH_CMD_TIMEOUT_S,
+            )
+        )
+        if result.returncode != 0:
+            verbose = await asyncio.to_thread(
+                lambda: subprocess.run(
+                    [
+                        ssh_bin,
+                        *ssh_opts(port),
+                        "-o",
+                        "LogLevel=DEBUG3",
+                        f"{user}@127.0.0.1",
+                        command,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=SSH_CMD_TIMEOUT_S,
+                )
             )
             result.stderr += (
                 f"\n--- verbose rerun (rc={verbose.returncode}) ---\n"
@@ -250,7 +273,7 @@ async def test_local_operator_identity() -> None:
         stopped = await cli("stop", wid)
         assert stopped.returncode == 0, stopped.stderr
 
-    async def boot_and_wait(app=None) -> None:
+    async def boot_and_wait() -> None:
         await await_guest_up(microvm, vm_id, hostname=wid)
         # The seed's script runs in cloud-init's user-scripts stage
         # (cloud_final); wait for cloud-init to be done before any
@@ -342,7 +365,7 @@ async def test_local_operator_identity() -> None:
         # Start via the API, boot, and let the guest say who its keys
         # are for: both authorized_keys files carry the planted line.
         await start_via_api()
-        await boot_and_wait(app=app)
+        await boot_and_wait()
         await run_in_console(
             microvm,
             vm_id,
@@ -458,27 +481,29 @@ async def test_local_operator_identity() -> None:
         # request onto the operator's socket.
         agent_key = workdir / "agent-key"
         keygen_agent = await asyncio.to_thread(
-            subprocess.run,
-            [
-                SSH_KEYGEN_BIN,
-                "-t",
-                "ed25519",
-                "-N",
-                "",
-                "-q",
-                "-f",
-                str(agent_key),
-            ],
-            capture_output=True,
-            timeout=30,
+            lambda: subprocess.run(
+                [
+                    ssh_keygen_bin,
+                    "-t",
+                    "ed25519",
+                    "-N",
+                    "",
+                    "-q",
+                    "-f",
+                    str(agent_key),
+                ],
+                capture_output=True,
+                timeout=30,
+            )
         )
         assert keygen_agent.returncode == 0, keygen_agent.stderr
         agent_up = await asyncio.to_thread(
-            subprocess.run,
-            [SSH_AGENT_BIN, "-s"],
-            capture_output=True,
-            text=True,
-            timeout=30,
+            lambda: subprocess.run(
+                [ssh_agent_bin, "-s"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
         )
         assert agent_up.returncode == 0, agent_up.stderr
         agent_vars = {}
@@ -490,7 +515,7 @@ async def test_local_operator_identity() -> None:
         try:
             added = await asyncio.to_thread(
                 subprocess.run,
-                [SSH_ADD_BIN, str(agent_key)],
+                [ssh_add_bin, str(agent_key)],
                 env=agent_env,
                 capture_output=True,
                 text=True,
@@ -499,7 +524,7 @@ async def test_local_operator_identity() -> None:
             assert added.returncode == 0, added.stderr
             host_list = await asyncio.to_thread(
                 subprocess.run,
-                [SSH_ADD_BIN, "-l"],
+                [ssh_add_bin, "-l"],
                 env=agent_env,
                 capture_output=True,
                 text=True,
@@ -582,7 +607,7 @@ async def test_local_operator_identity() -> None:
         assert again.stdout.strip() == minted
         serial_log.unlink(missing_ok=True)
         await start_via_api()
-        await boot_and_wait(app=app)
+        await boot_and_wait()
         start_forward(forward_port)
         await await_forward_listener(forward_port)
         relogin = await run_ssh(
@@ -603,7 +628,7 @@ async def test_local_operator_identity() -> None:
         encrypt = await asyncio.to_thread(
             subprocess.run,
             [
-                SSH_KEYGEN_BIN,
+                ssh_keygen_bin,
                 "-p",
                 "-f",
                 str(key),
@@ -628,11 +653,12 @@ async def test_local_operator_identity() -> None:
             f"{refused.stdout}\n{refused.stderr}"
         )
         holder_up = await asyncio.to_thread(
-            subprocess.run,
-            [SSH_AGENT_BIN, "-s"],
-            capture_output=True,
-            text=True,
-            timeout=30,
+            lambda: subprocess.run(
+                [ssh_agent_bin, "-s"],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
         )
         assert holder_up.returncode == 0, holder_up.stderr
         holder_vars = {}
@@ -647,7 +673,7 @@ async def test_local_operator_identity() -> None:
         try:
             added = await asyncio.to_thread(
                 subprocess.run,
-                [SSH_ADD_BIN, str(key)],
+                [ssh_add_bin, str(key)],
                 env=dict(
                     holder_env,
                     SSH_ASKPASS=str(askpass),
@@ -749,6 +775,14 @@ async def test_local_unconfigured_create_refuses() -> None:
         ),
     )
     app = build_app(settings)
+    # The needs_local marker skips this test unless the guest assets'
+    # env vars resolved; the locals carry their narrowed names into
+    # the threaded lambda below — narrowing of an imported name
+    # stops at a lambda's edge, a local's does not.
+    vmlinux = VMLINUX
+    rootfs = ROOTFS
+    assert vmlinux is not None
+    assert rootfs is not None
 
     api_server = None
     api_task = None
@@ -781,22 +815,23 @@ async def test_local_unconfigured_create_refuses() -> None:
         )
         cli_env.pop("MSKSC_IDENTITY_FILE", None)
         refused = await asyncio.to_thread(
-            subprocess.run,
-            [
-                sys.executable,
-                "-m",
-                "msks.client.cli",
-                "create",
-                "unconfigured-ws",
-                "--kernel",
-                VMLINUX,
-                "--rootfs",
-                ROOTFS,
-            ],
-            env=cli_env,
-            capture_output=True,
-            text=True,
-            timeout=60,
+            lambda: subprocess.run(
+                [
+                    sys.executable,
+                    "-m",
+                    "msks.client.cli",
+                    "create",
+                    "unconfigured-ws",
+                    "--kernel",
+                    vmlinux,
+                    "--rootfs",
+                    rootfs,
+                ],
+                env=cli_env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
         )
         assert refused.returncode != 0
         line = refused.stderr.strip()
@@ -852,6 +887,18 @@ async def test_local_operator_pubkey() -> None:
     )
     app = build_app(settings)
     microvm = app.state.microvm
+    # build_app constructs every state member; the needs_local
+    # marker's guest assets and the needs_ssh_tools binaries
+    # resolved — the asserts restate the markers' env resolution for
+    # the type checker. ssh_bin and ssh_keygen_bin are locals because
+    # narrowing of an imported name stops at the threaded lambda's
+    # edge.
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    ssh_bin = SSH_BIN
+    ssh_keygen_bin = SSH_KEYGEN_BIN
+    assert ssh_bin is not None
+    assert ssh_keygen_bin is not None
     wid = f"opkey-{uuid.uuid4().hex[:8]}"
     # The minted id lands here after the create (#246); the typed
     # name is the pre-create fallback (nothing exists to clean).
@@ -882,7 +929,7 @@ async def test_local_operator_pubkey() -> None:
     key_path = workdir / "operator_key"
     keygen = await asyncio.to_thread(
         subprocess.run,
-        [SSH_KEYGEN_BIN, "-q", "-t", "ed25519", "-N", "", "-f", str(key_path)],
+        [ssh_keygen_bin, "-q", "-t", "ed25519", "-N", "", "-f", str(key_path)],
         capture_output=True,
         text=True,
         timeout=60,
@@ -1046,18 +1093,19 @@ async def test_local_operator_pubkey() -> None:
             )
 
         login = await asyncio.to_thread(
-            subprocess.run,
-            [
-                SSH_BIN,
-                *ssh_opts,
-                "-p",
-                str(forward_port),
-                "msks@127.0.0.1",
-                'echo "OPKEY-$(whoami)-$((6*7))"',
-            ],
-            capture_output=True,
-            text=True,
-            timeout=SSH_CMD_TIMEOUT_S,
+            lambda: subprocess.run(
+                [
+                    ssh_bin,
+                    *ssh_opts,
+                    "-p",
+                    str(forward_port),
+                    "msks@127.0.0.1",
+                    'echo "OPKEY-$(whoami)-$((6*7))"',
+                ],
+                capture_output=True,
+                text=True,
+                timeout=SSH_CMD_TIMEOUT_S,
+            )
         )
         assert login.returncode == 0, (
             f"{login.stdout}\n{login.stderr}\n"

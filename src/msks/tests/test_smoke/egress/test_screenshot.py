@@ -105,6 +105,18 @@ async def test_local_screenshot_pipe() -> None:
     )
     app = build_app(settings)
     microvm = app.state.microvm
+    # build_app constructs every state member; the needs_local
+    # marker's guest assets and the needs_ssh_tools binaries both
+    # resolved — the asserts restate the markers' env resolution for
+    # the type checker. ssh_bin and ssh_keygen_bin are locals because
+    # narrowing of an imported name stops at the nested run_ssh's
+    # edge.
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    ssh_bin = SSH_BIN
+    ssh_keygen_bin = SSH_KEYGEN_BIN
+    assert ssh_bin is not None
+    assert ssh_keygen_bin is not None
     wid = f"shot-{uuid.uuid4().hex[:8]}"
     workdir = state_dir / "shot-work"
     workdir.mkdir(parents=True)
@@ -256,7 +268,7 @@ async def test_local_screenshot_pipe() -> None:
         # this test's event loop (the #110 harness lesson).
         return await asyncio.to_thread(
             subprocess.run,
-            [SSH_BIN, *ssh_opts(port), "root@127.0.0.1", command],
+            [ssh_bin, *ssh_opts(port), "root@127.0.0.1", command],
             capture_output=True,
             text=True,
             timeout=SSH_CMD_TIMEOUT_S,
@@ -361,7 +373,7 @@ async def test_local_screenshot_pipe() -> None:
         keygen = await asyncio.to_thread(
             subprocess.run,
             [
-                SSH_KEYGEN_BIN,
+                ssh_keygen_bin,
                 "-q",
                 "-t",
                 "ed25519",

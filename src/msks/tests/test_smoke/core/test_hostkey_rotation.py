@@ -48,6 +48,10 @@ from test_smoke import (
 
 def spec_of(wid: str, mounts: tuple) -> VmSpec:
     """The smoke workspace's spec at a given mount set."""
+    # Every caller wears needs_local, which skips the test unless
+    # the guest assets' env vars resolved; the assert restates that
+    # for the type checker.
+    assert VMLINUX is not None and ROOTFS is not None
     return VmSpec(
         workspace_id=wid,
         kernel=Path(VMLINUX),
@@ -79,9 +83,14 @@ async def test_local_mount_renewal_rotates_the_host_key_pin() -> None:
     )
     settings.mounts = MountSettings(host_roots=(str(state_dir),))
     app = build_app(settings)
-    app.state.model.migrate()
-    microvm = app.state.microvm
     model = app.state.model
+    microvm = app.state.microvm
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow both once for the type checker.
+    assert model is not None
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     serial_log = state_dir / "vms" / wid / "serial.log"
 
@@ -98,7 +107,9 @@ async def test_local_mount_renewal_rotates_the_host_key_pin() -> None:
         await run_in_console(
             microvm, wid, "cloud-init status --wait", "done", hostname=wid
         )
-        assert (await model.get_ssh_key(wid))["seed_epoch"] == 1
+        row = await model.get_ssh_key(wid)
+        assert row is not None
+        assert row["seed_epoch"] == 1
         await run_in_console(
             microvm,
             wid,
@@ -121,7 +132,9 @@ async def test_local_mount_renewal_rotates_the_host_key_pin() -> None:
         )
         # The row counts the renewal: the counter the client
         # rotates on, whatever content the bake hashed.
-        assert (await model.get_ssh_key(wid))["seed_epoch"] == 2
+        row = await model.get_ssh_key(wid)
+        assert row is not None
+        assert row["seed_epoch"] == 2
         # The guest re-keyed: the stock cloud-init ssh module ran
         # again under the new instance-id.
         await run_in_console(

@@ -481,13 +481,19 @@ def test_parent_death_ends_the_share_though_the_parent_ignores_sigterm(
         text=True,
     )
     pid = None
+    # Popen built both pipes in text mode; the narrowed locals carry
+    # that into the select/read uses below (Popen types its pipe
+    # handles optional whatever the constructor was given).
+    stdout = proc.stdout
+    stderr = proc.stderr
+    assert stdout is not None and stderr is not None
     try:
-        readable = select.select([proc.stdout], [], [], 10.0)[0]
+        readable = select.select([stdout], [], [], 10.0)[0]
         assert readable, "the parent never reached the pid file"
-        line = proc.stdout.readline()
+        line = stdout.readline()
         assert line == "ready\n", (
             f"the parent exited {proc.wait()} without the pid file: "
-            f"{proc.stderr.read()}"
+            f"{stderr.read()}"
         )
         pid = int(pidfile.read_text())
         # Alive while its parent lives.
@@ -502,12 +508,12 @@ def test_parent_death_ends_the_share_though_the_parent_ignores_sigterm(
         assert gone_within(pid, 5.0), (
             f"the share (pid {pid}) outlived its dead parent"
         )
-        assert "audit:" in proc.stderr.read()
+        assert "audit:" in stderr.read()
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        for stream in (proc.stdout, proc.stderr):
+        for stream in (stdout, stderr):
             stream.close()
         if pid is not None:
             # A failed assertion leaves the share behind; take it.
@@ -622,11 +628,18 @@ async def test_the_daemon_chain_serves_a_real_share_as_the_owner(
     share.chmod(0o755)  # the owner uid may read what it serves
     helper = build_helper(tmp_path, virtiofsd)
 
-    class App:
-        pass
+    # A typed structural stand-in for the daemon's app: the driver
+    # reads settings (with the mounts) off app.state, so two small
+    # classes with declared attributes carry the shape the dynamic
+    # classes carried, where the type checker sees it.
+    class StandInState:
+        settings: Settings
 
-    app = App()
-    app.state = type("State", (), {})()
+    class StandInApp:
+        state: StandInState
+
+    app = StandInApp()
+    app.state = StandInState()
     app.state.settings = Settings(
         vmm=VmmSettings(
             state_dir=state,

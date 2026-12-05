@@ -80,7 +80,24 @@ async def test_local_sshd_and_rsync() -> None:
         ),
     )
     app = build_app(settings)
+    model = app.state.model
     microvm = app.state.microvm
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow both once for the type checker.
+    assert model is not None
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    # The needs_ssh_tools marker skips this test unless every host
+    # tool resolved; the locals carry their narrowed names into the
+    # threaded calls and the nested run_ssh below — narrowing of an
+    # imported name stops at a nested function's edge, a local's
+    # does not.
+    ssh_bin = SSH_BIN
+    ssh_keygen_bin = SSH_KEYGEN_BIN
+    rsync_bin = RSYNC_BIN
+    assert ssh_bin is not None
+    assert ssh_keygen_bin is not None
+    assert rsync_bin is not None
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     serial_log = state_dir / "vms" / wid / "serial.log"
     spec = VmSpec(
@@ -205,29 +222,31 @@ async def test_local_sshd_and_rsync() -> None:
         # and the login died as a handshake timeout (the CI failure
         # this harness lesson comes from).
         result = await asyncio.to_thread(
-            subprocess.run,
-            [SSH_BIN, *ssh_opts(port), "root@127.0.0.1", command],
-            capture_output=True,
-            text=True,
-            timeout=SSH_CMD_TIMEOUT_S,
+            lambda: subprocess.run(
+                [ssh_bin, *ssh_opts(port), "root@127.0.0.1", command],
+                capture_output=True,
+                text=True,
+                timeout=SSH_CMD_TIMEOUT_S,
+            )
         )
         if result.returncode != 0:
             # The failure rerun at full verbosity: a bare rc says
             # nothing (the first CI failure carried an EMPTY stderr),
             # while DEBUG3 names the phase that died.
             verbose = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    SSH_BIN,
-                    *ssh_opts(port),
-                    "-o",
-                    "LogLevel=DEBUG3",
-                    "root@127.0.0.1",
-                    command,
-                ],
-                capture_output=True,
-                text=True,
-                timeout=SSH_CMD_TIMEOUT_S,
+                lambda: subprocess.run(
+                    [
+                        ssh_bin,
+                        *ssh_opts(port),
+                        "-o",
+                        "LogLevel=DEBUG3",
+                        "root@127.0.0.1",
+                        command,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=SSH_CMD_TIMEOUT_S,
+                )
             )
             result.stderr += (
                 f"\n--- verbose rerun (rc={verbose.returncode}) ---\n"
@@ -235,9 +254,9 @@ async def test_local_sshd_and_rsync() -> None:
             )
         return result
 
-    async def boot_and_wait_sshd(app=None) -> None:
+    async def boot_and_wait_sshd() -> None:
         await microvm.launch(spec)
-        await app.state.model.set_status(wid, "running")
+        await model.set_status(wid, "running")
         await await_guest_up(microvm, wid)
         # sshd listens once its interface has the address (#110's
         # ordering). Each unit is probed by itself — multi-unit
@@ -257,7 +276,7 @@ async def test_local_sshd_and_rsync() -> None:
             "U-42",
         )
 
-    async def assert_sshd_posture(app=None) -> None:
+    async def assert_sshd_posture() -> None:
         """The image's login contract, read from the running sshd:
         key-only, root by key only. The probe prints the effective
         values into the session before gating on them — a drift
@@ -298,7 +317,7 @@ async def test_local_sshd_and_rsync() -> None:
                 raise AssertionError("the test API server never started (30s)")
             await asyncio.sleep(0.05)
 
-        await app.state.model.create_workspace(spec)
+        await model.create_workspace(spec)
         # ECDSA P-256 through the operator's hand-planted path —
         # nothing in the image or daemon depends on the key type
         # (the type-independence #132 leans on; the mint's own
@@ -306,7 +325,7 @@ async def test_local_sshd_and_rsync() -> None:
         keygen = await asyncio.to_thread(
             subprocess.run,
             [
-                SSH_KEYGEN_BIN,
+                ssh_keygen_bin,
                 "-t",
                 "ecdsa",
                 "-b",
@@ -327,7 +346,7 @@ async def test_local_sshd_and_rsync() -> None:
         # First boot: plant the login key through the console (the
         # identity path #111 automates; here the operator does it by
         # hand) and note the host key before any client records it.
-        await boot_and_wait_sshd(app=app)
+        await boot_and_wait_sshd()
         public = (workdir / "id_ecdsa.pub").read_text().strip()
         await run_in_console(
             microvm,
@@ -372,9 +391,9 @@ async def test_local_sshd_and_rsync() -> None:
         sync = await asyncio.to_thread(
             subprocess.run,
             [
-                RSYNC_BIN,
+                rsync_bin,
                 "-e",
-                " ".join([SSH_BIN, *ssh_opts(forward_port)]),
+                " ".join([ssh_bin, *ssh_opts(forward_port)]),
                 "-a",
                 f"{source}/",
                 "root@127.0.0.1:/root/synced/",
@@ -390,7 +409,7 @@ async def test_local_sshd_and_rsync() -> None:
             "cat /root/synced/sentinel.txt",
             sync_marker,
         )
-        await assert_sshd_posture(app=app)
+        await assert_sshd_posture()
 
         # Stop/start: the overlay keeps the host key (its sshd-keygen
         # wrote it there on first boot), so the recorded known_hosts
@@ -403,7 +422,7 @@ async def test_local_sshd_and_rsync() -> None:
         forwards.clear()
         await microvm.shutdown(wid, timeout_s=SHUTDOWN_TIMEOUT_S)
         serial_log.unlink(missing_ok=True)
-        await boot_and_wait_sshd(app=app)
+        await boot_and_wait_sshd()
         await run_in_console(
             microvm,
             wid,
