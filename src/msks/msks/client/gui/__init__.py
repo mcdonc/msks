@@ -50,10 +50,10 @@ config layer, plain data, PySide6-free).
 The screen widgets
 (:mod:`.workspaces`, #939 — the list; :mod:`.workspace`, #945
 — the detail page, a package since #1321 whose :mod:`.workspace.shell`
-holds the screen stack that swaps the two), the
-whole-client font zoom (:mod:`.zoom`, #976 — the application
-shortcuts that step the chrome's font and every live terminal
-together), the desktop-scheme pairing (:mod:`.scheme`, #1006
+holds the screen stack that swaps the two), the terminal
+font zoom (:mod:`.zoom`, #976, #1425 — the application
+shortcuts that step every live terminal's face, the chrome's
+font standing still), the desktop-scheme pairing (:mod:`.scheme`, #1006
 — the chrome palette and the terminal color sets swapped
 together when the desktop's color scheme switches), and the
 asyncio worker (:mod:`.bridge`) are pinned

@@ -682,13 +682,12 @@ def test_a_label_outside_a_corner_asks_no_strip(qt) -> None:
 
 def test_the_corner_labels_re_elide_under_a_new_font(qt) -> None:
     """The corner's labels elide again when their font changes
-    (#1152, the whole-client zoom #976): the cap is in pixels,
-    and a name that fit under the default font cuts under a
-    larger one, with the whole name then in the tooltip. The
-    name is sized from the label's own font (#1242): the
-    default font is the host's, and a fixed glyph count crossed
-    the cap on one macOS run after fitting on the two before
-    it."""
+    (#1152): the cap is in pixels, and a name that fit under
+    the default font cuts under a larger one, with the whole
+    name then in the tooltip. The name is sized from the
+    label's own font (#1242): the default font is the host's,
+    and a fixed glyph count crossed the cap on one macOS run
+    after fitting on the two before it."""
     page, _window, _bridge = make_page(qt)
     mode = page.terminal_only
     cap = mode.name.maximumWidth()

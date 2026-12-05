@@ -481,10 +481,12 @@ class TerminalWidget(QWidget):
     def fit_window(self) -> None:
         """Grow or shrink the enclosing window around the
         widget's grid (#976): two passes, the second taking
-        the remainder the first left — the whole-client zoom
-        writes the chrome's application font in the same step,
-        and the font-metric chrome (the tab bars around the
-        terminal) takes its share of the window between them.
+        the remainder the first left — the terminal's growth
+        reflows the chrome around it (the tab bars, the corner
+        labels), whose layout settle takes its share of the
+        window between the passes. The chrome's font metrics
+        stand still through a fit (#1425: the zoom writes no
+        application font), so the settle is layout's alone.
         The fit holds the grid it entered with — the passes'
         window resizes deliver resize events that would
         re-derive the grid from pixels mid-fit and shrink the
@@ -498,11 +500,8 @@ class TerminalWidget(QWidget):
         entered = (self.width(), self.height())
         self._fitting = True
         try:
-            # Settle chrome metrics while resize events cannot change the
-            # held grid. Deliver only font/layout events, never user input.
-            QCoreApplication.sendPostedEvents(
-                None, QEvent.Type.ApplicationFontChange
-            )
+            # Settle layout while resize events cannot change the
+            # held grid. Deliver only layout events, never user input.
             QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
             for _ in range(2):
                 if not self.fit_once(window):

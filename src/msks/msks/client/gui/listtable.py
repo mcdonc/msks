@@ -10,12 +10,6 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .tints import SemanticDelegate
 
-#: The bold-seat mark a bolded header carries (#976): the
-#: zoom's after-write walk finds the headers by it — an
-#: explicit font (the only way Qt holds a bold header) does
-#: not follow the application font on its own.
-BOLD_SEAT = "msks-bold-header"
-
 #: The keys that activate a held row (#1161): Return and the
 #: keypad's Enter, the keys Qt's own views answer elsewhere.
 RETURN_KEYS = frozenset((QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter))
@@ -81,12 +75,11 @@ def bold_header(table: QtWidgets.QTableWidget) -> None:
     weight on the headers — one definition, so every pane's
     column labels read as one table's chrome whatever the
     platform style would draw on its own. :class:`ListTable`
-    applies it to itself (#1177); the header carries the
-    bold-seat mark: the whole-client zoom's after-write walk
-    (:func:`rebold_headers`) finds it there and moves the
-    header with the rest of the chrome."""
+    applies it to itself (#1177). The bold face seats at
+    construction off the application font; the zoom never
+    writes that font again (#1425), so the face never goes
+    stale."""
     header = table.horizontalHeader()
-    header.setProperty(BOLD_SEAT, True)
     header_font(header)
 
 
@@ -102,29 +95,8 @@ def bold_heading(label: QtWidgets.QWidget) -> None:
     """A heading label in the headers' own face (#1177): the
     egress tab's list headings are plain labels over list
     widgets, and read like every table's header — the same
-    weight, and the zoom's after-write walk moves them with the
-    rest."""
-    label.setProperty(BOLD_SEAT, True)
+    weight."""
     header_font(label)
-
-
-def rebold_headers() -> None:
-    """The zoom's after-write walk (#976): every bolded header
-    still alive takes the fresh application font's bold face
-    again. An explicit font is the only way Qt holds a bold
-    header, and an explicit font freezes a widget against the
-    application font's changes — the headers are the window's
-    only explicitly-set fonts, so this walk is the whole gap
-    between the zoom's write and the chrome following it."""
-    app = QtWidgets.QApplication.instance()
-    if not isinstance(app, QtWidgets.QApplication):
-        # The test host cannot reach the arm: its application
-        # always stands, and the zoom's write the walk follows
-        # rode one.
-        return  # pragma: no cover — no application, no header
-    for widget in app.allWidgets():
-        if widget.property(BOLD_SEAT):
-            header_font(widget)
 
 
 def resized_viewport(

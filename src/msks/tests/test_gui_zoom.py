@@ -1,10 +1,10 @@
-"""The whole-client zoom's suite (#976, phase 6 of #924): the
-application shortcuts that step the UI fonts and the terminal
-fonts together, the clamps each set holds, the window's resize
-around the visible terminal's grid, and the chrome that follows
-the application font — offscreen, over real sleeper children
-through the hub's injected argv factory (the widget suite's own
-pattern)."""
+"""The terminal zoom's suite (#976, retargeted by #1425, phase
+6 of #924): the application shortcuts that step the terminal
+faces, the clamp the faces hold, the window's resize around
+the visible terminal's grid, and the chrome that stands still
+— the application font the zoom never writes — offscreen, over
+real sleeper children through the hub's injected argv factory
+(the widget suite's own pattern)."""
 
 import os
 import sys
@@ -71,10 +71,9 @@ def qt(tmp_path: Path):
 def zoomed(qt):
     """One zoom over a real hub and a shown window: the hub's
     shells are sleeper children, the window hosts the first
-    one's terminal laid out at its grid. The application font
-    the zoom steps is the shared test app's own — restored at
-    teardown so later tests in this worker measure the
-    platform's default."""
+    one's terminal laid out at its grid. The zoom writes no
+    application font, so the shared test app's own stands
+    untouched through every step."""
     from msks.client.gui.shells import ShellHub
 
     hub = ShellHub(
@@ -85,16 +84,12 @@ def zoomed(qt):
         ]
     )
     window = qt.QtWidgets.QMainWindow()
-    default = qt.app.font().pointSizeF()
     zoom = qt.zoom.Zoom(hub, window)
     window.show()
     qt.app.processEvents()
-    yield SimpleNamespace(hub=hub, window=window, zoom=zoom, default=default)
+    yield SimpleNamespace(hub=hub, window=window, zoom=zoom)
     hub.shutdown()
     window.close()
-    restored = qt.app.font()
-    restored.setPointSizeF(default)
-    qt.app.setFont(restored)
 
 
 def hosted(qt, zoomed):
@@ -108,18 +103,18 @@ def hosted(qt, zoomed):
     return session.widget
 
 
-def test_one_step_moves_both_font_sets(qt, zoomed):
-    """Ctrl+Plus then Ctrl+Minus (#976): the application font
-    behind the chrome and every live terminal's face step
-    together — one point each way, in every workspace the hub
-    holds."""
+def test_one_step_moves_the_terminal_faces_only(qt, zoomed):
+    """Ctrl+Plus then Ctrl+Minus (#976, #1425): every live
+    terminal's face steps one point each way, in every
+    workspace the hub holds — and the application font behind
+    the chrome and the popups never moves."""
     from msks.client.gui.terminal import fonts
 
     first = hosted(qt, zoomed)
     zoomed.hub.open_shell("other")
     chrome = qt.app.font().pointSizeF()
     zoomed.zoom.grow()
-    assert qt.app.font().pointSizeF() == chrome + 1
+    assert qt.app.font().pointSizeF() == chrome
     for session in [
         *zoomed.hub.shells("ws"),
         *zoomed.hub.shells("other"),
@@ -176,53 +171,49 @@ def test_a_hidden_terminal_re_faces_without_the_window(qt, zoomed):
     assert (hidden.cols, hidden.rows) == (80, 24)
 
 
-def test_each_set_holds_its_own_clamp(qt, zoomed):
-    """Steps past the ends (#976): the terminal holds its own
-    window (7–28) and the chrome holds its own — one set still
-    moves while the other stands at its clamp, and a press with
-    both at their clamp changes nothing."""
+def test_the_faces_hold_their_own_clamp(qt, zoomed):
+    """Steps past the ends (#976, #1425): the terminals hold
+    their own window (7–28) and the application font never
+    moves — a press with the faces at their clamp changes
+    nothing."""
     from msks.client.gui.terminal import fonts
 
     hosted(qt, zoomed)
     zoom = zoomed.zoom
-    for _ in range(fonts.MAX_PT - fonts.DEFAULT_PT):
-        zoom.grow()  # the terminal to its ceiling
-    assert zoom.term_pt == fonts.MAX_PT
-    # The fixture's chrome stands at the platform's own
-    # default (the anchor write lives in open_window, not
-    # here) and still has room at the terminal's ceiling — a
-    # host whose default already sits near the UI ceiling
-    # would clamp here instead.
-    assert qt.app.font().pointSizeF() < qt.zoom.UI_MAX_PT
+    chrome = qt.app.font().pointSizeF()
     for _ in range(64):
-        zoom.grow()  # the chrome joins the ceiling; both hold
-    assert qt.app.font().pointSizeF() == qt.zoom.UI_MAX_PT
+        zoom.grow()
+    assert zoom.term_pt == fonts.MAX_PT
+    assert qt.app.font().pointSizeF() == chrome
     for _ in range(128):
-        zoom.shrink()  # both floors
+        zoom.shrink()
     assert zoom.term_pt == fonts.MIN_PT
-    assert qt.app.font().pointSizeF() == qt.zoom.UI_MIN_PT
+    assert qt.app.font().pointSizeF() == chrome
 
 
-def test_reset_restores_both_defaults(qt, zoomed):
-    """Ctrl+0 (#976): the terminal face back to its default and
-    the chrome back to the size the window opened with — and a
-    reset over the defaults changes nothing."""
+def test_reset_restores_the_terminal_default(qt, zoomed):
+    """Ctrl+0 (#976, #1425): the terminal faces back to their
+    default — the application font untouched throughout — and
+    a reset over the default changes nothing."""
     from msks.client.gui.terminal import fonts
 
     hosted(qt, zoomed)
+    chrome = qt.app.font().pointSizeF()
     zoomed.zoom.grow()
     zoomed.zoom.grow()
+    assert qt.app.font().pointSizeF() == chrome
     zoomed.zoom.reset()
     assert zoomed.zoom.term_pt == fonts.DEFAULT_PT
-    assert qt.app.font().pointSizeF() == pytest.approx(zoomed.default)
-    zoomed.zoom.reset()  # over the defaults: the no-op arm
+    assert qt.app.font().pointSizeF() == chrome
+    zoomed.zoom.reset()  # over the default: the no-op arm
     assert zoomed.zoom.term_pt == fonts.DEFAULT_PT
+    assert qt.app.font().pointSizeF() == chrome
 
 
 def test_a_shell_opened_after_a_zoom_joins_it(qt, zoomed):
     """A shell opened while the zoom stands (#976): the fresh
     terminal takes the zoomed face, not the default — one read
-    against the zoomed chrome."""
+    against the zoomed terminals beside it."""
     from msks.client.gui.terminal import fonts
 
     hosted(qt, zoomed)
@@ -233,6 +224,24 @@ def test_a_shell_opened_after_a_zoom_joins_it(qt, zoomed):
     zoomed.hub.open_shell("plain")  # a fresh shell joins the zoom too
     joined = zoomed.hub.find("plain", 1)
     assert joined.widget.face.pointSize() == fonts.DEFAULT_PT + 2
+
+
+def test_a_re_apply_at_the_standing_size_moves_nothing(qt, zoomed):
+    """A re-apply over the standing size (#976): the zoom's own
+    walk skips a terminal whose face already answers the
+    standing step — the widget-level idempotence at the zoom's
+    level — and neither the window nor any face moves."""
+    from msks.client.gui.terminal import fonts
+
+    hosted(qt, zoomed)
+    zoomed.zoom.grow()
+    steady = zoomed.window.size()
+    zoomed.zoom.apply_terminals()
+    qt.app.processEvents()
+    assert zoomed.zoom.term_pt == fonts.DEFAULT_PT + 1
+    assert zoomed.window.size() == steady
+    for session in zoomed.hub.shells("ws"):
+        assert session.widget.face.pointSize() == fonts.DEFAULT_PT + 1
 
 
 def test_the_keys_sit_on_the_window_application_wide(qt, zoomed):
@@ -260,11 +269,11 @@ def test_the_keys_sit_on_the_window_application_wide(qt, zoomed):
 
 def test_the_grid_holds_through_the_windows_real_chrome(qt, zoomed):
     """A step with the window's real chrome around the
-    terminal (#976): the application-font write moves the
-    chrome's own metrics in the same step, and the window's
-    settle pass takes the remainder — the terminal's grid
-    holds exactly, and a zoom round trip ends where it
-    began."""
+    terminal (#976, #1425): the chrome's own metrics stand
+    still through the step (the zoom writes no application
+    font), and the window's settle pass takes the terminal's
+    growth alone — the terminal's grid holds exactly, and a
+    zoom round trip ends where it began."""
     session = zoomed.hub.open_shell("ws")
     widget = session.widget
     from msks.client.gui.consent import ConsentRow
@@ -316,11 +325,11 @@ def test_the_grid_holds_through_the_windows_real_chrome(qt, zoomed):
     assert (widget.cols, widget.rows) == held
 
 
-def test_the_headers_follow_the_application_font(qt, zoomed):
-    """The tables' bold headers (#976): an explicit font — the
-    only way Qt holds a bold header — freezes against the
-    application font's changes, so the zoom's after-write walk
-    re-seats every bolded header on the fresh size."""
+def test_the_headers_stand_through_a_zoom(qt, zoomed):
+    """The tables' bold headers (#1425): the zoom writes no
+    application font, so the explicit bold faces the headers
+    carry never go stale — their size and weight hold through
+    every step."""
     from msks.client.gui.listtable import bold_header
 
     tables = [qt.QtWidgets.QTableWidget() for _ in range(2)]
@@ -330,8 +339,41 @@ def test_the_headers_follow_the_application_font(qt, zoomed):
     zoomed.zoom.grow()
     for table in tables:
         header = table.horizontalHeader()
-        assert header.font().pointSizeF() == before + 1
+        assert header.font().pointSizeF() == before
         assert header.font().bold()
+    zoomed.zoom.shrink()
+    for table in tables:
+        header = table.horizontalHeader()
+        assert header.font().pointSizeF() == before
+        assert header.font().bold()
+
+
+def test_a_popup_inherits_the_untouched_application_font(qt, zoomed):
+    """A dialog the window builds mid-session (#1425): it
+    inherits the application font at creation, and the zoom
+    never writes that font — the label keeps the chrome's size
+    however many steps land before the dialog opens and
+    however many land after. The images suite pins the same
+    inheritance on the real import dialog
+    (``test_activation_on_a_published_row_imports_behind_the_dialog``)."""
+    from msks.client.gui.images.cells import importing_label
+
+    hosted(qt, zoomed)
+    zoomed.zoom.grow()
+    dialog = qt.QtWidgets.QProgressDialog(
+        importing_label("alpine:3.21", 0), None, 0, 0, zoomed.window
+    )
+    label = dialog.findChild(qt.QtWidgets.QLabel)
+    assert label is not None
+    before = label.font().pointSizeF()
+    chrome = qt.app.font().pointSizeF()
+    assert before == chrome  # the popup opens at the chrome's size
+    zoomed.zoom.grow()
+    zoomed.zoom.shrink()
+    zoomed.zoom.shrink()
+    assert label.font().pointSizeF() == before
+    assert qt.app.font().pointSizeF() == chrome
+    dialog.close()
 
 
 def test_a_retarget_carries_the_steps_to_a_new_hub(qt, zoomed):
@@ -339,10 +381,12 @@ def test_a_retarget_carries_the_steps_to_a_new_hub(qt, zoomed):
     shell owned closes with its connection, the zoom points at
     the fresh tree's hub, and the steps the operator set carry
     — a shell the new hub opens joins the standing zoom instead
-    of resetting it. A re-ask for the same hub changes
-    nothing."""
+    of resetting it, and the application font the chrome reads
+    stands untouched throughout. A re-ask for the same hub
+    changes nothing."""
     from msks.client.gui.shells import ShellHub
 
+    chrome = qt.app.font().pointSizeF()
     zoomed.zoom.grow()
     stepped = zoomed.zoom.term_pt
     fresh = ShellHub(
@@ -359,9 +403,11 @@ def test_a_retarget_carries_the_steps_to_a_new_hub(qt, zoomed):
         session = fresh.open_shell("ws-new")
         qt.app.processEvents()
         assert session.widget.face.pointSizeF() == stepped
+        assert qt.app.font().pointSizeF() == chrome
         # The old hub no longer feeds the zoom, and a re-ask for
         # the standing hub changes nothing.
         zoomed.zoom.retarget(fresh)
         assert zoomed.zoom.hub is fresh
+        assert qt.app.font().pointSizeF() == chrome
     finally:
         fresh.shutdown()
