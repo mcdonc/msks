@@ -1623,6 +1623,12 @@ same shared install. <code>--wheel &lt;path&gt;</code> (a wheel in hand) and
 <code>--uninstall</code> carry the Linux tools' vocabulary. <code>--uninstall</code>
 removes the tree's contents as the installing user, then the
 emptied <code>/opt/msks</code> root through one sudo step.</p>
+<p>The tool runs as the installing user and refuses a root run up
+front, printing the remedy. <code>limactl</code> rejects root, so a root
+run dies at the first <code>limactl</code> call. An <code>--uninstall</code> under
+sudo dies after the agent phase, which leaves the half-removed
+state behind. The one sudo step above is the only escalation a
+run needs.</p>
 <p>The run also writes the client config, <code>~/.config/msks/msks.yaml</code>,
 with a daemon alias that points a bare <code>msks</code> at the VM. The
 run's last line names that file. An existing file stays as it is.
