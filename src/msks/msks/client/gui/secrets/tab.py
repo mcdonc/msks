@@ -43,7 +43,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...data import RestFailure
 from ...frames import secrets_frame
-from ..dictatepill import seat_pill
+from ..dictatepill import DictationPill, seat_pill
 from ..feedpage import FeedPage
 from ..forms import confirm, pick_item
 from ..listtable import (
@@ -153,6 +153,13 @@ class SecretsTab(FeedPage, StatusFlash, QtWidgets.QWidget):
     #: it from there — the passphrase prompt, the flights, and
     #: the outcome on this tab's status line.
     unlock_asked = QtCore.Signal()
+
+    #: The seated dictate pill (#1214) and the footer row it is
+    #: pinned into: both stand only after
+    #: :func:`..dictatepill.seat_pill` builds the row, the pill
+    #: None when the page was built without a controller.
+    pill: DictationPill | None
+    footer_row: QtWidgets.QWidget
 
     def __init__(self, bridge, dictation=None) -> None:
         super().__init__()

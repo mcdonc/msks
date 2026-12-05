@@ -448,6 +448,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(app=app, QtCore=QtCore, QtWidgets=QtWidgets)
     for widget in app.topLevelWidgets():
         widget.close()

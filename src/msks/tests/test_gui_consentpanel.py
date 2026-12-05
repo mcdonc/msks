@@ -18,8 +18,8 @@ class FakePresenter:
     def rows(self):
         return self.models
 
-    def decide(self, *args):
-        self.decisions.append(args)
+    def decide(self, request_id: str, decision: str, duration: str):
+        self.decisions.append((request_id, decision, duration))
 
     def retire(self, key):
         self.decide_keys.discard(key)

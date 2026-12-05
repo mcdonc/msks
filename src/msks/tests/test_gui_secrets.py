@@ -104,6 +104,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -1101,6 +1104,7 @@ def test_the_mint_body_carries_the_picked_ttl(qt) -> None:
             "value": "x",
         }
     )
+    assert body is not None  # the unbounded mint carries one
     assert "ttl_s" not in body
     assert "workspaces" not in body
 
@@ -1817,6 +1821,7 @@ def test_renew_and_revoke_follow_the_held_row(qt, monkeypatch) -> None:
     assert not tab.renew_button.isEnabled()
     assert not tab.revoke_button.isEnabled()
     menu = tab.row_menu(row_of_id(tab, 1))
+    assert menu is not None  # the row stands
     assert [action.isEnabled() for action in menu.actions()] == [False, False]
     # A pick lights them; the flight darkens both until it lands.
     tab.table.selectRow(0)
@@ -1828,6 +1833,7 @@ def test_renew_and_revoke_follow_the_held_row(qt, monkeypatch) -> None:
     assert not tab.renew_button.isEnabled()
     assert not tab.revoke_button.isEnabled()
     menu = tab.row_menu(0)
+    assert menu is not None  # the row stands
     assert [action.isEnabled() for action in menu.actions()] == [False, False]
     tab.on_failed(secrets_mod.RENEW_KEY, RestFailure("refused", reach=False))
     assert tab.renew_button.isEnabled()

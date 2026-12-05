@@ -22,6 +22,7 @@ if importlib.util.find_spec("PySide6") is None:
 from msks.client.gui import menubar as menubar_mod  # noqa: E402
 from msks.client.gui.rows import WINDOW_TITLE  # noqa: E402
 from msks.spec.version import __version__  # noqa: E402
+from PySide6 import QtWidgets  # noqa: E402
 
 
 @pytest.fixture()
@@ -37,6 +38,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(
         app=app, QtCore=QtCore, QtGui=QtGui, QtWidgets=QtWidgets, keep=[]
     )
@@ -51,7 +55,7 @@ def qt(tmp_path):
     app.processEvents()
 
 
-def make_window(qt) -> qt.QtWidgets.QMainWindow:
+def make_window(qt) -> QtWidgets.QMainWindow:
     """A shown window the bar installs on — the asker the About
     box centers on and the closer the Quit role answers."""
     window = qt.QtWidgets.QMainWindow()
@@ -61,7 +65,7 @@ def make_window(qt) -> qt.QtWidgets.QMainWindow:
     return window
 
 
-def bar_menu(qt, window) -> qt.QtWidgets.QMenu:
+def bar_menu(qt, window) -> QtWidgets.QMenu:
     """The installed bar's one menu, the client's own name on
     it — the shape both roles' tests read."""
     menus = window.findChildren(qt.QtWidgets.QMenu)

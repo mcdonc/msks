@@ -21,6 +21,7 @@ from msks.client.gui.dialogs import (  # noqa: E402
     Centered,
     center_on_parent,
 )
+from PySide6 import QtWidgets  # noqa: E402
 
 
 @pytest.fixture()
@@ -36,6 +37,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(app=app, QtWidgets=QtWidgets, keep=[])
     yield ns
     del ns.keep[:]
@@ -50,7 +54,7 @@ def qt(tmp_path):
     app.processEvents()
 
 
-def make_window(qt) -> qt.QtWidgets.QMainWindow:
+def make_window(qt) -> QtWidgets.QMainWindow:
     """A shown window at a known off-screen rect — the parent
     the dialogs center on."""
     window = qt.QtWidgets.QMainWindow()

@@ -42,8 +42,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..reinvoke import module_argv
 from . import terminal
-from .consent import ConsentPresenter
-from .consentpanel import ConsentPanel
+from .consentpanel import ConsentPanel, Presenter
 from .shelldrag import ShellDrag
 from .shellstrip import (
     ShellBar,
@@ -815,7 +814,7 @@ class ShellsTab(QtWidgets.QWidget):
         presenter's rows on the GUI thread."""
         self.consent_panel.refresh()
 
-    def host(self, workspace_id: str, presenter: ConsentPresenter) -> None:
+    def host(self, workspace_id: str, presenter: Presenter) -> None:
         """Replace consent state and rehost the hub's persistent shells."""
         self.consent_panel.host(presenter)
         self.shells.host(workspace_id)

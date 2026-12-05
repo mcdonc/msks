@@ -51,6 +51,9 @@ def qt(tmp_path: Path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     handed = QtGui.QPalette(app.palette())
     yield SimpleNamespace(
         app=app,

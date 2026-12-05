@@ -88,6 +88,7 @@ def test_a_session_spawns_and_exposes_the_master() -> None:
     )
     try:
         assert session.child_pid is not None
+        assert session.master_fd is not None  # the pty stands
         flags = fcntl.fcntl(session.master_fd, fcntl.F_GETFL)
         assert flags & os.O_NONBLOCK
         out = drain_until(session, b"256color True")
@@ -349,6 +350,7 @@ def test_write_swallows_a_dead_master() -> None:
     pinned here where it does not depend on buffer timing."""
     session = spawn(SLEEPER)
     drain_until(session, b"ready")
+    assert session.master_fd is not None  # the pty stands
     os.close(session.master_fd)  # behind the session's back
     session.write(b"gone")  # swallowed, never raised
     session.master_fd = None  # close() must not close it twice

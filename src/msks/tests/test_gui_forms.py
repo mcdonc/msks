@@ -25,6 +25,7 @@ from msks.client.gui.forms import (  # noqa: E402
     prompt_password,
     prompt_text,
 )
+from PySide6 import QtWidgets  # noqa: E402
 
 
 @pytest.fixture()
@@ -40,6 +41,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(app=app, QtCore=QtCore, QtWidgets=QtWidgets, keep=[])
     yield ns
     del ns.keep[:]
@@ -52,7 +56,7 @@ def qt(tmp_path):
     app.processEvents()
 
 
-def make_window(qt) -> qt.QtWidgets.QMainWindow:
+def make_window(qt) -> QtWidgets.QMainWindow:
     """A shown window at a known off-screen rect — the asker the
     popups center on."""
     window = qt.QtWidgets.QMainWindow()

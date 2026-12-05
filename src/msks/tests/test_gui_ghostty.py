@@ -9,6 +9,7 @@ selection gesture: the APIs the terminal widget needs.
 
 import ast
 import ctypes
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -181,7 +182,7 @@ class TestTheDrive:
         return gt.Lib()
 
     @pytest.fixture()
-    def terminal(self, lib: gt.Lib) -> int:
+    def terminal(self, lib: gt.Lib) -> Iterator[int]:
         handle = lib.new_handle(lib.terminal_new, 32, 4)
         yield handle
         lib.terminal_free(handle)

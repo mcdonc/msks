@@ -309,8 +309,10 @@ async def test_create_lands_the_invoking_user(
     data = data_mod.GuiData(transport=httpx.MockTransport(handler))
     row = await data.create({"name": "dev"})
     assert row == {"id": "ws-9"}
-    assert seen[0][2]["user"] == "pat"
-    assert seen[0][2]["ssh_pubkey"].startswith("ssh-ed25519")
+    posted = seen[0][2]
+    assert posted is not None
+    assert posted["user"] == "pat"
+    assert posted["ssh_pubkey"].startswith("ssh-ed25519")
 
 
 async def test_the_data_layer_carries_the_exit_contract_failures(

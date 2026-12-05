@@ -8,6 +8,7 @@ as plain Python, the same way the coverage gate does.
 
 import ast
 import time
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -215,8 +216,10 @@ def test_the_countdown_reads_the_deadline_epoch() -> None:
     )
     for offset in (timedelta(hours=2), timedelta(seconds=45)):
         row = placeholder(expires_at=(NOW + offset).isoformat())
+        model = gui_secrets.secret_row(row, NOW)
+        assert model.expires_ts is not None  # the row carries one
         assert gui_secrets.expires_text(
-            gui_secrets.secret_row(row, NOW).expires_ts, NOW
+            model.expires_ts, NOW
         ) == gui_secrets.ttl_text(row, NOW)
 
 
@@ -404,6 +407,7 @@ def test_one_audit_row_carries_what_the_widget_renders(
     sighting = gui_secrets.audit_row(
         recorded(6, "sighting", workspaces=[], created_at="junk")
     )
+    assert sighting is not None  # the row parses
     assert sighting.marker == "!"
     assert sighting.who == "*/github_api"
     assert sighting.when == ""
@@ -412,6 +416,7 @@ def test_one_audit_row_carries_what_the_widget_renders(
     revoke = gui_secrets.audit_row(
         recorded(7, "revoke", dests=["api.github.com"])
     )
+    assert revoke is not None  # the row parses
     assert revoke.dest == ""  # the mint's alone, the replay rule
 
 
@@ -434,7 +439,9 @@ def test_the_audit_parsing_refuses_broken_rows() -> None:
     row = recorded(5, "mint")
     for id_value, expected in ((5, 5), (5.0, 5), (True, None), ("x", None)):
         row["id"] = id_value
-        assert gui_secrets.audit_row(row).audit_id == expected
+        parsed = gui_secrets.audit_row(row)
+        assert parsed is not None  # the row itself stays usable
+        assert parsed.audit_id == expected
 
 
 def test_the_recorded_stamp_reads_as_epoch() -> None:
@@ -619,7 +626,7 @@ def test_the_state_and_expiry_kinds_read_the_model() -> None:
         placeholder(expires_at=(NOW - timedelta(hours=1)).isoformat()), NOW
     )
     assert expired.state == "open"  # the word is the lock's alone
-    other = gui_secrets.SecretRow(**{**expired.__dict__, "state": "revoked"})
+    other = replace(expired, state="revoked")
     assert gui_secrets.state_kind(other) is None
     assert gui_secrets.expiry_kind(None, NOW) is None
     soon = (NOW + timedelta(minutes=10)).timestamp()

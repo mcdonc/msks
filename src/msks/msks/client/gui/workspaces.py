@@ -29,7 +29,7 @@ from ..data import RestFailure
 from .arrival import stagger_rows
 from .bridge import Bridge
 from .connectionbar import ConnectionButton
-from .dictatepill import seat_pill
+from .dictatepill import DictationPill, seat_pill
 from .edit import EditDialog
 from .forms import confirm, prompt_text
 from .listcells import (
@@ -127,6 +127,13 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
     shell_requested = QtCore.Signal(str)
     connection_picked = QtCore.Signal(object)
     create_requested = QtCore.Signal()
+
+    #: The seated dictate pill (#1214) and the footer row it is
+    #: pinned into: both stand only after
+    #: :func:`.dictatepill.seat_pill` builds the row, the pill
+    #: None when the page was built without a controller.
+    pill: DictationPill | None
+    footer_row: QtWidgets.QWidget
 
     def __init__(self, bridge: Bridge, dictation=None) -> None:
         super().__init__()

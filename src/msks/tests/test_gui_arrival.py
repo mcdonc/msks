@@ -58,6 +58,9 @@ def qt(tmp_path):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     ns = SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -186,7 +189,9 @@ def test_a_quiet_layout_change_delays_the_show(qt) -> None:
         starts.append(1)
         original_start()
 
-    gate.quiet.start = counting_start  # type: ignore[method-assign]
+    # The timer's own start swapped for a counting stand-in —
+    # the test reads the restart itself.
+    gate.quiet.start = counting_start  # ty: ignore[invalid-assignment]
     resize = qt.QtCore.QEvent(qt.QtCore.QEvent.Type.Resize)
     assert gate.eventFilter(qt.app.focusWindow(), resize) is False
     layout_request = qt.QtCore.QEvent(qt.QtCore.QEvent.Type.LayoutRequest)

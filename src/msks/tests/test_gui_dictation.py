@@ -82,6 +82,9 @@ def qt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     yield SimpleNamespace(
         app=app,
         QtCore=QtCore,
@@ -711,6 +714,9 @@ def test_stop_on_a_dead_child_and_a_stubborn_one(qt, tmp_path, monkeypatch):
     app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
         ["msks-test"]
     )
+    # instance() answers the base class; the app is the
+    # QApplication the widgets need.
+    assert isinstance(app, QtWidgets.QApplication)
     from msks.client.gui.dictation import CaptureStream
 
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
