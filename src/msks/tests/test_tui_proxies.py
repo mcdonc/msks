@@ -870,10 +870,10 @@ async def test_a_key_without_a_focused_row_names_itself(
     monkeypatch, key: str, seam: str
 ) -> None:
     """The remove key (``D``) and the edit key (``e``) on the
-    empty page — nothing focused — share one guard: each flashes
-    the same refusal on the status line and the daemon hears no
-    exchange. The audit (#1417) folded the two same-shaped tests
-    into this one parametrized declaration."""
+    empty page — nothing focused — share one guard shape: each
+    flashes the same refusal on the status line and the daemon
+    hears no exchange. The audit (#1417) folded the two
+    same-shaped tests into this one parametrized declaration."""
     scripted_link(monkeypatch, [])
     quiet_link(monkeypatch)
     data = FakeData([row()])
