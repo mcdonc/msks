@@ -394,9 +394,13 @@ waits in line. The job prints the runner's memory numbers beside
 the build: the host's `/proc/meminfo`, the load average, and the
 runner container's cgroup limit. When the pool host's OOM killer
 takes the nix builder, the build log ends at "builder failed due
-to signal 9". The job retries the build once. A red check whose
-log holds no such kill stays red. The retry answers a failed
-environment, not a failed tree.
+to signal 9". The retry runs as its own job in a fresh container
+(#1412). The lane's first retry ran inside the same job: it
+restarted the builder, and the pool host killed the second
+builder within a second, both recorded times. A fresh container
+starts later and keeps nothing from the failed attempt. A red
+check whose log holds no such kill stays red. The retry answers
+a failed environment, not a failed tree.
 
 The slot covers this lane's own jobs only. The dispatched pool
 lanes still share the host. The nested-VM profile runs the same

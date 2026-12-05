@@ -65,6 +65,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # #1412, shape B: a hosted macOS runner can vanish mid-job. The
+  # recorded occurrence (run 47473313702, PR #1410) ended verify as
+  # cancelled about 29 minutes into the unit-test step, and the
+  # run list showed no newer macOS run for the branch: the
+  # workflow's cancel-in-progress did not fire, and the rerun that
+  # followed passed in 6 minutes. The signature is a cancelled
+  # job, no successor run, deep into a step. That is the runner,
+  # not the workflow. The remedy is the manual rerun (the same
+  # posture the AMD-draw refusal carries): a rerun re-enters this
+  # branch's group and runs fresh.
   verify:
     if: github.event_name != 'schedule'
     runs-on: macos-15
