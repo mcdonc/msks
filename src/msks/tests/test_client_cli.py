@@ -14,10 +14,11 @@ import re
 import ssl
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, Protocol
 
 import httpx
 import pytest
@@ -125,6 +126,14 @@ def test_the_key_command_parses_no_private_forms(
     assert "No such option" in capsys.readouterr().err
 
 
+def skew(health: dict) -> str:
+    """The notice a skewing health document answers — every arm
+    below skews, so the None arms stay asserted directly."""
+    notice = workspaces.version_skew_notice(health)
+    assert notice is not None  # the skewing document answers one
+    return notice
+
+
 def test_version_skew_notice_names_the_pair(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -143,16 +152,16 @@ def test_version_skew_notice_names_the_pair(
     assert workspaces.version_skew_notice(None) is None
     assert workspaces.version_skew_notice({"status": "ok"}) is None
     assert workspaces.version_skew_notice({"version": ""}) is None
-    newer = workspaces.version_skew_notice({"version": "9.9.9"})
+    newer = skew({"version": "9.9.9"})
     assert "the daemon runs 9.9.9" in newer
     assert f"this client is {mine}" in newer
     assert "update this client" in newer  # the daemon leads
     monkeypatch.setattr(
         workspaces.listing, "__version__", "0.7.0.dev0"
     )  # a dev tree's own word
-    older = workspaces.version_skew_notice({"version": "0.1.0"})
+    older = skew({"version": "0.1.0"})
     assert "--wheel" in older  # so the older-daemon remedy names it
-    dev_daemon = workspaces.version_skew_notice({"version": "9.9.9.dev0"})
+    dev_daemon = skew({"version": "9.9.9.dev0"})
     assert "development build" in dev_daemon
     assert "same tree" in dev_daemon
 
@@ -169,10 +178,10 @@ def test_a_release_clients_skew_notice_names_the_rerun(
     so the arm holds on a Linux test host too (#1174)."""
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(workspaces.listing, "__version__", "0.6.0")
-    notice = workspaces.version_skew_notice({"version": "0.1.0"})
+    notice = skew({"version": "0.1.0"})
     assert "rerun msks-setup-macos-host" in notice
     assert "fedora" not in notice
-    equal_base = workspaces.version_skew_notice({"version": "0.6.0.dev0"})
+    equal_base = skew({"version": "0.6.0.dev0"})
     assert "rerun msks-setup-macos-host" in equal_base
     assert "fedora" not in equal_base
 
@@ -194,7 +203,7 @@ def test_the_rerun_remedy_names_the_clients_host(
     update, which is the same everywhere)."""
     monkeypatch.setattr(workspaces.listing, "__version__", "0.6.0")
     monkeypatch.setattr(sys, "platform", "linux")
-    linux = workspaces.version_skew_notice({"version": "0.1.0"})
+    linux = skew({"version": "0.1.0"})
     restart = workspaces.listing.DAEMON_RESTART
     assert restart in linux
     assert "rerun msks-setup-debian-host or msks-setup-fedora-host" in linux
@@ -203,20 +212,18 @@ def test_the_rerun_remedy_names_the_clients_host(
     )
     assert "macos" not in linux
     monkeypatch.setattr(workspaces.listing, "__version__", "0.6.0.dev0")
-    linux_dev = workspaces.version_skew_notice({"version": "0.1.0"})
+    linux_dev = skew({"version": "0.1.0"})
     assert "--wheel" in linux_dev
     assert "msks-setup-fedora-host" in linux_dev
     assert f"then restart the daemon ({restart})" in linux_dev
     assert linux_dev.index("--wheel") < linux_dev.index("systemctl restart")
     assert "macos" not in linux_dev
     monkeypatch.setattr(sys, "platform", "darwin")
-    mac_dev = workspaces.version_skew_notice({"version": "0.1.0"})
+    mac_dev = skew({"version": "0.1.0"})
     assert "rerun msks-setup-macos-host --wheel" in mac_dev
     assert "systemctl" not in mac_dev
     assert "fedora" not in mac_dev
-    assert "update this client" in workspaces.version_skew_notice(
-        {"version": "9.9.9"}
-    )
+    assert "update this client" in skew({"version": "9.9.9"})
 
 
 def test_version_ordering_compares_by_release() -> None:
@@ -424,7 +431,9 @@ def test_cmd_ls_aligns_columns(
     assert lines[0].startswith("name")  # the header aligns with its column
     # The id and status columns start at the same offset in both
     # rows: the long name widened its column for the whole grid.
-    assert lines[1].index(rows[0]["id"]) == lines[2].index(rows[1]["id"])
+    id_a, id_b = rows[0]["id"], rows[1]["id"]
+    assert isinstance(id_a, str) and isinstance(id_b, str)  # rows carry ids
+    assert lines[1].index(id_a) == lines[2].index(id_b)
     assert lines[1].index("running") == lines[2].index("created")
     # The image cell falls back to the digest, clipped at its
     # middle (#523) — the version half of a reference survives.
@@ -1056,6 +1065,7 @@ def test_create_identity_stages_a_wide_curve_operator_key(
     wide.write_text(pem)
     monkeypatch.setenv("MSKSC_IDENTITY_FILE", str(wide))
     pub, note = cli.create_identity(cli.CreateFlags(workspace_id="ws1"))
+    assert pub is not None  # the wide operator key minted its public half
     assert pub.startswith("ecdsa-sha2-nistp384 ")
     assert note == f"identity: {wide}"
 
@@ -1530,7 +1540,12 @@ def test_api_client_reuses_a_passed_ssl_context() -> None:
     ctx = ssl.create_default_context()
     client = rest.api_client("https://d", "t", ssl_ctx=ctx)
     try:
-        assert client._transport._pool._ssl_context is ctx  # type: ignore[attr-defined]
+        # httpx's own pool attribute is private API: the pin names
+        # it directly, so the check reads it past the transport.
+        assert (
+            client._transport._pool._ssl_context  # ty: ignore[unresolved-attribute]
+            is ctx
+        )
     finally:
         asyncio.run(client.aclose())
 
@@ -1691,7 +1706,9 @@ async def api_transport(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the state's
+    # annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     async with api.router.lifespan_context(api):
         yield httpx.ASGITransport(app=api)
@@ -3836,6 +3853,18 @@ def test_events_url_carries_no_token() -> None:
 # --- egress watch: the decider stream (#69) -------------------------------
 
 
+class Connection(Protocol):
+    """One scripted connection: the surface the scripted
+    connector serves — send, and the async iteration the watch
+    loop reads."""
+
+    async def send(self, text: str) -> None: ...
+
+    def __aiter__(self) -> Any: ...
+
+    async def __anext__(self) -> Any: ...
+
+
 class FakeWS:
     """One websocket connection yielding scripted frames."""
 
@@ -3859,8 +3888,10 @@ class FakeConnect:
     """The websockets.connect surface: scripted connections, then
     done."""
 
-    def __init__(self, connections: list[FakeWS]) -> None:
-        self.connections = connections
+    def __init__(self, connections: Sequence[Connection]) -> None:
+        # A copy: the connector pops its own list, and the mixed
+        # stand-ins keep their variance through the sequence.
+        self.connections: list[Connection] = list(connections)
 
     def __call__(self, *args, **kwargs):
         self.args = args
@@ -4071,7 +4102,7 @@ async def test_run_watch_reconnects_after_a_closed_connection(
         def __init__(self) -> None:
             self.sent = []
 
-        async def send(self, _text) -> None:
+        async def send(self, text) -> None:
             pass
 
         def __aiter__(self):

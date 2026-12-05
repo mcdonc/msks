@@ -36,8 +36,10 @@ import random
 import re
 import threading
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Protocol, TypeVar
 
 #: The heartbeat interval (#858): the session rewrites its record
 #: this often while it lives, so a count reads a live session
@@ -259,7 +261,19 @@ def live_tokens(
     }
 
 
-def candidate_token(picker, attempt: int) -> str:
+_T = TypeVar("_T")
+
+
+class TokenPicker(Protocol):
+    """The draw surface the mint reads: one choice from a
+    sequence, the shape :meth:`random.Random.choice` itself
+    carries — :class:`random.SystemRandom` and the test rigs
+    answer the seam alike."""
+
+    def choice(self, seq: Sequence[_T]) -> _T: ...
+
+
+def candidate_token(picker: TokenPicker, attempt: int) -> str:
     """One mint attempt's draw (#858): :data:`TOKEN_LEN` fresh
     characters, a numeric suffix riding the retries."""
     token = "".join(picker.choice(TOKEN_CHARS) for _ in range(TOKEN_LEN))
@@ -270,7 +284,7 @@ def mint_token(
     pin: str,
     now: float | None = None,
     base: Path | None = None,
-    rng: random.Random | None = None,
+    rng: TokenPicker | None = None,
 ) -> str:
     """A short token drawn against the workspace's live sessions
     (#858): five characters from :data:`TOKEN_CHARS`, redrawn
@@ -313,7 +327,7 @@ def record_session(
     base: Path | None = None,
     beat: float = HEARTBEAT_S,
     clock=clock_now,
-    rng: random.Random | None = None,
+    rng: TokenPicker | None = None,
 ):
     """One interactive session's record (#858): mint the token,
     write the record, and hold it — heartbeated on a daemon thread

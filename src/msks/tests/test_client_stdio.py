@@ -162,13 +162,23 @@ async def test_download_awaits_a_sink_provided_drain() -> None:
 
     from msks.client.rest import download
 
+    # The fakes are sync-typed stand-ins carrying the async stream
+    # shape download reads; the seam takes the real AsyncClient.
     recording = RecordingSink()
-    total = await download(Client(), "/api/v1/stream", recording)  # type: ignore[arg-type]
+    total = await download(
+        Client(),  # ty: ignore[invalid-argument-type]
+        "/api/v1/stream",
+        recording,
+    )
     assert total == 6
     assert recording.written == [b"one", b"two"]
     assert recording.drains == 2
 
     plain = io.BytesIO()
-    total = await download(Client(), "/api/v1/stream", plain)
+    total = await download(
+        Client(),  # ty: ignore[invalid-argument-type]
+        "/api/v1/stream",
+        plain,
+    )
     assert total == 6
     assert plain.getvalue() == b"onetwo"

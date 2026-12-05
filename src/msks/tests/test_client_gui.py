@@ -3,6 +3,8 @@ window shell, and the GUI dependencies' contract with the base
 install (#1023, which reversed #927's extra: the deps the extra
 gated are base dependencies now)."""
 
+from __future__ import annotations
+
 import ctypes
 import importlib.util
 import json
@@ -11,8 +13,10 @@ import re
 import subprocess
 import sys
 import tomllib
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import cast
 
 import pytest
 from msks.client import cli
@@ -375,8 +379,12 @@ def test_the_gui_window_opens_offscreen(
     # The app exists before the entry runs: run() reuses it, so
     # the test can snapshot the platform's default point size
     # and pin the window's font scale against it (#939).
-    qapp = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
-        ["msks-gui-test"]
+    # The instance the process owns is the QApplication itself;
+    # the binding's stub answers the base class from instance().
+    qapp = cast(
+        QtWidgets.QApplication,
+        QtWidgets.QApplication.instance()
+        or QtWidgets.QApplication(["msks-gui-test"]),
     )
     default_size = qapp.font().pointSizeF()  # restored at the
     # end: the run scales the shared application's font, and
@@ -391,8 +399,24 @@ def test_the_gui_window_opens_offscreen(
     # Earlier runs' and tests' windows may still stand in Qt's
     # top-level list; only a window this run first shows is
     # this run's.
-    opened: dict[str, object] = {}
+    opened: dict[str, list] = {}
     seen: set[int] = set()
+
+    def tab_strip(w: QtWidgets.QMainWindow) -> QtWidgets.QTabWidget | None:
+        """The window's central widget as its tab strip, or None
+        when the window path landed no strip."""
+        central = w.centralWidget()
+        return central if isinstance(central, QtWidgets.QTabWidget) else None
+
+    def page_of(w: QtWidgets.QMainWindow, index: int) -> QtWidgets.QWidget:
+        """One page under the window's tab strip: the pages the
+        recording reads, each carrying the domain attributes the
+        window path lands on it (the listing, the seated pill)."""
+        strip = w.centralWidget()
+        assert isinstance(strip, QtWidgets.QTabWidget)  # the strip stands
+        page = strip.widget(index)
+        assert page is not None  # the tab the index names exists
+        return page
 
     def record_and_exit(self: QtWidgets.QApplication) -> int:
         windows = [
@@ -413,46 +437,45 @@ def test_the_gui_window_opens_offscreen(
         # footer band carries the seated pill at its right end.
         opened["tabs"] = [
             (
-                type(w.centralWidget()).__name__,
-                [
-                    w.centralWidget().tabText(i)
-                    for i in range(w.centralWidget().count())
-                ],
-                w.centralWidget().currentIndex(),
+                type(strip).__name__,
+                [strip.tabText(i) for i in range(strip.count())],
+                strip.currentIndex(),
             )
-            if isinstance(w.centralWidget(), QtWidgets.QTabWidget)
+            if (strip := tab_strip(w)) is not None
             else None
             for w in windows
         ]
         opened["plus"] = [
-            (
-                w.centralWidget()
-                .tabBar()
-                .tabButton(0, QtWidgets.QTabBar.ButtonPosition.RightSide)
+            strip.tabBar().tabButton(
+                0, QtWidgets.QTabBar.ButtonPosition.RightSide
             )
-            if isinstance(w.centralWidget(), QtWidgets.QTabWidget)
+            if (strip := tab_strip(w)) is not None
             else None
             for w in windows
         ]
         # The picker's row read while the window stands (#1009):
         # the listing's connection button, the label it carries.
+        # The listing is a domain attribute the window path lands
+        # on the page, so the read goes through getattr the same
+        # way the conf read below does.
         opened["picker"] = [
             (
-                type(w.centralWidget().widget(0).listing.connection).__name__,
-                w.centralWidget().widget(0).listing.connection.text(),
+                type(getattr(page_of(w, 0), "listing").connection).__name__,
+                getattr(page_of(w, 0), "listing").connection.text(),
             )
             for w in windows
         ]
         # Every page seats the pill in its bottom row (#1214): the
         # list, Images, Secrets, Settings; the shell's detail page
         # and the floating one for terminal-only are pinned in
-        # their own suites.
+        # their own suites. The pill is the attribute seat_pill
+        # lands on the page, so the read goes through getattr.
         opened["seated"] = [
             (
-                w.centralWidget().widget(0).listing.pill is not None,
-                w.centralWidget().widget(1).pill is not None,
-                w.centralWidget().widget(2).pill is not None,
-                w.centralWidget().widget(3).pill is not None,
+                getattr(getattr(page_of(w, 0), "listing"), "pill") is not None,
+                getattr(page_of(w, 1), "pill") is not None,
+                getattr(page_of(w, 2), "pill") is not None,
+                getattr(page_of(w, 3), "pill") is not None,
             )
             for w in windows
         ]
@@ -469,7 +492,9 @@ def test_the_gui_window_opens_offscreen(
         assert entry.exists()
     else:
         assert not entry.exists()
-    qapp = QtWidgets.QApplication.instance()
+    # The run's application is the QApplication itself; the
+    # binding's stub answers the base class from instance().
+    qapp = cast(QtWidgets.QApplication, QtWidgets.QApplication.instance())
     assert qapp is not None
     assert qapp.platformName() == "offscreen"
     # The chrome's anchor (#1046, #1056): the terminal face's
@@ -679,6 +704,8 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
     # pump is stopped the same way — so the status the read takes is
     # the flow's own, which flashes nothing.
     from msks.client.gui.bridge import Bridge
+    from msks.client.gui.settingspage import SettingsPage
+    from msks.client.gui.workspace.shell import WorkspaceShell
     from msks.client.gui.workspaces import LIST_KEY
 
     held: list[tuple[str, str]] = []
@@ -698,22 +725,33 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
             widget
             for widget in self.topLevelWidgets()
             if isinstance(widget, QtWidgets.QMainWindow)
-            and isinstance(widget.centralWidget(), QtWidgets.QTabWidget)
-            and getattr(widget.centralWidget().widget(3), "conf", None) is conf
+            and (strip := widget.centralWidget()) is not None
+            and isinstance(strip, QtWidgets.QTabWidget)
+            and getattr(strip.widget(3), "conf", None) is conf
         )
         tabs = window.centralWidget()
+        assert isinstance(tabs, QtWidgets.QTabWidget)  # the strip stands
         shell = tabs.widget(0)
-        assert tabs.currentIndex() == 0
         settings = tabs.widget(3)
+        assert shell is not None and settings is not None  # tabs stand
+        assert isinstance(shell, WorkspaceShell)
+        assert isinstance(settings, SettingsPage)
+        assert tabs.currentIndex() == 0
         assert settings.bar.currentIndex() == 0  # Connection
         shell.key_setup_requested.emit()
         landed["tab"] = tabs.currentIndex()
         landed["subtab"] = settings.bar.currentIndex()
-        landed["panel"] = settings.stack.currentWidget().widget()
+        panel = settings.stack.currentWidget()
+        assert isinstance(
+            panel, QtWidgets.QScrollArea
+        )  # the Identity panel's scroll host
+        landed["panel"] = panel.widget()
         landed["status"] = shell.listing.status.text()
         landed["writable"] = settings.writable()
         landed["identity"] = settings.identity
-        landed["path"] = settings.conf.config_path
+        landed_conf = settings.conf
+        assert landed_conf is not None  # the launch's config landed
+        landed["path"] = landed_conf.config_path
         return 0
 
     monkeypatch.setattr(QtWidgets.QApplication, "exec", request_and_exit)
@@ -764,12 +802,8 @@ def test_open_window_reuses_an_existing_app(
     styles: list[str] = []
     identities: list[str] = []
     icons: list[object] = []
-    central: list[object] = []
     built: list[object] = []
-    settles: list[tuple[object, object]] = []
-    screens: list[object] = []
     shell_dictations: list[object] = []
-    images: list[tuple[object, str]] = []
     zooms: list[tuple[object, object]] = []
     schemes: list[tuple[object, object]] = []
     windows: list[object] = []
@@ -797,7 +831,7 @@ def test_open_window_reuses_an_existing_app(
     monkeypatch.setattr(interrupt_mod, "arm_sigint", fake_arm)
 
     class FakeSignal:
-        def connect(self, slot: object) -> None:
+        def connect(self, slot: Callable) -> None:
             stops.append(slot)
 
     shutdowns: list[object] = []
@@ -892,7 +926,7 @@ def test_open_window_reuses_an_existing_app(
         def setWindowTitle(self, title: str) -> None:
             shown.append(title)
 
-        def setCentralWidget(self, widget: object) -> None:
+        def setCentralWidget(self, widget: FakeTabs) -> None:
             central.append(widget)
 
         def resize(self, width: int, height: int) -> None:
@@ -906,6 +940,14 @@ def test_open_window_reuses_an_existing_app(
 
         def show(self) -> None:
             shown.append("shown")
+
+    # The window's landed content trees, settles, shells, and
+    # images tabs — declared after their classes so the reads
+    # below keep their members.
+    central: list[FakeTabs] = []
+    settles: list[tuple[object, object, object]] = []
+    screens: list[FakeScreen] = []
+    images: list[tuple[object, str, object]] = []
 
     class FakeScreen:
         """The shell the window opens on (#945): the stub the
@@ -934,9 +976,9 @@ def test_open_window_reuses_an_existing_app(
         window path wires it to the strip's own hide."""
 
         def __init__(self) -> None:
-            self.slots: list[object] = []
+            self.slots: list[Callable] = []
 
-        def connect(self, slot: object) -> None:
+        def connect(self, slot: Callable) -> None:
             self.slots.append(slot)
 
     class FakeDetail:
@@ -945,7 +987,11 @@ def test_open_window_reuses_an_existing_app(
 
         chrome_hidden = HiddenSignal()
 
-    FakeScreen.key_setup_requested = HiddenSignal()  # the key notice (#1240)
+    # The key notice is runtime-added: the stub class carries no
+    # declaration, and the window path reads it as a signal (#1240).
+    FakeScreen.key_setup_requested = (  # ty: ignore[unresolved-attribute]
+        HiddenSignal()
+    )
     monkeypatch.setattr(workspace_mod, "WorkspaceShell", FakeScreen)
 
     class FakeImagesTab:
@@ -974,10 +1020,10 @@ def test_open_window_reuses_an_existing_app(
 
     monkeypatch.setattr(secrets_tab_mod, "SecretsTab", FakeSecretsTab)
 
-    dictations: list[tuple[object, object]] = []
+    dictations: list[FakeDictation] = []
     settings_pages: list[tuple[object, object]] = []
     pill_hosts: list[tuple[object, object]] = []
-    hosts: list[object] = []
+    hosts: list[FakePillHost] = []
 
     class FakeDictation:
         """The dictate controller's stub (#1214): the window path
@@ -995,9 +1041,9 @@ def test_open_window_reuses_an_existing_app(
 
         class _Ask:
             def __init__(self) -> None:
-                self.slots: list[object] = []
+                self.slots: list[Callable] = []
 
-            def connect(self, slot: object) -> None:
+            def connect(self, slot: Callable) -> None:
                 self.slots.append(slot)
 
         settings_requested = _Ask()
@@ -1085,9 +1131,9 @@ def test_open_window_reuses_an_existing_app(
         path connects its re-dial on it."""
 
         def __init__(self) -> None:
-            self.slots: list[object] = []
+            self.slots: list[Callable] = []
 
-        def connect(self, slot: object) -> None:
+        def connect(self, slot: Callable) -> None:
             self.slots.append(slot)
 
     listings: list[FakeListing] = []
@@ -1210,9 +1256,14 @@ def test_open_window_reuses_an_existing_app(
         app, "geometry_path", lambda: tmp_path / "gui-window.json"
     )
     stub = ModuleType("QtWidgets")
-    stub.QApplication = FakeApp  # type: ignore[attr-defined]
-    stub.QMainWindow = FakeWindow  # type: ignore[attr-defined]
-    FakeApp.instance = staticmethod(lambda: existing)  # type: ignore[attr-defined]
+    # The stub module's members are runtime-added: ModuleType
+    # carries no declaration for either.
+    stub.QApplication = FakeApp  # ty: ignore[unresolved-attribute]
+    stub.QMainWindow = FakeWindow  # ty: ignore[unresolved-attribute]
+    # The instance seam is runtime-added on the stub class.
+    FakeApp.instance = (  # ty: ignore[unresolved-attribute]
+        staticmethod(lambda: existing)
+    )
     started: list[Bridge] = []
     real_start, real_stop = Bridge.start, Bridge.stop
     Bridge.start = lambda self: started.append(self)  # type: ignore[method-assign]
@@ -1421,9 +1472,9 @@ def test_open_window_keeps_a_user_style_choice(
     # one signal the window path wires.
     class FakeSignal:
         def __init__(self) -> None:
-            self.slots: list[object] = []
+            self.slots: list[Callable] = []
 
-        def connect(self, slot: object) -> None:
+        def connect(self, slot: Callable) -> None:
             self.slots.append(slot)
 
     class FakeDictation:
@@ -1681,8 +1732,10 @@ def test_open_window_keeps_a_user_style_choice(
         app, "geometry_path", lambda: tmp_path / "gui-window.json"
     )
     stub = ModuleType("QtWidgets")
-    stub.QApplication = FakeApp  # type: ignore[attr-defined]
-    stub.QMainWindow = FakeWindow  # type: ignore[attr-defined]
+    # The stub module's members are runtime-added: ModuleType
+    # carries no declaration for either.
+    stub.QApplication = FakeApp  # ty: ignore[unresolved-attribute]
+    stub.QMainWindow = FakeWindow  # ty: ignore[unresolved-attribute]
     real_start, real_stop = Bridge.start, Bridge.stop
     Bridge.start = lambda self: None  # type: ignore[method-assign]
     Bridge.stop = lambda self: None  # type: ignore[method-assign]
