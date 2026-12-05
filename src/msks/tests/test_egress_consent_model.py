@@ -28,22 +28,24 @@ from msks.spec.egress import (
 
 
 @pytest.fixture
-async def consent(tmp_path: Path):
+async def consent(tmp_path: Path, monkeypatch):
     app = build_app(
         Settings(
             server=ServerSettings(db_path=tmp_path / "c.db"),
             net=NetSettings(consent_retention_days=30, consent_row_cap=3),
         )
     )
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
     for wid in ("ws-a", "ws-b"):
-        await app.state.model.create_workspace(
+        await model.create_workspace(
             VmSpec(workspace_id=wid, kernel=Path("/k"), rootfs=Path("/r"))
         )
     try:
-        yield app.state.model.egress_consent, app
+        yield model.egress_consent, app
     finally:
-        await app.state.model.close()
+        await model.close()
 
 
 async def test_create_dedups_pending(consent) -> None:
@@ -239,13 +241,16 @@ async def test_hmac_stamped_when_key_set(tmp_path: Path) -> None:
             ),
         )
     )
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
     try:
-        model = app.state.model.egress_consent
-        row = await model.create_request("ws-a", "x.example", 443)
+        row = await model.egress_consent.create_request(
+            "ws-a", "x.example", 443
+        )
         assert row is not None and row["hmac"] is not None
     finally:
-        await app.state.model.close()
+        await model.close()
 
 
 def hmac_settings(key: str | None) -> Settings:
@@ -358,7 +363,7 @@ async def test_prune_retention_skips_pending_arcs(consent) -> None:
     assert await model.prune(now=row["requested_at"] + 1e9) >= 1
 
 
-async def test_active_verdict_loop_skips_expired(consent) -> None:
+async def test_active_verdict_loop_skips_expired(consent, monkeypatch) -> None:
     """The newest-first walk continues past elapsed verdicts (an
     expired newer allow cannot mask an older deny)."""
     model, _app = consent
@@ -379,11 +384,8 @@ async def test_active_verdict_loop_skips_expired(consent) -> None:
     import msks.model.egress_consent as ec
 
     real_time = ec.time.time
-    ec.time.time = lambda: real_time() + 3600
-    try:
-        aged = await model.active_verdict_for("ws-a", "mix.example", 443)
-    finally:
-        ec.time.time = real_time
+    monkeypatch.setattr(ec.time, "time", lambda: real_time() + 3600)
+    aged = await model.active_verdict_for("ws-a", "mix.example", 443)
     assert aged["decision"] == "denied"
 
 

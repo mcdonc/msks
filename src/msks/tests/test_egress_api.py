@@ -13,10 +13,11 @@ from msks.server.api import build_api
 from msks.server.api import events as events_mod
 from msks.settings import NetSettings, ServerSettings, Settings, VmmSettings
 from test_api import TOKEN, StubMicrovm, auth
+from test_net_dns import bound_sock
 
 
 @pytest.fixture
-async def consent_client(tmp_path: Path):
+async def consent_client(tmp_path: Path, monkeypatch):
     settings = Settings(
         vmm=VmmSettings(state_dir=tmp_path / "vms"),
         net=NetSettings(enabled=False, consent_timeout_s=5.0),
@@ -28,7 +29,7 @@ async def consent_client(tmp_path: Path):
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    app.state.microvm = stub
+    monkeypatch.setattr(app.state, "microvm", stub)
     api = build_api(app)
     async with api.router.lifespan_context(api):
         yield api, app, stub
@@ -203,7 +204,9 @@ async def test_requests_listing_filters_by_decision(consent_client) -> None:
         assert reply.status_code == 400
 
 
-def test_events_decider_registration_and_frames(tmp_path: Path) -> None:
+def test_events_decider_registration_and_frames(
+    tmp_path: Path, monkeypatch
+) -> None:
     """A decider frame registers; the socket gets the snapshot and
     the live request fanout; closing the socket deregisters."""
     import asyncio
@@ -220,7 +223,7 @@ def test_events_decider_registration_and_frames(tmp_path: Path) -> None:
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    app.state.microvm = stub
+    monkeypatch.setattr(app.state, "microvm", stub)
     api = build_api(app)
     ids: dict[str, str] = {}
 
@@ -231,6 +234,9 @@ def test_events_decider_registration_and_frames(tmp_path: Path) -> None:
 
         async def run() -> None:
             engine = app.state.consent
+            # build_app constructs every subsystem; the closure reads
+            # the narrowed local, so the assert lives here.
+            assert engine is not None
             future = await engine.hold(ids["wid"], "live.example", 443)
             assert not future.done()
             await asyncio.sleep(0.2)
@@ -284,7 +290,9 @@ def test_events_decider_registration_and_frames(tmp_path: Path) -> None:
             assert frame["data"]["request"]["dest_host"] == "live.example"
             thread.join(5.0)
         # The socket closed: the decider registration ended with it.
-        assert not app.state.deciders.has_decider("ws-ev")
+        deciders = app.state.deciders
+        assert deciders is not None
+        assert not deciders.has_decider("ws-ev")
 
 
 def test_decider_loop_stops_on_disconnect(tmp_path: Path) -> None:
@@ -297,11 +305,14 @@ def test_decider_loop_stops_on_disconnect(tmp_path: Path) -> None:
 
     import asyncio
 
-    assert asyncio.run(decider_loop(None, Closing(), 1)) is None
+    # Closing is a structural stand-in: decider_loop only calls
+    # receive_text on the socket, and starlette's WebSocket is a
+    # framework class the fake cannot subclass cheaply.
+    assert asyncio.run(decider_loop(None, Closing(), 1)) is None  # ty: ignore[invalid-argument-type]
 
 
 def test_decider_frames_reach_the_snapshot_and_ignore_junk(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """The register path's every arm: a pending hold lands on the
     socket at registration, and junk frames never crash the loop."""
@@ -317,7 +328,7 @@ def test_decider_frames_reach_the_snapshot_and_ignore_junk(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
     api = build_api(app)
     # The workspace's minted id (#246): consent state and decider
     # registration key on it, so the off-thread hold and the
@@ -338,7 +349,14 @@ def test_decider_frames_reach_the_snapshot_and_ignore_junk(
 
         async def run() -> None:
             engine = app.state.consent
-            app.state.deciders.register(99, ids["wid"])
+            deciders = app.state.deciders
+            model = app.state.model
+            # build_app constructs every subsystem; the closures read
+            # the narrowed locals, so the asserts live here.
+            assert engine is not None
+            assert deciders is not None
+            assert model is not None
+            deciders.register(99, ids["wid"])
             await engine.hold(ids["wid"], "held.example", 443)
             # Run the private loop to quiescence so the hold's
             # fire-and-forget hub fanout has crossed onto the app
@@ -354,12 +372,12 @@ def test_decider_frames_reach_the_snapshot_and_ignore_junk(
             seen.wait(timeout=10.0)
             # Fail the hold closed before the loop ends: its timeout
             # task must not be torn down mid-sleep by run()'s exit.
-            rows = await app.state.model.egress_consent.list_requests(
+            rows = await model.egress_consent.list_requests(
                 ids["wid"], decision="pending"
             )
             for row in rows:
                 await engine.fail_close(row["id"], reason="thread-done")
-            app.state.deciders.deregister(99)
+            deciders.deregister(99)
 
         asyncio.run(run())
 
@@ -457,7 +475,10 @@ async def test_gated_exchange_records_without_learning() -> None:
         1.0,
         bind=("127.0.0.1", 0),
         client_ip="127.0.0.1",
-        gate=gate,
+        # A structural stub: the forwarder calls the gate's
+        # classify/learn/retract surface, and ResolverGate is a
+        # concrete class the fake deliberately does not subclass.
+        gate=gate,  # ty: ignore[invalid-argument-type]
     )
     await forwarder.start()
     client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -476,7 +497,7 @@ async def test_gated_exchange_records_without_learning() -> None:
         await asyncio.to_thread(
             client.sendto,
             query_wire("record.example"),
-            forwarder._sock.getsockname(),
+            bound_sock(forwarder).getsockname(),
         )
         reply, _ = await asyncio.to_thread(client.recvfrom, 65535)
         await asyncio.wait_for(relay, 2.0)
@@ -549,7 +570,7 @@ def query_wire(name: str) -> bytes:
 
 
 async def test_register_decider_lands_the_snapshot_directly(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """The registration handshake, unit-shaped: the socket receives
     the rules view then the pending snapshot, sent directly (not
@@ -565,9 +586,17 @@ async def test_register_decider_lands_the_snapshot_directly(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
+    model = app.state.model
+    engine = app.state.consent
+    deciders = app.state.deciders
+    # build_app constructs every subsystem; narrow once for the
+    # reads below.
+    assert model is not None
+    assert engine is not None
+    assert deciders is not None
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-reg",
             kernel=Path("/k"),
@@ -575,8 +604,7 @@ async def test_register_decider_lands_the_snapshot_directly(
             egress_mode="interactive",
         )
     )
-    engine = app.state.consent
-    app.state.deciders.register(7, "ws-reg")
+    deciders.register(7, "ws-reg")
     await engine.hold("ws-reg", "held.example", 443)
 
     class RecordingSocket:
@@ -606,11 +634,11 @@ async def test_register_decider_lands_the_snapshot_directly(
         app, empty, client_id=1, message={"workspace": "ghost"}
     )
     assert [f["event"] for f in empty.sent] == ["egress.decider_rejected"]
-    assert not app.state.deciders.has_decider("ghost")
+    assert not deciders.has_decider("ghost")
 
 
 async def test_register_decider_replays_the_recorded_lifecycle(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """Registration replays the workspace's audit rows as secret.*
     frames (#305): after the rules view, the recorded lifecycle
@@ -627,9 +655,11 @@ async def test_register_decider_replays_the_recorded_lifecycle(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-re",
             kernel=Path("/k"),
@@ -637,7 +667,6 @@ async def test_register_decider_replays_the_recorded_lifecycle(
             egress_mode="interactive",
         )
     )
-    model = app.state.model
     from msks.model.workspaces import daemon_uid
 
     owner = daemon_uid()
@@ -723,7 +752,7 @@ def test_audit_epoch_converts_aware_timestamps() -> None:
 
 
 async def test_replay_logs_when_it_hits_its_row_limit(
-    tmp_path: Path, caplog
+    tmp_path: Path, monkeypatch, caplog
 ) -> None:
     """A workspace with more recorded rows than the replay's limit
     gets the newest ones and a log line saying the history is
@@ -741,9 +770,11 @@ async def test_replay_logs_when_it_hits_its_row_limit(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-many",
             kernel=Path("/k"),
@@ -759,7 +790,7 @@ async def test_replay_logs_when_it_hits_its_row_limit(
     from msks.model.db import sessionmaker_for
     from msks.model.secrets import SecretAudit
 
-    maker = sessionmaker_for(app.state.model.engine())
+    maker = sessionmaker_for(model.engine())
     async with maker() as session:
         session.add_all(
             SecretAudit(
@@ -801,7 +832,7 @@ async def test_replay_logs_when_it_hits_its_row_limit(
 
 
 async def test_register_decider_survives_a_failed_audit_read(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch
 ) -> None:
     """The replay is best-effort (#305): a read failure logs and
     skips it — registration keeps the rules view and pending
@@ -816,9 +847,13 @@ async def test_register_decider_survives_a_failed_audit_read(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
+    model = app.state.model
+    deciders = app.state.deciders
+    assert model is not None  # build_app constructs every subsystem
+    assert deciders is not None
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-fail",
             kernel=Path("/k"),
@@ -830,7 +865,7 @@ async def test_register_decider_survives_a_failed_audit_read(
     async def unreadable(_workspace_id):
         raise RuntimeError("table away")
 
-    app.state.model.list_workspace_audit = unreadable
+    monkeypatch.setattr(model, "list_workspace_audit", unreadable)
 
     class RecordingSocket:
         # scope: an unauthenticated pair — the decider reads the
@@ -850,10 +885,12 @@ async def test_register_decider_survives_a_failed_audit_read(
         message={"workspace": "ws-fail"},
     )
     assert [f["event"] for f in socket.sent] == ["egress.rules"]
-    assert app.state.deciders.has_decider("ws-fail")
+    assert deciders.has_decider("ws-fail")
 
 
-async def test_register_decider_when_rules_read_fails(tmp_path: Path) -> None:
+async def test_register_decider_when_rules_read_fails(
+    tmp_path: Path, monkeypatch
+) -> None:
     """The rules view is best-effort on registration: a read failure
     sends the snapshot alone."""
     settings = Settings(
@@ -866,9 +903,11 @@ async def test_register_decider_when_rules_read_fails(tmp_path: Path) -> None:
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    monkeypatch.setattr(app.state, "microvm", StubMicrovm())
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-rr",
             kernel=Path("/k"),
@@ -880,7 +919,7 @@ async def test_register_decider_when_rules_read_fails(tmp_path: Path) -> None:
     async def nothing(_workspace_id):
         return None  # the workspace row vanished mid-registration
 
-    app.state.consent.rules_frame = nothing
+    monkeypatch.setattr(app.state.consent, "rules_frame", nothing)
 
     class RecordingSocket:
         # scope: an unauthenticated pair — the decider reads the

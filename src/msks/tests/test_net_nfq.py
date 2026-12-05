@@ -4,6 +4,7 @@ import asyncio
 import struct
 import sys
 from pathlib import Path
+from typing import cast
 
 import pytest
 from msks.app import build_app
@@ -83,15 +84,17 @@ class FakeNet:
 
 
 @pytest.fixture
-async def consumer_app(tmp_path: Path):
+async def consumer_app(tmp_path: Path, monkeypatch):
     app = build_app(
         Settings(
             server=ServerSettings(db_path=tmp_path / "q.db"),
             net=NetSettings(consent_timeout_s=10.0),
         )
     )
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws",
             kernel=Path("/k"),
@@ -100,11 +103,11 @@ async def consumer_app(tmp_path: Path):
         )
     )
     net = FakeNet(app)
-    app.state.net = net
+    monkeypatch.setattr(app.state, "net", net)
     try:
         yield app, net
     finally:
-        await app.state.model.close()
+        await model.close()
 
 
 def consumer(app, net) -> nfq.FlowConsumer:
@@ -115,8 +118,10 @@ def test_parse_packet_reads_tcp_udp_and_rejects_garbage() -> None:
     parsed = nfq.parse_packet(syn_packet())
     assert parsed == ("172.31.0.1", 40000, "203.0.113.7", 443, 6)
     udp = nfq.parse_packet(syn_packet(proto=17))
+    assert udp is not None
     assert udp[2] == "203.0.113.7" and udp[3] == 443
     other = nfq.parse_packet(syn_packet(proto=1))
+    assert other is not None
     assert other[3] == 0 and other[4] == 1  # portless key
     assert nfq.parse_packet(b"\x00" * 8) is None
     assert nfq.parse_packet(b"\x06" * 40) is None  # version nibble
@@ -156,6 +161,7 @@ async def test_cached_verdict_reuses(consumer_app) -> None:
     flow._verdicts[(40000, "203.0.113.7", 443)] = (
         "allow",
         time_mod.time() + 60,
+        False,
     )
     pkt = FakePkt(syn_packet())
     flow.on_packet(pkt)
@@ -173,7 +179,7 @@ async def test_cached_verdict_reuses(consumer_app) -> None:
 async def test_expired_cache_re_prompts(consumer_app) -> None:
     app, _net = consumer_app
     flow = consumer(app, app.state.net)
-    flow._verdicts[(40000, "203.0.113.7", 443)] = ("allow", 0.0)
+    flow._verdicts[(40000, "203.0.113.7", 443)] = ("allow", 0.0, False)
     pkt = FakePkt(syn_packet())
     app.state.deciders.register(1, "ws")
     flow.on_packet(pkt)
@@ -411,18 +417,18 @@ def test_stop_without_start_is_a_noop() -> None:
 class FakeNfq:
     """The netfilterqueue binding surface, recorded."""
 
-    bound: list[tuple[int, object]] = []
+    bound: list[tuple[object, object]] = []
 
     def __init__(self) -> None:
-        self.queue = None
-        self.callback = None
+        self.queue: object = None
+        self.callback: object = None
         self.fd = FakeFd()
 
     def bind(self, queue_num, callback) -> None:
         self.queue = queue_num
         self.callback = callback
 
-    def get_fd(self) -> int:
+    def get_fd(self) -> FakeFd:
         return self.fd
 
     def run(self, block: bool = True) -> None:
@@ -464,8 +470,9 @@ async def test_start_binds_and_stop_unbinds(consumer_app, monkeypatch) -> None:
     monkeypatch.setattr(nfq, "NetfilterQueue", FakeNfq)
     flow.start()
     assert flow._nfq is not None
-    assert flow._nfq.queue == flow.queue_num
-    assert flow._nfq.callback == flow.on_packet
+    bound_nfq = cast("FakeNfq", flow._nfq)  # start() bound the fake
+    assert bound_nfq.queue == flow.queue_num
+    assert bound_nfq.callback == flow.on_packet
     assert flow._loop is not None
     # A readability event drains through the fake (its run raises —
     # the drain arm swallows and defers to the next event).

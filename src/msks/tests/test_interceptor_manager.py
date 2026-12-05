@@ -122,7 +122,7 @@ def fake_master_factory(cls=FakeMaster):
 
 
 @pytest.fixture
-def app(tmp_path):
+def app(tmp_path, monkeypatch):
     app = build_app(
         Settings(
             vmm=VmmSettings(state_dir=tmp_path),
@@ -130,9 +130,11 @@ def app(tmp_path):
             server=ServerSettings(db_path=tmp_path / "msks.db"),
         )
     )
-    app.state.model.migrate()
-    app.state.net = FakeNet()
-    app.state.secrets = FakeSecrets()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    monkeypatch.setattr(app.state, "net", FakeNet())
+    monkeypatch.setattr(app.state, "secrets", FakeSecrets())
     FakeMaster.built.clear()
     app.state.interceptor = Interceptor(
         app, master_factory=fake_master_factory()
@@ -511,7 +513,9 @@ async def test_build_master_orders_the_addon_first(tmp_path) -> None:
             server=ServerSettings(db_path=tmp_path / "msks.db"),
         )
     )
-    bundle = await app.state.probe.upstream_trust_bundle()
+    probe = app.state.probe
+    assert probe is not None  # build_app constructs every subsystem
+    bundle = await probe.upstream_trust_bundle()
     master = manager_mod.build_master(app.state.interceptor, bundle)
     names = [type(a).__name__ for a in master.addons.chain]
     assert names.index("InterceptorAddon") < names.index("TlsConfig")
@@ -547,6 +551,7 @@ async def test_stop_survives_a_master_that_died(app, monkeypatch) -> None:
     )
     await app.state.interceptor.ensure_master()
     task = app.state.interceptor._task
+    assert task is not None  # ensure_master() started the run
     while not task.done():
         await asyncio.sleep(0)
     assert isinstance(task.exception(), RuntimeError)

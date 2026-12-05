@@ -17,6 +17,7 @@ from msks.spec.egress import (
     MODE_INTERACTIVE,
     MODE_STATIC,
 )
+from test_net_dns import bound_sock
 
 
 def query_for(name: str, ident: int = 0xABCD, qtype: int = 1) -> bytes:
@@ -69,16 +70,18 @@ class RecordingNet:
 
 
 @pytest.fixture
-async def gated(tmp_path: Path):
+async def gated(tmp_path: Path, monkeypatch):
     """An app with workspaces in each mode; a forwarder pair each."""
     app = build_app(Settings(server=ServerSettings(db_path=tmp_path / "g.db")))
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
     for wid, mode, specs in (
         ("ws-static", MODE_STATIC, (".debian.org",)),
         ("ws-interactive", MODE_INTERACTIVE, (".allowed.example",)),
         ("ws-allow", MODE_ALLOW, (".allowed.example",)),
     ):
-        await app.state.model.create_workspace(
+        await model.create_workspace(
             VmSpec(
                 workspace_id=wid,
                 kernel=Path("/k"),
@@ -88,11 +91,11 @@ async def gated(tmp_path: Path):
             )
         )
     net = RecordingNet()
-    app.state.net = net
+    monkeypatch.setattr(app.state, "net", net)
     try:
         yield app, net
     finally:
-        await app.state.model.close()
+        await model.close()
 
 
 def gate_for(
@@ -238,11 +241,12 @@ async def test_forwarder_relay_with_a_gate(gated) -> None:
         )
         ident = int.from_bytes(data[:2], "big")
         parsed = dnsmsg.parse_query(data)
+        assert parsed is not None  # the upstream relay sent a query
         upstream.sendto(answer_for(parsed.name, ip, ident=ident), peer)
 
     async def ask(name: str) -> bytes:
         await asyncio.to_thread(
-            client.sendto, query_for(name), forwarder._sock.getsockname()
+            client.sendto, query_for(name), bound_sock(forwarder).getsockname()
         )
         reply, _addr = await asyncio.to_thread(client.recvfrom, 65535)
         return bytes(reply)
@@ -266,13 +270,13 @@ async def test_forwarder_relay_with_a_gate(gated) -> None:
         await asyncio.to_thread(
             client.sendto,
             query_for("deb.debian.org", ident=0x4242),
-            forwarder._sock.getsockname(),
+            bound_sock(forwarder).getsockname(),
         )
         reply, _addr = await asyncio.to_thread(client.recvfrom, 65535)
         assert reply[:2] == b"\x42\x42"
         # A malformed datagram is dropped silently.
         await asyncio.to_thread(
-            client.sendto, b"junkjunk", forwarder._sock.getsockname()
+            client.sendto, b"junkjunk", bound_sock(forwarder).getsockname()
         )
         client.settimeout(0.2)
         with pytest.raises(TimeoutError):
@@ -310,7 +314,7 @@ async def test_the_gateway_name_answers_ahead_of_the_gate(gated) -> None:
 
     async def ask(name: str) -> bytes:
         await asyncio.to_thread(
-            client.sendto, query_for(name), forwarder._sock.getsockname()
+            client.sendto, query_for(name), bound_sock(forwarder).getsockname()
         )
         reply, _addr = await asyncio.to_thread(client.recvfrom, 65535)
         return bytes(reply)
@@ -369,11 +373,12 @@ async def test_coresident_resolution_retracts_address_pins(gated) -> None:
         )
         ident = int.from_bytes(data[:2], "big")
         parsed = dnsmsg.parse_query(data)
+        assert parsed is not None  # the upstream relay sent a query
         upstream.sendto(answer_for(parsed.name, ip, ident=ident), peer)
 
     async def ask(name: str) -> None:
         await asyncio.to_thread(
-            client.sendto, query_for(name), forwarder._sock.getsockname()
+            client.sendto, query_for(name), bound_sock(forwarder).getsockname()
         )
         await asyncio.to_thread(client.recvfrom, 65535)
 
@@ -461,12 +466,14 @@ def test_coresident_names_keep_their_own_pairings() -> None:
 def test_cache_only_answers_with_records() -> None:
     forwarder = dns.DnsForwarder(("127.0.0.1", 53))
     question = dnsmsg.parse_query(query_for("x.example"))
+    assert question is not None  # the wire above parses
     forwarder.cache_put(question, b"reply", [])
     assert forwarder.cache_get(question) is None
     forwarder.cache_put(question, b"reply", [("10.0.0.1", 5)])
     assert forwarder.cache_get(question) == b"reply"
     # The same question under a different id hits the same entry.
     other = dnsmsg.parse_query(query_for("x.example", ident=0x4242))
+    assert other is not None
     assert forwarder.cache_get(other) == b"reply"
     # Expired entries stop serving.
     forwarder._cache[question.wire[2:]] = (b"reply", 0.0)
@@ -512,7 +519,7 @@ async def test_gated_exchange_when_upstream_times_out(gated) -> None:
         await asyncio.to_thread(
             client.sendto,
             query_for("slow.example"),
-            forwarder._sock.getsockname(),
+            bound_sock(forwarder).getsockname(),
         )
         with pytest.raises(TimeoutError):
             await asyncio.to_thread(client.recvfrom, 65535)
@@ -573,11 +580,12 @@ async def test_a_fresh_deny_overrides_a_cached_answer(gated) -> None:
         loop = asyncio.get_running_loop()
         data, peer = await loop.sock_recvfrom(upstream, 65535)
         parsed = dnsmsg.parse_query(data)
+        assert parsed is not None  # the upstream relay sent a query
         upstream.sendto(answer_for(parsed.name, "203.0.113.7"), peer)
 
     async def ask(name: str) -> bytes:
         await asyncio.to_thread(
-            client.sendto, query_for(name), forwarder._sock.getsockname()
+            client.sendto, query_for(name), bound_sock(forwarder).getsockname()
         )
         reply, _addr = await asyncio.to_thread(client.recvfrom, 65535)
         return bytes(reply)
@@ -587,9 +595,9 @@ async def test_a_fresh_deny_overrides_a_cached_answer(gated) -> None:
         reply = await ask("cachable.example")
         await asyncio.wait_for(relay, 2.0)
         assert reply[2:4] == b"\x81\x80"
-        assert forwarder.cache_get(
-            dnsmsg.parse_query(query_for("cachable.example"))
-        )
+        cached = dnsmsg.parse_query(query_for("cachable.example"))
+        assert cached is not None
+        assert forwarder.cache_get(cached)
         # A forever deny for that name: the cached answer must lose.
         row = await app.state.model.egress_consent.create_request(
             "ws-interactive", "cachable.example", 443
@@ -642,7 +650,7 @@ async def test_multi_question_queries_drop_silently(gated) -> None:
     del struct
     try:
         await asyncio.to_thread(
-            client.sendto, two, forwarder._sock.getsockname()
+            client.sendto, two, bound_sock(forwarder).getsockname()
         )
         with pytest.raises(TimeoutError):
             await asyncio.to_thread(client.recvfrom, 65535)
