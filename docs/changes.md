@@ -18,11 +18,13 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
-- **The host-module lane's OOM retry (#1412).** The in-job retry
-  restarted the builder, and the second builder died to the same
-  signal 9, one retry within the second and the other three seconds
-  in. The retry now runs as its own job in a fresh container, and a
-  red whose log holds no signal 9 kill stays red. See
+- **The host-module lane's killed-builder retry (#1412).** A
+  builder dying to a signal 9 kill now defers to a retry job in a
+  fresh container; the in-job retry died to the same kill, both
+  recorded times. A `bpftrace` trap on the pool host caught the
+  killer: a nix build-user cleanup sweep from any build finishing
+  on the host, reaching the container over the shared `nixbld`
+  uids. The kills were never memory. See
   [docs/development.md](development.md#the-nixos-host-module-test).
 - **The NixOS host module lane holds a pool-wide slot (#1400).**
   One `host-module` job runs on the self-hosted pool at a time
