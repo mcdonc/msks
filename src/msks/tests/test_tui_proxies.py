@@ -9,6 +9,7 @@ paint) get direct tests here.
 
 import json
 
+import pytest
 from msks.client.tui.proxies import (
     ProxiesScreen,
     ProxyFormScreen,
@@ -861,9 +862,18 @@ async def test_a_blank_spec_names_the_one_required_field(
         assert data.proxy_calls == []
 
 
-async def test_the_page_names_an_unfocused_remove(monkeypatch) -> None:
-    """``r`` with nothing focused (the empty page) names itself on
-    the status line and calls nothing."""
+@pytest.mark.parametrize(
+    ("key", "seam"),
+    [("D", "proxy_removes"), ("e", "proxy_updates")],
+)
+async def test_a_key_without_a_focused_row_names_itself(
+    monkeypatch, key: str, seam: str
+) -> None:
+    """The remove key (``D``) and the edit key (``e``) on the
+    empty page — nothing focused — share one guard: each flashes
+    the same refusal on the status line and the daemon hears no
+    exchange. The audit (#1417) folded the two same-shaped tests
+    into this one parametrized declaration."""
     scripted_link(monkeypatch, [])
     quiet_link(monkeypatch)
     data = FakeData([row()])
@@ -871,9 +881,9 @@ async def test_the_page_names_an_unfocused_remove(monkeypatch) -> None:
     async with app.run_test() as pilot:
         await open_proxies(pilot, app)
         await wait_for(lambda: proxy_children(app) == 0)
-        await pilot.press("D")
+        await pilot.press(key)
         await wait_for(lambda: "no proxy focused" in proxy_status(app))
-        assert data.proxy_removes == []
+        assert getattr(data, seam) == []
 
 
 async def test_a_refused_confirm_keeps_the_row(monkeypatch) -> None:
@@ -1222,18 +1232,3 @@ async def test_a_refused_edit_flashes_on_the_status_line(
                 },
             )
         ]
-
-
-async def test_the_page_names_an_unfocused_edit(monkeypatch) -> None:
-    """``e`` with nothing focused (the empty page) names itself on
-    the status line and calls nothing."""
-    scripted_link(monkeypatch, [])
-    quiet_link(monkeypatch)
-    data = FakeData([row()])
-    app, _ = make_app(data)
-    async with app.run_test() as pilot:
-        await open_proxies(pilot, app)
-        await wait_for(lambda: proxy_children(app) == 0)
-        await pilot.press("e")
-        await wait_for(lambda: "no proxy focused" in proxy_status(app))
-        assert data.proxy_updates == []
