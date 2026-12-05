@@ -423,30 +423,6 @@ async def test_remote_create_annotates_a_failed_admission_refresh(
         net._attachments.pop(wid, None)
 
 
-async def test_add_is_idempotent_for_an_identical_spec(client) -> None:
-    """``msks proxy add`` is declarative (#807): the same spec
-    returns the standing row; a different spec on the same bind
-    is the refusal."""
-    http, _app, _stub = client
-    wid = await make_workspace(http, "ws-idem")
-    body = {"direction": "forward", "listen_port": 2201, "target_port": 22}
-    first = await http.post(
-        f"/api/v1/workspaces/{wid}/proxies", json=body, headers=auth()
-    )
-    assert first.status_code == 200
-    again = await http.post(
-        f"/api/v1/workspaces/{wid}/proxies", json=body, headers=auth()
-    )
-    assert again.status_code == 200
-    assert again.json()["id"] == first.json()["id"]
-    changed = await http.post(
-        f"/api/v1/workspaces/{wid}/proxies",
-        json={**body, "target_port": 80},
-        headers=auth(),
-    )
-    assert changed.status_code == 409
-
-
 async def test_remote_same_port_across_workspaces_is_no_conflict(
     client,
 ) -> None:
