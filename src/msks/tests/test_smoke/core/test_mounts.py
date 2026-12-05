@@ -53,6 +53,10 @@ def smoke_shares(state_dir: Path) -> tuple[Path, Path]:
 
 def spec_of(wid: str, mounts: tuple) -> VmSpec:
     """The smoke workspace's spec at a given mount set."""
+    # Every caller wears needs_local, which skips the test unless
+    # the guest assets' env vars resolved; the assert restates that
+    # for the type checker.
+    assert VMLINUX is not None and ROOTFS is not None
     return VmSpec(
         workspace_id=wid,
         kernel=Path(VMLINUX),
@@ -84,8 +88,14 @@ async def test_local_mounts_land_and_follow_the_set() -> None:
     # throwaway db (not the default daemon path) is migrated here —
     # the driver-direct app never enters the lifespan that migrates.
     app = build_app(settings)
-    app.state.model.migrate()
+    model = app.state.model
     microvm = app.state.microvm
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow both once for the type checker.
+    assert model is not None
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     serial_log = state_dir / "vms" / wid / "serial.log"
 

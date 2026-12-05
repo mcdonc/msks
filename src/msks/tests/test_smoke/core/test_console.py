@@ -47,8 +47,14 @@ async def test_local_console_identity_drop() -> None:
     # throwaway db (not the default daemon path) is migrated here —
     # the driver-direct app never enters the lifespan that migrates.
     app = build_app(settings)
-    app.state.model.migrate()
+    model = app.state.model
     microvm = app.state.microvm
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow both once for the type checker.
+    assert model is not None
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     serial_log = state_dir / "vms" / wid / "serial.log"
     # The public half a create sends (#486), supplied by hand so

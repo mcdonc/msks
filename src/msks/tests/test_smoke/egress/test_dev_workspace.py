@@ -57,8 +57,17 @@ async def test_local_dev_workspace_bootstrap() -> None:
         server=ServerSettings(db_path=state_dir / "smoke.db"),
     )
     app = build_app(settings)
+    model = app.state.model
+    net = app.state.net
     microvm = app.state.microvm
-    app.state.model.migrate()
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow all three once for the type
+    # checker.
+    assert model is not None
+    assert net is not None
+    assert microvm is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     serial_log = state_dir / "vms" / wid / "serial.log"
     spec = VmSpec(
@@ -94,8 +103,8 @@ async def test_local_dev_workspace_bootstrap() -> None:
         )
 
     try:
-        await app.state.net.start()
-        await app.state.model.create_workspace(spec)
+        await net.start()
+        await model.create_workspace(spec)
         await microvm.launch(spec)
         await await_guest_up(microvm, wid, hostname=wid)
         # First boot: the seed runs in cloud-final; poll its state
