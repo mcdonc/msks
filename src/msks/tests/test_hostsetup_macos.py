@@ -879,8 +879,8 @@ def test_any_http_answer_proves_the_stack(
             url,
             401,
             "no token",
-            None,
             None,  # ty: ignore[invalid-argument-type]
+            None,
         )
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
@@ -931,8 +931,8 @@ def test_a_retry_then_answer_proves_the_stack(
             url,
             401,
             "no token",
-            None,
             None,  # ty: ignore[invalid-argument-type]
+            None,
         )
 
     sleeps = []
