@@ -75,9 +75,10 @@ async def owners(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    # Both stubs are duck-typed stand-ins: the state's
-    # annotations name the concrete classes the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
+    # The net stub is a duck-typed stand-in; the state's
+    # annotation names the concrete NetManager the daemon
+    # ships.
     app.state.net = (  # ty: ignore[invalid-assignment]
         AttachedNet({"ws-alice", "ws-bob"})
     )
@@ -470,9 +471,10 @@ def test_the_live_tail_scopes_secret_frames_by_owner(
         ),
     )
     app = build_app(settings)
-    # Both stubs are duck-typed stand-ins: the state's
-    # annotations name the concrete classes the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
+    # The net stub is a duck-typed stand-in; the state's
+    # annotation names the concrete NetManager the daemon
+    # ships.
     app.state.net = (  # ty: ignore[invalid-assignment]
         AttachedNet({"ws-alice", "ws-bob"})
     )
