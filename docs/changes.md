@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.14.2] - 2026-12-05
+
 ### Added
 
 - **Type-check gate (#1373).** Astral's `ty` type-checks the whole
