@@ -266,7 +266,10 @@ async def test_start_sets_the_device_option() -> None:
         "172.31.0.2", "172.31.0.1", "255.255.255.252", 3600, device="msks-x"
     )
     sock = FakeSock()
-    await service.start(sock=sock)
+    # FakeSock is the recorded seam: start() drives a real
+    # socket's option and bind calls, none of which a plain
+    # socket would let the test observe.
+    await service.start(sock=sock)  # ty: ignore[invalid-argument-type]
     assert sock.calls[0] == (
         "setsockopt",
         socket.SOL_SOCKET,

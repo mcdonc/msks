@@ -8,6 +8,14 @@ from pathlib import Path
 import pytest
 from msks.net import dns
 
+
+def bound_sock(forwarder: dns.DnsForwarder) -> socket.socket:
+    """The socket start() bound: the attribute's None form is the
+    stopped state, and every exchange here runs after start."""
+    assert forwarder._sock is not None
+    return forwarder._sock
+
+
 QUERY = bytes.fromhex(
     "abcd0100000100000000000003777777076578616d706c6503636f6d0000010001"
 )
@@ -73,7 +81,7 @@ async def test_serve_relays_query_and_answer(pair) -> None:
 
     relay = asyncio.create_task(answer_upstream())
     await asyncio.to_thread(
-        client.sendto, QUERY, forwarder._sock.getsockname()
+        client.sendto, QUERY, bound_sock(forwarder).getsockname()
     )
     reply, _addr = await asyncio.to_thread(client.recvfrom, 4096)
     assert reply == ANSWER
@@ -83,7 +91,7 @@ async def test_serve_relays_query_and_answer(pair) -> None:
 async def test_serve_stays_silent_when_upstream_times_out(pair) -> None:
     forwarder, client, _upstream = pair
     await asyncio.to_thread(
-        client.sendto, QUERY, forwarder._sock.getsockname()
+        client.sendto, QUERY, bound_sock(forwarder).getsockname()
     )
     with pytest.raises(TimeoutError):
         await asyncio.to_thread(client.recvfrom, 4096)
@@ -93,7 +101,7 @@ async def test_serve_stops_when_the_socket_closes() -> None:
     forwarder = dns.DnsForwarder(("127.0.0.1", 1), 1.0, bind=("127.0.0.1", 0))
     await forwarder.start()
     serve = asyncio.create_task(forwarder.serve())
-    forwarder._sock.close()
+    bound_sock(forwarder).close()
     await asyncio.wait_for(serve, 2.0)
     forwarder.stop()
 
@@ -107,7 +115,7 @@ async def test_stop_cancels_in_flight_relays() -> None:
     client.bind(("127.0.0.1", 0))
     serve = asyncio.create_task(forwarder.serve())
     await asyncio.to_thread(
-        client.sendto, QUERY, forwarder._sock.getsockname()
+        client.sendto, QUERY, bound_sock(forwarder).getsockname()
     )
     # The relay task exists and is waiting: the datagram lands within a
     # few loop turns, each of which runs the selector.
@@ -153,7 +161,7 @@ async def test_serve_drops_queries_from_other_sources(tmp_path: Path) -> None:
     try:
         # This client's source is 127.0.0.1, not the pinned guest IP.
         await asyncio.to_thread(
-            client.sendto, QUERY, forwarder._sock.getsockname()
+            client.sendto, QUERY, bound_sock(forwarder).getsockname()
         )
         with pytest.raises(TimeoutError):
             await asyncio.to_thread(client.recvfrom, 4096)
@@ -201,7 +209,7 @@ def test_relay_timeout_teardown_under_uvloop() -> None:
         client = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         client.bind(("127.0.0.1", 0))
         client.settimeout(0.5)
-        client.sendto(QUERY, forwarder._sock.getsockname())
+        client.sendto(QUERY, bound_sock(forwarder).getsockname())
         # No reply arrives (upstream silent): the relay times out and
         # its reader must be gone — the client sees nothing.
         replied = True
@@ -211,7 +219,7 @@ def test_relay_timeout_teardown_under_uvloop() -> None:
             replied = False
         # A second query proves the loop still dispatches after the
         # timed-out relay: the forwarder is alive, not wedged.
-        client.sendto(QUERY, forwarder._sock.getsockname())
+        client.sendto(QUERY, bound_sock(forwarder).getsockname())
         still_alive = not serve.done()
         serve.cancel()
         forwarder.stop()
@@ -280,12 +288,12 @@ async def test_relay_drops_a_failed_reply_send() -> None:
 
     responder = asyncio.create_task(answer_upstream())
     try:
-        client.sendto(QUERY, forwarder._sock.getsockname())
+        client.sendto(QUERY, bound_sock(forwarder).getsockname())
         # First relay's reply send fails: silence, not a crash.
         with pytest.raises(TimeoutError):
             await asyncio.to_thread(client.recvfrom, 4096)
         assert not serve.done()
-        client.sendto(QUERY, forwarder._sock.getsockname())
+        client.sendto(QUERY, bound_sock(forwarder).getsockname())
         reply, _addr = await asyncio.to_thread(client.recvfrom, 4096)
         assert reply == QUERY  # the responder echoes the query back
         assert len(relayed) == 1  # exactly one reply made it out
@@ -330,7 +338,7 @@ async def test_local_hosts_answer_with_the_tap_address(pair, name) -> None:
 
     guard = asyncio.create_task(nothing_may_arrive_upstream())
     await asyncio.to_thread(
-        client.sendto, local_query(name), forwarder._sock.getsockname()
+        client.sendto, local_query(name), bound_sock(forwarder).getsockname()
     )
     data, _server = await asyncio.to_thread(client.recvfrom, 4096)
     await guard
@@ -355,7 +363,9 @@ async def test_local_hosts_answer_nodata_for_non_a(pair, name) -> None:
 
     guard = asyncio.create_task(nothing_may_arrive_upstream())
     sent = local_query(name, qtype=28)
-    await asyncio.to_thread(client.sendto, sent, forwarder._sock.getsockname())
+    await asyncio.to_thread(
+        client.sendto, sent, bound_sock(forwarder).getsockname()
+    )
     data, _server = await asyncio.to_thread(client.recvfrom, 4096)
     await guard
     flags = int.from_bytes(data[2:4], "big")
@@ -398,7 +408,7 @@ async def test_local_hosts_ignore_a_foreign_qclass(pair, name) -> None:
     header = struct.pack("!HHHHHH", 0x0100, 0x0100, 1, 0, 0, 0)
     query = header + qname + struct.pack("!HH", 1, 3)  # qclass CH
     await asyncio.to_thread(
-        client.sendto, query, forwarder._sock.getsockname()
+        client.sendto, query, bound_sock(forwarder).getsockname()
     )
     # The local path would answer at once; the relay path's
     # upstream is the fixture's dead socket, so the client times

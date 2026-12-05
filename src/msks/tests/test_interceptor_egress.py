@@ -205,7 +205,7 @@ async def test_static_records_the_denial_and_denies() -> None:
 
 async def test_a_failed_policy_record_still_denies() -> None:
     class Broken(FakeModel):
-        async def record_policy(self, *args):
+        async def record_policy(self, decision, workspace_id, host, port):
             raise RuntimeError("write failed")
 
     model = Broken({WS: row(mode="static")})

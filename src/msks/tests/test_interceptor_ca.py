@@ -39,10 +39,9 @@ def test_mint_leaf_is_sni_keyed_and_ca_signed(tmp_path) -> None:
     assert san.value.get_values_for_type(x509.DNSName) == ["api.example.com"]
     # The leaf names its CA as issuer and verifies under it.
     assert cert.issuer == authority.cert.subject
-    authority.cert.public_key().verify(
-        cert.signature,
-        cert.tbs_certificate_bytes,
-    )
+    public = authority.cert.public_key()
+    assert isinstance(public, ed25519.Ed25519PublicKey)
+    public.verify(cert.signature, cert.tbs_certificate_bytes)
     # The leaf's own key differs from the CA's.
     assert key.public_key().public_bytes_raw() != (
         authority.key.public_key().public_bytes_raw()
