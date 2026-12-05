@@ -330,8 +330,10 @@ async def test_teardown_order_and_independence():
     harness.stop_daemon = stop_daemon
     harness.stand_down_reaper = stand_down
     harness.stop_dns = stop_dns
-    harness.client = FakeClient()
-    harness.decider = FakeDecider()
+    # The raw attributes, the seam teardown's None checks read;
+    # the properties would assert a real client/decider.
+    harness._client = FakeClient()
+    harness._decider = FakeDecider()
     await harness.teardown()
     assert order == [
         "decider",
