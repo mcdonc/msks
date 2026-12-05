@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.14.4] - 2026-12-05
+
 ### Changed
 
 - **The GUI zoom keys (#1425).** Ctrl+Plus, Ctrl+Equal, and
