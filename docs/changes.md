@@ -18,19 +18,17 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
-- **The host-module lane's OOM retry (#1412).** The retry the
-  lane carried ran in the same job, and the pool host killed the
-  second builder within a second, both recorded times. The retry
-  now runs as its own job in a fresh container, and a red whose
-  log holds no signal 9 kill stays red. See
+- **The host-module lane's OOM retry (#1412).** The in-job retry
+  restarted the builder, and the second builder died to the same
+  signal 9, one retry within the second and the other three seconds
+  in. The retry now runs as its own job in a fresh container, and a
+  red whose log holds no signal 9 kill stays red. See
   [docs/development.md](development.md#the-nixos-host-module-test).
 - **The NixOS host module lane holds a pool-wide slot (#1400).**
   One `host-module` job runs on the self-hosted pool at a time
   and the rest wait in line, so the lane's ~14 GB of guest RAM
   never stacks with itself. Every run logs the runner's memory
-  numbers beside the build, and a build the host's OOM killer
-  takes (`builder failed due to signal 9`) retries once in-job.
-  See
+  numbers beside the build. See
   [docs/development.md](development.md#the-nixos-host-module-test).
 - **The external-terminal launcher's failure notice (#1381).** The
   GUI's external-terminal action now unpacks the `(started, pid)` pair
