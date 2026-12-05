@@ -392,11 +392,30 @@ Only one `host-module` job runs at a time, whatever refs pushed
 the runs, and a job that arrives while another holds the slot
 waits in line. The job prints the runner's memory numbers beside
 the build: the host's `/proc/meminfo`, the load average, and the
-runner container's cgroup limit. When the pool host's OOM killer
-takes the nix builder, the build log ends at "builder failed due
-to signal 9". The job retries the build once. A red check whose
-log holds no such kill stays red. The retry answers a failed
-environment, not a failed tree.
+runner container's cgroup limit. When a kill takes the nix
+builder, the build log ends at "builder failed due to signal 9",
+and the retry runs as its own job in a fresh container (#1412).
+
+The kill is not the OOM killer. A `bpftrace` trap on the pool
+host caught it. When any nix build on the host finishes a
+derivation, nix forks a helper running as that build user, and
+the helper sweeps the user's leftover processes with
+`kill(-1, SIGKILL)`. The pool containers run `systemd-nspawn`
+without user namespaces, so a container's `nixbld` users are the
+host's, and the sweep reaches the live CI builder under the same
+uid. The recorded kills left tens of GB free, no OOM record in
+the host kernel journal, and load averages from 2.7 to 37 on 72
+cores. The lane's first retry ran inside the same job. It
+restarted the builder, and the second builder died to the same
+sweep. One retry died within the second; the other lasted three
+seconds. A fresh container starts later and keeps nothing from
+the failed attempt. A red check whose log holds no such kill
+stays red. The retry answers a failed environment, not a failed
+tree. The durable fix is uid isolation between the host's and the
+containers' build users, and it is filed against the pool host's
+NixOS config ([mcdonc/.nixconfig#7][nixconfig-uid]).
+
+[nixconfig-uid]: https://github.com/mcdonc/.nixconfig/issues/7
 
 The slot covers this lane's own jobs only. The dispatched pool
 lanes still share the host. The nested-VM profile runs the same
