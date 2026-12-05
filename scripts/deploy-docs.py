@@ -29,7 +29,11 @@ from __future__ import annotations
 import os
 import sys
 
-from mike import commands, git_utils, utils
+# ty cannot resolve the import: mike (the squidfunk fork the
+# docs workflow pins) lives in the workflow's own environment,
+# not the venv the checker reads — the script runs there, not
+# in the dev shell.
+from mike import commands, git_utils, utils  # ty: ignore[import-not-found]
 
 GH_PAGES_BRANCH = "gh-pages"
 LATEST_ALIAS = "latest"

@@ -28,6 +28,7 @@ sees, this gate sees.
 
 import ast
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -114,7 +115,9 @@ def import_targets(
     return from_targets(node, base) if base is not None else []
 
 
-def statement_imports(pkg_parts: tuple[str, ...], node: ast.AST):
+def statement_imports(
+    pkg_parts: tuple[str, ...], node: ast.Import | ast.ImportFrom
+):
     """Yield ``(lineno, dst_module)`` for one statement's imports
     that resolve inside the msks package."""
     for target in import_targets(pkg_parts, node):
@@ -133,7 +136,9 @@ def file_imports(path: Path, parts: tuple[str, ...]):
         yield from statement_imports(pkg_parts, node)
 
 
-def intra_package_imports():
+def intra_package_imports() -> Iterator[
+    tuple[Path, int, tuple[str, ...], tuple[str, ...]]
+]:
     """Yield ``(file, lineno, src_module, dst_module)`` for every
     import under PKG_ROOT that resolves inside the msks package."""
     for path in sorted(PKG_ROOT.rglob("*.py")):
