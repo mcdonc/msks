@@ -147,7 +147,9 @@ def api_with_stub(tmp_path: Path, settings: Settings | None = None):
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    app.state.microvm = stub
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = stub  # ty: ignore[invalid-assignment]
     return build_api(app), app, stub
 
 
@@ -237,7 +239,17 @@ async def test_wait_for_disconnect_returns_on_disconnect() -> None:
         async def receive_text(self):
             raise WebSocketDisconnect(code=1000)
 
-    assert await decider_loop(None, DisconnectingSocket(), 1) is None
+    # The socket is a duck-typed double: the loop reads close
+    # and receive alone, and the stub class carries no WebSocket.
+    socket = DisconnectingSocket()
+    assert (
+        await decider_loop(
+            None,
+            socket,  # ty: ignore[invalid-argument-type]
+            1,
+        )
+        is None
+    )
 
 
 def test_websocket_rejects_bad_token(tmp_path: Path) -> None:
@@ -358,7 +370,7 @@ async def test_scan_publishes_when_row_vanishes(tmp_path: Path) -> None:
 
 
 async def test_watch_loop_logs_scan_failure(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch
 ) -> None:
     api, app, _stub = api_with_stub(tmp_path)
     async with api.router.lifespan_context(api):
@@ -366,12 +378,10 @@ async def test_watch_loop_logs_scan_failure(
         async def exploding(app, hub):
             raise RuntimeError("scan exploded")
 
-        monkey_target = watcher_mod.scan_once
-        watcher_mod.scan_once = exploding
+        monkeypatch.setattr(watcher_mod, "scan_once", exploding)
         task = asyncio.create_task(watch_loop(app, api.state.hub))
         await asyncio.sleep(0.15)
         task.cancel()
-        watcher_mod.scan_once = monkey_target
         try:
             await task
         except asyncio.CancelledError:
@@ -559,13 +569,15 @@ async def test_resize_publishes_the_event(tmp_path: Path) -> None:
 
 async def test_watch_loop_sweeps_consent_on_its_deadline(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     """The retention sweep rides the watch loop on its own wall
     clock (hourly); a deadline already past sweeps on the first
     pass."""
     api, app, _stub = api_with_stub(tmp_path)
     app.state.settings.server.event_poll_s = 0.01
-    watcher_mod.PRUNE_INTERVAL_S = -1.0  # the deadline is always due
+    # The sweep-now value: the deadline is always due.
+    monkeypatch.setattr(watcher_mod, "PRUNE_INTERVAL_S", -1.0)
     swept = []
 
     async def fake_prune(now=None):
@@ -658,7 +670,9 @@ def sweep_app(tmp_path: Path):
     # A stubbed seam lets the watch loop's first pass finish during
     # lifespan startup (the real seam's socket probes would delay it
     # into the test body, racing the manual sweep).
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     return build_api(app), app
 
 

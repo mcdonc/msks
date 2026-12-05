@@ -42,7 +42,9 @@ def owner_daemon(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     return app, api
 
@@ -319,8 +321,10 @@ async def test_consent_frames_scope_to_the_workspace_owner(
         ),
     )
     app = build_app(settings)
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-alice",
             kernel=Path("/k"),
@@ -330,22 +334,28 @@ async def test_consent_frames_scope_to_the_workspace_owner(
         owner_uid=ALICE,
     )
     hub = app.state.hub
+    assert hub is not None
     alice_q = hub.subscribe(viewer=ALICE)
     bob_q = hub.subscribe(viewer=BOB)
     bypass_q = hub.subscribe()
-    app.state.deciders.register(1, "ws-alice")
+    deciders = app.state.deciders
+    assert deciders is not None
+    deciders.register(1, "ws-alice")
+    consent = app.state.consent
+    assert consent is not None
     try:
-        future = await app.state.consent.hold("ws-alice", "api.example", 443)
+        future = await consent.hold("ws-alice", "api.example", 443)
         assert not future.done()
         await asyncio.sleep(0.05)  # let the fire-and-forget publish land
         prompt = json.loads(alice_q.get_nowait())
         assert prompt["event"] == "egress.request"
-        verdict = await app.state.consent.resolve(
+        verdict = await consent.resolve(
             prompt["data"]["request"]["id"],
             DECISION_ALLOWED,
             "token",
             "5m",
         )
+        assert verdict is not None
         assert verdict["decision"] == "allow"
         await asyncio.sleep(0.05)
 
@@ -367,4 +377,4 @@ async def test_consent_frames_scope_to_the_workspace_owner(
             *hold_frames,
         ]
     finally:
-        await app.state.model.close()
+        await model.close()

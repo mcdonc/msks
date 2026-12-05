@@ -13,11 +13,11 @@ import re
 import shlex
 from pathlib import Path
 
-import click
 import pytest
 import typer
 from msks.client import agentcard, cli
 from test_client_cli import client_env
+from typer.core import TyperGroup
 
 DOCS_CARD = Path(__file__).parents[3] / "docs" / "agents.md"
 
@@ -57,14 +57,22 @@ def test_the_card_names_commands_that_all_parse() -> None:
     means the parse itself succeeded and every flag and choice was
     accepted."""
     command = typer.main.get_command(cli.app)
+    # typer's stub names the Command base; the app hands back
+    # the group the walk reads commands from.
+    assert isinstance(command, TyperGroup)
     command.callback = None
 
     def reached(*args, **kwargs) -> None:
         raise CardBodyReached
 
-    def stub_leaves(group: click.Group) -> None:
+    def stub_leaves(group: TyperGroup) -> None:
+        # typer hands back its own vendored click classes, so
+        # the walk keys on the TyperGroup it actually walks:
+        # every leaf's callback is stubbed — the invocation's
+        # flags all parse before the stub raises, and no body
+        # dials, boots, or probes.
         for leaf in group.commands.values():
-            if isinstance(leaf, click.Group):
+            if isinstance(leaf, TyperGroup):
                 stub_leaves(leaf)
             else:
                 leaf.callback = reached
