@@ -395,10 +395,10 @@ the build: the host's `/proc/meminfo`, the load average, and the
 runner container's cgroup limit. When the pool host's OOM killer
 takes the nix builder, the build log ends at "builder failed due
 to signal 9". The retry runs as its own job in a fresh container
-(#1412). The lane's first retry ran inside the same job: it
+(#1412). The lane's first retry ran inside the same job. It
 restarted the builder, and the second builder died to the same
-signal 9, one retry within the second and the other three seconds
-in. A fresh container starts later and keeps nothing from the
+signal 9. One retry died within the second; the other lasted three
+seconds. A fresh container starts later and keeps nothing from the
 failed attempt. A red check whose log holds no such kill stays
 red. The retry answers a failed environment, not a failed tree.
 

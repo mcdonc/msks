@@ -250,7 +250,7 @@ jobs:
       # builder; re-running the command re-runs it, probed on the
       # pool host itself — and the fresh builder died to a second
       # signal 9, one retry within the second with an empty log,
-      # the other three seconds in with a tail the same shape. The
+      # the other three seconds in with a 25-line tail. The
       # kill was still in the air: the pool host carried its
       # other tenants' overlap (the load average printed above
       # tells that story) and the attempt's orphaned VM stack was
