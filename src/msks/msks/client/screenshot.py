@@ -47,8 +47,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from typing import IO, Any, Protocol
 
 from .config_keys import SCREENSHOT_PORT_ENV
 from .hold import pipe_due
@@ -225,6 +227,35 @@ def port_file_argv(
     ]
 
 
+class Proc(Protocol):
+    """A child the pipe spawned: the Popen surface the pipe itself
+    touches — terminate, wait, the piped stderr — stated
+    structurally so the test fakes answer the same seam the
+    default runner does. The stderr reads read-only (a property)
+    so the concrete's own narrower stream type satisfies it."""
+
+    def terminate(self) -> None: ...
+    def wait(self) -> int: ...
+
+    @property
+    def stderr(self) -> IO[bytes] | None: ...
+
+
+# The spawn seam both runners answer: the full Popen call surface
+# (argv first, the std streams and env by keyword), answered by
+# :class:`subprocess.Popen` and the test fakes.
+ProcRunner = Callable[..., Proc]
+
+
+class Accepting(Protocol):
+    """The listener surface the accept loop reads: one accept
+    answering the connection and its peer address — the seam the
+    loop's own thread gets a socket through and the tests answer
+    with their stand-ins."""
+
+    def accept(self) -> Any: ...
+
+
 class ScreenshotPipe:
     """One holder's pipe: the unix listener, the reverse-forward
     child, the port-file exec, and the threads that serve them —
@@ -252,15 +283,15 @@ class ScreenshotPipe:
         self.name = name or workspace_id
         self.port = pipe_port()
         self.target = socket_path(workspace_id)
-        self.ssh_runner = subprocess.Popen
-        self.helper_runner = subprocess.Popen
+        self.ssh_runner: ProcRunner = subprocess.Popen
+        self.helper_runner: ProcRunner = subprocess.Popen
         self.stopping = threading.Event()
         self.reported = False
         self.listener: socket.socket | None = None
-        self.ssh: subprocess.Popen | None = None
-        self.port_child: subprocess.Popen | None = None
+        self.ssh: Proc | None = None
+        self.port_child: Proc | None = None
         self.port_reported = False
-        self.children: set[subprocess.Popen] = set()
+        self.children: set[Proc] = set()
         self.lock = threading.Lock()
         self.threads: list[threading.Thread] = []
 
@@ -442,7 +473,8 @@ class ScreenshotPipe:
             )
         return BIND_RETRY_S
 
-    def watch_stderr(self, child) -> bool:
+    @staticmethod
+    def watch_stderr(child) -> bool:
         """The forward child's stderr, line by line, until it ends:
         True when a line named the refused remote bind, and every
         other line relayed to the holder's own stderr — a quiet
@@ -563,7 +595,7 @@ class ScreenshotPipe:
             )
         self.stopping.wait(RETRY_S)
 
-    def accept_loop(self, listener: socket.socket) -> None:
+    def accept_loop(self, listener: Accepting) -> None:
         """Serve connections until the pipe stops: each accepted
         connection goes to :meth:`answer`, and a listener error
         the stop path did not cause is reported and retried — the
@@ -610,11 +642,10 @@ class ScreenshotPipe:
         env = dict(os.environ)
         env[WORKSPACE_ENV] = self.name
         try:
-            child = self.helper_runner(  # ty: ignore[no-matching-overload]
-                # A socket is a std stream for Popen (it hands over
-                # its fileno()); typeshed admits only IO objects and
-                # descriptor ints, and the test seam reads the
-                # socket object itself.
+            # A socket is a std stream for Popen (it hands over its
+            # fileno()); the seam's Callable surface admits it, and
+            # the test fakes read the socket object itself.
+            child = self.helper_runner(
                 module_argv(HELPER_MODULE),
                 stdin=conn,
                 stdout=conn,

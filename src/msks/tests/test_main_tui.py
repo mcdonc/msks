@@ -215,11 +215,11 @@ class FakeData:
         # The pending fetch's gate (#920): a test holding a
         # fetch mid-flight — the fire-time decision meets a flow
         # still awaiting its answer.
-        self.pending_gate: object | None = None
+        self.pending_gate: asyncio.Event | None = None
         # The unlock upload's gate (#515 review): a test holding
         # the upload mid-POST — the passphrase answer's screen
         # resume must not cancel it.
-        self.unlock_gate: object | None = None
+        self.unlock_gate: asyncio.Event | None = None
         # The mint form's surface (#393): the scripted refusal a
         # failed mint raises (the daemon's own one-line shape), and
         # the gate a test holds a mint mid-flight on (the flight
@@ -227,7 +227,7 @@ class FakeData:
         self.mint_refusal = (
             "msks: 409: * already has a placeholder named github_api"
         )
-        self.mint_gate: object | None = None
+        self.mint_gate: asyncio.Event | None = None
         # The resize reply's omitted fields (#331): a daemon older
         # than a field answers without it, and the page keeps its
         # row's own value.
@@ -731,7 +731,9 @@ class FakeData:
         return value
 
 
-def make_app(data: FakeData, follow: TuiFollow | None = None):
+def make_app(
+    data: FakeData | data_mod.TuiData, follow: TuiFollow | None = None
+):
     """The app over a scripted data seam. A configured launcher
     keeps the shell row's enter on the window path (#562) — the
     tests that press keys beside it survive a queued enter landing
@@ -739,6 +741,13 @@ def make_app(data: FakeData, follow: TuiFollow | None = None):
     follow = follow or TuiFollow()
     conf = SimpleNamespace(terminal_open_cmd=["kitty", "-e"])
     return MsksTuiApp(follow, data=data, conf=conf), follow
+
+
+def stand_in_lookup(screen, factory) -> None:
+    """Point a screen's widget lookup at a test stand-in: the
+    page reads its widgets through the seam, and the stand-in
+    answers the one widget the test shapes."""
+    screen.query_one = factory
 
 
 def scripted_listing(monkeypatch, frames: list[str]) -> FakeFactory:
@@ -2978,7 +2987,9 @@ async def test_tui_data_clone_posts_through_the_real_api(
         ),
     )
     api_app = build_app(settings)
-    api_app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):
@@ -3035,7 +3046,9 @@ async def test_tui_data_rename_posts_through_the_real_api(
         ),
     )
     api_app = build_app(settings)
-    api_app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):
@@ -4427,6 +4440,7 @@ def test_the_skew_marker_reads_each_shape() -> None:
     )
     long_word = "1.0.0.dev0+git-abcdef1234567"
     theirs = detail_mod.skew_marker({"version": long_word})
+    assert theirs is not None  # a long word still marks
     assert theirs.startswith("msksd 1.0.0")
     assert "…" in theirs
     bound = 6 + detail_mod.SKEW_WORD_W + 3 + 7 + detail_mod.SKEW_WORD_W
@@ -4435,6 +4449,7 @@ def test_the_skew_marker_reads_each_shape() -> None:
     # warning span; a newline would split the one-row line), and
     # a word that is only control codes reads as an unknown side.
     scrubbed = detail_mod.skew_marker({"version": "9.9.9\n\x07x"})
+    assert scrubbed is not None  # the junk word still marks
     assert "\n" not in scrubbed and "\x07" not in scrubbed
     assert scrubbed.startswith("msksd 9.9.9x")
     assert detail_mod.skew_marker({"version": "\x07\n"}) is None
@@ -4464,6 +4479,7 @@ def test_the_skew_marker_wins_cells_before_the_url() -> None:
     present."""
     long_url = "https://msks-daemon.really-long-hostname.example.internal:8660"
     marker = detail_mod.skew_marker({"version": "9.9.9"})
+    assert marker is not None  # the skewing version marks
     content = detail_mod.status_content(
         4, long_url, "1 running 3 stopped", skew=marker
     )
@@ -4505,6 +4521,7 @@ def test_the_down_marker_shares_the_tail_with_the_skew() -> None:
     the line keeps its one-row span at 80 columns."""
     long_url = "https://msks-daemon.really-long-hostname.example.internal:8660"
     marker = detail_mod.skew_marker({"version": "9.9.9"})
+    assert marker is not None  # the skewing version marks
     content = detail_mod.status_content(
         4,
         long_url,
@@ -4727,7 +4744,9 @@ def test_the_default_listing_link_wires_the_poke() -> None:
     screen = main_screen_mod.MainScreen()
     screen.on_unmount()  # no link stands: the quiet no-op
     screen.local_tick()  # the watch without its link decides nothing
-    link = screen.make_real_link()
+    # conftest's quiet seam binds the unpatched factory beside its
+    # patch (#1019); the class attribute is runtime-added there.
+    link = screen.make_real_link()  # ty: ignore[unresolved-attribute]
     assert isinstance(link, main_screen_mod.ListingLink)
     assert link.on_event == screen.refresh_rows
     assert link.on_connect == screen.refresh_rows
@@ -6173,7 +6192,7 @@ def test_the_groups_captions_paint_above_each_tier() -> None:
         "stop",
     ]
     captions = [i for i in items if "caption" in i.classes]
-    assert [i.page_caption for i in captions] == [
+    assert [getattr(i, "page_caption", None) for i in captions] == [
         "use",
         "configure",
         "power",
@@ -7615,6 +7634,7 @@ def test_the_flash_note_leads_with_the_console_suggestion(
     monkeypatch.setattr(follow_mod, "run_workspace_shell", list.append)
     with caplog.at_level("WARNING", logger="msks.client.tui.follow"):
         note = follow_mod.run_ssh_flow("w1")
+    assert note is not None  # the refused flow answers one line
     assert note.startswith("ssh refused — try msks console (")
     assert long_line in caplog.text
 
@@ -8082,13 +8102,13 @@ def test_a_heading_holds_no_action() -> None:
     class FakeOptions:
         highlighted = 0
 
-    screen.query_one = lambda selector, expect=None: FakeOptions()
+    stand_in_lookup(screen, lambda selector, expect=None: FakeOptions())
     assert screen.selected_entry() is None
 
     class Beyond:
         highlighted = 99  # a stale index past a rebuilt list
 
-    screen.query_one = lambda selector, expect=None: Beyond()
+    stand_in_lookup(screen, lambda selector, expect=None: Beyond())
     assert screen.selected_entry() is None
 
 
@@ -8195,7 +8215,7 @@ def test_a_duplicated_ref_keeps_both_rows_selectable() -> None:
     class FakeOptions:
         highlighted = 2
 
-    screen.query_one = lambda selector, expect=None: FakeOptions()
+    stand_in_lookup(screen, lambda selector, expect=None: FakeOptions())
     assert screen.selected_entry() == (
         "published",
         {"ref": "x:1", "url": "b"},
@@ -8210,7 +8230,9 @@ def test_the_importing_modal_binds_q() -> None:
     from msks.client.tui.importer import ImportingScreen
 
     keys = {
-        (b.key, getattr(b, "action", None)) for b in ImportingScreen.BINDINGS
+        (b.key, getattr(b, "action", None))
+        for b in ImportingScreen.BINDINGS
+        if isinstance(b, Binding)
     }
     assert ("q", "cancel") in keys
 
@@ -8219,7 +8241,11 @@ def test_the_picker_binds_its_cancel_keys() -> None:
     """The picker's escape binding too — the same typo class."""
     from msks.client.tui.importer import ImagesScreen
 
-    keys = {(b.key, getattr(b, "action", None)) for b in ImagesScreen.BINDINGS}
+    keys = {
+        (b.key, getattr(b, "action", None))
+        for b in ImagesScreen.BINDINGS
+        if isinstance(b, Binding)
+    }
     assert ("escape", "back") in keys
     assert ("q", "back") in keys
 
@@ -8287,7 +8313,7 @@ async def test_labels_on_a_left_screen_mount_nothing() -> None:
     def no_lookup(selector, expect=None):
         raise AssertionError("a left page queried its list")
 
-    screen.query_one = no_lookup
+    stand_in_lookup(screen, no_lookup)
     # The class's own reread (the stub above replaced the bound
     # one): the left check precedes the fetch, so no app, no
     # lookup, no rebuild.
@@ -8530,12 +8556,16 @@ async def test_a_none_selection_and_a_declined_confirm_decide_nothing() -> (
     class FakeOptions:
         highlighted = None
 
-    screen.query_one = lambda selector, expect=None: FakeOptions()
+    stand_in_lookup(screen, lambda selector, expect=None: FakeOptions())
     assert (
         screen.selected_entry() is None
     )  # nothing actionable stands selected
+    # The handler reads the event's option alone; the stand-in
+    # answers that member without the widget the real event wraps.
     assert (
-        screen.on_option_list_option_selected(SimpleNamespace(option=None))
+        screen.on_option_list_option_selected(
+            SimpleNamespace(option=None)  # ty: ignore[invalid-argument-type]
+        )
         is None
     )
     # The declined confirm: the return comes before any delete or flash.
@@ -9973,7 +10003,9 @@ async def test_the_mounts_editor_deletes_through_the_real_api(
     )
     settings.mounts = MountSettings(host_roots=(str(tmp_path),))
     api_app = build_app(settings)
-    api_app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):

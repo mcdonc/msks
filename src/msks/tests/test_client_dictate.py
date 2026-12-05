@@ -13,6 +13,7 @@ import sys
 import time
 import wave
 from pathlib import Path
+from types import TracebackType
 
 import pytest
 from msks.client import dictate
@@ -21,9 +22,9 @@ QUIET = array.array("h", [0] * dictate.FRAME_SAMPLES)
 LOUD = array.array("h", [8000] * dictate.FRAME_SAMPLES)
 
 
-def detector(**overrides) -> dictate.Detector:
+def build(**overrides: float) -> dictate.Detector:
     """A detector over the spike's default gate."""
-    return (
+    gate = (
         dict(
             threshold=-60.0,
             margin=14.0,
@@ -35,10 +36,15 @@ def detector(**overrides) -> dictate.Detector:
         )
         | overrides
     )
-
-
-def build(**overrides) -> dictate.Detector:
-    return dictate.Detector(**detector(**overrides))
+    return dictate.Detector(
+        threshold=gate["threshold"],
+        margin=gate["margin"],
+        silence=gate["silence"],
+        timeout=gate["timeout"],
+        max_seconds=gate["max_seconds"],
+        preroll=gate["preroll"],
+        pad=gate["pad"],
+    )
 
 
 def tone(db: float) -> array.array:
@@ -236,7 +242,12 @@ class FakeResponse(io.BytesIO):
     def __enter__(self):
         return self
 
-    def __exit__(self, *exc) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
         return None
 
 
@@ -244,7 +255,7 @@ def test_download_model_streams_into_place(tmp_path: Path, monkeypatch):
     cache = tmp_path / "cache"
     seen: list[tuple[int, int]] = []
     asked: list[bool] = []
-    opened: list[str] = []
+    opened: list[tuple[str, int]] = []
 
     def fake_urlopen(url: str, timeout: int):
         opened.append((url, timeout))
@@ -302,11 +313,19 @@ def test_download_model_refuses_a_path(tmp_path: Path):
 
 
 def test_whisper_command_shape():
-    base = dict(wav=Path("a.wav"), model=Path("m.bin"), lang="en", threads=8)
-    cmd = dictate.whisper_command(prompt="msks", **base)
+    def command(prompt: str) -> list[str]:
+        return dictate.whisper_command(
+            wav=Path("a.wav"),
+            model=Path("m.bin"),
+            lang="en",
+            prompt=prompt,
+            threads=8,
+        )
+
+    cmd = command("msks")
     assert cmd[0] == "whisper-cli" and "-nt" in cmd and "-np" in cmd
     assert cmd[cmd.index("--prompt") + 1] == "msks"
-    assert "--prompt" not in dictate.whisper_command(prompt="", **base)
+    assert "--prompt" not in command("")
 
 
 def test_transcribe_joins_the_segments(tmp_path: Path, private_bin: Path):
@@ -446,7 +465,7 @@ def test_the_tone_file_is_written_once(tmp_path: Path):
 def test_play_and_notify_use_the_tools_when_present(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    calls: list[list[str]] = []
+    calls: list[tuple[list[str], dict[str, object]]] = []
     monkeypatch.setattr(
         dictate.shutil, "which", lambda name: f"/usr/bin/{name}"
     )

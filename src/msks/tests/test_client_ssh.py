@@ -136,6 +136,7 @@ def test_sign_answers_with_a_verifiable_signature(pem: str) -> None:
     challenge = b"prove it"
     # RSA needs a sha2 bit named; the other types ignore the flags.
     blob = agent.sign(private, challenge, agent.RSA_SHA2_256)
+    assert blob is not None  # every served type signs this request
     verify(blob, private, challenge)
 
 
@@ -169,6 +170,7 @@ def test_rsa_honors_the_sha512_flag() -> None:
     private = agent.load_private(RSA_PEM)
     challenge = b"larger digest"
     blob = agent.sign(private, challenge, agent.RSA_SHA2_512)
+    assert blob is not None  # the pinned digest is a served request
     assert blob.startswith(b"\x00\x00\x00\x0crsa-sha2-512")
     verify(blob, private, challenge, sha512=True)
 
@@ -427,6 +429,11 @@ def test_ssh_logs_in_through_the_agent(pem: str, tmp_path: Path) -> None:
     /dev/null, whose absence lets a host ssh_config drop ECDSA from
     PubkeyAcceptedAlgorithms (the #110 lesson applied here too)."""
     import pwd
+
+    # The skipif above guarantees the pair; the narrowing also
+    # carries the ssh client itself, which the run below needs.
+    assert SSH_BIN is not None
+    assert SSHD_BIN is not None and KEYGEN_BIN is not None
 
     user = pwd.getpwuid(os.getuid()).pw_name
     hostkey = tmp_path / "host_ed25519"
@@ -1571,8 +1578,8 @@ def test_probe_args_skips_a_dangling_login_before_agent_resolution(
     # ssh refuses a dangling -l before it would dial — the wait is
     # skipped without resolving any agent.
     monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
-    assert probe_argv_of(["-l"]) is None
-    assert probe_argv_of(["-l", "-A"]) is None
+    assert probe_argv(["-l"]) is None
+    assert probe_argv(["-l", "-A"]) is None
 
 
 # --- the remembered ssh passthrough (#385) ---
@@ -2253,8 +2260,9 @@ def test_run_workspace_ssh_names_a_missing_binary_from_the_wait(
 # --- the first-boot wait (#168) ---
 
 
-def probe_argv_of(passthrough: list[str]) -> list[str]:
-    """The probe argv for a passthrough, through build_args itself."""
+def probe_argv(passthrough: list[str]) -> list[str] | None:
+    """The probe argv for a passthrough, through build_args itself
+    — None for a passthrough ssh refuses outright."""
     return ssh.probe_args(
         "alpha",
         "/faked/agent.sock",
@@ -2263,6 +2271,14 @@ def probe_argv_of(passthrough: list[str]) -> list[str]:
         passthrough,
         "alice",
     )
+
+
+def probe_argv_of(passthrough: list[str]) -> list[str]:
+    """The probe argv for a well-formed passthrough: a probe
+    always comes back."""
+    argv = probe_argv(passthrough)
+    assert argv is not None  # the well-formed passthrough probes
+    return argv
 
 
 def test_probe_args_carries_the_user_and_a_true_command() -> None:
@@ -2372,8 +2388,8 @@ def test_probe_args_refuses_a_session_no_probe_can_mirror() -> None:
     # A dangling -l names a user ssh will refuse outright — the
     # session answers with its own immediate usage error, so no
     # probe is built and the wait is skipped.
-    assert probe_argv_of(["-l"]) is None
-    assert probe_argv_of(["-l", "-A"]) is None
+    assert probe_argv(["-l"]) is None
+    assert probe_argv(["-l", "-A"]) is None
 
 
 def test_probe_args_keeps_a_defaulted_user_from_double_injection() -> None:
@@ -2474,10 +2490,11 @@ def test_run_workspace_ssh_treats_a_stalled_probe_as_not_ready(
         clock["now"] += 1.0
         if timeout is not None:
             timeouts.append(timeout)
-        if len(timeouts) == 1:
-            # A wedged forward never answers: the attempt is bounded
-            # by the time the deadline leaves, not by the stall.
-            raise subprocess.TimeoutExpired(cmd="ssh", timeout=timeout)
+            if len(timeouts) == 1:
+                # A wedged forward never answers: the attempt is
+                # bounded by the time the deadline leaves, not by
+                # the stall.
+                raise subprocess.TimeoutExpired(cmd="ssh", timeout=timeout)
         if argv[-1] == "true":
             return SimpleNamespace(returncode=0, stderr="")
         return SimpleNamespace(returncode=7, stderr="")

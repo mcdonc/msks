@@ -1270,6 +1270,7 @@ async def test_the_swap_windows_self_heal() -> None:
         page = await open_secrets(pilot, app)
         await wait_for(lambda: secrets_children(app) == 1)
         rows = page.rows_widget()
+        assert rows is not None  # the waited children live on it
         await rows.children[0].query_one(Static).remove()
         page.sync_rows()  # swallowed: a row lost its Static
         await rows.remove()

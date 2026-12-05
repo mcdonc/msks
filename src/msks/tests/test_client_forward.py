@@ -6,7 +6,6 @@ exists yet)."""
 import asyncio
 import io
 import sys
-from types import SimpleNamespace
 
 import pytest
 import websockets
@@ -122,7 +121,9 @@ def test_report_close_passes_clean_ends_through() -> None:
 
 
 def test_close_code_message_names_what_it_knows() -> None:
-    assert "forward unavailable" in fwd.close_code_message(closed_with(4501))
+    message = fwd.close_code_message(closed_with(4501))
+    assert message is not None  # a close the table names answers one
+    assert "forward unavailable" in message
     assert fwd.close_code_message(closed_with(1000)) is None
 
 
@@ -710,7 +711,7 @@ async def test_the_probe_names_the_daemons_refusal(monkeypatch) -> None:
 
         async def recv(self):
             raise websockets.ConnectionClosed(
-                SimpleNamespace(code=4501, reason="no NIC"), None
+                websockets.frames.Close(4501, "no NIC"), None
             )
 
     async def refused(address, token, ssl_ctx):

@@ -105,6 +105,14 @@ def scratched(tmp_path: Path) -> list[Path]:
     return [p for p in tmp_path.iterdir() if p.name.startswith(".msks-")]
 
 
+def member_bytes(tar: tarfile.TarFile, name: str) -> bytes:
+    """One bundle member's bytes: the members the bundle pins
+    exist."""
+    stream = tar.extractfile(name)
+    assert stream is not None  # the bundle carries the member
+    return stream.read()
+
+
 def exported_bundle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """A real export product: the mock daemon's workspace written
     to a bundle file the import tests read."""
@@ -133,10 +141,10 @@ def test_export_writes_the_bundle(
             "root.qcow2",
             "home.ext4",
         ]
-        manifest = json.loads(tar.extractfile("manifest.json").read())
+        manifest = json.loads(member_bytes(tar, "manifest.json"))
         assert manifest == export_doc()
-        assert tar.extractfile("root.qcow2").read() == ROOT_BYTES
-        assert tar.extractfile("home.ext4").read() == HOME_BYTES
+        assert member_bytes(tar, "root.qcow2") == ROOT_BYTES
+        assert member_bytes(tar, "home.ext4") == HOME_BYTES
     assert not scratched(tmp_path)
     assert f"exported seed (root 4K, home 4K) to {out}" in (
         capsys.readouterr().out

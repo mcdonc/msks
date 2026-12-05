@@ -758,6 +758,7 @@ async def test_the_workspace_page_refetches_on_a_frame(
         # The daemon gains a row; the frame the hub publishes
         # lands on the page's link and the tick refetches.
         data.proxy_rows = [proxy_row()]
+        assert page.link is not None  # the mounted page holds its link
         page.link.land_frame(
             json.dumps({"event": "proxy.listening", "data": {}})
         )

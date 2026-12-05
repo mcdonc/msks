@@ -562,12 +562,12 @@ def test_watch_stderr_reads_the_refusal_line() -> None:
         stderr=b"ssh: error: remote port forwarding failed"
         b" for listen port 8662\r\n"
     )
-    assert screenshot.ScreenshotPipe.watch_stderr(None, child) is True
+    assert screenshot.ScreenshotPipe.watch_stderr(child) is True
 
 
 def test_watch_stderr_without_a_stream_is_not_a_refusal() -> None:
     child = FakeProc(stderr=None)
-    assert screenshot.ScreenshotPipe.watch_stderr(None, child) is False
+    assert screenshot.ScreenshotPipe.watch_stderr(child) is False
 
 
 def test_the_supervisor_restarts_and_reports_a_refused_bind(
@@ -723,7 +723,7 @@ def test_the_port_file_writer_terminates_a_hung_exec(
     monkeypatch.setattr(screenshot, "RETRY_S", 0.01)
 
     class Hung(FakeProc):
-        def wait(self, timeout=None) -> int:
+        def wait(self, timeout: float = 0.0) -> int:
             if not self.terminated:
                 raise subprocess.TimeoutExpired("ssh", timeout)
             return super().wait()
@@ -1248,7 +1248,7 @@ def test_watch_stderr_relays_the_diagnostics(
     ProxyCommand — and reaches the holder's stderr instead of
     vanishing into the pipe."""
     child = FakeProc(stderr=b"ssh: Permission denied (publickey).\r\n\n")
-    assert screenshot.ScreenshotPipe.watch_stderr(None, child) is False
+    assert screenshot.ScreenshotPipe.watch_stderr(child) is False
     assert (
         "screenshot pipe ssh: ssh: Permission denied (publickey)."
         in capsys.readouterr().err
@@ -1281,10 +1281,14 @@ def test_the_accept_loop_leaves_when_the_stop_flag_stands() -> None:
     touching the listener: the stop path's flag alone ends it."""
     pipe = screenshot.ScreenshotPipe("ws1", "/agent", "/ident", "dev", "/kh")
     pipe.stopping.set()
-    listener = SimpleNamespace(
-        accept=lambda: pytest.fail("the stopped loop accepted")
-    )
-    assert pipe.accept_loop(listener) is None
+
+    class Stopped:
+        """The listener the stopped loop must never touch."""
+
+        def accept(self) -> None:
+            pytest.fail("the stopped loop accepted")
+
+    assert pipe.accept_loop(Stopped()) is None
 
 
 def test_the_accept_loop_closes_a_connection_taken_under_a_stop() -> None:
@@ -1307,8 +1311,13 @@ def test_the_accept_loop_closes_a_connection_taken_under_a_stop() -> None:
         pipe.stopping.set()
         return conn, None
 
-    listener = SimpleNamespace(accept=accepting)
-    assert pipe.accept_loop(listener) is None
+    class Waking:
+        """The listener whose accept lands under the stop flag."""
+
+        def accept(self):
+            return accepting()
+
+    assert pipe.accept_loop(Waking()) is None
     assert conn.closed is True
 
 
