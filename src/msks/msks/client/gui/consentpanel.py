@@ -44,8 +44,8 @@ class HoldRow(QtWidgets.QWidget):
         self.countdown.setObjectName(f"countdown-{model.id}")
         self.countdown.set_kind(countdown_kind(model.remaining))
         self.countdown.setAccessibleName(f"Time remaining for {model.dest}")
-        self.actions = QtWidgets.QWidget(self)
-        buttons = QtWidgets.QHBoxLayout(self.actions)
+        self.actions_row = QtWidgets.QWidget(self)
+        buttons = QtWidgets.QHBoxLayout(self.actions_row)
         buttons.setContentsMargins(0, 0, 0, 0)
         self.allow = self.action("allow", model, send)
         buttons.addWidget(self.allow)
@@ -60,7 +60,7 @@ class HoldRow(QtWidgets.QWidget):
 
     def action(self, decision, model, send):
         """Send the default on a main click or the chosen menu duration."""
-        button = QtWidgets.QToolButton(self.actions)
+        button = QtWidgets.QToolButton(self.actions_row)
         button.setText(decision.title())
         button.setObjectName(f"{decision}-{model.id}")
         button.setAccessibleName(f"{decision.title()} {model.dest}")
@@ -84,19 +84,25 @@ class HoldRow(QtWidgets.QWidget):
     def reflow(self, width: int) -> None:
         """Keep actions readable when destination space becomes narrow."""
         needed = (
-            self.actions.sizeHint().width() + self.countdown.sizeHint().width()
+            self.actions_row.sizeHint().width()
+            + self.countdown.sizeHint().width()
         )
         wrap = width < needed + self.fontMetrics().horizontalAdvance("m" * 24)
         if wrap == self.wrapped:
             return
         self.wrapped = wrap
-        self.grid.removeWidget(self.actions)
+        self.grid.removeWidget(self.actions_row)
         if wrap:
             self.grid.addWidget(
-                self.actions, 1, 0, 1, 2, QtCore.Qt.AlignmentFlag.AlignRight
+                self.actions_row,
+                1,
+                0,
+                1,
+                2,
+                QtCore.Qt.AlignmentFlag.AlignRight,
             )
         else:
-            self.grid.addWidget(self.actions, 0, 2)
+            self.grid.addWidget(self.actions_row, 0, 2)
         self.grid.invalidate()
 
 
@@ -112,17 +118,17 @@ class ConsentPanel(QtWidgets.QWidget):
         self.flash_seq = 0
         self.cells: dict[str, HoldRow] = {}
         self.heading = QtWidgets.QLabel("Pending connections", self)
-        self.scroll = QtWidgets.QScrollArea(self)
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setHorizontalScrollBarPolicy(
+        self.scroller = QtWidgets.QScrollArea(self)
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setHorizontalScrollBarPolicy(
             QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        self.scroll.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
-        self.column = QtWidgets.QWidget(self.scroll)
+        self.scroller.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
+        self.column = QtWidgets.QWidget(self.scroller)
         self.rows_layout = QtWidgets.QVBoxLayout(self.column)
         self.rows_layout.setContentsMargins(0, 0, 0, 0)
         self.rows_layout.setAlignment(QtCore.Qt.AlignmentFlag.AlignTop)
-        self.scroll.setWidget(self.column)
+        self.scroller.setWidget(self.column)
         self.column.installEventFilter(self)
         self.note = TintedLabel("", self)
         self.note.setTextFormat(QtCore.Qt.TextFormat.PlainText)
@@ -130,7 +136,7 @@ class ConsentPanel(QtWidgets.QWidget):
         self.note.hide()
         layout = QtWidgets.QVBoxLayout(self)
         layout.addWidget(self.heading)
-        layout.addWidget(self.scroll)
+        layout.addWidget(self.scroller)
         layout.addWidget(self.note)
         self.setSizePolicy(
             QtWidgets.QSizePolicy.Policy.Expanding,
@@ -196,7 +202,7 @@ class ConsentPanel(QtWidgets.QWidget):
         check below already names the row the menu belongs to."""
         focus = QtWidgets.QApplication.focusWidget()
         for rid, cell in self.cells.items():
-            if cell.isAncestorOf(focus):
+            if focus is not None and cell.isAncestorOf(focus):
                 return rid, self.rows_layout.indexOf(cell)
         return None, 0
 
@@ -213,10 +219,10 @@ class ConsentPanel(QtWidgets.QWidget):
     def resize_rows(self) -> None:
         """Bound the queue to three readable rows, with the rest scrollable."""
         for cell in self.cells.values():
-            cell.reflow(self.scroll.viewport().width())
+            cell.reflow(self.scroller.viewport().width())
         heights = [cell.sizeHint().height() for cell in self.cells.values()]
         spacing = self.rows_layout.spacing()
-        self.scroll.setFixedHeight(
+        self.scroller.setFixedHeight(
             sum(heights[:3]) + max(0, min(3, len(heights)) - 1) * spacing
         )
 

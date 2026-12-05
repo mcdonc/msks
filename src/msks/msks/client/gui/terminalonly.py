@@ -278,7 +278,9 @@ class GlyphFollower(QtCore.QObject):
     def __init__(self, button: GlyphButton) -> None:
         super().__init__(button)
         self.button = button
-        QtCore.QCoreApplication.instance().installEventFilter(self)
+        app = QtCore.QCoreApplication.instance()
+        assert app is not None
+        app.installEventFilter(self)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() in PALETTE_EVENTS:

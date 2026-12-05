@@ -20,7 +20,9 @@ load it beside their own Qt-bearing imports.
 
 from PySide6 import QtCore
 
+from .hostbases import HostWidget
 from .kinds import ERROR
+from .tintedlabel import TintedLabel
 
 #: How long a flashed refusal stays on the status line,
 #: milliseconds — long enough to read, gone before it reads as
@@ -31,12 +33,28 @@ from .kinds import ERROR
 FLASH_MS = 4000
 
 
-class StatusFlash:
+class StatusFlash(HostWidget):
     """A screen's status-line flash: :meth:`flash` shows a
     message, :meth:`clear_stale` is the span's timeout slot, and
     :meth:`recover` resolves a standing outage with one recovery
     flash. The host screen supplies the ``status`` label and the
-    three attributes the methods read."""
+    three attributes the methods read — every one declared on
+    the class as the annotation-only seam it always was."""
+
+    #: The screen's status line — the host screen's own
+    #: tinted label.
+    status: TintedLabel
+
+    #: The serial of the flash that holds the line.
+    flash_seq: int
+
+    #: The daemon-down state — the screen's own, not the
+    #: flash's (the TUI listing's marker shape).
+    daemon_down: bool
+
+    #: The standing outage's text, back on the line when a
+    #: flash's span ends over it.
+    outage_text: str
 
     def flash(
         self, message: str, *, outage: bool = False, error: bool = False

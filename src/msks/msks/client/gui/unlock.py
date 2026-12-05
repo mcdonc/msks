@@ -23,19 +23,32 @@ outcome lands on the status line of the screen the ask stood on:
 the listing's for the automatic flow, the Secrets tab's for the
 button.
 
-The failure rides opaquely here — ``msks.client.data`` sits at the
-import fan-in ceiling — so the slots read the failure's message
-and its ``reach`` flag off the object.
+The failure arrives typed — the bridge's ``failed`` signal
+carries :class:`~msks.client.data.RestFailure`, the shape every
+screen's slot takes. The classes the flow's seams name ride
+``TYPE_CHECKING``: the flow holds them only as annotations, and
+the modules stay unloaded where nothing else pulls them.
 
 This module imports PySide6 at module scope — the screens' own
 contract: nothing imports it at CLI parse time, and ``.app``'s
 window path loads it after its guards.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from PySide6 import QtCore
 
+from ..data import RestFailure
 from ..unlock import SPENT_PROMPT_LINE, prompt_refusal
 from .forms import prompt_password
+
+if TYPE_CHECKING:
+    from .bridge import Bridge
+    from .secrets.tab import SecretsTab
+    from .statusflash import StatusFlash
+    from .workspaces import WorkspaceList
 
 #: The two flights' key stems (#1147): each landing's flights
 #: carry the landing's generation after the stem, the bridge
@@ -66,13 +79,13 @@ class UnlockFlow(QtCore.QObject):
     def __init__(self, window) -> None:
         super().__init__()
         self.window = window
-        self.bridge = None
-        self.listing = None
-        self.secrets = None
+        self.bridge: Bridge | None = None
+        self.listing: WorkspaceList | None = None
+        self.secrets: SecretsTab | None = None
         #: The standing ask's screen (#1147): its status line
         #: takes the outcome, the listing's for the automatic
         #: flow and the Secrets tab's for the button.
-        self.target = None
+        self.target: StatusFlash | None = None
         #: The standing ask's kind: the button's asks by hand.
         self.explicit = False
         self.busy = False
@@ -115,6 +128,9 @@ class UnlockFlow(QtCore.QObject):
             # share one turn. A signal Qt already destroyed
             # raises here; its connection went with it, and a slot
             # never connected answers False instead.
+            # retarget() set the tree together: the secrets
+            # tab stands wherever the bridge does.
+            assert self.secrets is not None
             try:
                 self.secrets.unlock_asked.disconnect(self.by_hand)
             except RuntimeError:
@@ -137,6 +153,8 @@ class UnlockFlow(QtCore.QObject):
         the TUI's turnstile keeps."""
         if self.busy:
             return
+        # retarget() set the listing before any landing offers.
+        assert self.listing is not None
         self.begin(self.listing, explicit=False)
 
     @QtCore.Slot()
@@ -148,15 +166,20 @@ class UnlockFlow(QtCore.QObject):
         ask."""
         if self.busy:
             return
+        # retarget() set the tab whose button asks by hand.
+        assert self.secrets is not None
         self.begin(self.secrets, explicit=True)
 
-    def begin(self, target, explicit: bool) -> None:
+    def begin(self, target: StatusFlash, explicit: bool) -> None:
         """One ask's start: the screen its outcome lands on and
         its kind remembered, the fetch out over the bridge under
         the landing's key."""
         self.busy = True
         self.target = target
         self.explicit = explicit
+        # retarget() set the bridge before any ask: the flow
+        # follows every landed tree.
+        assert self.bridge is not None
         self.bridge.call(self.prepare_key, "unlock_prepare", explicit)
 
     @QtCore.Slot(str, object)
@@ -191,6 +214,14 @@ class UnlockFlow(QtCore.QObject):
             if refusal is not None:
                 self.answer(refusal)
                 return
+        self.finish(rows, path, answer)
+
+    def finish(self, rows, path, answer: str) -> None:
+        """The second flight out (#1147): the upload of the rows
+        the fetch read, over the bridge the fetch rode."""
+        # begin() sent the fetch the landing answers: the
+        # bridge stands.
+        assert self.bridge is not None
         self.bridge.call(self.finish_key, "unlock_finish", rows, path, answer)
 
     def ask_passphrase(self, path) -> tuple[str, str | None]:
@@ -216,7 +247,7 @@ class UnlockFlow(QtCore.QObject):
         return "", prompt_refusal(path, None)
 
     @QtCore.Slot(str, object)
-    def on_failed(self, key: str, failure: object) -> None:
+    def on_failed(self, key: str, failure: RestFailure) -> None:
         """A refused flight (#1147): the failure flashes on the
         standing screen the way every screen's does — an outage
         stands, a refusal clears with its span — and an automatic
@@ -257,6 +288,9 @@ class UnlockFlow(QtCore.QObject):
         self.busy = False
         if line is None:
             return
+        # begin() named the target the outcome lands on; the
+        # answer closes the ask it started.
+        assert self.target is not None
         if reach is None:
             self.target.outcome(line)
         else:

@@ -38,150 +38,20 @@ nothing imports it at CLI parse time.
 
 from functools import partial
 
-from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from ..reinvoke import module_argv
 from . import terminal
 from .consent import ConsentPresenter
 from .consentpanel import ConsentPanel
-from .shelldrag import MARKER_PX, ShellDrag
+from .shelldrag import ShellDrag
+from .shellstrip import (
+    ShellBar,
+    ShellSession,
+    ShellStrip,
+)
 from .shellwindow import ShellWindow
 from .titleedit import TitleEdit
-
-#: A shell tab's minimum text width, characters (#969): a tab
-#: titled with a one-digit session number stays wide enough to
-#: read and grab — three digits of the tab's own font beside
-#: the tab's close button.
-MIN_TAB_CHARS = 3
-
-#: A shell tab's maximum text width, characters (#1163): a
-#: program's title runs as long as a path or a command line,
-#: and an uncapped tab would push the other shells and the "+"
-#: off the strip. A title past the ceiling elides at the tab's
-#: right edge, and the tab's tooltip carries it whole.
-MAX_TAB_CHARS = 24
-
-
-class ShellSession:
-    """One active ssh connection's record (#954): the session's
-    number per workspace, its custom title once renamed, the
-    title the program inside set last (#1163), and the terminal
-    widget running it. The number never repeats inside
-    a workspace — a closed session's number is not reused — so
-    a title names one session for its whole life."""
-
-    def __init__(self, no: int, widget) -> None:
-        self.no = no
-        self.title: str | None = None
-        #: The program's own title (#1163): what the program
-        #: inside set last through OSC 0/2 — the empty string
-        #: until it sets one, and again once it clears it.
-        self.program_title = ""
-        self.widget = widget
-        #: The torn-off window holding the shell (#1203), None
-        #: while the shell sits in the page's strip: the hub's
-        #: one word on where the shell shows, and each strip's
-        #: leave to host the shell or let another.
-        self.holder: ShellWindow | None = None
-
-    @property
-    def label(self) -> str:
-        """The tab's title text (#954, #1163): the custom name
-        once one stands, else the program's own title while one
-        stands, else the session's number."""
-        if self.title is not None:
-            return self.title
-        return self.program_title or str(self.no)
-
-
-class ShellBar(QtWidgets.QTabBar):
-    """The strip's own bar (#969, #1163): a shell tab never
-    shrinks under three characters of text beside its close
-    button — the default hint squeezes a one-digit title into a
-    sliver the pointer cannot grab — and never grows past the
-    title ceiling."""
-
-    #: The strip's "+" tab's index (#971): the one tab that is
-    #: not a shell and takes its natural width. The strip
-    #: recomputes it on every structural change; -1 holds only
-    #: between an unhost and the next host.
-    plus_index = -1
-
-    #: Where a dragged shell will land (#1203), the index among
-    #: the shell tabs the strip paints its insertion marker at —
-    #: None when no drag hovers over the bar. The setter repaints:
-    #: during a drag the bar under the pointer gets no hover event
-    #: of its own, and a marker nobody asked to paint shows nothing.
-    _insertion: int | None = None
-
-    @property
-    def insertion(self) -> int | None:
-        """The insertion marker's index among the shell tabs
-        (#1203), or None with no marker standing."""
-        return self._insertion
-
-    @insertion.setter
-    def insertion(self, index: int | None) -> None:
-        if index == self._insertion:
-            return
-        self._insertion = index
-        self.update()
-
-    def tabSizeHint(self, index):  # noqa: N802
-        """The platform's own hint, floored and ceiled for the
-        shell tabs — every tab but the "+" itself."""
-        size = super().tabSizeHint(index)
-        if index != self.plus_index:
-            size.setWidth(
-                min(max(size.width(), self.min_tab_px()), self.max_tab_px())
-            )
-        return size
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        """The bar's own paint, then the insertion marker (#1203):
-        an accent line where a dragged shell would land — the
-        palette's highlight, the tab marks' own accent (#1012)."""
-        super().paintEvent(event)
-        if self.insertion is None:
-            return
-        x = self.insertion_x()
-        accent = QtGui.QGuiApplication.palette().color(
-            QtGui.QPalette.ColorRole.Highlight
-        )
-        painter = QtGui.QPainter(self)
-        painter.setPen(QtGui.QPen(accent, MARKER_PX))
-        painter.drawLine(x, 0, x, self.height() - 1)
-
-    def insertion_x(self) -> int:
-        """The marker's place (#1203): the left edge of the tab at
-        the insertion index — the "+" once the index is past the
-        last shell, since the "+" sits directly after it."""
-        index = min(self.insertion, max(0, self.plus_index))
-        return self.tabRect(index).left()
-
-    def tab_px(self, chars: int) -> int:
-        """A tab's width for ``chars`` digits of the bar's font
-        beside the tab's close button, both sides' padding
-        included."""
-        digits = self.fontMetrics().horizontalAdvance("0" * chars)
-        button = self.style().pixelMetric(
-            QtWidgets.QStyle.PixelMetric.PM_SmallIconSize, None, self
-        )
-        padding = 2 * self.style().pixelMetric(
-            QtWidgets.QStyle.PixelMetric.PM_TabBarTabHSpace, None, self
-        )
-        return digits + button + padding
-
-    def min_tab_px(self) -> int:
-        """The floor (#969): three digits of the bar's font beside
-        the tab's close button, both sides' padding included."""
-        return self.tab_px(MIN_TAB_CHARS)
-
-    def max_tab_px(self) -> int:
-        """The ceiling (#1163): the floor's own measure at
-        :data:`MAX_TAB_CHARS` — the bar elides a title past it
-        at paint."""
-        return self.tab_px(MAX_TAB_CHARS)
 
 
 def shell_argv(workspace_id: str) -> list[str]:
@@ -364,7 +234,7 @@ class ShellHub(QtCore.QObject):
                 self.close_shell(workspace_id, session.no)
 
 
-class ShellTabs(QtWidgets.QTabWidget):
+class ShellTabs(ShellStrip):
     """The Shells tab's own strip (#954, #974): one tab per
     shell of the hosted workspace seated in it, the "+" last. A
     window torn off the page (#1203, :mod:`.shellwindow`) holds
@@ -426,6 +296,17 @@ class ShellTabs(QtWidgets.QTabWidget):
         # hub's controller and drive the strip's methods below.
         hub.drag.watch(self)
 
+    def bar(self) -> ShellBar:
+        """The strip's own bar as itself (#969): the strip builds
+        a ShellBar at construction, and the strip's own reads —
+        the floors, the marker, the "+" index — go through the
+        bar's own name."""
+        # setTabBar(ShellBar(self)) is the strip's own construction;
+        # Qt's tabBar() answers the base class alone.
+        bar = self.tabBar()
+        assert isinstance(bar, ShellBar)
+        return bar
+
     # --- hosting ------------------------------------------------------
 
     def sessions(self) -> list[ShellSession]:
@@ -472,12 +353,14 @@ class ShellTabs(QtWidgets.QTabWidget):
             widget = self.widget(0)
             self.removeTab(0)
             if widget is not self.plus_page:
+                # A tab the strip still counts holds a widget.
+                assert widget is not None
                 widget.setParent(None)
         self.hosted = ""
         self.sync_plus_index()
         self.tab_widgets.clear()
         self.drop_buttons()
-        self.tabBar().insertion = None
+        self.bar().insertion = None
 
     def add_session(self, session: ShellSession) -> None:
         """One session's tab (#954, #1203): titled as its record
@@ -517,7 +400,7 @@ class ShellTabs(QtWidgets.QTabWidget):
         """The "+" tab's index back into the bar (#971): the bar
         floors every shell tab and skips the + by this index,
         which every structural change can move."""
-        self.tabBar().plus_index = self.indexOf(self.plus_page)
+        self.bar().plus_index = self.indexOf(self.plus_page)
 
     @QtCore.Slot(int)
     def bar_clicked(self, index: int) -> None:
@@ -805,7 +688,11 @@ class ShellTabs(QtWidgets.QTabWidget):
         else:
             target = (current + delta) % count
         self.setCurrentIndex(target)
-        self.widget(target).setFocus()
+        # The target stays under the shell count: a shell's tab
+        # holds a widget.
+        widget = self.widget(target)
+        assert widget is not None
+        widget.setFocus()
 
     def select_shell(self, position: int) -> None:
         """The Nth shell (#1163), counting from one: its tab
@@ -814,7 +701,11 @@ class ShellTabs(QtWidgets.QTabWidget):
         index = position - 1
         if 0 <= index < self.shell_count():
             self.setCurrentIndex(index)
-            self.widget(index).setFocus()
+            widget = self.widget(index)
+            # The index stays under the shell count: a shell's
+            # tab holds a widget.
+            assert widget is not None
+            widget.setFocus()
 
     def session_at(self, index: int) -> ShellSession | None:
         """The session a shell tab hosts, by widget identity —

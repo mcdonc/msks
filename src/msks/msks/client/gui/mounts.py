@@ -327,7 +327,11 @@ class MountsTab(QtWidgets.QWidget):
         if row < 0:
             return
         self.table.selectRow(row)
-        self.row_menu(row).popup(self.table.viewport().mapToGlobal(pos))
+        menu = self.row_menu(row)
+        # rowAt's row is one the table holds, and a held row's
+        # menu builds whole.
+        assert menu is not None
+        menu.popup(self.table.viewport().mapToGlobal(pos))
 
     def row_menu(self, row: int) -> QtWidgets.QMenu | None:
         """The row's menu (#1098) — ``None`` for a row the table

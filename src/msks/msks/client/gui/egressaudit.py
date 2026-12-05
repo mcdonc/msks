@@ -263,13 +263,16 @@ class AuditTrail(QtCore.QObject):
     def shown(self) -> list[tuple[str, ...]]:
         """The table's rows as text — the repaint guard's own
         read."""
-        return [
-            tuple(
-                self.table.item(line, column).text()
-                for column in range(self.table.columnCount())
-            )
-            for line in range(self.table.rowCount())
-        ]
+        shown: list[tuple[str, ...]] = []
+        for line in range(self.table.rowCount()):
+            cells = []
+            for column in range(self.table.columnCount()):
+                item = self.table.item(line, column)
+                # repaint_rows built every cell the count reads.
+                assert item is not None
+                cells.append(item.text())
+            shown.append(tuple(cells))
+        return shown
 
     def repaint_rows(self) -> None:
         """The table from the standing rows (#1051): one line per

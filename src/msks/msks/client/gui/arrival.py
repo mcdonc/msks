@@ -123,7 +123,11 @@ class Settle(QtCore.QObject):
         self.on_idle = False
         if self.window is not None:
             self.window.installEventFilter(self)
-        QtWidgets.QApplication.instance().installEventFilter(self)
+        # The application stands by construction: the settle
+        # holds a window a running application owns.
+        app = QtWidgets.QApplication.instance()
+        assert app is not None
+        app.installEventFilter(self)
         self.cap.start()
         QtCore.QTimer.singleShot(0, self.gate)
 
@@ -205,7 +209,10 @@ class Settle(QtCore.QObject):
         effect off the content."""
         self.release_gate()
         if self.effect is not None:
-            self.content.setGraphicsEffect(None)
+            # Qt takes the effect off through the null pointer;
+            # the binding's stub pins the parameter to the
+            # effect class and names no Optional.
+            self.content.setGraphicsEffect(None)  # ty: ignore[invalid-argument-type]
             self.effect = None
 
     def release_gate(self) -> None:
@@ -218,6 +225,7 @@ class Settle(QtCore.QObject):
         if self.window is not None:
             self.window.removeEventFilter(self)
         app = QtWidgets.QApplication.instance()
+        assert app is not None
         app.removeEventFilter(self)
         if self.on_idle and self.bridge is not None:
             self.bridge.idle.disconnect(self.idle)
@@ -385,6 +393,9 @@ class RowStagger(QtCore.QObject):
     def landed(self) -> None:
         self.live = False
         self.release()
+        # The anim's own finished signal lands here: the clock
+        # stands.
+        assert self.anim is not None
         self.anim.deleteLater()
         self.anim = None
         self.delegate.deleteLater()
@@ -395,7 +406,9 @@ class RowStagger(QtCore.QObject):
         without their effects."""
         self.table.setItemDelegate(self.original)
         for widget in self.effects:
-            widget.setGraphicsEffect(None)
+            # The same null-pointer rule as the settle's own
+            # effect: Qt takes an effect off through None.
+            widget.setGraphicsEffect(None)  # ty: ignore[invalid-argument-type]
         self.effects = {}
         self.table.viewport().update()
 
@@ -429,7 +442,9 @@ def stagger_page(page: QtWidgets.QWidget) -> None:
         stagger_rows(table)
 
 
-def stagger_on_change(strip: QtCore.QObject, page_of) -> None:
+def stagger_on_change(
+    strip: QtWidgets.QTabBar | QtWidgets.QTabWidget, page_of
+) -> None:
     """A strip's tab changes settle the page each shows
     (#1177): the rows of the page's visible tables rise from
     its first paint. ``page_of(index)`` answers the page a

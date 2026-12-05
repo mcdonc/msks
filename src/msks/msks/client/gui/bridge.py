@@ -27,7 +27,9 @@ shape.
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
+from collections.abc import Callable
 from concurrent.futures import CancelledError
 
 from PySide6 import QtCore
@@ -35,6 +37,7 @@ from PySide6 import QtCore
 from ..data import RestFailure
 from .data import GuiData
 from .decider import DeciderLink
+from .feed import EventsFeed
 
 #: How long stop() waits for the worker to land its loop's
 #: shutdown, in seconds: a stuck network call inside the loop
@@ -120,8 +123,8 @@ class Bridge(QtCore.QObject):
         data: GuiData,
         *,
         thread_name: str = "msks-gui",
-        feed_factory=None,
-        decider_factory=DeciderLink,
+        feed_factory: Callable[[], EventsFeed] | None = None,
+        decider_factory: Callable[..., DeciderLink] = DeciderLink,
     ) -> None:
         super().__init__()
         self._data = data
@@ -230,6 +233,9 @@ class Bridge(QtCore.QObject):
         :meth:`start`), so the loop reference comes in as an
         argument: a racing stop may already have cleared the
         one on self."""
+        # start() queues the task only when a factory came in,
+        # and nothing else reaches this method.
+        assert self._feed_factory is not None
         feed = self._feed_factory()
         feed.on_frame = self.landed.emit
         feed.on_drop = self.feed_dropped.emit
@@ -381,7 +387,7 @@ class Bridge(QtCore.QObject):
         layer shows its own message without it."""
         return RestFailure(str(exc), reach=isinstance(exc, SystemExit))
 
-    def deliver(self, key: str, future: asyncio.Future) -> None:
+    def deliver(self, key: str, future: concurrent.futures.Future) -> None:
         """Turn one finished future into a signal — the
         fire-and-forget contract: a raising body must not reach
         the event loop, so every arm ends in an emit or a named

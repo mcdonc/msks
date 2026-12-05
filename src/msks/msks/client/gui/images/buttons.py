@@ -17,18 +17,62 @@ contract: nothing imports it at CLI parse time, and the tab
 module loads it on the window path.
 """
 
+from typing import TYPE_CHECKING
+
 from PySide6 import QtCore, QtWidgets
 
+from ..hostbases import HostWidget
+from ..imagerows import CatalogRow, PublishedRow
 from ..listtable import ListTable
 from .cells import ROW_INDEX_ROLE
 
 
-class ButtonRows:
+class ButtonRows(HostWidget):
     """The two groups' button rows (#1161): a button acts on its
     group's held row and stands disabled until one holds. The
     catalog's three share the action gate — a remove or default
     flight out holds them all — and Import… stands down while
-    the import's dialog holds the wait."""
+    the import's dialog holds the wait.
+
+    The host tab's seam is declared on the class: the two
+    tables, the two model lists, and the action gates the
+    syncs read as annotation-only attributes, and the four
+    action methods the clicks route to as checker-only stubs —
+    the host tab (:class:`~msks.client.gui.images.tab.ImagesTab`)
+    supplies every member, exactly the docstrings' own
+    contract.
+    """
+
+    #: The catalog group's table — the host tab's own.
+    catalog_table: ListTable
+
+    #: The published group's table — the host tab's own.
+    published_table: ListTable
+
+    #: The catalog rows the group's table renders.
+    catalog_models: list[CatalogRow]
+
+    #: The published rows the group's table renders.
+    published_models: list[PublishedRow]
+
+    #: The action gate: a remove or default flight out holds
+    #: the catalog's three buttons.
+    action_pending: bool
+
+    #: The import's wait — Import… stands down while it holds.
+    progress: QtWidgets.QProgressDialog | None
+
+    if TYPE_CHECKING:
+        # The host tab's action methods, borrowed for the
+        # checker: the tab defines them, the menus drive the
+        # same ones, and the mixin only routes clicks there.
+        def open_detail_row(self, model: CatalogRow) -> None: ...
+
+        def default_row(self, model: CatalogRow) -> None: ...
+
+        def remove_row(self, model: CatalogRow) -> None: ...
+
+        def start_import(self, model: PublishedRow) -> None: ...
 
     def build_buttons(self) -> None:
         """The four buttons and the tables' selection signal
@@ -69,13 +113,15 @@ class ButtonRows:
         index = item.data(ROW_INDEX_ROLE)
         return models[index] if index is not None else None
 
-    def held_catalog(self) -> object | None:
+    def held_catalog(self) -> CatalogRow | None:
         """The catalog row its button row acts on (#1161)."""
-        return self.held_model(self.catalog_table, self.catalog_models)
+        held = self.held_model(self.catalog_table, self.catalog_models)
+        return held if isinstance(held, CatalogRow) else None
 
-    def held_published(self) -> object | None:
+    def held_published(self) -> PublishedRow | None:
         """The published row Import… acts on (#1161)."""
-        return self.held_model(self.published_table, self.published_models)
+        held = self.held_model(self.published_table, self.published_models)
+        return held if isinstance(held, PublishedRow) else None
 
     @QtCore.Slot()
     def sync_actions(self) -> None:

@@ -301,7 +301,11 @@ class RankItem(QtWidgets.QTableWidgetItem):
         super().__init__(text)
         self.rank = rank
 
-    def __lt__(self, other: QtWidgets.QTableWidgetItem) -> bool:
+    def __lt__(self, other: object) -> bool:
+        # A column sorts among its own cells: every cell the
+        # column builds is a RankItem (ranked_item's own rule),
+        # so the rank reads on a peer.
+        assert isinstance(other, RankItem)
         return self.rank < other.rank
 
 

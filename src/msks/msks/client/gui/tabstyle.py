@@ -141,7 +141,9 @@ class PaletteWatcher(QtCore.QObject):
     def __init__(self, bar: QtWidgets.QTabBar) -> None:
         super().__init__(bar)
         self.bar = bar
-        QtCore.QCoreApplication.instance().installEventFilter(self)
+        app = QtCore.QCoreApplication.instance()
+        assert app is not None
+        app.installEventFilter(self)
 
     def eventFilter(self, obj, event) -> bool:  # noqa: N802
         if event.type() in PALETTE_EVENTS:

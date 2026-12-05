@@ -39,9 +39,8 @@ from ..resize import (
     resize_message,
 )
 from .edit import NAME_FIELD, edit_ask, edit_seeds, editor_fields
-from .forms import confirm
+from .forms import TintedLabel, confirm
 from .kinds import ERROR
-from .tintedlabel import TintedLabel
 
 #: The rename flight's key stem (#1321): each flight its own key
 #: off it — ``edit-tab-rename-N``, one counter for the tab — the
@@ -179,7 +178,7 @@ class EditTab(QtWidgets.QWidget):
             QtCore.Qt.TextInteractionFlag.TextSelectableByMouse
         )
         form = QtWidgets.QFormLayout()
-        self.fields: dict[str, QtWidgets.QWidget] = {}
+        self.fields: dict[str, QtWidgets.QLineEdit] = {}
         for field, field_label in editor_fields():
             edit = QtWidgets.QLineEdit()
             self.fields[field] = edit
@@ -266,6 +265,16 @@ class EditTab(QtWidgets.QWidget):
         self.reseed(edit_seeds(self.row) if row else {})
         self.sync_buttons()
 
+    def standing_row(self) -> dict:
+        """The row the notes and questions read (#1321): the
+        landed row the tab stands on — Apply stands dark until
+        one lands, and every flight the restart arm takes
+        follows one that did."""
+        # The send and landing gates hold a row landed: a form
+        # that never read one can neither ask, land, nor note.
+        assert self.row is not None
+        return self.row
+
     def reseed(self, seeds: dict[str, str]) -> None:
         """The fields from the fresh seeds (#1321): a field left
         at its seed follows the row — a blank field a page that
@@ -296,9 +305,8 @@ class EditTab(QtWidgets.QWidget):
         same way."""
         if self.pending:
             return
-        values = {field: self.fields[field].text() for field in self.fields}
         rename, body, error = edit_ask(
-            values, self.seeds, nothing_note=NOTHING_NOTE
+            self.field_values(), self.seeds, nothing_note=NOTHING_NOTE
         )
         if error:
             self.note.say(error, ERROR)
@@ -314,7 +322,15 @@ class EditTab(QtWidgets.QWidget):
                 self.flight_key, "rename", self.workspace_id, rename
             )
         else:
+            # A whole ask without a rename half carries its
+            # sizes: the nothing-moved refusal answered above.
+            assert body is not None
             self.send_sizes(body)
+
+    def field_values(self) -> dict:
+        """The form's values by field: every line edit's text,
+        the ask's own read."""
+        return {field: edit.text() for field, edit in self.fields.items()}
 
     def send_sizes(self, body: dict) -> None:
         """The sizes' half's turn to send (#1323, the TUI dialog's
@@ -340,7 +356,7 @@ class EditTab(QtWidgets.QWidget):
         the refusal's own words on the note line when the daemon
         refused, the skipped note when the check caught it
         first."""
-        if confirm(self, RESTART_TITLE, restart_question(self.row)):
+        if confirm(self, RESTART_TITLE, restart_question(self.standing_row())):
             self.restarting = True
             self.send_stop()
             return
@@ -360,7 +376,7 @@ class EditTab(QtWidgets.QWidget):
         self.flight = None
         self.flight_key = ""
         self.sync_buttons()
-        self.note.say(skipped_note(self.row))
+        self.note.say(skipped_note(self.standing_row()))
 
     def send_stop(self) -> None:
         """The restart's first flight out (#1323): the stop route
@@ -447,7 +463,7 @@ class EditTab(QtWidgets.QWidget):
         self.flight = None
         self.flight_key = ""
         self.sync_buttons()
-        self.note.say(renamed_note(old, self.row))
+        self.note.say(renamed_note(old, self.standing_row()))
         self.row_updated.emit(self.row)
 
     def stop_landed(self, fresh: dict) -> None:
@@ -486,7 +502,7 @@ class EditTab(QtWidgets.QWidget):
         # whole point — an older daemon's answer still names its
         # sizes whole, and a reply short of the identity keeps the
         # pair the standing row holds.
-        self.note.say(resize_message(self.row, body))
+        self.note.say(resize_message(self.standing_row(), body))
         self.row_updated.emit(self.row)
 
     def start_landed(self, fresh: dict) -> None:
@@ -504,7 +520,7 @@ class EditTab(QtWidgets.QWidget):
         self.flight_key = ""
         self.take_row(fresh)
         self.sync_buttons()
-        self.note.say(resize_message(self.row, body))
+        self.note.say(resize_message(self.standing_row(), body))
 
     @QtCore.Slot(str, object)
     def on_failed(self, key: str, failure: object) -> None:
@@ -568,8 +584,9 @@ class EditTab(QtWidgets.QWidget):
         self.flight = None
         self.flight_key = ""
         self.sync_buttons()
+        outcome = resize_message(self.standing_row(), body)
         self.note.say(
-            f"{resize_message(self.row, body)}; the start was refused "
+            f"{outcome}; the start was refused "
             f"and the workspace stays stopped — {message}",
             ERROR,
         )

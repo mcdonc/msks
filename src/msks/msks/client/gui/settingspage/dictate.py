@@ -159,7 +159,11 @@ class DictatePanel(Panel):
         elif key == "dictate_device":
             self.pick_device(value)
         else:
-            self.fields[key].setText(str(value))
+            # The one field beside the two pickers is the
+            # prompt's line edit.
+            edit = self.fields[key]
+            assert isinstance(edit, QtWidgets.QLineEdit)
+            edit.setText(str(value))
 
     def load(self, settings: DictateSettings | None = None) -> None:
         """Seed the fields from the effective settings (#1214): a
@@ -213,7 +217,7 @@ class DictatePanel(Panel):
             "dictate_prompt": self.prompt.text().strip(),
         }
 
-    def edits(self) -> dict[str, str | None]:
+    def edits(self) -> dict[str, str | int | None]:
         """What Apply writes (#1214, #1226): the fields whose value
         moved from the seed, a pinned key left out (the variable
         wins it anyway)."""

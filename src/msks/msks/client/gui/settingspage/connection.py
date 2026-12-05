@@ -34,6 +34,7 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
+from ..dictatekeys import DictateSettings
 from ..forms import ModePicker, prompt_text
 from .fields import Panel
 from .vocabulary import CONNECTION_LABEL, LABELS, TIPS
@@ -222,7 +223,7 @@ class ConnectionPanel(Panel):
         label.setToolTip(TIPS[key])
         return label
 
-    def browsable(self, field: QtWidgets.QLineEdit) -> QtWidgets.QWidget:
+    def browsable(self, field: QtWidgets.QLineEdit) -> QtWidgets.QHBoxLayout:
         """An entry path field with its Browse button (#1226)."""
         button = QtWidgets.QPushButton("Browse…", self)
         button.clicked.connect(lambda: self.browse("file", field))
@@ -233,7 +234,7 @@ class ConnectionPanel(Panel):
 
     # --- the seed and the edits -----------------------------------------
 
-    def load(self, _settings=None) -> None:
+    def load(self, settings: DictateSettings | None = None) -> None:
         """Seed the rows from the page's standing document (#1226):
         the global keys, the aliases as the document holds them
         (the user's entries over the system's, and the user's own
@@ -241,7 +242,7 @@ class ConnectionPanel(Panel):
         document's pick. An alias the operator removed that still
         stands in the system file is the floor's to keep, and the
         panel says so."""
-        super().load()
+        super().load(settings)
         self.daemons = aliases_of(self.page.doc)
         self.seeded_daemons = aliases_of(self.page.doc)
         self.own = aliases_of(self.page.own())

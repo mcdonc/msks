@@ -21,7 +21,9 @@ def first_tab_stop(page: QtWidgets.QWidget):
     strip itself, a later tab's content) is not the page's own, and
     the chain's wrap back to the page answers None."""
     seen = page.nextInFocusChain()
-    while inside_walk(page, seen):
+    # The chain's own end answers None (the wrap back to the
+    # page); the walk reads a widget or stops.
+    while seen is not None and inside_walk(page, seen):
         if is_tab_stop(page, seen):
             return seen
         seen = seen.nextInFocusChain()
@@ -29,12 +31,13 @@ def first_tab_stop(page: QtWidgets.QWidget):
 
 
 def inside_walk(page, seen) -> bool:
-    """Whether the walk continues at this widget: a real widget,
-    inside the page's subtree and not the page itself — the page is
-    the chain's own wrap point, so the cycle back to it ends the
-    walk (a page the chain can walk forever — a window with nothing
-    focusable under it — hangs nothing)."""
-    return seen is not None and seen is not page and page.isAncestorOf(seen)
+    """Whether the walk continues at this widget: inside the
+    page's subtree and not the page itself — the page is the
+    chain's own wrap point, so the cycle back to it ends the walk
+    (a page the chain can walk forever — a window with nothing
+    focusable under it — hangs nothing). The None the chain's end
+    answers stops the loop before it reaches here."""
+    return seen is not page and page.isAncestorOf(seen)
 
 
 def is_tab_stop(page, seen) -> bool:

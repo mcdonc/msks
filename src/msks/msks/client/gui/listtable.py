@@ -117,6 +117,11 @@ def rebold_headers() -> None:
     only explicitly-set fonts, so this walk is the whole gap
     between the zoom's write and the chrome following it."""
     app = QtWidgets.QApplication.instance()
+    if not isinstance(app, QtWidgets.QApplication):
+        # The test host cannot reach the arm: its application
+        # always stands, and the zoom's write the walk follows
+        # rode one.
+        return  # pragma: no cover — no application, no header
     for widget in app.allWidgets():
         if widget.property(BOLD_SEAT):
             header_font(widget)

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtWidgets
 
+from ..dictatekeys import DictateSettings
 from .vocabulary import LABELS, TIPS, display_value, pin_notice
 
 #: The Browse button's label (#1226).
@@ -68,7 +69,7 @@ class Panel(QtWidgets.QWidget):
     def __init__(self, page, title: str, parent=None) -> None:
         super().__init__(parent)
         self.page = page
-        self.fields: dict[str, QtWidgets.QWidget] = {}
+        self.fields: dict[str, QtWidgets.QComboBox | QtWidgets.QLineEdit] = {}
         self.labels: dict[str, QtWidgets.QLabel] = {}
         #: The side widgets beside fields (#1226): a Browse button,
         #: dark under its field's pin.
@@ -118,9 +119,9 @@ class Panel(QtWidgets.QWidget):
     def row(
         self,
         key: str,
-        widget: QtWidgets.QWidget,
+        widget: QtWidgets.QComboBox | QtWidgets.QLineEdit,
         side: QtWidgets.QWidget | None = None,
-    ) -> QtWidgets.QWidget:
+    ) -> QtWidgets.QComboBox | QtWidgets.QLineEdit:
         """One form row (#1226): the setting's label over *widget*, an
         optional side widget (a Browse button) after it, and the
         pin's mark at the row's end. The field is registered under
@@ -161,7 +162,8 @@ class Panel(QtWidgets.QWidget):
             side = QtWidgets.QPushButton(BROWSE, self)
             side.setObjectName(f"browse-{key}")
             side.clicked.connect(lambda: self.browse(browse, field))
-        return self.row(key, field, side)
+        self.row(key, field, side)
+        return field
 
     def browse(self, kind: str, field: QtWidgets.QLineEdit) -> None:
         """A Browse click (#1226): the picker over the standing path,
@@ -203,9 +205,13 @@ class Panel(QtWidgets.QWidget):
         field = self.fields[key]
         if isinstance(field, QtWidgets.QComboBox) and not field.isEditable():
             return str(field.currentData() or "")
+        # The only field beside a closed picker is a line edit:
+        # the dictation panel's editable pickers carry their own
+        # value read over this one.
+        assert isinstance(field, QtWidgets.QLineEdit)
         return field.text().strip()
 
-    def load(self, _settings=None) -> None:
+    def load(self, settings: DictateSettings | None = None) -> None:
         """Seed every field from the page's standing document and
         pins (#1226): a pinned key reads as the variable's value and
         stands read-only, the variable marked beside its field. The
@@ -233,6 +239,9 @@ class Panel(QtWidgets.QWidget):
             index = field.findData(value)
             field.setCurrentIndex(max(index, 0))
         else:
+            # The same shape value() reads: no field beside a
+            # closed picker reaches the text arm but a line edit.
+            assert isinstance(field, QtWidgets.QLineEdit)
             field.setText(value)
 
     def dress(self, key: str, pinned: bool) -> None:
@@ -260,11 +269,12 @@ class Panel(QtWidgets.QWidget):
             return f"{TIPS[key]}\n\n{pin_notice(key)}"
         return TIPS[key]
 
-    def edits(self) -> dict[str, str | None]:
+    def edits(self) -> dict[str, str | int | None]:
         """What Apply writes from this panel (#1226): the fields whose
         value moved from the seed, a pinned key left out (the
         variable wins it anyway), a cleared field as the unset form
-        ``None``."""
+        ``None``. The Screenshot subtab's port rides as the int
+        the file carries it."""
         return {
             key: value or None
             for key in self.fields

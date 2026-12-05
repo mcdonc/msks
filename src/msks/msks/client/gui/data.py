@@ -90,6 +90,9 @@ class GuiData(RestData):
             rows, path, line = await prepare_unlock(self, explicit)
             encrypted = False
             if rows is not None:
+                # The fetch answers rows only with the identity
+                # it read them for: the path stands beside them.
+                assert path is not None
                 encrypted, refused = key_file_state(path)
                 if refused is not None:
                     rows, line = None, refused
