@@ -195,12 +195,16 @@ def bench_pty(corpus: bytes, path: Path) -> dict:
     from msks.client.gui.termsession import PtySession
 
     session = PtySession(["cat", str(path)])
+    master_fd = session.master_fd
+    # The spawn stood the master up with the session; the
+    # session's own reads assert the same shape.
+    assert master_fd is not None
     total = 0
     drains = 0
     started = time.perf_counter()
     try:
         while not session.exited:
-            ready, _, _ = select.select([session.master_fd], [], [], 5.0)
+            ready, _, _ = select.select([master_fd], [], [], 5.0)
             if not ready:
                 break
             data = session.drain()

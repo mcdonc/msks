@@ -44,11 +44,15 @@ from msks.settings import ServerSettings, Settings, VmmSettings
 
 # The guest-asset loader lives in the test tree (#403); a dev script
 # reaches it by path, the same way pytest puts src/msks/tests on
-# sys.path for the suite.
+# sys.path for the suite. The checker resolves imports from the
+# package roots alone, so the runtime path it builds here is
+# invisible to it.
 sys.path.insert(
     0, str(Path(__file__).resolve().parent.parent / "src" / "msks" / "tests")
 )
-from guestassets import load_guest_assets  # noqa: E402
+from guestassets import (  # ty: ignore[import-not-found]  # noqa: E402
+    load_guest_assets,
+)
 
 PROMPT_MARKER = b"root@msks-guest"
 
@@ -198,7 +202,11 @@ def setup_run(assets) -> tuple:
     # A healed launch bumps the disk epoch (#697): the throwaway db
     # is migrated here — the driver-direct app never enters the
     # daemon's lifespan, and the default db path is the operator's.
-    app.state.model.migrate()
+    # The model is one of the subsystems the app's own constructor
+    # stands (build_app never hands back a bare state).
+    model = app.state.model
+    assert model is not None
+    model.migrate()
     wid = f"perf-{uuid.uuid4().hex[:8]}"
 
     spec = VmSpec(
