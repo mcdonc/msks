@@ -229,13 +229,15 @@ def port_file_argv(
 
 class Proc(Protocol):
     """A child the pipe spawned: the Popen surface the pipe itself
-    touches — terminate, wait, the piped stderr — stated
-    structurally so the test fakes answer the same seam the
-    default runner does. The stderr reads read-only (a property)
-    so the concrete's own narrower stream type satisfies it."""
+    touches — terminate, the timed and untimed wait, the piped
+    stderr — stated structurally so the test fakes answer the
+    same seam the default runner does. The stderr reads
+    read-only (a property) so the concrete's own narrower stream
+    type satisfies it."""
 
     def terminate(self) -> None: ...
-    def wait(self) -> int: ...
+
+    def wait(self, timeout: float | None = None) -> int: ...
 
     @property
     def stderr(self) -> IO[bytes] | None: ...
@@ -414,7 +416,7 @@ class ScreenshotPipe:
             if not self.stopping.is_set():
                 self.stopping.wait(self.retry_after(refused))
 
-    def end_forward_child(self, child) -> None:
+    def end_forward_child(self, child: Proc) -> None:
         """The stop path's view of a forward child that spawned under
         it: SIGTERM, the exit waited out, and the record cleared.
         The child never reaches the stderr watch, so a line it wrote
@@ -424,7 +426,7 @@ class ScreenshotPipe:
         child.wait()
         self.ssh = None
 
-    def start_forward_child(self):
+    def start_forward_child(self) -> Proc | None:
         """Spawn one forward child, or None when it cannot start
         (a missing binary — the named line says so, and the slow
         retry paces the next attempt)."""
@@ -474,7 +476,7 @@ class ScreenshotPipe:
         return BIND_RETRY_S
 
     @staticmethod
-    def watch_stderr(child) -> bool:
+    def watch_stderr(child: Proc) -> bool:
         """The forward child's stderr, line by line, until it ends:
         True when a line named the refused remote bind, and every
         other line relayed to the holder's own stderr — a quiet
@@ -521,7 +523,7 @@ class ScreenshotPipe:
             if self.wait_port_child(child):
                 return
 
-    def wait_port_child(self, child) -> bool:
+    def wait_port_child(self, child: Proc) -> bool:
         """One exec's outcome: True when the writer is done (the
         file landed, or the stop path took the exec), False when
         the write is retried. A child past
@@ -547,14 +549,14 @@ class ScreenshotPipe:
         self.port_file_failed(f"ssh exited {code}")
         return False
 
-    def end_port_child(self, child) -> None:
+    def end_port_child(self, child: Proc) -> None:
         """The stop path's view of the exec in flight: SIGTERM, and
         the record cleared."""
         with suppress(OSError):
             child.terminate()
         self.port_child = None
 
-    def start_port_child(self):
+    def start_port_child(self) -> Proc | None:
         """Spawn the port-file exec, or None when it cannot start
         (a missing binary — the named line says so, and the retry
         paces the next attempt)."""
@@ -679,7 +681,7 @@ class ScreenshotPipe:
         with self.lock:
             return len(self.children) >= MAX_CONCURRENT
 
-    def reap(self, child) -> None:
+    def reap(self, child: Proc) -> None:
         """One helper's exit, waited out and discarded from the
         children the stop path terminates."""
         child.wait()

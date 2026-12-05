@@ -893,7 +893,7 @@ def test_stop_terminates_the_forward_and_the_helpers() -> None:
             self.terminated = False
             self.held: int | None = None
 
-        def wait(self) -> int:
+        def wait(self, timeout: float | None = None) -> int:
             while not self.terminated:
                 time.sleep(0.01)
             return 0
