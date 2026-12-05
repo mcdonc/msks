@@ -391,8 +391,12 @@ The msks client runs on the Mac itself. The installer is expected to
 work on M3 and newer Macs (it refuses older Apple Silicon hosts by
 name).
 
-Install `uv` (from Brew or [astral.sh](https://docs.astral.sh/uv/)),
-then run the tool through it. The tool provisions its own Python 3.14:
+Install Homebrew ([brew.sh](https://brew.sh)) before the run.
+The tool installs Lima and the dictation engines through brew. A
+Mac without brew stops the run with the message `brew is not on
+PATH`. Install `uv` (from Brew or
+[astral.sh](https://docs.astral.sh/uv/)), then run the tool through
+it. The tool provisions its own Python 3.14:
 
 ```console
 uvx --python 3.14 --from msks msks-setup-macos-host
