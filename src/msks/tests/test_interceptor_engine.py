@@ -472,10 +472,12 @@ async def test_a_duplicate_answer_does_not_stick(authority) -> None:
     second = swap_flow(entry().sentinel, tls=False, pretty="plain.example")
     second.client_conn.sockname = ("198.51.100.9", 80)
     await addon.request(second)
+    assert second.response is not None
     assert second.response.text == engine.BODY_DENIED
     second.response = None
     await addon.request(second)
     assert len(owner.gated) == 3  # the fresh connection's one gate
+    assert second.response is not None
     assert second.response.text == engine.BODY_DENIED
 
 
@@ -495,9 +497,11 @@ async def test_a_duplicate_marked_tls_connection_re_gates(authority) -> None:
     owner.verdict = WebVerdict(False, "verdict")
     flow.response = None
     await addon.request(flow)
+    assert flow.response is not None
     assert flow.response.text == engine.BODY_DENIED
     flow.response = None
     await addon.request(flow)  # final now: the answer caches
+    assert flow.response is not None
     assert flow.response.text == engine.BODY_DENIED
     assert len(owner.gated) == 3
 
@@ -646,40 +650,55 @@ async def test_request_ignores_a_foreign_listener(authority) -> None:
 
 async def test_request_ignores_a_sentinelless_request(authority) -> None:
     owner = FakeOwner({entry().sentinel: entry()}, authority)
+    # FakeFlow is a structural stand-in for mitmproxy's HTTPFlow:
+    # the addon reads the client/request surface, and the framework
+    # class cannot be built cheaply outside a live proxy run.
     flow = FakeFlow(
         FakeClient(),
         FakeHeaders(authorization="Bearer something-else"),
         FakeQuery([("k", "v")]),
     )
-    await engine.InterceptorAddon(owner).request(flow)
+    await engine.InterceptorAddon(owner).request(
+        flow  # ty: ignore[invalid-argument-type]
+    )
     assert owner.swaps == []
 
 
 def test_destination_name_prefers_the_sni() -> None:
+    # FakeFlow is a structural stand-in for mitmproxy's HTTPFlow —
+    # destination_name reads the client/request surface only.
     flow = FakeFlow(
         FakeClient(sni="sni.example.com", tls=True),
         FakeHeaders(host="header.example.com"),
         FakeQuery([]),
         pretty_host="header.example.com",
     )
-    assert engine.destination_name(flow) == "sni.example.com"
+    assert engine.destination_name(flow) == "sni.example.com"  # ty: ignore[invalid-argument-type]
     plain = FakeFlow(
         FakeClient(tls=False),
         FakeHeaders(host="header.example.com"),
         FakeQuery([]),
         pretty_host="header.example.com",
     )
-    assert engine.destination_name(plain) == "header.example.com"
+    assert engine.destination_name(plain) == "header.example.com"  # ty: ignore[invalid-argument-type]
 
 
 def test_carried_entry_finds_a_sentinel_in_a_query_key(authority) -> None:
     sentinel = entry().sentinel
+    # FakeFlow is a structural stand-in for mitmproxy's HTTPFlow —
+    # carried_entry reads the request's headers and query only.
     flow = FakeFlow(
         FakeClient(),
         FakeHeaders(authorization="Bearer none"),
         FakeQuery([(f"{sentinel}-x", "v")]),
     )
-    assert engine.carried_entry({sentinel: entry()}, flow) is not None
+    assert (
+        engine.carried_entry(
+            {sentinel: entry()},
+            flow,  # ty: ignore[invalid-argument-type]
+        )
+        is not None
+    )
 
 
 def test_log_bridge_maps_levels(caplog) -> None:

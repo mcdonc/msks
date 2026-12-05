@@ -6,6 +6,7 @@ import json
 import logging
 from ipaddress import IPv4Network
 from pathlib import Path
+from typing import cast
 
 import pytest
 from msks.app import build_app
@@ -80,6 +81,17 @@ class FakeService:
         return ip in getattr(self, "shared_ips", set())
 
 
+def fake_services(
+    manager: NetManager, workspace_id: str
+) -> tuple[FakeService, FakeService]:
+    """The fakes this module's factories armed the manager with,
+    typed back out of the NetServices slots that store them."""
+    services = manager._services[workspace_id]
+    return cast("FakeService", services.dhcp), cast(
+        "FakeService", services.dns
+    )
+
+
 @pytest.fixture
 async def net_app(tmp_path: Path, monkeypatch):
     """An app whose egress is enabled and armed with stub tools.
@@ -103,15 +115,17 @@ async def net_app(tmp_path: Path, monkeypatch):
         vmm=VmmSettings(state_dir=tmp_path / "state"),
     )
     app = build_app(settings)
-    app.state.bridge = FakeBridge()
+    monkeypatch.setattr(app.state, "bridge", FakeBridge())
     patch_phase(monkeypatch, "verify_forwarding", lambda path=None: None)
     manager = NetManager(
         app, dhcp_factory=FakeService, dns_factory=FakeService
     )
     app.state.net = manager
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
     for wid in ("ws-a", "ws-b", "ws-c"):
-        await app.state.model.create_workspace(
+        await model.create_workspace(
             VmSpec(
                 workspace_id=wid,
                 kernel=Path("/k"),
@@ -143,15 +157,19 @@ def inert_default_probe(monkeypatch):
 
 async def test_start_disabled_leaves_everything_off(tmp_path: Path) -> None:
     app = build_app(Settings(net=NetSettings(enabled=False)))
-    await app.state.net.start()
-    assert app.state.net._state == "disabled"
-    assert await app.state.net.attach("ws-a", want=False) is None
+    net = app.state.net
+    assert net is not None  # build_app constructs every subsystem
+    await net.start()
+    assert net._state == "disabled"
+    assert await net.attach("ws-a", want=False) is None
 
 
 async def test_attach_before_start_names_the_state(tmp_path: Path) -> None:
     app = build_app(Settings(net=NetSettings(enabled=True)))
+    net = app.state.net
+    assert net is not None
     with pytest.raises(MicrovmError, match="never started"):
-        await app.state.net.attach("ws-a", want=True)
+        await net.attach("ws-a", want=True)
 
 
 async def test_attach_when_disabled_names_the_setting(net_app) -> None:
@@ -196,6 +214,7 @@ async def test_attach_arms_the_whole_path(net_app) -> None:
     app, ip_log, nft_log = net_app
     manager = await ready(app)
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     net = alloc.slice_net(
         manager.app.state.settings.net.pool, alloc.slice_index("ws-a", 16384)
     )
@@ -211,14 +230,14 @@ async def test_attach_arms_the_whole_path(net_app) -> None:
     assert any(
         line.startswith("-f ") for line in log_lines(nft_log)
     )  # base + per-vm rulesets
-    services = manager._services["ws-a"]
-    assert services.dhcp.started and services.dns.started
+    dhcp, dns = fake_services(manager, "ws-a")
+    assert dhcp.started and dns.started
     # The DHCP service gets the tap device; the forwarder the tap IP.
-    assert services.dhcp.kwargs["device"] == attachment.tap
-    assert services.dns.kwargs["bind"] == (attachment.tap_ip, 53)
+    assert dhcp.kwargs["device"] == attachment.tap
+    assert dns.kwargs["bind"] == (attachment.tap_ip, 53)
     # The forwarder answers this tap's guest only (#70 review).
-    assert services.dns.kwargs["client_ip"] == attachment.guest_ip
-    assert services.dns.args[0] == ("10.9.9.9", 53)
+    assert dns.kwargs["client_ip"] == attachment.guest_ip
+    assert dns.args[0] == ("10.9.9.9", 53)
     # The attachment persists for the idempotent second boot.
     again = await manager.attach("ws-a", want=True)
     assert again is attachment
@@ -228,9 +247,10 @@ async def test_detach_tears_the_path_down(net_app) -> None:
     app, ip_log, nft_log = net_app
     manager = await ready(app)
     attachment = await manager.attach("ws-a", want=True)
-    services = manager._services["ws-a"]
+    assert attachment is not None
+    dhcp, dns = fake_services(manager, "ws-a")
     await manager.detach("ws-a")
-    assert services.dhcp.stopped and services.dns.stopped
+    assert dhcp.stopped and dns.stopped
     assert f"link del dev {attachment.tap}" in log_lines(ip_log)
     assert "delete table inet" in " ".join(log_lines(nft_log))
     assert "ws-a" not in manager._attachments
@@ -251,6 +271,8 @@ async def test_slice_collisions_walk_forward_and_pools_exhaust(
     manager = await ready(app)
     first = await manager.attach("ws-a", want=True)
     second = await manager.attach("ws-b", want=True)
+    assert first is not None
+    assert second is not None
     assert first.guest_ip == "10.99.0.1"
     assert second.guest_ip == "10.99.0.5"  # walked past the collision
     with pytest.raises(MicrovmError, match="pool exhausted"):
@@ -270,6 +292,7 @@ async def test_a_failed_build_unwinds_its_plumbing(
     # The tap came back down and the slice freed: a clean retry works.
     assert any(line.startswith("link del dev") for line in log_lines(ip_log))
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     assert attachment.guest_ip
 
 
@@ -403,6 +426,8 @@ async def test_detach_releases_the_slice_for_the_next_boot(net_app) -> None:
     first = await manager.attach("ws-a", want=True)
     await manager.detach("ws-a")
     second = await manager.attach("ws-a", want=True)
+    assert first is not None
+    assert second is not None
     assert second.guest_ip == first.guest_ip
     assert second.tap_ip == first.tap_ip
     assert second.slice == first.slice
@@ -415,12 +440,14 @@ async def test_recorded_slice_survives_a_daemon_restart(net_app) -> None:
     swap."""
     app, _ip, _nft = net_app
     first = await (await ready(app)).attach("ws-a", want=True)
+    assert first is not None
     await app.state.net.detach("ws-a")
     restarted = NetManager(
         app, dhcp_factory=FakeService, dns_factory=FakeService
     )
     await restarted.start()
     again = await restarted.attach("ws-a", want=True)
+    assert again is not None
     assert again.slice == first.slice
     assert again.guest_ip == first.guest_ip
 
@@ -449,7 +476,8 @@ async def test_a_raising_teardown_keeps_the_claim_until_it_heals(
     app, _ip, _nft = net_app
     manager = await ready(app)
     first = await manager.attach("ws-a", want=True)
-    old_services = manager._services["ws-a"]
+    assert first is not None
+    old_dhcp, old_dns = fake_services(manager, "ws-a")
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     with pytest.raises(MicrovmError, match="nft table delete"):
         await manager.detach("ws-a")
@@ -458,8 +486,9 @@ async def test_a_raising_teardown_keeps_the_claim_until_it_heals(
     # take the /30 the leftover tap still addresses.
     assert first.slice in manager._used_slices
     second = await manager.attach("ws-a", want=True)
+    assert second is not None
     assert "ws-a" not in manager._residues
-    assert old_services.dhcp.stopped and old_services.dns.stopped
+    assert old_dhcp.stopped and old_dns.stopped
     assert second.slice == first.slice
     assert second.guest_ip == first.guest_ip
     await manager.detach("ws-a")
@@ -475,18 +504,19 @@ async def test_a_later_detach_retries_the_residue(
     app, ip_log, nft_log = net_app
     manager = await ready(app)
     attachment = await manager.attach("ws-a", want=True)
-    services = manager._services["ws-a"]
+    assert attachment is not None
+    dhcp, dns = fake_services(manager, "ws-a")
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     with pytest.raises(MicrovmError, match="nft table delete"):
         await manager.detach("ws-a")
     monkeypatch.delenv(NFT_FAIL_AT)
-    assert not services.dhcp.stopped  # the raise preceded the service stop
+    assert not dhcp.stopped  # the raise preceded the service stop
     assert "ws-a" in manager._residues
     assert attachment.slice in manager._used_slices  # the claim holds
     open(ip_log, "w").close()
     open(nft_log, "w").close()
     await manager.detach("ws-a")  # attachment is None; the residue retries
-    assert services.dhcp.stopped and services.dns.stopped
+    assert dhcp.stopped and dns.stopped
     assert f"link del dev {attachment.tap}" in log_lines(ip_log)
     assert any(line.startswith("delete table") for line in log_lines(nft_log))
     assert manager._residues == {}
@@ -503,14 +533,15 @@ async def test_a_fresh_attach_supersedes_the_residue(
     app, ip_log, _nft = net_app
     manager = await ready(app)
     await manager.attach("ws-a", want=True)
-    old_services = manager._services["ws-a"]
+    old_dhcp, old_dns = fake_services(manager, "ws-a")
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     with pytest.raises(MicrovmError, match="nft table delete"):
         await manager.detach("ws-a")
     monkeypatch.delenv(NFT_FAIL_AT)
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     assert "ws-a" not in manager._residues
-    assert old_services.dhcp.stopped and old_services.dns.stopped
+    assert old_dhcp.stopped and old_dns.stopped
     await manager.detach("ws-a")
     assert f"link del dev {attachment.tap}" in log_lines(ip_log)
     assert manager._residues == {}
@@ -524,6 +555,7 @@ async def test_a_residue_retry_that_fails_again_keeps_the_residue(
     app, _ip, _nft = net_app
     manager = await ready(app)
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     for _ in range(2):
         with pytest.raises(MicrovmError, match="nft table delete"):
@@ -546,6 +578,7 @@ async def test_a_failed_superseding_build_keeps_the_residue_retryable(
     app, _ip, _nft = net_app
     manager = await ready(app)
     first = await manager.attach("ws-a", want=True)
+    assert first is not None
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     with pytest.raises(MicrovmError, match="nft table delete"):
         await manager.detach("ws-a")
@@ -571,6 +604,7 @@ async def test_a_services_less_residue_retires_clean(
     app, _ip, _nft = net_app
     manager = await ready(app)
     first = await manager.attach("ws-a", want=True)
+    assert first is not None
     manager._services.pop("ws-a")  # the invariant-break backstop
     monkeypatch.setenv(NFT_FAIL_AT, "delete table")
     with pytest.raises(MicrovmError, match="nft table delete"):
@@ -578,6 +612,7 @@ async def test_a_services_less_residue_retires_clean(
     monkeypatch.delenv(NFT_FAIL_AT)
     assert manager._residues["ws-a"][1] is None
     second = await manager.attach("ws-a", want=True)
+    assert second is not None
     assert second.slice == first.slice
     assert manager._residues == {}
     await manager.detach("ws-a")
@@ -645,6 +680,7 @@ async def test_forward_stream_dials_the_guest_address(net_app) -> None:
     app, _ip, _nft = net_app
     manager = await ready(app)
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     pair = stream_pair()
     manager.dialer = RecorderDialer([pair])
     assert await manager.forward_stream("ws-a", 22) == pair
@@ -770,7 +806,7 @@ async def gated_app(tmp_path: Path, monkeypatch):
         vmm=VmmSettings(state_dir=tmp_path / "state"),
     )
     app = build_app(settings)
-    app.state.bridge = FakeBridge()
+    monkeypatch.setattr(app.state, "bridge", FakeBridge())
     patch_phase(monkeypatch, "verify_forwarding", lambda path=None: None)
     consumers: list[FakeConsumer] = []
 
@@ -786,8 +822,10 @@ async def gated_app(tmp_path: Path, monkeypatch):
         consumer_factory=factory,
     )
     app.state.net = manager
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-i",
             kernel=Path("/k"),
@@ -799,7 +837,7 @@ async def gated_app(tmp_path: Path, monkeypatch):
         yield app, consumers, nft_log
     finally:
         await manager.stop()
-        await app.state.model.close()
+        await model.close()
 
 
 def interactive_policy():
@@ -1545,7 +1583,7 @@ async def llm_seamed_net_app(tmp_path: Path, monkeypatch, listeners: dict):
         vmm=VmmSettings(state_dir=tmp_path / "state"),
     )
     app = build_app(settings)
-    app.state.bridge = FakeBridge()
+    monkeypatch.setattr(app.state, "bridge", FakeBridge())
     patch_phase(monkeypatch, "verify_forwarding", lambda path=None: None)
 
     def factory(attachment):
@@ -1560,9 +1598,11 @@ async def llm_seamed_net_app(tmp_path: Path, monkeypatch, listeners: dict):
         llm_factory=factory,
     )
     app.state.net = manager
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
     for wid in ("ws-a", "ws-b"):
-        await app.state.model.create_workspace(
+        await model.create_workspace(
             VmSpec(
                 workspace_id=wid,
                 kernel=Path("/k"),
@@ -1626,7 +1666,7 @@ async def test_a_refused_llm_bind_leaves_the_boot_alive(
         llm=LlmSettings(models=("*:http://up.stream/v1:sk-x",)),
     )
     app = build_app(settings)
-    app.state.bridge = FakeBridge()
+    monkeypatch.setattr(app.state, "bridge", FakeBridge())
     patch_phase(monkeypatch, "verify_forwarding", lambda path=None: None)
     manager = NetManager(
         app,
@@ -1635,8 +1675,10 @@ async def test_a_refused_llm_bind_leaves_the_boot_alive(
         llm_factory=factory,
     )
     app.state.net = manager
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-a",
             kernel=Path("/k"),
@@ -1644,13 +1686,15 @@ async def test_a_refused_llm_bind_leaves_the_boot_alive(
             egress=True,
         )
     )
-    await app.state.net.start()
-    attachment = await app.state.net.attach("ws-a", want=True)
+    await manager.start()
+    attachment = await manager.attach("ws-a", want=True)
     # The boot proceeded; the warning says what happened.
     assert attachment is not None
     assert "did not start" in capsys.readouterr().out
-    assert app.state.llm._listeners == {}
-    await app.state.net.detach("ws-a")
+    llm = app.state.llm
+    assert llm is not None
+    assert llm._listeners == {}
+    await manager.detach("ws-a")
 
 
 async def test_attach_and_detach_work_without_an_llm_subsystem(
@@ -1927,8 +1971,16 @@ async def test_the_switch_pins_bind_before_reference_and_unbind_after(
         consumer = FakeConsumer(workspace_id, queue_num, net)
         start, stop = consumer.start, consumer.stop
 
-        consumer.start = lambda: (events.append("bind"), start())
-        consumer.stop = lambda: (events.append("unbind"), stop())
+        def recording_start() -> None:
+            events.append("bind")
+            start()
+
+        def recording_stop() -> None:
+            events.append("unbind")
+            stop()
+
+        consumer.start = recording_start
+        consumer.stop = recording_stop
         return consumer
 
     manager._consumer_factory = factory
@@ -2218,6 +2270,7 @@ async def test_attach_admits_the_workspace_remote_proxy_ports(
         "ws-a", "remote", None, taken, "127.0.0.1", taken, None
     )
     attachment = await manager.attach("ws-a", want=True)
+    assert attachment is not None
     applied = applied_rulesets(nft_log)[-1]
     assert (
         f"ip saddr {attachment.guest_ip} ip daddr {attachment.tap_ip} "
@@ -2327,7 +2380,9 @@ async def test_stop_bridge_without_a_manager_is_quiet(tmp_path) -> None:
     assert app.state.bridge is None  # idempotent: the state is as it was
 
 
-async def test_stop_bridge_closes_the_holders_websockets(tmp_path) -> None:
+async def test_stop_bridge_closes_the_holders_websockets(
+    tmp_path, monkeypatch
+) -> None:
     """The detach hook closes each holder's websocket: the holding
     clients exit with theirs (#1102)."""
 
@@ -2351,7 +2406,7 @@ async def test_stop_bridge_closes_the_holders_websockets(tmp_path) -> None:
     app = build_app(Settings(net=NetSettings(enabled=False)))
     holders = [Holder(), Holder()]
     hub = Hub({"ws-a": holders})
-    app.state.bridge = hub
+    monkeypatch.setattr(app.state, "bridge", hub)
     manager = NetManager(app)
     await manager.stop_bridge("ws-a")
     assert [h.socket.closed for h in holders] == [1000, 1000]

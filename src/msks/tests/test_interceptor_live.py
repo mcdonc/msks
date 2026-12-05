@@ -124,7 +124,7 @@ class Origin:
             self.authority, hosts[0], altnames=tuple(hosts)
         )
         self.ca_pem = (self.dir / ca.CA_CERT_FILE).read_bytes()
-        self.server: asyncio.AbstractServer | None = None
+        self.server: asyncio.Server | None = None
         self.ssl_kwargs = {}
 
     async def start(self) -> None:
@@ -413,10 +413,18 @@ async def test_the_live_interceptor(tmp_path, monkeypatch) -> None:
             server=ServerSettings(db_path=tmp_path / "msks.db"),
         )
     )
-    app.state.model.migrate()
-    app.state.net = FakeNet()
+    model = app.state.model
+    net = FakeNet()
+    hub = app.state.hub
+    # build_app constructs every subsystem; narrow once for the
+    # reads below, and the fakes go in through monkeypatch so the
+    # swap reads as a patch, not an assignment.
+    assert model is not None
+    assert hub is not None
+    model.migrate()
+    monkeypatch.setattr(app.state, "net", net)
     secrets = FakeSecrets()
-    app.state.secrets = secrets
+    monkeypatch.setattr(app.state, "secrets", secrets)
     interceptor = Interceptor(app)
     app.state.interceptor = interceptor
 
@@ -435,10 +443,10 @@ async def test_the_live_interceptor(tmp_path, monkeypatch) -> None:
 
     first = await seed(app, "api", [API], "real-secret-one")
     second = await seed(app, "wide", [API, OTHER2], "real-secret-two")
-    queue = app.state.hub.subscribe()
+    queue = hub.subscribe()
 
     await interceptor.refresh("ws-live")
-    assert app.state.net.interceptions == [("ws-live", port)]
+    assert net.interceptions == [("ws-live", port)]
     master = interceptor._master
     assert master is not None
     bundle = scratch / "upstream-bundle.pem"
@@ -480,7 +488,7 @@ async def test_the_live_interceptor(tmp_path, monkeypatch) -> None:
 
     # 4. Revocation: the row is gone but the workspace stays armed
     # through the second placeholder — decrypted, unrewritten.
-    await app.state.model.delete_placeholder(first["id"])
+    await model.delete_placeholder(first["id"])
     await interceptor.refresh("ws-live")
     holder["dst"] = ("127.0.0.1", origins["a"].port)
     status, body = await asyncio.to_thread(
@@ -559,9 +567,16 @@ async def test_the_live_probe_chain(tmp_path, monkeypatch) -> None:
     # The armed listener's port, picked free like the origins'.
     port = free_port()
     app.state.settings.net.interceptor_port = port
-    app.state.model.migrate()
-    app.state.net = FakeNet()
-    app.state.secrets = FakeSecrets()
+    model = app.state.model
+    service = app.state.probe
+    # build_app constructs every subsystem; narrow once for the
+    # reads below, and the fakes go in through monkeypatch so the
+    # swaps read as patches, not assignments.
+    assert model is not None
+    assert service is not None
+    model.migrate()
+    monkeypatch.setattr(app.state, "net", FakeNet())
+    monkeypatch.setattr(app.state, "secrets", FakeSecrets())
     interceptor = Interceptor(app)
     app.state.interceptor = interceptor
 
@@ -582,7 +597,6 @@ async def test_the_live_probe_chain(tmp_path, monkeypatch) -> None:
     # port) must resolve the RUNNING listener's recorded port from
     # the registry — the setting still names 8644, so only the
     # registry path can pass this test.
-    service = app.state.probe
     certfile, keyfile = await service.material()
     listener = TapListener(
         service.probe_app,
@@ -724,10 +738,20 @@ async def test_the_live_consent_gate(tmp_path, monkeypatch) -> None:
             server=ServerSettings(db_path=tmp_path / "msks.db"),
         )
     )
-    app.state.model.migrate()
-    app.state.net = FakeNet()
-    app.state.net.names = {"127.0.0.11": API, "127.0.0.12": OTHER}
-    app.state.secrets = FakeSecrets()
+    model = app.state.model
+    consent = app.state.consent
+    deciders = app.state.deciders
+    # build_app constructs every subsystem; narrow once for the
+    # reads below, and the fakes go in through monkeypatch so the
+    # swaps read as patches, not assignments.
+    assert model is not None
+    assert consent is not None
+    assert deciders is not None
+    model.migrate()
+    net = FakeNet()
+    net.names = {"127.0.0.11": API, "127.0.0.12": OTHER}
+    monkeypatch.setattr(app.state, "net", net)
+    monkeypatch.setattr(app.state, "secrets", FakeSecrets())
     interceptor = Interceptor(app)
     app.state.interceptor = interceptor
 
@@ -743,8 +767,8 @@ async def test_the_live_consent_gate(tmp_path, monkeypatch) -> None:
     )
 
     first = await seed(app, "api", [API], "real-secret-one")
-    await app.state.model.set_egress_policy("ws-live", "interactive", None)
-    app.state.deciders.register(1, "ws-live")
+    await model.set_egress_policy("ws-live", "interactive", None)
+    deciders.register(1, "ws-live")
 
     await interceptor.refresh("ws-live")
     master = interceptor._master
@@ -774,9 +798,7 @@ async def test_the_live_consent_gate(tmp_path, monkeypatch) -> None:
         assert request["dest_port"] == origins["a"].port
 
         # 2. The allow: the handshake completes and the swap runs.
-        await app.state.consent.resolve(
-            request["id"], "allowed", "tester", "5m"
-        )
+        await consent.resolve(request["id"], "allowed", "tester", "5m")
         status, body = await task
         assert status == 200
         assert "real-secret-one" in body
@@ -791,7 +813,7 @@ async def test_the_live_consent_gate(tmp_path, monkeypatch) -> None:
         assert status == 200
         assert "real-secret-one" in body
         await asyncio.sleep(0.3)
-        rows = await app.state.model.egress_consent.list_requests(
+        rows = await model.egress_consent.list_requests(
             "ws-live", decision="pending"
         )
         assert rows == []
@@ -805,9 +827,7 @@ async def test_the_live_consent_gate(tmp_path, monkeypatch) -> None:
         )
         request = await pending_request(app, task, interceptor)
         assert request["dest_host"] == OTHER
-        await app.state.consent.resolve(
-            request["id"], "denied", "tester", "5m"
-        )
+        await consent.resolve(request["id"], "denied", "tester", "5m")
         status, body = await task
         assert status == 403
         assert "not forwarded" in body
@@ -842,9 +862,11 @@ async def test_the_decrypted_path_frames_translated_streams(
             server=ServerSettings(db_path=tmp_path / "msks.db"),
         )
     )
-    app.state.model.migrate()
-    app.state.net = FakeNet()
-    app.state.secrets = FakeSecrets()
+    model = app.state.model
+    assert model is not None  # build_app constructs every subsystem
+    model.migrate()
+    monkeypatch.setattr(app.state, "net", FakeNet())
+    monkeypatch.setattr(app.state, "secrets", FakeSecrets())
     interceptor = Interceptor(app)
     app.state.interceptor = interceptor
 

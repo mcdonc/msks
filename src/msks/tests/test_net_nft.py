@@ -62,9 +62,9 @@ def test_base_ruleset_guards_the_proxy_port_from_loopback() -> None:
     address through lo — the path neither the device pin (loopback
     matches the local route, not the arriving device) nor a
     per-VM chain (its final drop keys to its own tap) covers."""
-    from ipaddress import IPv4Network
-
-    ruleset = nft.base_ruleset("eth0", (IPv4Network("172.31.0.0/16"), 8770))
+    # The shipped shape: base_guard_shape hands the pool as a string
+    # (str(settings.net.pool)).
+    ruleset = nft.base_ruleset("eth0", ("172.31.0.0/16", 8770))
     assert 'iifname "lo" ip daddr 172.31.0.0/16 tcp dport 8770 drop' in ruleset
     # The masquerade stands beside the guard.
     assert 'oifname "eth0" masquerade' in ruleset
@@ -533,7 +533,7 @@ def json_set(name: str, elems: list) -> bytes:
 
     return json_mod.dumps(
         {"nftables": [{"set": {"name": name, "elem": elems}}]}
-    )
+    ).encode()
 
 
 def test_element_scopes_reads_both_set_kinds() -> None:

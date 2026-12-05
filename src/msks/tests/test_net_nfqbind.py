@@ -13,6 +13,7 @@ import errno
 import os
 import re
 import sys
+from collections.abc import Callable
 from ctypes import c_void_p
 from pathlib import Path
 
@@ -141,6 +142,9 @@ class FakeLib:
         self.nfq_set_verdict = lambda qh, pid, verdict, ln, buf: (
             self.calls.append(f"verdict:{pid}:{verdict}")
         )
+        # The message-header caster the tests assign per case; the
+        # unset form feeds the headerless-message arm its None.
+        self.nfq_get_msg_packet_hdr: Callable[[object], object] | None = None
         self.nfq_fd = lambda h: self._fd()
         self.nfq_handle_packet = lambda h, buf, ln: self.calls.append(
             "handle_packet"
@@ -342,13 +346,19 @@ def test_run_retries_an_interrupted_read(
     """An EINTR read retries — the loop's only allowed
     restart."""
 
-    def interrupted(fd, n):
-        interrupted.calls += 1
-        if interrupted.calls == 1:
-            raise InterruptedError()
-        raise BlockingIOError()
+    class InterruptedReads:
+        """os.read stand-in: one EINTR, then the drain's EAGAIN."""
 
-    interrupted.calls = 0
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, fd, n):
+            self.calls += 1
+            if self.calls == 1:
+                raise InterruptedError()
+            raise BlockingIOError()
+
+    interrupted = InterruptedReads()
     monkeypatch.setattr(nfqbind.os, "read", interrupted)
     queue = bound_queue(fake_lib, lambda pkt: None)
     queue.run()
@@ -415,13 +425,19 @@ def test_run_continues_past_a_buffer_overflow(
     upstream's posture), so the loop reads on instead of surfacing
     a drain failure."""
 
-    def overflowing(fd, n):
-        overflowing.calls += 1
-        if overflowing.calls == 1:
-            raise OSError(errno.ENOBUFS, "no buffer space")
-        raise BlockingIOError()
+    class OverflowingReads:
+        """os.read stand-in: one ENOBUFS, then the drain's EAGAIN."""
 
-    overflowing.calls = 0
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def __call__(self, fd, n):
+            self.calls += 1
+            if self.calls == 1:
+                raise OSError(errno.ENOBUFS, "no buffer space")
+            raise BlockingIOError()
+
+    overflowing = OverflowingReads()
     monkeypatch.setattr(nfqbind.os, "read", overflowing)
     queue = bound_queue(fake_lib, lambda pkt: None)
     queue.run()

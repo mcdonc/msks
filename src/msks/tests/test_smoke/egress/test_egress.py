@@ -84,11 +84,21 @@ async def test_local_egress_boot() -> None:
     )
     app = build_app(settings)
     microvm = app.state.microvm
+    model = app.state.model
+    net = app.state.net
+    # build_app constructs every state member; the smoke drives the
+    # daemon's own objects directly, so the optionals narrow once.
+    assert microvm is not None
+    assert model is not None
+    assert net is not None
+    # The needs_local marker skips this test unless the guest assets
+    # resolved; the assert restates that for the type checker.
+    assert VMLINUX is not None and ROOTFS is not None
     # The daemon's lifespan migrates and the API creates the row
     # before any launch; this smoke drives the driver directly, so it
     # performs the same setup (claim_slice records the pool slice on
     # the workspace row, #70 review).
-    app.state.model.migrate()
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     spec = VmSpec(
         workspace_id=wid,
@@ -105,8 +115,8 @@ async def test_local_egress_boot() -> None:
     forwarding_was = forwarding.read_text()
     forwarding.write_text("1")
     try:
-        await app.state.net.start()
-        await app.state.model.create_workspace(spec)
+        await net.start()
+        await model.create_workspace(spec)
         await microvm.launch(spec)
         await await_guest_up(microvm, wid)
         # DHCP: the /30's guest address and the tap as the gateway.
@@ -201,6 +211,21 @@ async def test_local_egress_git_out() -> None:
     exactly one widening (this workspace's git port) into its own
     ingress chain and removes it after.
     """
+    # The needs_ssh_tools/needs_git_tools markers skip this test
+    # unless every host tool resolved; the asserts restate that for
+    # the type checker, so a vanished binary fails the run by name
+    # instead of surfacing as a None inside a command line. The two
+    # locals carry their narrowed names into the threaded lambdas
+    # below — narrowing of an imported name stops at a lambda's
+    # edge, a local's does not.
+    ssh_bin = SSH_BIN
+    agent_bin = SSH_AGENT_BIN
+    assert ssh_bin is not None
+    assert agent_bin is not None
+    assert SSH_KEYGEN_BIN is not None
+    assert GIT_BIN is not None
+    assert SSHD_BIN is not None
+    assert SSH_ADD_BIN is not None
     nft_tool = os.environ.get("TEST_NFT") or shutil.which("nft") or "nft"
     ip_tool = os.environ.get("TEST_IP") or shutil.which("ip") or "ip"
     uplink_iface = default_route_iface()
@@ -243,6 +268,12 @@ async def test_local_egress_git_out() -> None:
     )
     app = build_app(settings)
     microvm = app.state.microvm
+    model = app.state.model
+    # build_app constructs every state member, and the guest assets
+    # resolved (needs_local) — narrow both once for the type checker.
+    assert microvm is not None
+    assert model is not None
+    assert VMLINUX is not None and ROOTFS is not None
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     spec = VmSpec(
         workspace_id=wid,
@@ -405,19 +436,20 @@ async def test_local_egress_git_out() -> None:
     async def narrow_input() -> None:
         """Drop every handle this test pinned into the chain."""
         listing = await asyncio.to_thread(
-            subprocess.run,
-            [
-                nft_tool,
-                "-a",
-                "list",
-                "chain",
-                "inet",
-                table_name(wid),
-                "ingress",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=30,
+            lambda: subprocess.run(
+                [
+                    nft_tool,
+                    "-a",
+                    "list",
+                    "chain",
+                    "inet",
+                    table_name(wid),
+                    "ingress",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
         )
         if listing.returncode != 0:
             return  # the table is gone; teardown already won
@@ -478,14 +510,14 @@ async def test_local_egress_git_out() -> None:
                 raise AssertionError("the test API server never started (30s)")
             await asyncio.sleep(0.05)
 
-        await app.state.model.create_workspace(spec)
+        await model.create_workspace(spec)
 
         # Launch first: the boot runs while the host side builds its
         # scratch pieces (the whole prep is seconds of subprocess
         # time, but on nested KVM every second of serial boot wall
         # counts).
         await microvm.launch(spec)
-        await app.state.model.set_status(wid, "running")
+        await model.set_status(wid, "running")
 
         # The login key (this smoke's stand-in for the operator's
         # alias identity) and the credential the agent carries.
@@ -556,7 +588,7 @@ async def test_local_egress_git_out() -> None:
             f"AuthorizedKeysFile {authorized}\n"
             "StrictModes no\n"
             f"PidFile {workdir / 'git-sshd.pid'}\n"
-            f"SetEnv PATH={Path(GIT_BIN).parent}:{Path(SSH_BIN).parent}"
+            f"SetEnv PATH={Path(GIT_BIN).parent}:{Path(ssh_bin).parent}"
             ":/usr/sbin:/usr/bin:/sbin:/bin\n"
         )
         # OpenSSH's privilege-separation directory: sshd refuses to
@@ -604,11 +636,12 @@ async def test_local_egress_git_out() -> None:
         # Both are captured before any assertion so a failed parse
         # still cleans the fork up (finally keys off the pid).
         boot = await asyncio.to_thread(
-            subprocess.run,
-            [SSH_AGENT_BIN, "-s"],
-            capture_output=True,
-            text=True,
-            timeout=15,
+            lambda: subprocess.run(
+                [agent_bin, "-s"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
         )
         assert boot.returncode == 0, boot.stderr
         sock = re.search(r"SSH_AUTH_SOCK=([^;]+);", boot.stdout)
@@ -779,19 +812,20 @@ async def test_local_egress_git_out() -> None:
         )
         try:
             push = await asyncio.to_thread(
-                subprocess.run,
-                [
-                    SSH_BIN,
-                    *ssh_opts(forward_port),
-                    "-o",
-                    "ForwardAgent=yes",
-                    "root@127.0.0.1",
-                    remote,
-                ],
-                env=agent_env,
-                capture_output=True,
-                text=True,
-                timeout=SSH_CMD_TIMEOUT_S,
+                lambda: subprocess.run(
+                    [
+                        ssh_bin,
+                        *ssh_opts(forward_port),
+                        "-o",
+                        "ForwardAgent=yes",
+                        "root@127.0.0.1",
+                        remote,
+                    ],
+                    env=agent_env,
+                    capture_output=True,
+                    text=True,
+                    timeout=SSH_CMD_TIMEOUT_S,
+                )
             )
         except subprocess.TimeoutExpired as exc:
             raise AssertionError(
@@ -811,21 +845,22 @@ async def test_local_egress_git_out() -> None:
             # original failure instead of replacing it.
             try:
                 verbose = await asyncio.to_thread(
-                    subprocess.run,
-                    [
-                        SSH_BIN,
-                        *ssh_opts(forward_port),
-                        "-o",
-                        "ForwardAgent=yes",
-                        "-o",
-                        "LogLevel=DEBUG3",
-                        "root@127.0.0.1",
-                        "ssh-add -l",
-                    ],
-                    env=agent_env,
-                    capture_output=True,
-                    text=True,
-                    timeout=SSH_CMD_TIMEOUT_S,
+                    lambda: subprocess.run(
+                        [
+                            ssh_bin,
+                            *ssh_opts(forward_port),
+                            "-o",
+                            "ForwardAgent=yes",
+                            "-o",
+                            "LogLevel=DEBUG3",
+                            "root@127.0.0.1",
+                            "ssh-add -l",
+                        ],
+                        env=agent_env,
+                        capture_output=True,
+                        text=True,
+                        timeout=SSH_CMD_TIMEOUT_S,
+                    )
                 )
                 push.stderr += (
                     f"\n--- verbose rerun (rc={verbose.returncode}) ---\n"
@@ -889,10 +924,11 @@ async def test_local_egress_git_out() -> None:
         if agent_env is not None:
             with contextlib.suppress(Exception):
                 await asyncio.to_thread(
-                    subprocess.run,
-                    [SSH_AGENT_BIN, "-k"],
-                    env=agent_env,
-                    timeout=15,
+                    lambda: subprocess.run(
+                        [agent_bin, "-k"],
+                        env=agent_env,
+                        timeout=15,
+                    )
                 )
         elif agent_pid is not None:
             # A parse that failed after the fork still gets cleaned.
@@ -924,7 +960,16 @@ async def boot_consent_workspace(
 ):
     """Create + boot one consent workspace; returns the app, spec."""
     app = build_app(settings)
-    app.state.model.migrate()
+    microvm = app.state.microvm
+    model = app.state.model
+    net = app.state.net
+    # build_app constructs every state member and the guest assets
+    # resolved (needs_local); narrow both once for the type checker.
+    assert microvm is not None
+    assert model is not None
+    assert net is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
     wid = f"smoke-{uuid.uuid4().hex[:8]}"
     spec = VmSpec(
         workspace_id=wid,
@@ -936,10 +981,10 @@ async def boot_consent_workspace(
         egress_mode=mode,
         egress_allowlist=allowlist,
     )
-    await app.state.net.start()
-    await app.state.model.create_workspace(spec)
-    await app.state.microvm.launch(spec)
-    await await_guest_up(app.state.microvm, wid)
+    await net.start()
+    await model.create_workspace(spec)
+    await microvm.launch(spec)
+    await await_guest_up(microvm, wid)
     return app, wid
 
 
