@@ -221,12 +221,12 @@ CLIENT_ALLOWED = {
 # #965): each page's widget module owns every Qt import, and
 # the presenter's plain data keeps the coverage gate — and a
 # base install's parse path, through the package init's pin —
-# off the binding. The four are the pages whose suites here run
-# without the binding installed, not every Qt-free presenter
-# under client/gui. The page suites each held their own copy of
-# the guard; the test-audit campaign (#1415) consolidated the
-# four into this one parametrized declaration, the
-# import-discipline suite being the contract's canonical owner.
+# off the binding. The four are the presenters whose page
+# suites each held their own copy of this guard before the
+# consolidation, not every Qt-free presenter under client/gui;
+# the test-audit campaign (#1415) folded the four into this one
+# parametrized declaration, the import-discipline suite being
+# the contract's canonical owner.
 QT_FREE_PRESENTERS = (
     "client/gui/rows.py",
     "client/gui/imagerows.py",
