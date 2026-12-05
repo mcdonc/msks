@@ -107,10 +107,10 @@ async def test_local_screenshot_pipe() -> None:
     microvm = app.state.microvm
     # build_app constructs every state member; the needs_local
     # marker's guest assets and the needs_ssh_tools binaries both
-    # resolved — the asserts restate that for the type checker, so a
-    # vanished artifact or binary fails the run by name. ssh_bin and
-    # ssh_keygen_bin are locals because narrowing of an imported
-    # name stops at the nested run_ssh's edge.
+    # resolved — the asserts restate the markers' env resolution for
+    # the type checker. ssh_bin and ssh_keygen_bin are locals because
+    # narrowing of an imported name stops at the nested run_ssh's
+    # edge.
     assert microvm is not None
     assert VMLINUX is not None and ROOTFS is not None
     ssh_bin = SSH_BIN

@@ -84,12 +84,16 @@ async def test_local_operator_identity() -> None:
     app = build_app(settings)
     microvm = app.state.microvm
     # build_app constructs every state member; the needs_local
-    # marker's guest assets and the needs_ssh_tools binaries both
-    # resolved — the asserts restate that for the type checker, so a
-    # vanished artifact or binary fails the run by name. The tool
-    # locals carry their narrowed names into the nested run_ssh and
-    # the threaded lambdas below — narrowing of an imported name
-    # stops at a nested function's edge, a local's does not.
+    # marker's guest assets and the needs_ssh_tools binaries
+    # (ssh, ssh-keygen) resolved — those asserts restate the
+    # markers' env resolution for the type checker. ssh-agent and
+    # ssh-add sit under needs_git_tools, which this test does not
+    # wear: their asserts are runtime guards that name a missing
+    # tool the run itself requires (the command line would fail on
+    # the same missing binary). The tool locals carry their narrowed
+    # names into the nested run_ssh and the threaded lambdas below
+    # — narrowing of an imported name stops at a nested function's
+    # edge, a local's does not.
     assert microvm is not None
     assert VMLINUX is not None and ROOTFS is not None
     ssh_bin = SSH_BIN
@@ -269,7 +273,7 @@ async def test_local_operator_identity() -> None:
         stopped = await cli("stop", wid)
         assert stopped.returncode == 0, stopped.stderr
 
-    async def boot_and_wait(app=None) -> None:
+    async def boot_and_wait() -> None:
         await await_guest_up(microvm, vm_id, hostname=wid)
         # The seed's script runs in cloud-init's user-scripts stage
         # (cloud_final); wait for cloud-init to be done before any
@@ -361,7 +365,7 @@ async def test_local_operator_identity() -> None:
         # Start via the API, boot, and let the guest say who its keys
         # are for: both authorized_keys files carry the planted line.
         await start_via_api()
-        await boot_and_wait(app=app)
+        await boot_and_wait()
         await run_in_console(
             microvm,
             vm_id,
@@ -603,7 +607,7 @@ async def test_local_operator_identity() -> None:
         assert again.stdout.strip() == minted
         serial_log.unlink(missing_ok=True)
         await start_via_api()
-        await boot_and_wait(app=app)
+        await boot_and_wait()
         start_forward(forward_port)
         await await_forward_listener(forward_port)
         relogin = await run_ssh(
@@ -771,10 +775,10 @@ async def test_local_unconfigured_create_refuses() -> None:
         ),
     )
     app = build_app(settings)
-    # The needs_local marker skips this test unless the guest assets
-    # resolved; the locals carry their narrowed names into the
-    # threaded lambda below — narrowing of an imported name stops at
-    # a lambda's edge, a local's does not.
+    # The needs_local marker skips this test unless the guest assets'
+    # env vars resolved; the locals carry their narrowed names into
+    # the threaded lambda below — narrowing of an imported name
+    # stops at a lambda's edge, a local's does not.
     vmlinux = VMLINUX
     rootfs = ROOTFS
     assert vmlinux is not None
@@ -884,11 +888,11 @@ async def test_local_operator_pubkey() -> None:
     app = build_app(settings)
     microvm = app.state.microvm
     # build_app constructs every state member; the needs_local
-    # marker's guest assets and the needs_ssh_tools binaries both
-    # resolved — the asserts restate that for the type checker, so a
-    # vanished artifact or binary fails the run by name. ssh_bin and
-    # ssh_keygen_bin are locals because narrowing of an imported
-    # name stops at the threaded lambda's edge.
+    # marker's guest assets and the needs_ssh_tools binaries
+    # resolved — the asserts restate the markers' env resolution for
+    # the type checker. ssh_bin and ssh_keygen_bin are locals because
+    # narrowing of an imported name stops at the threaded lambda's
+    # edge.
     assert microvm is not None
     assert VMLINUX is not None and ROOTFS is not None
     ssh_bin = SSH_BIN

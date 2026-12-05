@@ -276,7 +276,7 @@ async def test_local_sshd_and_rsync() -> None:
             "U-42",
         )
 
-    async def assert_sshd_posture(app=None) -> None:
+    async def assert_sshd_posture() -> None:
         """The image's login contract, read from the running sshd:
         key-only, root by key only. The probe prints the effective
         values into the session before gating on them — a drift
@@ -409,7 +409,7 @@ async def test_local_sshd_and_rsync() -> None:
             "cat /root/synced/sentinel.txt",
             sync_marker,
         )
-        await assert_sshd_posture(app=app)
+        await assert_sshd_posture()
 
         # Stop/start: the overlay keeps the host key (its sshd-keygen
         # wrote it there on first boot), so the recorded known_hosts

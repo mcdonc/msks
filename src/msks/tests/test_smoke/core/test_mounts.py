@@ -54,8 +54,8 @@ def smoke_shares(state_dir: Path) -> tuple[Path, Path]:
 def spec_of(wid: str, mounts: tuple) -> VmSpec:
     """The smoke workspace's spec at a given mount set."""
     # Every caller wears needs_local, which skips the test unless
-    # the guest assets resolved; the assert restates that for the
-    # type checker so a vanished artifact fails by name.
+    # the guest assets' env vars resolved; the assert restates that
+    # for the type checker.
     assert VMLINUX is not None and ROOTFS is not None
     return VmSpec(
         workspace_id=wid,

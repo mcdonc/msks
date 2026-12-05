@@ -49,8 +49,8 @@ from test_smoke import (
 def spec_of(wid: str, mounts: tuple) -> VmSpec:
     """The smoke workspace's spec at a given mount set."""
     # Every caller wears needs_local, which skips the test unless
-    # the guest assets resolved; the assert restates that for the
-    # type checker so a vanished artifact fails by name.
+    # the guest assets' env vars resolved; the assert restates that
+    # for the type checker.
     assert VMLINUX is not None and ROOTFS is not None
     return VmSpec(
         workspace_id=wid,
@@ -132,9 +132,9 @@ async def test_local_mount_renewal_rotates_the_host_key_pin() -> None:
         )
         # The row counts the renewal: the counter the client
         # rotates on, whatever content the bake hashed.
-        key = await model.get_ssh_key(wid)
-        assert key is not None
-        assert key["seed_epoch"] == 2
+        row = await model.get_ssh_key(wid)
+        assert row is not None
+        assert row["seed_epoch"] == 2
         # The guest re-keyed: the stock cloud-init ssh module ran
         # again under the new instance-id.
         await run_in_console(
