@@ -412,8 +412,10 @@ seconds. A fresh container starts later and keeps nothing from
 the failed attempt. A red check whose log holds no such kill
 stays red. The retry answers a failed environment, not a failed
 tree. The durable fix is uid isolation between the host's and the
-containers' build users, and it lives in the pool host's NixOS
-config, not in this repo.
+containers' build users, and it is filed against the pool host's
+NixOS config ([mcdonc/.nixconfig#7][nixconfig-uid]).
+
+[nixconfig-uid]: https://github.com/mcdonc/.nixconfig/issues/7
 
 The slot covers this lane's own jobs only. The dispatched pool
 lanes still share the host. The nested-VM profile runs the same

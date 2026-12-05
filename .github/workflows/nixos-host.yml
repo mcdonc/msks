@@ -285,8 +285,8 @@ jobs:
       # The durable fix is uid isolation between the host's and
       # the containers' build users (move the host's nixbld range
       # off 30001+, or run the pool's containers under
-      # --private-users); that lives in the pool host's NixOS
-      # config, not this repo. A genuine red (an assertion, an
+      # --private-users); that is filed as
+      # mcdonc/.nixconfig#7, the pool host's config repo. A genuine red (an assertion, an
       # eval error) carries no signature and stays red
       # untouched; a kill that takes a test VM's QEMU instead of
       # the builder lands the same way, a subtest's own red with
