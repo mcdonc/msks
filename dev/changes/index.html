@@ -3283,15 +3283,21 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li>
-<p><strong>The NixOS host module lane holds a pool-wide slot (#1400).</strong>
+<li><strong>The NixOS host module lane holds a pool-wide slot (#1400).</strong>
   One <code>host-module</code> job runs on the self-hosted pool at a time
   and the rest wait in line, so the lane's ~14 GB of guest RAM
   never stacks with itself. Every run logs the runner's memory
   numbers beside the build, and a build the host's OOM killer
   takes (<code>builder failed due to signal 9</code>) retries once in-job.
   See
-  <a href="../development/#the-nixos-host-module-test">docs/development.md</a>.</p>
+  <a href="../development/#the-nixos-host-module-test">docs/development.md</a>.</li>
+<li>
+<p><strong>The external-terminal launcher's failure notice (#1381).</strong> The
+  GUI's external-terminal action now unpacks the <code>(started, pid)</code> pair
+  PySide6's <code>QProcess.startDetached</code> answers, so a launcher that
+  cannot start flashes the failure notice on the screen the operator
+  sees. Before, the always-truthy pair made every attempt read as
+  opened.</p>
 </li>
 <li>
 <p><strong><code>fastapi</code> is capped below 0.142 (#1396).</strong> A fresh
