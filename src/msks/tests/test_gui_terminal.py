@@ -1922,9 +1922,11 @@ def test_a_fit_that_cannot_reach_lands_the_pixels_grid(screen, qt):
         host.close()
 
 
-def test_fit_settles_only_font_and_layout_inside_grid_guard(
-    screen, qt, monkeypatch
-):
+def test_fit_settles_only_layout_inside_grid_guard(screen, qt, monkeypatch):
+    """The fit settles layout alone while the grid guard holds
+    (#1005, #1425): the chrome's font metrics stand still
+    through a fit (the zoom writes no application font), so
+    only the layout flush runs inside the guard."""
     from msks.client.gui.terminal import screen as screen_mod
 
     events = []
@@ -1943,7 +1945,6 @@ def test_fit_settles_only_font_and_layout_inside_grid_guard(
     held = (screen.cols, screen.rows)
     screen.fit_window()
     assert events == [
-        (screen_mod.QEvent.Type.ApplicationFontChange, True),
         (screen_mod.QEvent.Type.LayoutRequest, True),
     ]
     assert passes == [True, True]

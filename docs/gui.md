@@ -852,13 +852,16 @@ line says so.
 ## The zoom keys
 
 Ctrl+Plus, Ctrl+=, and Ctrl+Shift++ (the plus key without a
-numpad) all grow every font in the client one step. Ctrl+Minus
-shrinks them. Ctrl+0 puts both font sets back to their defaults.
-The keys answer wherever the focus stands, on any screen.
+numpad) all grow every terminal's face one step. Ctrl+Minus
+shrinks them. Ctrl+0 puts the terminals back at their default
+size. The keys answer wherever the focus stands, on any
+screen.
 
-Both font sets move together: the window's chrome and every live
-terminal. Each set stops at its own clamp, and one still moves
-while the other stands at its clamp. A shell opened after a zoom
+The zoom moves the terminals alone. The window's chrome keeps
+the size it opened with. Every dialog the window builds keeps
+it too: the image-import progress dialog inherits the
+chrome's font, not the terminal's. The terminal faces stop at
+their own clamp, 7 to 28 points. A shell opened after a zoom
 joins the standing size, and the zoom survives a connection
 switch.
 
@@ -959,7 +962,8 @@ own dpi: the chrome opens at the same size on every platform
 (#1056). The terminal content keeps its own 15pt default, so
 it opens larger than the chrome on a 96-dpi session. The
 default multiplier is 1.0. The [zoom
-keys](#the-zoom-keys) change both sizes at runtime.
+keys](#the-zoom-keys) change the terminal's size at runtime.
+The chrome keeps the size the window opened with.
 
 ## The macOS menu bar
 

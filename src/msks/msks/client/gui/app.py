@@ -621,13 +621,14 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     under the Workspaces tab, the first of the strip the images
     and secrets tabs of phase 4.6 join. The bridge's answers
     land on the shell wherever the strip shows it, and the
-    window carries the whole-client font zoom (#976) and the
-    desktop-scheme pairing (#1006): Ctrl+Plus/Minus and
-    Ctrl+0 step the chrome's font and the shell hub's
-    terminals together, wherever the focus stands, and the
-    desktop's color scheme paints the chrome's palette and
-    the terminal grids together — light with light, dark with
-    dark, switched live when the desktop switches. The window
+    window carries the terminal font zoom (#976, #1425) and
+    the desktop-scheme pairing (#1006): Ctrl+Plus/Minus and
+    Ctrl+0 step the shell hub's terminals' faces wherever the
+    focus stands, the chrome's font keeps the size the window
+    opened with, and the desktop's color scheme paints the
+    chrome's palette and the terminal grids together — light
+    with light, dark with dark, switched live when the desktop
+    switches. The window
     owns the unlock flow (#1147) the same way: one flow over
     the window's whole life, standing past the strip's swaps,
     offering the unlock at every landing — the prompt is the
@@ -739,19 +740,18 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     )
     landing = Landing(window, app, conf, connections, unlock, dictation, tree)
     shell = landing.land()
-    # allow-deferred-import — the whole-client zoom (#976)
-    # allow-deferred-import — the whole-client zoom (#976)
+    # allow-deferred-import — the terminal zoom (#976, #1425)
     # carries the screen modules' own contract: PySide6 at
     # module scope there, loaded only on the window path.
     from .zoom import Zoom
 
-    # The whole-client font zoom (#976): Ctrl+Plus/Minus and
-    # Ctrl+0 as application shortcuts, stepping the chrome's
-    # application font and every live terminal the shell's hub
-    # owns — the keys answer wherever the focus stands. The
-    # zoom stands past the strip's swaps (#1009): its retarget
-    # carries the operator's steps to each re-dialed tree's
-    # hub.
+    # The terminal font zoom (#976, #1425): Ctrl+Plus/Minus and
+    # Ctrl+0 as application shortcuts, stepping every live
+    # terminal's face the shell's hub owns — the keys answer
+    # wherever the focus stands, and the chrome's application
+    # font never moves. The zoom stands past the strip's swaps
+    # (#1009): its retarget carries the operator's steps to
+    # each re-dialed tree's hub.
     zoom = Zoom(shell.hub, window)
     # Every re-dial (#1009) retargets the zoom and the scheme
     # pairing at the fresh tree's hub.

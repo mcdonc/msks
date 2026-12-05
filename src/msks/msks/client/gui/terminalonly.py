@@ -85,8 +85,8 @@ class CornerLabel(TintedLabel):
     of the whole text, bounded by the cap, and never of the
     paint: a label squeezed narrow keeps asking for its whole
     width, so a later flash does not shrink it for good. The
-    label elides again when its font or its width changes (the
-    whole-client zoom, #976), and a text change re-asks the
+    label elides again when its font or its width changes, and
+    a text change re-asks the
     shell strip for the row — :class:`QTabWidget` sizes its
     corner on its own layout request alone, so without the ask a
     flash would paint into the width the corner froze at the
