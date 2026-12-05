@@ -60,6 +60,14 @@ import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # Typing-only: the capture imports the GUI lazily, inside
+    # screens_app, after the environment pins stand — these
+    # names exist for the annotations below, never at runtime.
+    from msks.client.gui.bridge import Bridge
+    from msks.client.gui.consent import ConsentPresenter
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "screens"
@@ -241,6 +249,17 @@ class StubBridge:
         pass
 
 
+def stub_bridge() -> Bridge:
+    """The capture's bridge, typed at the seam the screens take.
+
+    The stub is a duck-typed stand-in, not a Bridge subclass —
+    the real class owns a worker thread and a live feed, and the
+    capture wants neither. ty cannot follow the duck typing, so
+    the one suppression sits here at the seam instead of on
+    every screen the captures build."""
+    return StubBridge()  # ty: ignore[invalid-return-type]
+
+
 class FakePresenter:
     """The consent presenter's surface for the shells capture:
     fixed rows, no controller — the consent-panel suite's own
@@ -258,6 +277,18 @@ class FakePresenter:
 
     def retire(self, key) -> None:
         pass
+
+
+def held_consent(rows: list) -> ConsentPresenter:
+    """The consent panel's held requests for the captures, typed
+    at the panel's own host seam.
+
+    The fake presenter is a duck-typed stand-in — the real one
+    owns a shared controller and decide flights, and the capture
+    wants fixed rows alone. ty cannot follow the duck typing, so
+    the one suppression sits here at the seam instead of on
+    every host call the captures make."""
+    return FakePresenter(rows)  # ty: ignore[invalid-return-type]
 
 
 def daemon_rows() -> list[dict]:
@@ -544,14 +575,21 @@ def capture() -> None:
     from msks.client.gui.terminal.fonts import DEFAULT_PT
     from PySide6 import QtWidgets
 
-    ages_mod.clock_now = lambda: PINNED
-    secretrows_mod.clock_now = lambda: PINNED
+    # The pins the fixed clock reads (#1008): ty 0.0.99 pins a
+    # module's function attribute to the declared function's own
+    # object, so no reassignment — the seam the capture rides —
+    # checks; the runtime swap is the design.
+    ages_mod.clock_now = lambda: PINNED  # ty: ignore[invalid-assignment]
+    secretrows_mod.clock_now = lambda: PINNED  # ty: ignore[invalid-assignment]
     # The events tab stamps each row at the frame's arrival
     # (#989): the local clock's own reading, so a capture that
     # runs now and one that runs an hour later render different
     # pixels for the same frames. The tab's ``time`` seam answers
     # the pinned moment — strftime and localtime pass through —
     # and the events screenshot joins the deterministic set.
+    # The module attribute holds the time module, and the pin
+    # swaps it for the class below: the checker sees a module
+    # where the capture stands its seam.
     real_time = events_mod.time
 
     class PinnedClock:
@@ -564,7 +602,7 @@ def capture() -> None:
         localtime = staticmethod(real_time.localtime)
         strftime = staticmethod(real_time.strftime)
 
-    events_mod.time = PinnedClock
+    events_mod.time = PinnedClock  # ty: ignore[invalid-assignment]
 
     app = screens_app()
     app.setStyle(FUSION_STYLE)
@@ -607,7 +645,7 @@ def capture() -> None:
     )
     host = PillHost(dictation, app)
 
-    list_bridge = StubBridge()
+    list_bridge = stub_bridge()
 
     # --- the workspaces list ---------------------------------------
     listing = workspaces_mod.WorkspaceList(list_bridge, dictation)
@@ -637,7 +675,7 @@ def capture() -> None:
         CreateDialog,
     )
 
-    create_bridge = StubBridge()
+    create_bridge = stub_bridge()
     dialog = CreateDialog(create_bridge, parent=window)
     dialog.show()
     create_bridge.succeeded.emit(
@@ -655,7 +693,12 @@ def capture() -> None:
     create_bridge.succeeded.emit(
         DEFAULTS_KEY, {"root_mib": 4096, "home_mib": 8192}
     )
-    dialog.fields["name"].setText("delta")
+    name_edit = dialog.fields["name"]
+    # Every field but the image picker is a line edit — the form
+    # builds the picker for the image alone, and its own reads
+    # assert the same shape.
+    assert isinstance(name_edit, QtWidgets.QLineEdit)
+    name_edit.setText("delta")
     settle(app)
     shot(dialog, "gui-create.png")
     dialog.close()
@@ -663,7 +706,7 @@ def capture() -> None:
     # --- the detail page: shells, mounts, proxies, events ----------
     hub = ShellHub(lambda ws: [sys.executable, "-c", PROMPT_CHILD])
     HUBS.append(hub)
-    detail_bridge = StubBridge()
+    detail_bridge = stub_bridge()
     detail = workspace_mod.WorkspaceDetail(detail_bridge, hub)
     detail_window = QtWidgets.QMainWindow()
     detail_window.setWindowTitle("msks — alpha")
@@ -678,7 +721,7 @@ def capture() -> None:
     hub.rename("ws-a", 2, "build")
     # The consent panel's held requests over the shells.
     detail.shells_tab.consent_panel.host(
-        FakePresenter(
+        held_consent(
             [
                 consent_mod.ConsentRow(
                     "r1", "api.github.com", 105.0, "1m 45s"
@@ -698,7 +741,7 @@ def capture() -> None:
     # and the restore button at the tab row's right end. The
     # consent panel is empty for this capture — its rows show
     # in the shells shot above.
-    detail.shells_tab.consent_panel.host(FakePresenter([]))
+    detail.shells_tab.consent_panel.host(held_consent([]))
     detail.shells_tab.consent_panel.refresh()
     detail.terminal_only.toggle.click()
     settle(app, rounds=20)
@@ -779,7 +822,7 @@ def capture() -> None:
     detail_window.close()
 
     # --- the images tab --------------------------------------------
-    images_bridge = StubBridge()
+    images_bridge = stub_bridge()
     images = images_mod.ImagesTab(
         images_bridge, "https://ch.example/manifest.json"
     )
@@ -830,7 +873,7 @@ def capture() -> None:
     images_window.close()
 
     # --- the secrets tab -------------------------------------------
-    secrets_bridge = StubBridge()
+    secrets_bridge = stub_bridge()
     secrets = secrets_mod.SecretsTab(secrets_bridge)
     secrets_window = QtWidgets.QMainWindow()
     secrets_window.setCentralWidget(secrets)
@@ -914,7 +957,7 @@ def capture() -> None:
     # the timer at twelve seconds, the discard button, in the
     # quick-facts row under the connection picker — the same list
     # rows the chapter's first figure shows.
-    pill_bridge = StubBridge()
+    pill_bridge = stub_bridge()
     pill_listing = workspaces_mod.WorkspaceList(pill_bridge, dictation)
     pill_window = QtWidgets.QMainWindow()
     pill_window.setWindowTitle("msks")

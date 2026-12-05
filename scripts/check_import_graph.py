@@ -52,6 +52,10 @@ WALKER = Path(__file__).resolve().parent / "check_import_cycles.py"
 walk_spec = importlib.util.spec_from_file_location(
     "check_import_cycles", WALKER
 )
+# The gate's own walker module sits on disk beside this file, so
+# the spec and its loader always exist; the unions are the
+# typeshed signatures' own, narrowed here once for both reads.
+assert walk_spec is not None and walk_spec.loader is not None
 walk = importlib.util.module_from_spec(walk_spec)
 sys.modules["check_import_cycles"] = walk
 walk_spec.loader.exec_module(walk)
@@ -75,7 +79,9 @@ def real_modules() -> frozenset[tuple[str, ...]]:
 
 
 @lru_cache(maxsize=1)
-def all_edges() -> tuple[tuple[Path, int, tuple, tuple], ...]:
+def all_edges() -> tuple[
+    tuple[Path, int, tuple[str, ...], tuple[str, ...]], ...
+]:
     return tuple(walk.intra_package_imports())
 
 
@@ -537,6 +543,10 @@ def check_facades(config: dict) -> list[str]:
         if holder is None or ".".join(holder) in facades:
             continue
         source = holder_reexports_name(holder, dst[-1], reexports)
+        # The holder's own check guarantees a source: reexport_holder
+        # answers None when the name has no re-export behind it, and
+        # that arm continued above.
+        assert source is not None
         site = f"{path.relative_to(PKG_ROOT)}:{lineno}"
         violations.append(
             f"{'.'.join(src)} imports {dst[-1]} from"
@@ -547,7 +557,9 @@ def check_facades(config: dict) -> list[str]:
     return violations + stale_facades(facades, real, reexports)
 
 
-def stale_facades(facades: list[str], real: set, reexports: dict) -> list[str]:
+def stale_facades(
+    facades: list[str], real: frozenset[tuple[str, ...]], reexports: dict
+) -> list[str]:
     """Facade entries that match nothing on the tree."""
     violations = []
     for facade in facades:

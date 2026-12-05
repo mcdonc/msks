@@ -137,7 +137,10 @@ def parse_file(filepath: Path):
         return f"{filepath}: cannot parse ({exc.__class__.__name__}: {exc})"
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
-            child._parent = node
+            # The walk's own parent annotation: the attribute is
+            # dynamic (typeshed's AST nodes carry no ``_parent``),
+            # so the write goes through setattr.
+            setattr(child, "_parent", node)
     return tree, source_text.splitlines()
 
 
@@ -196,6 +199,25 @@ def deferred_import_error(root: Path, pyfile: Path, node) -> str:
     )
 
 
+def flagged_imports(
+    tree: ast.AST, source_lines: list[str]
+) -> list[ast.Import | ast.ImportFrom]:
+    """The tree's flagged import statements, in source order —
+    ast.walk is breadth-first, so the sort puts the nodes back
+    to line order. The isinstance narrows the walk's nodes to
+    the statement leaves that carry ``lineno``, which the sort
+    key reads."""
+    return sorted(
+        (
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+            and is_flagged_import(node, source_lines)
+        ),
+        key=lambda node: node.lineno,
+    )
+
+
 def file_deferred_errors(root: Path, pyfile: Path) -> list[str]:
     """The flagged deferred imports in one file, in source order
     (ast.walk is breadth-first; sort the nodes back to line order).
@@ -204,15 +226,10 @@ def file_deferred_errors(root: Path, pyfile: Path) -> list[str]:
     if isinstance(parsed, str):
         return [parsed]
     tree, source_lines = parsed
-    flagged = sorted(
-        (
-            node
-            for node in ast.walk(tree)
-            if is_flagged_import(node, source_lines)
-        ),
-        key=lambda node: node.lineno,
-    )
-    return [deferred_import_error(root, pyfile, node) for node in flagged]
+    return [
+        deferred_import_error(root, pyfile, node)
+        for node in flagged_imports(tree, source_lines)
+    ]
 
 
 def check_deferred_imports(package_dir: str) -> list[str]:
