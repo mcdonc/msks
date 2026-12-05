@@ -9,22 +9,27 @@ from pathlib import Path
 
 import pytest
 from msks.app import build_app
+from msks.bridge import BridgeHub
 from msks.microvm import VmSpec
+from msks.net import NetManager
 from msks.net.manager import NetAttachment
 from msks.proxies import LiveProxy, ProxyManager, with_status
 from msks.settings import NetSettings, ServerSettings, Settings
 
 
-class FakeNet:
+class FakeNet(NetManager):
     """The net seam: an echo listener behind ``forward_stream``
-    (the dial the forward websocket rides), with call tracking."""
+    (the dial the forward websocket rides), with call tracking. A
+    :class:`NetManager` subclass whose overrides answer from the
+    records — the constructor never builds one, and no seam call
+    reaches the real egress plumbing."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, int]] = []
+        self.calls: list[tuple] = []
         self.tracked: list[tuple] = []
         self.untracked: list[tuple] = []
         self.refusal: Exception | None = None
-        self._server: asyncio.AbstractServer | None = None
+        self._server: asyncio.Server | None = None
 
     async def _echo(self, reader, writer) -> None:
         while True:
@@ -73,17 +78,19 @@ def attachment() -> NetAttachment:
 ATTACHMENT = attachment()
 
 
-class FakeBridge:
+class FakeBridge(BridgeHub):
     """The bridge seam (#1102): an echo listener behind ``dial``
     (the channel the forward direction rides), with every
-    workspace's session up unless a test names it down."""
+    workspace's session up unless a test names it down. A
+    :class:`BridgeHub` subclass whose overrides answer from the
+    records — the constructor never builds one."""
 
     def __init__(self) -> None:
         self.calls: list[tuple] = []
         self.refusal: Exception | None = None
         self.down: set[str] = set()
         self.causes: dict[str, str] = {}
-        self._server: asyncio.AbstractServer | None = None
+        self._server: asyncio.Server | None = None
 
     def up(self, workspace_id: str) -> bool:
         return workspace_id not in self.down
@@ -157,8 +164,13 @@ async def proxies(tmp_path: Path):
             net=NetSettings(enabled=False),
         )
     )
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    # build_app wires every subsystem; pin them off their unions.
+    model = app.state.model
+    manager = app.state.proxies
+    hub = app.state.hub
+    assert model is not None and manager is not None and hub is not None
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-a",
             kernel=Path("/k"),
@@ -170,12 +182,12 @@ async def proxies(tmp_path: Path):
     app.state.net = net
     bridge = FakeBridge()
     app.state.bridge = bridge
-    queue = app.state.hub.subscribe()
+    queue = hub.subscribe()
     try:
-        yield app.state.proxies, app.state.model, net, queue, app, bridge
+        yield manager, model, net, queue, app, bridge
     finally:
         await bridge.stop_all()
-        await app.state.model.close()
+        await model.close()
 
 
 async def next_event(queue) -> tuple[str, dict]:
@@ -399,8 +411,9 @@ async def test_proxy_rows_crud_and_cascade(tmp_path: Path) -> None:
             net=NetSettings(enabled=False),
         )
     )
-    app.state.model.migrate()
     model = app.state.model
+    assert model is not None  # build_app wires the model subsystem
+    model.migrate()
     await model.create_workspace(
         VmSpec(workspace_id="ws-a", kernel=Path("/k"), rootfs=Path("/r"))
     )
@@ -417,6 +430,7 @@ async def test_proxy_rows_crud_and_cascade(tmp_path: Path) -> None:
     assert [r["id"] for r in listed] == [row["id"]]
     assert await model.list_proxies() == listed
     fetched = await model.get_proxy("ws-a", row["id"])
+    assert fetched is not None  # the row the create answered
     # created_at's tz suffix differs across the sqlite round-trip;
     # every other field rides unchanged.
     assert {k: v for k, v in fetched.items() if k != "created_at"} == {
@@ -428,6 +442,7 @@ async def test_proxy_rows_crud_and_cascade(tmp_path: Path) -> None:
     rewritten = await model.update_proxy(
         "ws-a", row["id"], "remote", None, 9200, "localhost", 9200, "db"
     )
+    assert rewritten is not None  # the owning workspace's rewrite
     assert rewritten["direction"] == "remote"
     assert rewritten["listen_host"] is None
     assert rewritten["listen_port"] == 9200
@@ -449,7 +464,7 @@ async def test_proxy_rows_crud_and_cascade(tmp_path: Path) -> None:
     assert again["id"] != row["id"]
     await model.delete_workspace("ws-a")
     assert await model.list_proxies("ws-a") == []
-    await app.state.model.close()
+    await model.close()
 
 
 def test_with_status_merges_fields() -> None:
@@ -622,7 +637,13 @@ async def test_stop_one_is_bounded_by_grace(monkeypatch) -> None:
         "listen_port": 1,
         "target_port": 2,
     }
-    manager._live[1] = LiveProxy(row=row, server=StalledServer(), tasks={task})
+    # A duck double for the close-wait walk: StalledServer is the
+    # test's own class, not an asyncio.Server.
+    manager._live[1] = LiveProxy(
+        row=row,
+        server=StalledServer(),  # ty: ignore[invalid-argument-type]
+        tasks={task},
+    )
     await asyncio.wait_for(manager.stop_one(1), timeout=3.0)
     with pytest.raises(asyncio.CancelledError):
         await asyncio.wait_for(task, timeout=1.0)

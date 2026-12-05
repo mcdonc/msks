@@ -36,6 +36,7 @@ from sharing a cache key either way. The cache never lets one
 owner's plaintext stand behind another owner's sentinel.
 """
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 
@@ -88,7 +89,9 @@ class PlaintextCache:
         # reply and the LAST socket's disconnect (not the first)
         # drops the session (#514 review).
         self._operators = 0
-        self._clock = now_utc
+        # The time source — the suite's fake clock answers the same
+        # callable shape.
+        self._clock: Callable[[], datetime] = now_utc
 
     def timeout_s(self) -> float:
         """The live unlock window, in seconds (zero: drop on the

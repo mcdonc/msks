@@ -37,6 +37,7 @@ import ssl
 import subprocess
 import sys
 import threading
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -81,8 +82,8 @@ class HealthHandler(http.server.BaseHTTPRequestHandler):
         self.send_response(401)
         self.end_headers()
 
-    def log_message(self, *_args) -> None:
-        pass  # keep the runner's log readable
+    def log_message(self, format: str, *args) -> None:
+        del format, args  # keep the runner's log readable
 
 
 class FakeDaemon:
@@ -128,7 +129,7 @@ class FakeDaemon:
 
 
 @pytest.fixture
-def daemon(tmp_path: Path) -> FakeDaemon:
+def daemon(tmp_path: Path) -> Generator[FakeDaemon]:
     """One fake msksd per test, started and stopped around it."""
     fake = FakeDaemon(tmp_path / "daemon-state")
     fake.start()

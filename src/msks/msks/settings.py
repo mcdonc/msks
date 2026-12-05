@@ -22,7 +22,7 @@ import math
 import os
 import shutil
 import socket
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from ipaddress import IPv4Network
 from pathlib import Path
@@ -38,18 +38,26 @@ from .spec.tokens import validate_token_plaintext
 
 VALID_DRIVERS = ("local",)
 
+#: The env the settings read: string variables plus the file's lists.
+Env = Mapping[str, str | Sequence[object]]
 
-def live_env(env: Mapping[str, str] | None) -> Mapping[str, str]:
+
+def live_env(env: Env | None) -> Env:
     """The env to read: an explicit mapping, or the live environment."""
     return os.environ if env is None else env
 
 
-def _env(env: Mapping[str, str], name: str, default: str) -> str:
+def _env(env: Env, name: str, default: str) -> str:
+    """One string variable; a non-string value is a named error."""
     value = env.get(name)
-    return default if value in (None, "") else value
+    if value in (None, ""):
+        return default
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string: {type(value).__name__}")
+    return value
 
 
-def _parse_int(env: Mapping[str, str], name: str, default: int) -> int:
+def _parse_int(env: Env, name: str, default: int) -> int:
     raw = _env(env, name, str(default))
     try:
         return int(raw)
@@ -57,16 +65,14 @@ def _parse_int(env: Mapping[str, str], name: str, default: int) -> int:
         raise ValueError(f"{name} must be a number, got {raw!r}") from None
 
 
-def _parse_positive_int(
-    env: Mapping[str, str], name: str, default: int
-) -> int:
+def _parse_positive_int(env: Env, name: str, default: int) -> int:
     value = _parse_int(env, name, default)
     if value <= 0:
         raise ValueError(f"{name} must be positive, got {value}")
     return value
 
 
-def _env_float(env: Mapping[str, str], name: str, default: float) -> float:
+def _env_float(env: Env, name: str, default: float) -> float:
     raw = _env(env, name, str(default))
     try:
         value = float(raw)
@@ -214,7 +220,7 @@ class VmmSettings:
     image_import_timeout_s: float = 600.0
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> VmmSettings:
+    def from_env(cls, env: Env | None = None) -> VmmSettings:
         return vmm_settings_from_env(cls, live_env(env))
 
 
@@ -268,7 +274,7 @@ class ServerSettings:
     audit_hmac_key: str | None = None
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> ServerSettings:
+    def from_env(cls, env: Env | None = None) -> ServerSettings:
         return _server_settings_from_env(cls, live_env(env))
 
 
@@ -339,7 +345,7 @@ class NetSettings:
     probe_port: int = 8644
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> NetSettings:
+    def from_env(cls, env: Env | None = None) -> NetSettings:
         return _net_settings_from_env(cls, live_env(env))
 
 
@@ -363,9 +369,7 @@ class SecretStoreSettings:
     unlock_timeout_s: float = 86400.0
 
     @classmethod
-    def from_env(
-        cls, env: Mapping[str, str] | None = None
-    ) -> SecretStoreSettings:
+    def from_env(cls, env: Env | None = None) -> SecretStoreSettings:
         return secret_store_settings_from_env(cls, live_env(env))
 
 
@@ -394,7 +398,7 @@ class LlmSettings:
     api_key: str | None = None
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> LlmSettings:
+    def from_env(cls, env: Env | None = None) -> LlmSettings:
         return llm_settings_from_env(cls, live_env(env))
 
 
@@ -440,7 +444,7 @@ class MountSettings:
         )
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> MountSettings:
+    def from_env(cls, env: Env | None = None) -> MountSettings:
         live = live_env(env)
         # The removed env spelling refuses like the config key
         # (#685): a profile or unit still exporting it would
@@ -475,7 +479,7 @@ class Settings:
     mounts: MountSettings = field(default_factory=MountSettings)
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+    def from_env(cls, env: Env | None = None) -> Settings:
         settings = cls(
             vmm=VmmSettings.from_env(env),
             server=ServerSettings.from_env(env),
@@ -512,7 +516,7 @@ def check_tap_port_collision(settings: Settings) -> None:
         )
 
 
-def storage_warn_pct(env: Mapping[str, str], name: str, default: int) -> int:
+def storage_warn_pct(env: Env, name: str, default: int) -> int:
     """The state-disk warn line (#184): 1–99, a named error outside."""
     value = _parse_int(env, name, default)
     if not 1 <= value <= 99:
@@ -520,9 +524,7 @@ def storage_warn_pct(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-def vmm_settings_from_env(
-    cls: type[VmmSettings], env: Mapping[str, str]
-) -> VmmSettings:
+def vmm_settings_from_env(cls: type[VmmSettings], env: Env) -> VmmSettings:
     """Build VmmSettings from the environment (helper: keeps the
     class block itself at xenon rank A, like its siblings)."""
     driver = _env(env, "MSKSD_VMM_DRIVER", cls.driver)
@@ -595,7 +597,7 @@ def vmm_settings_from_env(
     )
 
 
-def image_import_max_mib(env: Mapping[str, str]) -> int:
+def image_import_max_mib(env: Env) -> int:
     """The URL-import ceiling (#258): a positive MiB count."""
     return _parse_positive_int(env, "MSKSD_IMAGE_IMPORT_MAX_MIB", 8192)
 
@@ -619,7 +621,7 @@ def seed_images_from(env) -> tuple[str, ...]:
     return tuple(paths)
 
 
-def image_import_timeout_s(env: Mapping[str, str]) -> float:
+def image_import_timeout_s(env: Env) -> float:
     """The URL-import deadline (#258): a positive second count."""
     value = _env_float(env, "MSKSD_IMAGE_IMPORT_TIMEOUT_S", 600.0)
     if value <= 0:
@@ -630,7 +632,7 @@ def image_import_timeout_s(env: Mapping[str, str]) -> float:
 
 
 def secret_store_settings_from_env(
-    cls: type[SecretStoreSettings], env: Mapping[str, str]
+    cls: type[SecretStoreSettings], env: Env
 ) -> SecretStoreSettings:
     """Build SecretStoreSettings from the environment (helper: keeps
     the class block itself at xenon rank A, like its siblings)."""
@@ -673,7 +675,7 @@ REMOVED_SECRET_STORE_KEYS = (
 REMOVED_MOUNT_VARS = ("MSKSD_MOUNT_SHARES",)
 
 
-def refuse_removed_store_settings(env: Mapping[str, str]) -> None:
+def refuse_removed_store_settings(env: Env) -> None:
     """Name every removed store setting still set."""
     stale = [name for name in REMOVED_SECRET_STORE_KEYS if env.get(name)]
     if stale:
@@ -684,9 +686,7 @@ def refuse_removed_store_settings(env: Mapping[str, str]) -> None:
         )
 
 
-def _parse_subnet(
-    env: Mapping[str, str], name: str, default: str
-) -> IPv4Network:
+def _parse_subnet(env: Env, name: str, default: str) -> IPv4Network:
     """The per-workspace /30 pool: an IPv4 network of at least a /30."""
     value = _env(env, name, default)
     try:
@@ -700,9 +700,7 @@ def _parse_subnet(
     return pool
 
 
-def _net_settings_from_env(
-    cls: type[NetSettings], env: Mapping[str, str]
-) -> NetSettings:
+def _net_settings_from_env(cls: type[NetSettings], env: Env) -> NetSettings:
     """Build NetSettings from the environment (helper: keeps the
     class block itself at xenon rank A)."""
     default = cls()
@@ -763,7 +761,7 @@ def _net_settings_from_env(
     )
 
 
-def parse_tap_port(env: Mapping[str, str], name: str, default: int) -> int:
+def parse_tap_port(env: Env, name: str, default: int) -> int:
     """A per-tap listener port (#199, #532): a named error outside
     the port range."""
     value = _parse_int(env, name, default)
@@ -772,13 +770,13 @@ def parse_tap_port(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
-def host_mode_from(env: Mapping[str, str]) -> str:
+def host_mode_from(env: Env) -> str:
     """The host-share mode (#672): ``MSKSD_MOUNT_HOST_MODE``,
     defaulting to ``identity`` (a bare-Linux daemon — every
     deployment that predates the macOS host). Any other value is
     a named error at load, the same fail-at-startup rule every
     config key carries."""
-    mode = env.get("MSKSD_MOUNT_HOST_MODE", "") or HOST_MODE_IDENTITY
+    mode = _env(env, "MSKSD_MOUNT_HOST_MODE", HOST_MODE_IDENTITY)
     if mode not in HOST_MODES:
         raise ValueError(
             "MSKSD_MOUNT_HOST_MODE must be one of "
@@ -787,7 +785,7 @@ def host_mode_from(env: Mapping[str, str]) -> str:
     return mode
 
 
-def host_roots_from(env: Mapping[str, str]) -> tuple[str, ...]:
+def host_roots_from(env: Env) -> tuple[str, ...]:
     """The allowed host-share roots (#672): the config file's
     list under one flat key, or the environment's JSON array
     string — the same walk the shares list takes. Each root is
@@ -821,7 +819,7 @@ def env_list_entries(raw: object, name: str) -> list:
     raise ValueError(f"{name} must be a JSON array")
 
 
-def egress_mode(env: Mapping[str, str], name: str, default: str) -> str:
+def egress_mode(env: Env, name: str, default: str) -> str:
     """One of the three egress modes (#69): a named error
     otherwise, so a typo fails at settings load, not at first
     boot."""
@@ -833,9 +831,7 @@ def egress_mode(env: Mapping[str, str], name: str, default: str) -> str:
     return value
 
 
-def llm_settings_from_env(
-    cls: type[LlmSettings], env: Mapping[str, str]
-) -> LlmSettings:
+def llm_settings_from_env(cls: type[LlmSettings], env: Env) -> LlmSettings:
     """Build LlmSettings from the environment (helper: keeps the
     class block itself at xenon rank A, like its siblings)."""
     default = cls()
@@ -929,7 +925,7 @@ def check_params_keys(entry: dict) -> None:
 
 
 def _server_settings_from_env(
-    cls: type[ServerSettings], env: Mapping[str, str]
+    cls: type[ServerSettings], env: Env
 ) -> ServerSettings:
     """Build ServerSettings from the environment (helper: keeps the
     class block itself at xenon rank A)."""
@@ -944,8 +940,9 @@ def _server_settings_from_env(
     # local listener (#555), and optional_env would collapse it
     # into the default-path bind. host's empty string travels the
     # same way: MSKSD_HOST="" turns the TCP listener off (#799).
-    socket_setting = env["MSKSD_SOCKET"] if "MSKSD_SOCKET" in env else None
-    host_setting = env["MSKSD_HOST"] if "MSKSD_HOST" in env else cls.host
+    socket_setting = raw_env(env, "MSKSD_SOCKET")
+    host_value = raw_env(env, "MSKSD_HOST")
+    host_setting = cls.host if host_value is None else host_value
     return cls(
         host=host_setting,
         port=_parse_int(env, "MSKSD_PORT", cls.port),
@@ -961,7 +958,7 @@ def _server_settings_from_env(
     )
 
 
-def checked_bootstrap(env: Mapping[str, str]) -> str | None:
+def checked_bootstrap(env: Env) -> str | None:
     """The bootstrap token from the environment, grammar-checked
     (#116): the token rides the websocket handshake's
     Authorization header, so a plaintext the HTTP token grammar
@@ -978,11 +975,22 @@ def checked_bootstrap(env: Mapping[str, str]) -> str | None:
     return bootstrap
 
 
-def optional_env(env: Mapping[str, str], name: str) -> str | None:
+def optional_env(env: Env, name: str) -> str | None:
     """An environment value that is None when unset or empty."""
     return _env(env, name, "") or None
 
 
-def flag_env(env: Mapping[str, str], name: str, default: bool) -> bool:
+def raw_env(env: Env, name: str) -> str | None:
+    """One string variable keeping its empty string (the disable
+    spelling #555/#799); non-strings are named errors."""
+    value = env.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{name} must be a string: {type(value).__name__}")
+    return value
+
+
+def flag_env(env: Env, name: str, default: bool) -> bool:
     """A boolean flag spelled ``true``/anything-else."""
     return _env(env, name, str(default)).lower() == "true"

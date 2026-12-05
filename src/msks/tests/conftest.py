@@ -7,6 +7,7 @@ import shutil
 import socket
 import sys
 import tempfile
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
@@ -222,7 +223,9 @@ def quiet_listing_link(monkeypatch: pytest.MonkeyPatch) -> None:
     # wiring test reads it (the patch replaces the class
     # attribute wholesale, and every mounted screen takes the
     # patched one).
-    MainScreen.make_real_link = MainScreen.make_link
+    # The real factory pinned under its own name — MainScreen
+    # declares no such attribute; the wiring test reads it.
+    MainScreen.make_real_link = MainScreen.make_link  # ty: ignore[unresolved-attribute]
     monkeypatch.setattr(
         MainScreen,
         "make_link",
@@ -401,7 +404,7 @@ def hermetic_sockets(
 
 
 @pytest.fixture(autouse=True)
-def released_keyboard_modifiers() -> None:
+def released_keyboard_modifiers() -> Generator[None]:
     """A GUI test leaves no modifier key held (#1161).
 
     A test that sends a modified key through QtTest (``Ctrl+1``
@@ -421,12 +424,10 @@ def released_keyboard_modifiers() -> None:
     """
     yield
     loaded = sys.modules.get
-    widgets, core, test = (
-        loaded("PySide6.QtWidgets"),
-        loaded("PySide6.QtCore"),
-        loaded("PySide6.QtTest"),
-    )
-    if None in (widgets, core, test):
+    widgets = loaded("PySide6.QtWidgets")
+    core = loaded("PySide6.QtCore")
+    test = loaded("PySide6.QtTest")
+    if widgets is None or core is None or test is None:
         return
     if widgets.QApplication.instance() is not None:
         test.QTest.keyClick(widgets.QWidget(), core.Qt.Key.Key_Shift)

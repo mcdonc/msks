@@ -392,6 +392,16 @@ def test_probe_port_may_not_collide_with_a_per_tap_listener(
         Settings.from_env()
 
 
+def test_non_string_values_at_string_keys_fail_named() -> None:
+    """The fail-named rule reaches the scalar keys: a list where a
+    string belongs is a named error at load, never a leak into a
+    string-typed field (the config grammar itself cannot spell
+    it, so the guard is the defense)."""
+    for name in ("MSKSD_PORT", "MSKSD_SOCKET", "MSKSD_HOST"):
+        with pytest.raises(ValueError, match=f"{name} must be a string"):
+            Settings.from_env({name: ["not-a-string"]})
+
+
 def test_llm_models_accepts_the_file_list_form(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -1389,7 +1389,10 @@ def test_run_doctor_carries_the_daemon_env_row_and_the_library_env(
         call for call in seen if len(call[0]) >= 3 and "CDLL" in call[0][2]
     ]
     assert loads
-    assert all(call[1]["LD_LIBRARY_PATH"] == "/store/libs" for call in loads)
+    for call in loads:
+        env = call[1]
+        assert env is not None  # the CDLL loads carry their env
+        assert env["LD_LIBRARY_PATH"] == "/store/libs"
     others = [
         call
         for call in seen

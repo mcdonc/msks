@@ -178,10 +178,12 @@ def test_the_closure_machinery_reads_imports_and_globs() -> None:
     trigger lists rely on. A pattern that outlives the path, or a
     path no listed pattern covers, answers no."""
     statement = ast.parse("from . import helpers\n").body[0]
+    assert isinstance(statement, ast.ImportFrom)
     assert from_names(statement, ["test_smoke", "core"]) == [
         "test_smoke.core.helpers"
     ]
     statement = ast.parse("from ..conftest import a, b\n").body[0]
+    assert isinstance(statement, ast.ImportFrom)
     assert from_names(statement, ["test_smoke", "egress"]) == [
         "test_smoke.conftest",
         "test_smoke.conftest.a",

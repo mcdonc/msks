@@ -94,7 +94,9 @@ def test_generated_pair_verifies_under_strict_client(tmp_path: Path) -> None:
         # assert below vacuously — it must have finished.
         assert not thread.is_alive(), "server handshake thread did not finish"
         assert not handshake, f"server handshake failed: {handshake}"
-        assert tls_client.getpeercert()["subject"]
+        peer_cert = tls_client.getpeercert()
+        assert peer_cert is not None  # the handshake completed
+        assert peer_cert["subject"]
     finally:
         client.close()
         server.close()
@@ -115,6 +117,7 @@ def test_load_or_generate_creates_and_reuses(tmp_path: Path) -> None:
     cert, key, fp = load_or_generate(tmp_path, "localhost", None, None)
     assert Path(cert).is_file()
     assert Path(key).is_file()
+    assert fp is not None  # the generated CA carries a fingerprint
     assert len(fp) == 64
     first = Path(cert).read_bytes()
     cert2, _key2, fp2 = load_or_generate(tmp_path, "localhost", None, None)
@@ -255,10 +258,11 @@ def test_mismatched_ca_pair_is_replaced(tmp_path, capsys) -> None:
         (tmp_path / "msks-ca-key.pem").read_bytes(), password=None
     )
     leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
-    assert (
-        ca.public_key().public_numbers()
-        == ca_key.public_key().public_numbers()
-    )
+    # RSA key pairs (the CA's own algorithm): public_numbers is
+    # the RSA member; the union's other arms never carry one.
+    ca_numbers = ca.public_key().public_numbers()  # ty: ignore[unresolved-attribute]
+    key_numbers = ca_key.public_key().public_numbers()  # ty: ignore[unresolved-attribute]
+    assert ca_numbers == key_numbers
     leaf.verify_directly_issued_by(ca)
     assert "mismatched" in capsys.readouterr().err
 
