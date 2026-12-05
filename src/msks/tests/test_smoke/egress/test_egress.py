@@ -220,10 +220,11 @@ async def test_local_egress_git_out() -> None:
     # edge, a local's does not.
     ssh_bin = SSH_BIN
     agent_bin = SSH_AGENT_BIN
+    git_bin = GIT_BIN
     assert ssh_bin is not None
     assert agent_bin is not None
+    assert git_bin is not None
     assert SSH_KEYGEN_BIN is not None
-    assert GIT_BIN is not None
     assert SSHD_BIN is not None
     assert SSH_ADD_BIN is not None
     nft_tool = os.environ.get("TEST_NFT") or shutil.which("nft") or "nft"
@@ -553,7 +554,7 @@ async def test_local_egress_git_out() -> None:
         # resolve for the push's ssh to find it.
         init = await asyncio.to_thread(
             subprocess.run,
-            [GIT_BIN, "init", "--bare", "-b", "main", str(bare)],
+            [git_bin, "init", "--bare", "-b", "main", str(bare)],
             capture_output=True,
             text=True,
             timeout=30,
@@ -588,7 +589,7 @@ async def test_local_egress_git_out() -> None:
             f"AuthorizedKeysFile {authorized}\n"
             "StrictModes no\n"
             f"PidFile {workdir / 'git-sshd.pid'}\n"
-            f"SetEnv PATH={Path(GIT_BIN).parent}:{Path(ssh_bin).parent}"
+            f"SetEnv PATH={Path(git_bin).parent}:{Path(ssh_bin).parent}"
             ":/usr/sbin:/usr/bin:/sbin:/bin\n"
         )
         # OpenSSH's privilege-separation directory: sshd refuses to
@@ -888,7 +889,7 @@ async def test_local_egress_git_out() -> None:
         # content and all.
         landed = await asyncio.to_thread(
             subprocess.run,
-            [GIT_BIN, "-C", str(bare), "show", "HEAD:pushed.txt"],
+            [git_bin, "-C", str(bare), "show", "HEAD:pushed.txt"],
             capture_output=True,
             text=True,
             timeout=30,

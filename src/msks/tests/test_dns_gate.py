@@ -17,6 +17,7 @@ from msks.spec.egress import (
     MODE_INTERACTIVE,
     MODE_STATIC,
 )
+from test_net_dns import bound_sock
 
 
 def query_for(name: str, ident: int = 0xABCD, qtype: int = 1) -> bytes:
@@ -108,13 +109,6 @@ def gate_for(
         app.state.model.egress_consent,
         net,
     )
-
-
-def bound_sock(forwarder: dns.DnsForwarder) -> socket.socket:
-    """The socket start() bound — the attribute's None form is the
-    stopped state, and every exchange here runs after start."""
-    assert forwarder._sock is not None
-    return forwarder._sock
 
 
 async def classify(gate, name: str):

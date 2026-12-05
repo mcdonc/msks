@@ -13,6 +13,7 @@ from msks.server.api import build_api
 from msks.server.api import events as events_mod
 from msks.settings import NetSettings, ServerSettings, Settings, VmmSettings
 from test_api import TOKEN, StubMicrovm, auth
+from test_net_dns import bound_sock
 
 
 @pytest.fixture
@@ -474,9 +475,9 @@ async def test_gated_exchange_records_without_learning() -> None:
         1.0,
         bind=("127.0.0.1", 0),
         client_ip="127.0.0.1",
-        # A structural stub: the forwarder only calls the gate's
-        # classify/pin surface, and ResolverGate is a concrete class
-        # the fake deliberately does not subclass.
+        # A structural stub: the forwarder calls the gate's
+        # classify/learn/retract surface, and ResolverGate is a
+        # concrete class the fake deliberately does not subclass.
         gate=gate,  # ty: ignore[invalid-argument-type]
     )
     await forwarder.start()
@@ -493,12 +494,10 @@ async def test_gated_exchange_records_without_learning() -> None:
 
     try:
         relay = asyncio_create(answer())
-        sock = forwarder._sock
-        assert sock is not None  # start() bound it
         await asyncio.to_thread(
             client.sendto,
             query_wire("record.example"),
-            sock.getsockname(),
+            bound_sock(forwarder).getsockname(),
         )
         reply, _ = await asyncio.to_thread(client.recvfrom, 65535)
         await asyncio.wait_for(relay, 2.0)
