@@ -134,10 +134,13 @@ jobs:
     # job holds the pool at a time. A main push and a PR push
     # used to run two of these jobs together on the pool host
     # (about 14.3 GB of guest RAM each, beside QEMU's own
-    # overhead, the driver, and the workspace microvm), and the
-    # host's OOM killer took whichever builder lost the race:
-    # five of the last thirty runs, at a different subtest each
-    # time, on trees the lane's own inputs did not change.
+    # overhead, the driver, and the workspace microvm), and a
+    # builder died to a signal 9 kill each time: five of the
+    # last thirty runs, at a different subtest each time, on
+    # trees the lane's own inputs did not change. The memory
+    # race was the theory then; #1412's trap on the pool host
+    # later caught the real killer (the build step's comment
+    # records it: a nix build-user sweep, not the OOM killer).
     # queue: max holds the waiting jobs in line FIFO (the
     # default replaces a waiting job with each newer arrival).
     # cancel-in-progress stays off: a waiting job never kills
@@ -175,6 +178,12 @@ jobs:
     # come free — 24 cores hold it inside this ceiling, which
     # itself stays under the pool's hard 60-minute VM kill.
     timeout-minutes: 45
+    # #1412: the attempt's signal-9 signature is the retry job's
+    # trigger. The build step sets oom=true only on the deferral
+    # path; a genuine red leaves it unset, the attempt job fails,
+    # and the retry never runs.
+    outputs:
+      oom: ${{ steps.build.outputs.oom }}
     steps:
       # The #1266 guard, on every runner kind: the pool VM is
       # Intel, so the grep passes there in seconds. A manual
@@ -230,20 +239,60 @@ jobs:
       # #1400: the step prints the runner's memory posture
       # before each attempt, so every run's log carries its own
       # numbers: the host's /proc/meminfo and load (the pool
-      # container's meminfo is the host's, the machine whose
-      # memory ran out), and the runner container's own cgroup
-      # limit. The retry is bounded to the OOM signature, the
-      # "builder failed due to signal 9" of a builder the host's
-      # OOM killer took. That failure is the environment's, the
-      # same class as the #1266 AMD draw, and that lane's remedy
-      # is the rerun; here the rerun runs in-job, once. A
-      # genuine red (an assertion, an eval error) carries no
-      # signature and stays red untouched; an OOM that takes a
-      # test VM's QEMU instead of the builder lands the same
-      # way, a subtest's own red with no retry. A runner that
-      # lacks the memory deterministically fails the retry too,
-      # with the numbers printed beside it saying why.
+      # container's meminfo is the host's), and the runner
+      # container's own cgroup limit. #1412's forensics leaned on
+      # exactly these numbers: every recorded kill left tens of
+      # GB free and no OOM record in the host kernel's journal,
+      # which is what sent the hunt past memory.
+      #
+      # #1412: the signal-9 signature defers to the
+      # host-module-retry job, and this step's exit is the
+      # handoff. The in-job retry
+      # #1402 added never completed a rebuild, both recorded times
+      # (runs 47470727000 and 47473313734, PR #1410): the retry's
+      # own log printed "this derivation will be built" and
+      # "building", so nix ran the builder again — nix 2.35, the
+      # pool's pin, holds no failure record for a killed
+      # builder; re-running the command re-runs it, probed on the
+      # pool host itself — and the fresh builder died to a second
+      # signal 9, one retry within the second with an empty log,
+      # the other three seconds in with a 25-line tail.
+      #
+      # A bpftrace trap on the pool host then caught the killer,
+      # with kills landing under it twice. It is nix's build-user
+      # cleanup: when any nix build on the host finishes a
+      # derivation, the daemon forks a helper setuid to that
+      # build user, and the helper sweeps the user's leftover
+      # processes with kill(-1, SIGKILL). The pool containers run
+      # nspawn without user namespaces, so the container's
+      # nixbld1..32 are the host's nixbld1..32 (uid 30001+), and a
+      # host-side sweep reaches through the pid namespace into
+      # the live CI builder under the same uid — the trapped kill
+      # took a whole VM tree at once (driver, QEMUs, virtiofsd,
+      # a 20-signal fanout) one second after a host-side build
+      # beside it printed done, the stack reading
+      # __send_signal_locked <- __kill_pgrp_info <- kill. No
+      # memory signature exists anywhere: the posture numbers
+      # held tens of GB free, the kernel journal held no OOM
+      # record, and the kills landed at load averages from 2.7 to
+      # 37 on 72 cores. The trigger is any host-side nix activity
+      # (a dev shell, a rerun, an agent session), so the retry is
+      # the containment this repo can ship: a fresh container
+      # keeps nothing from the killed attempt and usually starts
+      # after the host build's sweeps are done. This step records
+      # the signature in its oom output and exits green, and the
+      # run stays green only when the retry's own build passes.
+      # The durable fix is uid isolation between the host's and
+      # the containers' build users (move the host's nixbld range
+      # off 30001+, or run the pool's containers under
+      # --private-users); that is filed as
+      # mcdonc/.nixconfig#7, the pool host's config repo. A genuine red (an assertion, an
+      # eval error) carries no signature and stays red
+      # untouched; a kill that takes a test VM's QEMU instead of
+      # the builder lands the same way, a subtest's own red with
+      # no retry.
       - name: Build the module's host check
+        id: build
         run: |
           set -uo pipefail
           log="$RUNNER_TEMP/host-build.log"
@@ -268,9 +317,113 @@ jobs:
             exit 1
           fi
 
-          echo "::warning title=The OOM killer took the builder, retrying once::the build ended at a signal 9 kill; the numbers above and below are the runner's own"
+          echo "::warning title=The builder died to a signal 9 kill, deferring to the retry job::the build ended at a signal 9 kill; the numbers above and below are the runner's own"
+          echo "oom=true" >> "$GITHUB_OUTPUT"
           memory
-          nix build -L .#checks.x86_64-linux.host
+          exit 0
+
+  # #1412: the signal-9 retry, at the job level. The attempt job sets
+  # its oom output on the kill signature, and this job is the
+  # retry that output defers to: the same steps in a fresh
+  # container. A fresh container carries nothing from the failed
+  # attempt — a fresh store overlay, so the retry cold-builds the
+  # closure the attempt's comment sizes (only the pool host's
+  # store paths come free), no orphaned processes, and a slot
+  # re-acquired through the same pool-wide group, so the retry
+  # waits its turn behind whatever holds the host. One retry,
+  # bounded: a kill signature here ends the run red with the
+  # annotation naming the manual rerun (the #1266 posture), and
+  # nothing schedules a third attempt. A genuine red never
+  # reaches this job — the attempt already failed the run.
+  host-module-retry:
+    needs: [host-module]
+    if: needs.host-module.outputs.oom == 'true'
+    # The same runner economy as the attempt job: the pool
+    # container by default; a manual runner: stock dispatch
+    # re-draws the hosted vendor mix, and the AMD refusal below
+    # guards this job's own draw.
+    runs-on: ${{ inputs.runner == 'stock' && 'ubuntu-latest' || 'nix' }}
+    # The attempt job's pool-wide slot, re-acquired: the group is
+    # shared, so a retry never runs beside a fresh attempt, and a
+    # waiting retry keeps its place in line (queue: max). A run
+    # that defers now holds the lane up to twice sequentially, and
+    # its retry keeps its FIFO place ahead of later runs'
+    # attempts; bounded, and the price of the retry that works.
+    concurrency:
+      group: nixos-host-module${{ inputs.runner == 'stock' && '-stock' || '' }}
+      queue: max
+    timeout-minutes: 45
+    steps:
+      # The same #1266 guard as the attempt job: the pool host is
+      # Intel, so the grep passes in seconds; a stock retry draws
+      # the hosted vendor mix at random, and the refusal answers
+      # before the checkout and the build.
+      - name: Refuse the AMD runner draws
+        run: |
+          grep -m1 '^vendor_id' /proc/cpuinfo
+          if ! grep -q AuthenticAMD /proc/cpuinfo; then exit 0; fi
+          msg="This job drew an AMD runner. Nested SVM on the hosted"
+          msg="$msg pool runs the workspace's microvm at a small fraction"
+          msg="$msg of its Intel speed, and the check cannot finish inside"
+          msg="$msg the job's time limit. Rerun the job: the"
+          msg="$msg pool draws CPU vendors at random, and a rerun can draw"
+          msg="$msg an Intel runner."
+          echo "::error title=AMD runner draw refused::$msg"
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      # Stock runners only, the same install as the attempt job
+      # (the pool container's nix comes from the host config).
+      - uses: cachix/install-nix-action@v31
+        if: inputs.runner == 'stock'
+        with:
+          github_access_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The same KVM posture as the attempt job: the runner's
+      # /dev/kvm, opened the way the smoke lanes open it. Stock
+      # runners only; the pool container's /dev/kvm is already
+      # world-accessible.
+      - name: Enable KVM group perms
+        if: inputs.runner == 'stock'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The retry itself. The memory posture prints the same
+      # numbers the attempt printed — before the build and after a
+      # kill — so the two attempts' logs sit side by side and each
+      # run carries its own evidence.
+      - name: Build the module's host check again
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/host-build.log"
+
+          memory() {
+            echo '--- runner memory posture ---'
+            grep -E '^(MemTotal|MemFree|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+            echo "loadavg: $(cat /proc/loadavg)"
+            echo "cpus: $(nproc)"
+            if [ -r /sys/fs/cgroup/memory.max ]; then
+              echo "cgroup memory.max: $(cat /sys/fs/cgroup/memory.max)"
+              echo "cgroup memory.current: $(cat /sys/fs/cgroup/memory.current)"
+            fi
+          }
+
+          memory
+          if nix build -L .#checks.x86_64-linux.host 2>&1 | tee "$log"; then
+            exit 0
+          fi
+
+          if grep -q 'failed due to signal 9' "$log"; then
+            msg="the retry ended at a signal 9 kill; the numbers above and"
+            msg="$msg below are the runner's own. Rerun the job: a fresh"
+            msg="$msg container starts later, and both recorded reruns passed."
+            echo "::error title=The builder died to a signal 9 kill on the retry too::$msg"
+            memory
+          fi
+          exit 1
 
   # The TCP-listener lane (#1269): checks.host-tcp. Two plain test
   # VMs — the module's daemon serving the TCP listener alone on
