@@ -1,8 +1,8 @@
 """The GUI images presenter (#963): catalog and manifest fakes
-in, row models out — the two groups' cells, the membership
-markers, and the architecture guard. The presenter holds no Qt
-import, so these tests drive it as plain Python, the same way
-the coverage gate does."""
+in, row models out — the two groups' cells and the membership
+markers. The presenter holds no Qt import (test_layering.py's
+Qt-free guard holds the contract), so these tests drive it as
+plain Python, the same way the coverage gate does."""
 
 from datetime import UTC, datetime
 
