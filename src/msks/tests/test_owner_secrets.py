@@ -75,8 +75,12 @@ async def owners(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.net = AttachedNet({"ws-alice", "ws-bob"})
+    # Both stubs are duck-typed stand-ins: the state's
+    # annotations name the concrete classes the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.net = (  # ty: ignore[invalid-assignment]
+        AttachedNet({"ws-alice", "ws-bob"})
+    )
     app.state.interceptor = Interceptor(
         app, master_factory=fake_master_factory()
     )
@@ -95,9 +99,11 @@ async def owners(tmp_path: Path):
     async with api.router.lifespan_context(api):
         from testkeys import mint as mint_key
 
+        model = app.state.model
+        assert model is not None
         for owner, wid in ((ALICE, "ws-alice"), (BOB, "ws-bob")):
             _private, public = mint_key("ed25519")
-            await app.state.model.create_workspace(
+            await model.create_workspace(
                 VmSpec(
                     workspace_id=wid,
                     kernel=Path("/k"),
@@ -464,8 +470,12 @@ def test_the_live_tail_scopes_secret_frames_by_owner(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
-    app.state.net = AttachedNet({"ws-alice", "ws-bob"})
+    # Both stubs are duck-typed stand-ins: the state's
+    # annotations name the concrete classes the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.net = (  # ty: ignore[invalid-assignment]
+        AttachedNet({"ws-alice", "ws-bob"})
+    )
     app.state.interceptor = Interceptor(
         app, master_factory=fake_master_factory()
     )

@@ -22,7 +22,8 @@ from msks.client.tui.consent_ui import (
     ModeScreen,
 )
 from test_consent_page import poll
-from textual.widgets import OptionList, Static
+from textual.pilot import Pilot
+from textual.widgets import ListView, OptionList, Static
 
 SOCKET = "msks-ws1-7"
 VIEWER = "/dev/pts/3"
@@ -196,6 +197,14 @@ def build(frames: list[str], seam, **kwargs) -> da.ConsentDeciderApp:
     )
 
 
+def decider(pilot: Pilot[None]) -> da.ConsentDeciderApp:
+    """The pilot's app as the decider under test: ``run_test()``
+    types the pilot on the App base, not the concrete subclass,
+    so the assert narrows what the block already runs."""
+    assert isinstance(pilot.app, da.ConsentDeciderApp)
+    return pilot.app
+
+
 def row_texts(app: da.ConsentDeciderApp) -> list[str]:
     """The queue's rendered rows."""
     return [
@@ -206,7 +215,7 @@ def row_texts(app: da.ConsentDeciderApp) -> list[str]:
 
 def status_text(app: da.ConsentDeciderApp) -> str:
     """The rendered status line."""
-    return str(app.query_one("#status").content)
+    return str(app.query_one("#status", Static).content)
 
 
 def record_tmux(monkeypatch: pytest.MonkeyPatch, viewers: int = 0) -> list:
@@ -237,12 +246,12 @@ async def test_the_queue_lists_holds_and_the_status_counts() -> None:
         request_frame("r2", host="cdn.example"),
     ]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
-        rows = row_texts(pilot.app)
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
+        rows = row_texts(decider(pilot))
         assert "api.example:443" in rows[0]
         assert COUNTDOWN.search(rows[0])
         assert "cdn.example:443" in rows[1]
-        assert "2 held" in status_text(pilot.app)
+        assert "2 held" in status_text(decider(pilot))
     assert posted == []
 
 
@@ -254,29 +263,29 @@ async def test_the_verdict_keys_decide_the_focused_hold() -> None:
         request_frame("r2", host="cdn.example"),
     ]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
         await pilot.press("down")
         await pilot.press("a")
         await until(lambda: len(posted) == 1)
         assert posted == [("ws1", "r2", "allow", "tilrestart")]
         # The row stays until its resolution frame lands; the
         # flash owns the status line for its read.
-        assert "allow (tilrestart)" in status_text(pilot.app)
-        assert len(row_texts(pilot.app)) == 2
+        assert "allow (tilrestart)" in status_text(decider(pilot))
+        assert len(row_texts(decider(pilot))) == 2
         frames.append(resolved_frame("r2"))
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         # The flash owns the status line for its read — the
         # verdict's confirmation beat.
-        assert "allow (tilrestart)" in status_text(pilot.app)
+        assert "allow (tilrestart)" in status_text(decider(pilot))
 
 
 async def test_the_duration_picker_decides_the_picked_window() -> None:
     posted, seam = verdict_seam()
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("D")
-        assert isinstance(pilot.app.screen, DurationScreen)
+        assert isinstance(decider(pilot).screen, DurationScreen)
         # The picker highlights the default (until restart);
         # down then enter picks the window under it.
         await pilot.press("down")
@@ -285,7 +294,7 @@ async def test_the_duration_picker_decides_the_picked_window() -> None:
         assert posted == [("ws1", "r1", "deny", "forever")]
         # Escape cancels: nothing posts, the queue stands.
         await pilot.press("A")
-        assert isinstance(pilot.app.screen, DurationScreen)
+        assert isinstance(decider(pilot).screen, DurationScreen)
         await pilot.press("escape")
         await asyncio.sleep(0.1)
         assert len(posted) == 1
@@ -327,7 +336,7 @@ async def test_the_empty_queue_retires_the_popup(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         frames.append(resolved_frame("r1"))
         await until(lambda: tp.detach_argv(SOCKET) in ran)
     assert posted == []
@@ -342,24 +351,24 @@ async def test_hide_never_quits_the_persistent_app(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("q")
         await until(lambda: tp.detach_argv(SOCKET) in ran)
-        assert pilot.app.is_running
+        assert decider(pilot).is_running
         # The footer's advertised toggle: C-b hides from inside.
         ran.clear()
         await pilot.press("ctrl+b")
         await until(lambda: ran)
-        assert pilot.app.is_running  # a key never quits the decider
+        assert decider(pilot).is_running  # a key never quits the decider
 
 
 async def test_standalone_quits_on_q() -> None:
     posted, seam = verdict_seam()
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("q")
-        await until(lambda: not pilot.app.is_running)
+        await until(lambda: not decider(pilot).is_running)
 
 
 async def test_a_refused_registration_ends_the_app(
@@ -449,16 +458,16 @@ async def test_the_mode_picker_switches_the_mode() -> None:
     sent, mode = mode_seam()
     frames = [rules_frame()]  # interactive, nothing allowed
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
-        assert isinstance(pilot.app.screen, ModeScreen)
+        assert isinstance(decider(pilot).screen, ModeScreen)
         await pilot.press("up")  # static — the gate asks below
         await pilot.press("up")  # allow — straight through
         await pilot.press("enter")
         await until(lambda: sent == [("ws1", "allow", False)])
-        assert not isinstance(pilot.app.screen, ConfirmScreen)
+        assert not isinstance(decider(pilot).screen, ConfirmScreen)
         await until(
-            lambda: "mode allow (in effect now)" in status_text(pilot.app)
+            lambda: "mode allow (in effect now)" in status_text(decider(pilot))
         )
     assert posted == []
 
@@ -468,7 +477,7 @@ async def test_the_mode_picker_cancels() -> None:
     sent, mode = mode_seam()
     frames = [rules_frame()]
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
         await pilot.press("escape")
         await asyncio.sleep(0.1)
@@ -483,11 +492,11 @@ async def test_static_with_nothing_allowed_asks_first() -> None:
     sent, mode = mode_seam()
     frames = [rules_frame()]  # nothing allowed
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
         await pilot.press("up")  # static, nothing allowed: ask
         await pilot.press("enter")
-        assert isinstance(pilot.app.screen, ConfirmScreen)
+        assert isinstance(decider(pilot).screen, ConfirmScreen)
         await pilot.press("n")
         await asyncio.sleep(0.1)
         assert sent == []
@@ -506,12 +515,12 @@ async def test_static_with_something_allowed_skips_the_question() -> None:
     sent, mode = mode_seam()
     frames = [rules_frame(allow_list=["10.0.0.0/8"])]
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
         await pilot.press("up")  # static — the allowlist carries it
         await pilot.press("enter")
         await until(lambda: sent == [("ws1", "static", False)])
-        assert not isinstance(pilot.app.screen, ConfirmScreen)
+        assert not isinstance(decider(pilot).screen, ConfirmScreen)
     assert posted == []
 
 
@@ -531,12 +540,12 @@ async def test_a_switch_on_a_stopped_workspace_names_its_effect() -> None:
     )
     frames = [rules_frame(allow_list=["10.0.0.0/8"])]
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
         await pilot.press("up")
         await pilot.press("enter")
         await until(
-            lambda: "takes effect at next start" in status_text(pilot.app)
+            lambda: "takes effect at next start" in status_text(decider(pilot))
         )
     assert sent == [("ws1", "static", False)]
 
@@ -551,13 +560,15 @@ async def test_a_refused_mode_switch_names_its_reason() -> None:
 
     frames = [rules_frame(allow_list=["10.0.0.0/8"])]
     async with build(frames, seam, mode=refuse).run_test() as pilot:
-        await until(lambda: "mode interactive" in status_text(pilot.app))
+        await until(lambda: "mode interactive" in status_text(decider(pilot)))
         await pilot.press("m")
         await pilot.press("up")
         await pilot.press("enter")
-        await until(lambda: "mode switch failed" in status_text(pilot.app))
-        assert "409" in status_text(pilot.app)
-        assert pilot.app.is_running
+        await until(
+            lambda: "mode switch failed" in status_text(decider(pilot))
+        )
+        assert "409" in status_text(decider(pilot))
+        assert decider(pilot).is_running
 
 
 async def test_the_picker_opens_before_any_rules_frame() -> None:
@@ -570,10 +581,10 @@ async def test_the_picker_opens_before_any_rules_frame() -> None:
     sent, mode = mode_seam()
     frames = [request_frame("r1")]  # no rules frame
     async with build(frames, seam, mode=mode).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("m")
-        assert isinstance(pilot.app.screen, ModeScreen)
-        options = pilot.app.screen.query_one(OptionList)
+        assert isinstance(decider(pilot).screen, ModeScreen)
+        options = decider(pilot).screen.query_one(OptionList)
         # The constructor's own highlight (row 0) is transient: the
         # mount settles on nothing highlighted.
         await until(lambda: options.highlighted is None)
@@ -583,7 +594,7 @@ async def test_the_picker_opens_before_any_rules_frame() -> None:
         await pilot.press("escape")
         await asyncio.sleep(0.1)
         assert sent == []
-        assert "mode" not in status_text(pilot.app)
+        assert "mode" not in status_text(decider(pilot))
 
 
 async def test_a_mode_switch_lands_after_the_exit() -> None:
@@ -623,13 +634,13 @@ async def test_the_verdict_edges() -> None:
     # posts nothing.
     async with build([rules_frame()], seam).run_test() as pilot:
         await pilot.press("A")
-        assert not isinstance(pilot.app.screen, DurationScreen)
+        assert not isinstance(decider(pilot).screen, DurationScreen)
         await pilot.press("a")
         await asyncio.sleep(0.1)
         assert posted == []
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("d")
         await until(lambda: posted == [("ws1", "r1", "deny", "once")])
 
@@ -640,18 +651,20 @@ async def test_a_post_that_cannot_land_names_its_reason() -> None:
 
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, refuse).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("a")
-        await until(lambda: "409" in status_text(pilot.app))
+        await until(lambda: "409" in status_text(decider(pilot)))
 
     async def bug(ws, rid, decision, duration):
         raise RuntimeError("bug")
 
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, bug).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("a")
-        await until(lambda: "verdict post failed" in status_text(pilot.app))
+        await until(
+            lambda: "verdict post failed" in status_text(decider(pilot))
+        )
 
 
 async def test_the_show_path_survives_a_dead_client(
@@ -737,8 +750,8 @@ async def test_the_popup_guards() -> None:
     posted, seam = verdict_seam()
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
-        app = pilot.app
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
+        app = decider(pilot)
         # No popup wiring: every viewer path is a no-op.
         app.schedule_hide()
         app.action_hide()
@@ -753,16 +766,16 @@ async def test_the_popup_guards() -> None:
         popup_socket=SOCKET,
         popup_session=tp.CONSENT_SESSION,
     ).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
-        pilot.app.schedule_hide = lambda: hid.append(True)
-        await pilot.app.action_quit()  # the persistent quit hides instead
-        await until(lambda: pilot.app.is_running and hid == [True])
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
+        decider(pilot).schedule_hide = lambda: hid.append(True)
+        await decider(pilot).action_quit()  # the persistent quit hides instead
+        await until(lambda: decider(pilot).is_running and hid == [True])
 
 
 async def test_the_viewer_guards_without_wiring() -> None:
     posted, seam = verdict_seam()
     async with build([rules_frame()], seam).run_test() as pilot:
-        app = pilot.app
+        app = decider(pilot)
         # No wiring: the show targets nothing, the hide detaches
         # nothing, and the scheduled paths never start tasks.
         assert app.show_popup() is False
@@ -790,10 +803,10 @@ async def test_a_dead_detach_changes_nothing(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
-        pilot.app.hide_viewer()  # the dead detach changes nothing
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
+        decider(pilot).hide_viewer()  # the dead detach changes nothing
         await asyncio.sleep(0.2)
-        assert pilot.app.is_running
+        assert decider(pilot).is_running
     assert posted == []
 
 
@@ -806,26 +819,28 @@ async def test_the_scheduler_dedupe_and_a_raising_show(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        app = pilot.app
+        app = decider(pilot)
         # A show already in flight absorbs the next request; a
         # hide already in flight absorbs the next key.
         app.show_task = asyncio.ensure_future(asyncio.sleep(30))
         app.schedule_show()
+        assert app.show_task is not None
         assert app.show_task.done() is False
         app.hide_task = asyncio.ensure_future(asyncio.sleep(30))
         app.schedule_hide()
+        assert app.hide_task is not None
         assert app.hide_task.done() is False
         # A raising show ends its worker quietly — the reopen key
         # still reaches the decider.
         app.show_task.cancel()
-        await until(lambda: app.show_task.done())
+        await until(lambda: app.show_task is not None and app.show_task.done())
 
         def boom() -> bool:
             raise RuntimeError("show failed")
 
         monkeypatch.setattr(app, "show_popup", boom)
         app.schedule_show()
-        await until(lambda: app.show_task.done())
+        await until(lambda: app.show_task is not None and app.show_task.done())
         await asyncio.sleep(0.1)
         assert app.is_running
     assert posted == []
@@ -845,10 +860,11 @@ async def test_a_show_that_targets_nothing_retries(
         # A window with no client to target (a race the shell
         # window lost for a moment): the worker spends its budget
         # and leaves the hold to the reopen key.
-        await until(lambda: pilot.app.show_task is not None)
-        await until(lambda: pilot.app.show_task.done())
+        app = decider(pilot)
+        await until(lambda: app.show_task is not None)
+        await until(lambda: app.show_task is not None and app.show_task.done())
         await asyncio.sleep(0.1)
-        assert pilot.app.is_running
+        assert app.is_running
     assert apart_from_row_writes(ran) == []
     assert posted == []
 
@@ -864,15 +880,15 @@ async def test_the_picker_decides_the_hold_it_was_keyed_on() -> None:
         request_frame("r2", host="cdn.example"),
     ]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
         await pilot.press("down")
-        queue = pilot.app.query_one("#requests")
+        queue = decider(pilot).query_one("#requests", ListView)
         assert queue.index == 1
         # A third hold lands while the picker stands.
         await pilot.press("D")
-        assert isinstance(pilot.app.screen, DurationScreen)
+        assert isinstance(decider(pilot).screen, DurationScreen)
         frames.append(request_frame("r3", host="late.example"))
-        await until(lambda: len(row_texts(pilot.app)) == 3)
+        await until(lambda: len(row_texts(decider(pilot))) == 3)
         await pilot.press("enter")
         await until(lambda: len(posted) == 1)
         assert posted == [("ws1", "r2", "deny", "tilrestart")]
@@ -889,19 +905,19 @@ async def test_the_selection_rides_its_hold_across_swaps() -> None:
         request_frame("r2", host="cdn.example"),
     ]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
-        queue = pilot.app.query_one("#requests")
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
+        queue = decider(pilot).query_one("#requests", ListView)
         await pilot.press("down")
         assert queue.index == 1
         # An arrival: the selection stays on its hold.
         frames.append(request_frame("r3", host="late.example"))
-        await until(lambda: len(row_texts(pilot.app)) == 3)
+        await until(lambda: len(row_texts(decider(pilot))) == 3)
         assert queue.index == 1
         await pilot.press("d")
         await until(lambda: posted == [("ws1", "r2", "deny", "once")])
         # Another row's resolution: the selection still stands.
         frames.append(resolved_frame("r1"))
-        await until(lambda: len(row_texts(pilot.app)) == 2)
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
         # r2 — the selection's hold — not whatever moved up.
         await until(lambda: queue.index == 0 and len(queue.children) == 2)
 
@@ -927,7 +943,7 @@ async def test_the_decider_retires_with_its_window(
         popup_session=tp.CONSENT_SESSION,
         clock=lambda: now["t"],
     ).run_test() as pilot:
-        app = pilot.app
+        app = decider(pilot)
         now["t"] = 2000.0
         await app.retire_when_gone()  # a client stands: no retirement
         assert app.is_running
@@ -955,7 +971,7 @@ async def test_a_window_that_never_attached_retires(
         popup_session=tp.CONSENT_SESSION,
         clock=lambda: now["t"],
     ).run_test() as pilot:
-        app = pilot.app
+        app = decider(pilot)
         now["t"] = 1020.0
         await app.retire_when_gone()  # inside the launch grace
         assert app.is_running
@@ -977,10 +993,10 @@ async def test_daemon_text_cannot_crash_the_status_line(
 
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, refuse).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("a")
-        await until(lambda: "409" in status_text(pilot.app))
-        assert pilot.app.is_running
+        await until(lambda: "409" in status_text(decider(pilot)))
+        assert decider(pilot).is_running
 
 
 async def test_a_verdict_in_flight_through_the_exit() -> None:
@@ -996,11 +1012,11 @@ async def test_a_verdict_in_flight_through_the_exit() -> None:
 
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, slow).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("a")
         await pilot.press("q")  # the app quits under the post
-        await until(lambda: not pilot.app.is_running)
-        pilot.app.repaint()  # the teardown guard: no crash
+        await until(lambda: not decider(pilot).is_running)
+        decider(pilot).repaint()  # the teardown guard: no crash
         await until(lambda: landed == [True])
     assert posted == [("r1", "allow", "tilrestart")]
 
@@ -1039,15 +1055,15 @@ async def test_the_picker_decides_the_hold_even_if_it_resolved() -> None:
         request_frame("r2", host="cdn.example"),
     ]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
-        queue = pilot.app.query_one("#requests")
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
+        queue = decider(pilot).query_one("#requests", ListView)
         await pilot.press("down")
         assert queue.index == 1
         await pilot.press("D")
-        assert isinstance(pilot.app.screen, DurationScreen)
+        assert isinstance(decider(pilot).screen, DurationScreen)
         # The keyed hold itself resolves while the picker stands.
         frames.append(resolved_frame("r2"))
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await pilot.press("enter")
         await until(lambda: len(posted) == 1)
         assert posted == [("ws1", "r2", "deny", "tilrestart")]
@@ -1061,13 +1077,13 @@ async def test_the_quick_keys_read_the_rows_the_operator_sees() -> None:
     posted, seam = verdict_seam()
     frames = [rules_frame(), request_frame("r1"), request_frame("r2")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 2)
-        queue = pilot.app.query_one("#requests")
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
+        queue = decider(pilot).query_one("#requests", ListView)
         await pilot.press("down")
         assert queue.index == 1
         # The controller drops r1 before the list swaps: the
         # highlighted row still says r2.
-        del pilot.app.link.controller.pending["r1"]
+        del decider(pilot).link.controller.pending["r1"]
         await pilot.press("d")
         await until(lambda: len(posted) == 1)
         assert posted == [("ws1", "r2", "deny", "once")]
@@ -1093,7 +1109,7 @@ async def test_rules_frames_write_the_status_rows_mode_half(
         ran.clear()
         # A hold landing re-lands the same rules: no second write.
         frames.append(request_frame("r2"))
-        await until(lambda: len(row_texts(pilot.app)) == 2)
+        await until(lambda: len(row_texts(decider(pilot))) == 2)
         await asyncio.sleep(0.3)
         assert tp.mode_argv(SOCKET, "interactive") not in ran
         # A mode change from any surface writes the new mode.
@@ -1104,7 +1120,7 @@ async def test_rules_frames_write_the_status_rows_mode_half(
         # waiting for the pushed frame (the daemon's reply is the
         # whole rules frame with ``applied`` beside it).
         ran.clear()
-        pilot.app.mode_landed(
+        decider(pilot).mode_landed(
             {"workspace_id": "ws1", "mode": "allow", "applied": True},
             "allow",
         )
@@ -1126,7 +1142,7 @@ async def test_a_modeless_rules_frame_still_lands_on_the_row(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        queue = pilot.app.query_one("#requests")
+        queue = decider(pilot).query_one("#requests", ListView)
         await until(lambda: len(queue.children) == 1)
         await until(lambda: tp.mode_argv(SOCKET, "") in ran)
         ran.clear()
@@ -1146,7 +1162,7 @@ async def test_the_standalone_app_writes_no_status_row(
     ran = record_tmux(monkeypatch)
     frames = [rules_frame(), request_frame("r1")]
     async with build(frames, seam).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
+        await until(lambda: len(row_texts(decider(pilot))) == 1)
         await asyncio.sleep(0.3)
     assert all("status-right" not in " ".join(argv) for argv in ran)
     assert posted == []
@@ -1198,7 +1214,7 @@ async def test_a_mode_change_during_a_write_catches_up(
                 and tp.mode_argv(SOCKET, "static") in ran
             )
         )
-        await until(lambda: app.bar_task.done())
+        await until(lambda: app.bar_task is not None and app.bar_task.done())
         mirroring.cancel()
         assert app.is_running
     assert ran.index(tp.mode_argv(SOCKET, "allow")) < ran.index(
@@ -1229,9 +1245,10 @@ async def test_a_failed_row_write_changes_nothing(
     async with build(
         frames, seam, popup_socket=SOCKET, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        await until(lambda: pilot.app.bar_task is not None)
-        await until(lambda: pilot.app.bar_task.done())
-        assert pilot.app.is_running
+        app = decider(pilot)
+        await until(lambda: app.bar_task is not None)
+        await until(lambda: app.bar_task is not None and app.bar_task.done())
+        assert app.is_running
     # The refused write is the row's alone, once: the popup paths'
     # calls pass through untouched.
     writes = [argv for argv in calls if "status-right" in argv]
@@ -1251,8 +1268,9 @@ async def test_a_persistent_app_without_a_socket_writes_nothing(
     async with build(
         frames, seam, popup_socket=None, popup_session=tp.CONSENT_SESSION
     ).run_test() as pilot:
-        await until(lambda: len(row_texts(pilot.app)) == 1)
-        await until(lambda: pilot.app.bar_task is not None)
-        await until(lambda: pilot.app.bar_task.done())
+        app = decider(pilot)
+        await until(lambda: len(row_texts(app)) == 1)
+        await until(lambda: app.bar_task is not None)
+        await until(lambda: app.bar_task is not None and app.bar_task.done())
         assert ran == []
     assert posted == []

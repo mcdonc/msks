@@ -14,6 +14,7 @@ import json
 import math
 import os
 import time
+from collections.abc import Callable
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +25,7 @@ from msks.client.tui import consent_ui
 from msks.client.tui.consent_ui import (
     ConsentPage,
     DurationScreen,
+    EdgeListView,
     OneFlight,
     hold_flash,
 )
@@ -37,8 +39,10 @@ from test_consent_tui import (
 from test_consent_tui import (
     rules_frame as shared_rules_frame,
 )
+from textual.containers import Vertical
+from textual.content import Content
 from textual.css.query import NoMatches
-from textual.widgets import Static
+from textual.widgets import ListView, Static
 
 WS = "ws-dev"
 
@@ -407,7 +411,11 @@ async def open_consent(pilot, app, page) -> ConsentPage:
     page.open_consent_page()
     await wait_for(lambda: page_settled(consent_in(app)))
     await wait_for(lambda: rows_settled(app))
-    return consent_in(app)
+    # The settled waits above guarantee the page; the
+    # assert narrows what they already proved.
+    settled = consent_in(app)
+    assert settled is not None
+    return settled
 
 
 def page_settled(page) -> bool:
@@ -463,14 +471,20 @@ def rule_row_text(app, index: int) -> str:
 
 
 def status_line(app) -> str:
-    return str(consent_in(app).query_one("#consent-status").content)
+    page = consent_in(app)
+    if page is None:
+        raise AssertionError("no consent page open")
+    return str(page.query_one("#consent-status", Static).content)
 
 
 def header_line(app) -> str:
     """The consent page's header name line; empty while the page
     still mounts."""
+    page = consent_in(app)
+    if page is None:
+        return ""
     try:
-        return str(consent_in(app).query_one("#header").content)
+        return str(page.query_one("#header", Static).content)
     except Exception:
         return ""
 
@@ -492,7 +506,7 @@ def focused_request_id_or_none(app) -> str | None:
     if page is None:
         return None
     try:
-        return focused_request_id(page.query_one("#hold-rows"))
+        return focused_request_id(page.query_one("#hold-rows", ListView))
     except Exception:
         return None
 
@@ -502,7 +516,10 @@ def rules_focus(app) -> str | None:
     try:
         from msks.client.tui.consent_ui import focused_rule_id
 
-        return focused_rule_id(consent_in(app).query_one("#rule-rows"))
+        page = consent_in(app)
+        if page is None:
+            return None
+        return focused_rule_id(page.query_one("#rule-rows", ListView))
     except Exception:
         return None
 
@@ -512,9 +529,11 @@ def focused_zone(app) -> str | None:
     page = consent_in(app)
     if page is None:
         return None
-    if page.hold_rows() is not None and page.hold_rows().has_focus:
+    holds = page.hold_rows()
+    if holds is not None and holds.has_focus:
         return "holds"
-    if page.rule_rows() is not None and page.rule_rows().has_focus:
+    rules = page.rule_rows()
+    if rules is not None and rules.has_focus:
         return "rules"
     return None
 
@@ -620,9 +639,11 @@ def wait_diagnostics(cycles: int, credited: float, budget: float) -> None:
         os.write(2, f"[tui-wait] {' '.join(parts)}\n".encode())
 
 
-async def poll(
-    condition, timeout: float | None = None, delay: float = 0.02
-) -> object:
+async def poll[T](
+    condition: Callable[[], T],
+    timeout: float | None = None,
+    delay: float = 0.02,
+) -> T:
     """Poll a condition until it lands a truthy value, and hand back that
     value. A read that raises is a read inside a rebuild's swap window,
     not a failure: it is retried until the deadline (#489). On timeout
@@ -785,7 +806,7 @@ async def test_the_page_carries_the_workspace_header() -> None:
         # The count lands with the page's first repaint (the same
         # per-second tick the workspace page's header rides).
         await wait_for(lambda: "egress to decide: 1" in header_line(app))
-        meta = str(cp.query_one("#header-meta").content)
+        meta = str(cp.query_one("#header-meta", Static).content)
         assert WS in meta
         assert "host-1" in meta
         assert "created 2026-01-02" in meta
@@ -809,7 +830,7 @@ async def test_the_page_shows_both_zones() -> None:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: hold_children(app) == 1)
         await wait_for(lambda: rules_children(app) == 2)
-        header = str(cp.query_one("#allowlist").content)
+        header = str(cp.query_one("#allowlist", Static).content)
         assert header.startswith("allowlist:")
         assert ".debian.org" in header
         # The zone labels carry their counts (#470 C6) and the
@@ -819,15 +840,16 @@ async def test_the_page_shows_both_zones() -> None:
         await wait_for(
             lambda: (
                 "held requests (1)"
-                in str(cp.query_one("#holds-label").content)
+                in str(cp.query_one("#holds-label", Static).content)
             )
         )
         await wait_for(
             lambda: (
-                "in effect (2)" in str(cp.query_one("#rules-label").content)
+                "in effect (2)"
+                in str(cp.query_one("#rules-label", Static).content)
             )
         )
-        assert "a allow" in str(cp.query_one("#holds-hint").content)
+        assert "a allow" in str(cp.query_one("#holds-hint", Static).content)
         await wait_for(lambda: "api.example:443" in held_row(app, 0))
         await wait_for(lambda: "allowed" in rule_row_text(app, 0))
 
@@ -897,7 +919,8 @@ async def test_the_arrows_cross_between_the_zones() -> None:
         # down off the verdicts' bottom stays on the last row —
         # nothing stands below the page's last zone.
         cp = consent_in(app)
-        cp.rule_rows().action_edge_next()
+        assert cp is not None
+        cp.query_one("#rule-rows", EdgeListView).action_edge_next()
         await pilot.pause()
         assert rules_focus(app) == "d1"
         assert focused_zone(app) == "rules"
@@ -917,10 +940,11 @@ async def test_the_arrows_cross_between_the_zones() -> None:
         # Up off the holds zone's top stays put: nothing stands
         # above it (the mode line and status line take no focus) —
         # the direct call, for the same swap-window reason.
-        cp.hold_rows().action_edge_previous()  # r2 -> r1 (interior)
+        holds = cp.query_one("#hold-rows", EdgeListView)
+        holds.action_edge_previous()  # r2 -> r1 (interior)
         await pilot.pause()
         assert focused_request_id_or_none(app) == "r1"
-        cp.hold_rows().action_edge_previous()  # at the top: no handoff
+        holds.action_edge_previous()  # at the top: no handoff
         await pilot.pause()
         assert focused_request_id_or_none(app) == "r1"
         assert focused_zone(app) == "holds"
@@ -1041,7 +1065,7 @@ async def test_the_queue_lifecycle() -> None:
         await pilot.pause()
         await wait_for(lambda: "api.example:443" in held_row(app, 0))
         await wait_for(lambda: "raw.example (all ports)" in held_row(app, 1))
-        assert "dev" in str(cp.query_one("#header").content)
+        assert "dev" in str(cp.query_one("#header", Static).content)
         assert "connected" in status_line(app)
         # a allows the focused (first) hold with the default
         # duration — the zone's focus is waited first (#503) and
@@ -1154,7 +1178,9 @@ async def test_a_swap_reclaims_focus_from_its_dying_holds_list() -> None:
             cp.set_focus(old)  # the grab: started() landing inside the window
             return await removal
 
-        old.remove = remove_under_a_grab
+        # The removal swapped for a coroutine that holds the
+        # grab — the test drives the focus repair through it.
+        old.remove = remove_under_a_grab  # ty: ignore[invalid-assignment]
         cp.set_focus(None)  # the swap's head reads held_focus False
         await decide_the(page.link.controller, "r1")
         cp.tick()
@@ -1469,7 +1495,7 @@ async def test_the_verdicts_zone_revokes() -> None:
     async with app.run_test() as pilot:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: rules_children(app) == 2)
-        header = str(cp.query_one("#allowlist").content)
+        header = str(cp.query_one("#allowlist", Static).content)
         assert header.startswith("allowlist:")
         assert ".debian.org" in header
         await wait_for(lambda: "allowed" in rule_row_text(app, 0))
@@ -1583,7 +1609,9 @@ async def test_a_swap_without_an_old_list_mounts_the_fresh_one() -> None:
         old = cp.query_one("#rule-rows")
         await old.remove()
         ordered = consent_ui.rule_rows(cp.controller.rules)
-        await cp.swap_rule_rows(cp.query_one("#rules-zone"), None, ordered)
+        await cp.swap_rule_rows(
+            cp.query_one("#rules-zone", Vertical), None, ordered
+        )
         assert cp.query_one("#rule-rows") is not old
         await wait_for(lambda: rules_children(app) == 2)
 
@@ -1604,7 +1632,10 @@ async def test_a_highlight_inside_the_holds_swap_window_paints_rules() -> None:
         # The swap-window shape: the holds list is away, the rules
         # list stands with its membership intact.
         await cp.query_one("#hold-rows").remove()
-        cp.on_list_view_highlighted(SimpleNamespace())
+        rules = cp.query_one("#rule-rows", ListView)
+        cp.on_list_view_highlighted(
+            ListView.Highlighted(rules, rules.highlighted_child)
+        )
         await pilot.pause()
         assert rules_children(app) == 2
 
@@ -1669,7 +1700,9 @@ async def test_a_swap_reclaims_focus_from_its_dying_rules_list() -> None:
             cp.set_focus(old)  # the grab: started() landing inside the window
             return await removal
 
-        old.remove = remove_under_a_grab
+        # The removal swapped for a coroutine that holds the
+        # grab — the test drives the focus repair through it.
+        old.remove = remove_under_a_grab  # ty: ignore[invalid-assignment]
         cp.set_focus(None)  # the swap's head reads held_focus False
         page.link.controller.apply_frame(empty_rules_frame("allow"))
         cp.tick()
@@ -1822,7 +1855,9 @@ async def test_the_status_line_names_the_link_state() -> None:
         await wait_for(lambda: "mode interactive" in status_line(app))
         page.link.state = "reconnecting"
         cp.sync_empty([])
-        assert "reconnecting" in str(cp.query_one("#holds-empty").content)
+        assert "reconnecting" in str(
+            cp.query_one("#holds-empty", Static).content
+        )
         factory.made[0].push(request_frame("r1"))
         await wait_for(lambda: len(page.link.controller.pending) == 1)
         cp.update_status()
@@ -2036,7 +2071,7 @@ async def test_the_countdown_repaint_skips_a_row_that_left() -> None:
     async with app.run_test() as pilot:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: hold_children(app) == 2)
-        rows = cp.query_one("#hold-rows")
+        rows = cp.query_one("#hold-rows", ListView)
         ordered = page.link.controller.ordered()
 
         def row_text(index: int) -> str:
@@ -2098,6 +2133,7 @@ async def test_hold_rows_returns_none_in_a_swap_window() -> None:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: cp.hold_rows() is not None)
         rows = cp.hold_rows()
+        assert rows is not None
         # The healer holds while the window is read: a tick firing
         # across the removal's park would remount #hold-rows before
         # the read lands — the window this assert means to observe,
@@ -2120,7 +2156,7 @@ async def test_action_revoke_in_a_swap_window() -> None:
     async with app.run_test() as pilot:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: rules_children(app) == 2)
-        rows = cp.query_one("#rule-rows")
+        rows = cp.query_one("#rule-rows", ListView)
         await rows.remove()
         await cp.action_revoke()
         assert data.revoked == []
@@ -2135,6 +2171,7 @@ async def test_pick_duration_and_decide_in_a_swap_window() -> None:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: hold_children(app) == 1)
         rows = cp.hold_rows()
+        assert rows is not None
         await rows.remove()
         await cp.pick_duration("allow")
         await pilot.pause()
@@ -2154,6 +2191,7 @@ async def test_a_mid_swap_death_self_heals_on_the_next_tick() -> None:
         cp = await open_consent(pilot, app, page)
         await wait_for(lambda: hold_children(app) == 2)
         rows = cp.hold_rows()
+        assert rows is not None
         await rows.remove()
         cp.tick()
         await wait_for(lambda: hold_children(app) == 2)
@@ -2715,7 +2753,10 @@ async def test_a_teardown_prune_under_the_highlight_repaint_stops_quiet() -> (
             lambda: row_static(consent_in(app), "rule-rows", 0)
         )
         await pruned.remove()
-        cp.on_list_view_highlighted(None)  # the pruned row skips, no raise
+        rules = cp.query_one("#rule-rows", ListView)
+        cp.on_list_view_highlighted(  # the pruned row skips, no raise
+            ListView.Highlighted(rules, rules.highlighted_child)
+        )
 
 
 async def test_a_flash_before_the_labels_land_names_nothing() -> None:
@@ -2749,13 +2790,14 @@ async def test_the_focused_rows_carry_the_bold_cue() -> None:
         bold span — False while its Static still mounts (the
         compose stream lags the highlight)."""
         try:
-            item = cp.query_one(list_id).highlighted_child
+            item = cp.query_one(list_id, ListView).highlighted_child
             if item is None:
                 return False
-            return any(
-                span.style == "$text bold"
-                for span in item.query_one(Static).content.spans
-            )
+            # The rows render as Content — the spans the cue
+            # reads live there (VisualType admits the rest).
+            content = item.query_one(Static).content
+            assert isinstance(content, Content)
+            return any(span.style == "$text bold" for span in content.spans)
         except Exception:
             return False
 

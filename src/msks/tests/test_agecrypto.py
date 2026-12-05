@@ -131,6 +131,9 @@ AGE = shutil.which("age")
 
 @pytest.mark.skipif(AGE is None, reason="the age binary is absent")
 def test_live_tool_decrypts_our_ed25519_file(tmp_path: Path) -> None:
+    # The skipif guarantees the binary; the assert
+    # narrows which()'s Optional for the run() calls.
+    assert AGE is not None
     out = tmp_path / "ours.age"
     out.write_bytes(encrypt(b"live check\n", ED_PUB))
     seen = subprocess.run(
@@ -143,6 +146,9 @@ def test_live_tool_decrypts_our_ed25519_file(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(AGE is None, reason="the age binary is absent")
 def test_live_tool_decrypts_our_rsa_file(tmp_path: Path) -> None:
+    # The skipif guarantees the binary; the assert
+    # narrows which()'s Optional for the run() calls.
+    assert AGE is not None
     out = tmp_path / "ours-rsa.age"
     out.write_bytes(encrypt(b"live rsa\n", RSA_PUB))
     seen = subprocess.run(
@@ -155,6 +161,9 @@ def test_live_tool_decrypts_our_rsa_file(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(AGE is None, reason="the age binary is absent")
 def test_live_tool_encrypts_for_us(tmp_path: Path) -> None:
+    # The skipif guarantees the binary; the assert
+    # narrows which()'s Optional for the run() calls.
+    assert AGE is not None
     out = tmp_path / "theirs.age"
     subprocess.run(
         [AGE, "-r", ED_PUB, "-o", str(out)],
@@ -588,6 +597,9 @@ def test_reference_fixture_empty_payload() -> None:
 
 @pytest.mark.skipif(AGE is None, reason="the age binary is absent")
 def test_live_tool_decrypts_our_empty_file(tmp_path: Path) -> None:
+    # The skipif guarantees the binary; the assert
+    # narrows which()'s Optional for the run() calls.
+    assert AGE is not None
     out = tmp_path / "ours-empty.age"
     out.write_bytes(encrypt(b"", ED_PUB))
     seen = subprocess.run(

@@ -111,7 +111,9 @@ async def client(tmp_path: Path):
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    app.state.microvm = stub
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = stub  # ty: ignore[invalid-assignment]
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -135,7 +137,9 @@ async def catalog_daemon(
         ),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -158,6 +162,7 @@ async def test_lifespan_startup_failure_closes_engine(tmp_path: Path) -> None:
     )
     app = build_app(settings)
     model = app.state.model
+    assert model is not None
 
     async def bootstrap_boom() -> None:
         model.engine()  # the real bootstrap creates the engine first
@@ -474,7 +479,7 @@ async def test_daemon_exit_stop_presses_on_past_a_failed_mark(
 
     async def failing_announce(app, workspace_id, status, owner):
         if status == "stopping":
-            raise OperationalError("db gone", None, None)
+            raise OperationalError("db gone", {}, Exception("db gone"))
         await real_announce(app, workspace_id, status, owner)
 
     monkeypatch.setattr(workspaces_mod, "announce_status", failing_announce)
@@ -538,7 +543,9 @@ async def test_lifespan_exit_stops_running_workspaces(tmp_path) -> None:
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    app.state.microvm = stub
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = stub  # ty: ignore[invalid-assignment]
     api = build_api(app)
     async with api.router.lifespan_context(api):
         transport = httpx.ASGITransport(app=api)
@@ -932,10 +939,10 @@ async def test_minted_id_rerolls_past_live_collisions(
 
     http, app, _stub = client
     await app.state.model.create_workspace(
-        VmSpec(workspace_id="deadbeef01", kernel="/k", rootfs="/r")
+        VmSpec(workspace_id="deadbeef01", kernel=Path("/k"), rootfs=Path("/r"))
     )
     await app.state.model.create_workspace(
-        VmSpec(workspace_id="other", kernel="/k", rootfs="/r"),
+        VmSpec(workspace_id="other", kernel=Path("/k"), rootfs=Path("/r")),
         name="cafe1234",
     )
     rolled = iter(("deadbeef01", "cafe1234", "0123abcd56"))
@@ -1100,7 +1107,7 @@ async def test_ssh_key_endpoint_auth_and_missing(client) -> None:
     assert "no such workspace" in absent.json()["detail"]
     # A row without an identity: identity 404, distinct detail.
     await app.state.model.create_workspace(
-        VmSpec(workspace_id="ws-old", kernel="/k", rootfs="/r")
+        VmSpec(workspace_id="ws-old", kernel=Path("/k"), rootfs=Path("/r"))
     )
     legacy = await http.get(
         "/api/v1/workspaces/ws-old/ssh-key", headers=auth()
@@ -2002,8 +2009,8 @@ async def test_ssh_key_serves_null_user_for_old_rows(client) -> None:
     await app.state.model.create_workspace(
         VmSpec(
             workspace_id="ws-old",
-            kernel="/k",
-            rootfs="/r",
+            kernel=Path("/k"),
+            rootfs=Path("/r"),
             ssh_pubkey="ssh-ed25519 AAAA msksd:ws-old",
         ),
     )
@@ -3222,7 +3229,9 @@ async def test_mint_stores_the_value_and_answers_the_sentinel_once(
     caplog,
 ) -> None:
     http, app, _stub = client
-    private_pem, _public = await seed_workspace(app)
+    pair = await seed_workspace(app)
+    assert pair is not None
+    private_pem, _public = pair
     with caplog.at_level(logging.INFO, logger="msks.events"):
         response = await http.post(
             "/api/v1/secrets", json=mint_body(), headers=auth()
@@ -4401,10 +4410,14 @@ async def test_the_seed_leaves_an_occupied_table_alone(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
+    model = app.state.model
+    assert model is not None
     async with api.router.lifespan_context(api):
-        await app.state.model.create_placeholder(
+        await model.create_placeholder(
             ["ws-sec"],
             "github_api",
             "mskssec1_x",
@@ -4412,13 +4425,11 @@ async def test_the_seed_leaves_an_occupied_table_alone(
             "MSKSWS_WS_SEC_GITHUB_API",
             None,
         )
-        for row in await app.state.model.list_placeholders():
+        for row in await model.list_placeholders():
             if row["name"] == "probe":
-                await app.state.model.delete_placeholder(row["id"])
+                await model.delete_placeholder(row["id"])
     async with api.router.lifespan_context(api):
-        names = [
-            row["name"] for row in await app.state.model.list_placeholders()
-        ]
+        names = [row["name"] for row in await model.list_placeholders()]
         assert names == ["github_api"]
 
 
@@ -4437,7 +4448,9 @@ async def test_a_store_that_cannot_serve_skips_the_seed(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     # A keyed workspace stands before the boot, so the seed's arm
     # reaches the blob write it fails on (a keyless daemon's arm
@@ -4445,8 +4458,10 @@ async def test_a_store_that_cannot_serve_skips_the_seed(
     from testkeys import mint as mint_key
 
     _pem, public = mint_key("ed25519")
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None
+    model.migrate()
+    await model.create_workspace(
         VmSpec(
             workspace_id="ws-seed",
             kernel=Path("/k"),
@@ -4454,12 +4469,12 @@ async def test_a_store_that_cannot_serve_skips_the_seed(
             ssh_pubkey=public,
         )
     )
-    monkeypatch.setattr(app.state.model, "write_secret_blobs", broken_arm)
+    monkeypatch.setattr(model, "write_secret_blobs", broken_arm)
     import logging
 
     with caplog.at_level(logging.ERROR):
         async with api.router.lifespan_context(api):
-            assert await app.state.model.list_placeholders() == []
+            assert await model.list_placeholders() == []
     assert "probe placeholder seed failed" in caplog.text
 
 
@@ -4497,11 +4512,15 @@ async def test_a_seed_race_lost_on_the_unique_index_stands_down(
         server=ServerSettings(db_path=tmp_path / "api.db"),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
-    monkeypatch.setattr(app.state.model, "create_placeholder", racing_insert)
+    model = app.state.model
+    assert model is not None
+    monkeypatch.setattr(model, "create_placeholder", racing_insert)
     async with api.router.lifespan_context(api):
-        assert await app.state.model.list_placeholders() == []
+        assert await model.list_placeholders() == []
 
 
 async def test_the_listing_names_each_images_catalog_reference(client) -> None:
@@ -4607,7 +4626,9 @@ async def test_pending_serves_blobs_and_opens_the_window(client) -> None:
     and the cache's lock state. The probe row rides along: its
     credential is public and its boot-time seeding warmed it."""
     http, app, _stub = client
-    private_pem, _public = await seed_workspace(app)
+    pair = await seed_workspace(app)
+    assert pair is not None
+    private_pem, _public = pair
     row = (
         await http.post("/api/v1/secrets", json=mint_body(), headers=auth())
     ).json()
@@ -4933,7 +4954,9 @@ def test_a_zero_window_drops_plaintext_on_operator_disconnect(
         secret_store=SecretStoreSettings(unlock_timeout_s=0.0),
     )
     app = build_app(settings)
-    app.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
     api = build_api(app)
     with TestClient(api) as client:
         probe_id = client.get("/api/v1/probe", headers=auth()).json()[
@@ -5112,17 +5135,26 @@ async def test_the_probe_row_rearms_on_every_boot(client) -> None:
         ),
     )
     second = build_app(settings)
-    second.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    second.state.microvm = (  # ty: ignore[invalid-assignment]
+        StubMicrovm()
+    )
     api2 = build_api(second)
     async with api2.router.lifespan_context(api2):
         # The second boot re-armed the probe row without an
         # operator: the credential is public and the probe needs
         # no session to keep working.
-        assert second.state.secrets.plain.knows(daemon_ref([], "probe"))
+        secrets = second.state.secrets
+        assert secrets is not None
+        assert secrets.plain.knows(daemon_ref([], "probe"))
         # And the re-arm re-encrypted the row's blobs to the
         # workspace that exists by then.
-        probe_row = await second.state.model.placeholder_for([], "probe")
-        blobs = await second.state.model.secret_blobs(probe_row["id"])
+        model = second.state.model
+        assert model is not None
+        probe_row = await model.placeholder_for([], "probe")
+        assert probe_row is not None
+        blobs = await model.secret_blobs(probe_row["id"])
         assert [b["recipient"] for b in blobs] == ["ws-sec"]
 
 
@@ -5154,12 +5186,18 @@ async def test_a_failing_re_arm_never_kills_the_boot(
         "msks.server.api.secrets.probe.arm_probe_row", refuse_write
     )
     second = build_app(settings)
-    second.state.microvm = StubMicrovm()
+    # The stub is a duck-typed stand-in for the facade; the
+    # state's annotation names the concrete class the daemon ships.
+    second.state.microvm = (  # ty: ignore[invalid-assignment]
+        StubMicrovm()
+    )
     api2 = build_api(second)
     async with api2.router.lifespan_context(api2):
         # The daemon stood the boot up: the row lives, simply not
         # re-armed by this pass.
-        probe = await second.state.model.placeholder_for([], "probe")
+        model = second.state.model
+        assert model is not None
+        probe = await model.placeholder_for([], "probe")
         assert probe is not None
 
 
