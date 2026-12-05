@@ -11,8 +11,8 @@ split keeps the fan-in ceiling honest: the one deps module
 every route reached was one import over it."""
 
 import asyncio
-from collections.abc import MutableMapping
-from typing import Any
+from collections.abc import Mapping, MutableMapping
+from typing import Any, Protocol
 
 from fastapi import WebSocket
 
@@ -44,7 +44,16 @@ def caller_uid(scope: MutableMapping[str, Any]) -> int:
     return daemon_uid() if uid is None else uid
 
 
-def bearer_token(socket: WebSocket) -> str | None:
+class HandshakeSocket(Protocol):
+    """The handshake's header seam: the authorization header the
+    bearer gate splits. A starlette ``WebSocket`` in the routes;
+    the suite's plain-dict fakes in the tests."""
+
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+
+
+def bearer_token(socket: HandshakeSocket) -> str | None:
     """The Authorization header's Bearer token, or None (#216).
 
     Every websocket surface takes its token from the same header

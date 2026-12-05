@@ -43,6 +43,13 @@ from test_api import TOKEN, StubMicrovm, auth
 from msks import imagestore
 
 
+def must(record):
+    """The record a lookup answered — the suite's own pin that it
+    is not None, so the attribute reads below it check clean."""
+    assert record is not None
+    return record
+
+
 def build_containerdisk(
     path: Path,
     name: str = "debian",
@@ -125,9 +132,9 @@ def test_resolve_forms(tmp_path: Path) -> None:
     build_containerdisk(c, name="alpine", version="3.22")
     for archive in (a, b, c):
         import_archive(archive, tmp_path)
-    assert resolve("alpine", tmp_path).ref == "alpine:3.22"
-    assert resolve("debian", tmp_path).ref == "debian:13.6"  # newest
-    assert resolve("debian:13.5", tmp_path).ref == "debian:13.5"
+    assert must(resolve("alpine", tmp_path)).ref == "alpine:3.22"
+    assert must(resolve("debian", tmp_path)).ref == "debian:13.6"  # newest
+    assert must(resolve("debian:13.5", tmp_path)).ref == "debian:13.5"
     by_hash = resolve(list_images(tmp_path)[0].hash, tmp_path)
     assert by_hash is not None
     assert resolve("nope", tmp_path) is None
@@ -164,6 +171,7 @@ def test_import_stamps_and_refreshes_the_time(tmp_path: Path) -> None:
     assert list_images(tmp_path)[0].imported == old
     # A re-import refreshes the stamp along with the cache.
     reimported = import_archive(archive, tmp_path)
+    assert reimported.imported is not None
     assert reimported.imported > old
 
 
@@ -233,12 +241,12 @@ def test_default_selection(tmp_path: Path) -> None:
     build_containerdisk(b, name="two", version="2")
     import_archive(a, tmp_path)
     # Sole entry: the implicit default.
-    assert default_image(tmp_path).ref == "one:1"
+    assert must(default_image(tmp_path)).ref == "one:1"
     two = import_archive(b, tmp_path)
     # Two entries, no pointer: nothing is silently picked.
     assert default_image(tmp_path) is None
     set_default(two.hash, tmp_path)
-    assert default_image(tmp_path).ref == "two:2"
+    assert must(default_image(tmp_path)).ref == "two:2"
     # A stale pointer falls back to nothing (never a wrong image).
     set_default("f" * 64, tmp_path)
     assert default_image(tmp_path) is None
@@ -254,7 +262,7 @@ def test_unset_default(tmp_path: Path) -> None:
     one = import_archive(a, tmp_path)
     two = import_archive(b, tmp_path)
     set_default(two.hash, tmp_path)
-    assert default_image(tmp_path).ref == "two:2"
+    assert must(default_image(tmp_path)).ref == "two:2"
     unset_default(tmp_path)
     assert not (tmp_path / "images" / "default").exists()
     # Two entries, no pointer: nothing is silently picked.
@@ -262,10 +270,10 @@ def test_unset_default(tmp_path: Path) -> None:
     # The sole-entry fallback once one is gone.
     remove(one.hash, tmp_path)
     unset_default(tmp_path)
-    assert default_image(tmp_path).ref == "two:2"
+    assert must(default_image(tmp_path)).ref == "two:2"
     # A catalog without a pointer unsets cleanly.
     unset_default(tmp_path)
-    assert default_image(tmp_path).ref == "two:2"
+    assert must(default_image(tmp_path)).ref == "two:2"
 
 
 @pytest.mark.parametrize(
@@ -572,7 +580,9 @@ def test_import_of_the_real_built_image(tmp_path: Path) -> None:
     # must be a valid reference (the ''-escape bug shipped a literal
     # pair of quotes here once).
     with tarfile.open(archives[-1]) as tf:
-        tag = json.load(tf.extractfile("manifest.json"))[0]["RepoTags"][0]
+        manifest = tf.extractfile("manifest.json")
+        assert manifest is not None  # the archive carries a manifest
+        tag = json.load(manifest)[0]["RepoTags"][0]
     assert "'" not in tag and "''" not in tag, tag
 
 
@@ -620,7 +630,9 @@ def test_import_of_the_real_built_nixos_image(tmp_path: Path) -> None:
     assert record.rootfs.stat().st_size > 1_000_000_000
     assert record.provisioner == "cloud-init"
     with tarfile.open(archives[-1]) as tf:
-        tag = json.load(tf.extractfile("manifest.json"))[0]["RepoTags"][0]
+        manifest = tf.extractfile("manifest.json")
+        assert manifest is not None  # the archive carries a manifest
+        tag = json.load(manifest)[0]["RepoTags"][0]
     assert "'" not in tag and "''" not in tag, tag
 
 
@@ -643,7 +655,9 @@ def test_import_of_the_real_built_fedora_image(tmp_path: Path) -> None:
     assert record.rootfs.stat().st_size > 1_000_000_000
     assert record.provisioner == "cloud-init"
     with tarfile.open(archives[-1]) as tf:
-        tag = json.load(tf.extractfile("manifest.json"))[0]["RepoTags"][0]
+        manifest = tf.extractfile("manifest.json")
+        assert manifest is not None  # the archive carries a manifest
+        tag = json.load(manifest)[0]["RepoTags"][0]
     assert "'" not in tag and "''" not in tag, tag
 
 
@@ -893,7 +907,7 @@ async def test_default_image_bootstrap(tmp_path, capsys) -> None:
     # re-import entirely (no second "imported" line).
     app2 = build_app(settings)
     with TestClient(build_api(app2)):
-        assert default_image(tmp_path / "vms").ref == "boot:1"
+        assert must(default_image(tmp_path / "vms")).ref == "boot:1"
         assert capsys.readouterr().out == ""
 
     # A REBUILT archive (content changed) is a fresh import and takes
@@ -922,9 +936,9 @@ async def test_default_image_bootstrap(tmp_path, capsys) -> None:
     )
     app3 = build_app(settings)
     with TestClient(build_api(app3)):
-        assert default_image(tmp_path / "vms").hash == imagestore.hash_file(
-            rebuilt
-        )
+        assert must(
+            default_image(tmp_path / "vms")
+        ).hash == imagestore.hash_file(rebuilt)
         assert "default image boot:1" in capsys.readouterr().out
 
     # A broken pointer is loud but non-fatal: the API still serves.
@@ -974,7 +988,7 @@ async def test_seed_images_bootstrap(tmp_path, capsys) -> None:
     with TestClient(build_api(build_app(make_state(str(seeded))))):
         refs = {row.ref for row in list_images(tmp_path / "vms")}
         assert "nixos:26.05pre-git-a" in refs
-        assert default_image(tmp_path / "vms").ref == "boot:1"
+        assert must(default_image(tmp_path / "vms")).ref == "boot:1"
         assert "seed image nixos:26.05pre-git-a" in capsys.readouterr().out
 
     # Second start, archive unchanged: the warm path imports
@@ -997,8 +1011,11 @@ async def test_seed_images_bootstrap(tmp_path, capsys) -> None:
         },
     )
     with TestClient(build_api(build_app(make_state(str(rebuilt))))):
-        assert resolve("nixos", tmp_path / "vms").version == "26.05pre-git-b"
-        assert default_image(tmp_path / "vms").ref == "boot:1"
+        assert (
+            must(resolve("nixos", tmp_path / "vms")).version
+            == "26.05pre-git-b"
+        )
+        assert must(default_image(tmp_path / "vms")).ref == "boot:1"
         assert "seed image nixos:26.05pre-git-b" in capsys.readouterr().out
 
     # A broken seed is loud but non-fatal, and blocks nothing: the
@@ -1160,13 +1177,13 @@ async def test_bootstrap_repoint_takes_default(tmp_path) -> None:
         app = build_app(settings)
         with TestClient(build_api(app)):
             pass
-        assert default_image(state).ref == expected
+        assert must(default_image(state)).ref == expected
 
     # Warm restart with the same pointer: no fresh import, the slot
     # stays exactly as the last fresh import left it.
     app = build_app(settings)
     with TestClient(build_api(app)):
-        assert default_image(state).ref == "second:2"
+        assert must(default_image(state)).ref == "second:2"
 
 
 async def test_create_explicit_kernel_keeps_own_initrd(tmp_path) -> None:
@@ -1278,7 +1295,7 @@ def test_resolve_numeric_versions(tmp_path: Path) -> None:
         archive = tmp_path / f"v{version}.tar"
         build_containerdisk(archive, version=version)
         import_archive(archive, tmp_path)
-    assert resolve("debian", tmp_path).ref == "debian:13.10"
+    assert must(resolve("debian", tmp_path)).ref == "debian:13.10"
 
 
 def test_warm_import_skips_complete_cache(tmp_path: Path) -> None:
@@ -1307,7 +1324,7 @@ def test_resolve_name_at_hash_pin(tmp_path: Path) -> None:
     first = import_archive(a, tmp_path)
     second = import_archive(b, tmp_path)
     pinned = resolve(f"debian@{first.hash}", tmp_path)
-    assert pinned.ref == "debian:1"
+    assert must(pinned).ref == "debian:1"
     # The pin names a different image: a miss, not a wrong answer.
     assert resolve(f"debian@{second.hash}", tmp_path) is None
     with pytest.raises(ImageError, match="malformed image hash"):
@@ -2188,7 +2205,7 @@ def test_import_override_registers_the_chosen_pair(tmp_path: Path) -> None:
     )
     assert (manifest["name"], manifest["version"]) == ("debian", "13.6")
     assert [r.ref for r in list_images(tmp_path)] == ["mine:1.0"]
-    assert resolve("mine:1.0", tmp_path).hash == record.hash
+    assert must(resolve("mine:1.0", tmp_path)).hash == record.hash
     assert resolve("debian:13.6", tmp_path) is None
 
 
@@ -2225,6 +2242,7 @@ def test_override_survives_plain_reimport_and_warm_import(
     assert refreshed.ref == "mine:1.0"
     assert refreshed.origin_ref == "debian:13.6"
     assert refreshed.imported is not None
+    assert renamed.imported is not None
     assert refreshed.imported > renamed.imported
     warm = warm_import(archive, tmp_path)
     assert warm is not None
@@ -2241,8 +2259,8 @@ def test_reimport_with_a_new_override_renames_the_row(
     first = import_archive(archive, tmp_path)
     second = import_archive(archive, tmp_path, name="mine", version="2")
     assert second.hash == first.hash
-    assert resolve("mine:2", tmp_path).hash == first.hash
-    assert resolve(first.hash, tmp_path).ref == "mine:2"
+    assert must(resolve("mine:2", tmp_path)).hash == first.hash
+    assert must(resolve(first.hash, tmp_path)).ref == "mine:2"
     assert resolve("debian:13.6", tmp_path) is None
 
 
@@ -2262,7 +2280,7 @@ def test_rename_image_in_place(tmp_path: Path) -> None:
     assert renamed.kernel == record.kernel
     # The old pair stops resolving; the hash forms still do.
     assert resolve("debian:13.6", tmp_path) is None
-    assert resolve(f"mine@{record.hash}", tmp_path).ref == "mine:1.1"
+    assert must(resolve(f"mine@{record.hash}", tmp_path)).ref == "mine:1.1"
     # A version-only rename keeps the registered name.
     again = rename_image(record.hash, tmp_path, version="1.2")
     assert again is not None
@@ -2286,7 +2304,7 @@ def test_rename_collision_is_refused_naming_both_rows(
         rename_image(b.hash, tmp_path, name="mine", version="1")
     assert "renamed from debian:13.6" in str(renamed_hold.value)
     # The row is unchanged after the refusal.
-    assert resolve(b.hash, tmp_path).ref == "alpine:3.22"
+    assert must(resolve(b.hash, tmp_path)).ref == "alpine:3.22"
 
 
 @pytest.mark.parametrize(
@@ -2405,12 +2423,13 @@ async def test_rename_serializes_against_a_reimport(
             )
             assert refreshed.status_code == 201, refreshed.text
             assert refreshed.json()["hash"] == first.hash
+            assert rename_future is not None  # the racing rename fired
             renamed = await asyncio.wrap_future(rename_future)
             assert renamed.status_code == 200, renamed.text
             assert renamed.json()["ref"] == "mine:1"
     # The committed override survived the import's cache swap.
     assert imagestore.list_images(state)[0].ref == "mine:1"
-    assert resolve("mine:1", state).hash == first.hash
+    assert must(resolve("mine:1", state)).hash == first.hash
 
 
 def test_rename_pins_a_derived_import_time(tmp_path: Path) -> None:

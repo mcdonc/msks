@@ -18,6 +18,7 @@ from msks.interceptor import probe as probe_mod
 from msks.interceptor.probe import (
     PROBE_PASSWORD,
     PROBE_USERNAME,
+    ProbeService,
     build_probe_app,
     parse_basic_auth,
     service_material,
@@ -163,6 +164,13 @@ class Attachment:
     tap: str = "msks-tap"
 
 
+def must_probe(app) -> ProbeService:
+    """The probe service build_app wires — pinned off the union."""
+    probe = app.state.probe
+    assert probe is not None
+    return probe
+
+
 def test_listener_for_binds_the_service_port_with_the_service_leaf(
     tmp_path: Path,
 ) -> None:
@@ -171,10 +179,9 @@ def test_listener_for_binds_the_service_port_with_the_service_leaf(
     the setting's port, so the number needs no privilege — and a
     host wildcard on 443 cannot squat it."""
     app = build_app(probe_settings(tmp_path))
-    certfile, keyfile = asyncio.run(app.state.probe.material())
-    listener = app.state.probe.listener_for(
-        Attachment("10.0.0.1"), certfile, keyfile
-    )
+    probe = must_probe(app)
+    certfile, keyfile = asyncio.run(probe.material())
+    listener = probe.listener_for(Attachment("10.0.0.1"), certfile, keyfile)
     assert listener.tap_ip == "10.0.0.1"
     # The device pin rides every per-tap listener (#483).
     assert listener.tap == "msks-tap"
@@ -189,11 +196,10 @@ def test_listener_for_follows_the_setting_live(tmp_path: Path) -> None:
     """The port is read at bind time (#532): a changed setting
     binds the changed port on the next listener."""
     app = build_app(probe_settings(tmp_path))
-    certfile, keyfile = asyncio.run(app.state.probe.material())
+    probe = must_probe(app)
+    certfile, keyfile = asyncio.run(probe.material())
     app.state.settings.net.probe_port = 9443
-    listener = app.state.probe.listener_for(
-        Attachment("10.0.0.2"), certfile, keyfile
-    )
+    listener = probe.listener_for(Attachment("10.0.0.2"), certfile, keyfile)
     assert listener.port == 9443
 
 
@@ -206,7 +212,7 @@ async def test_concurrent_material_calls_mint_once(
     import threading
 
     app = build_app(probe_settings(tmp_path))
-    server = app.state.probe
+    server = must_probe(app)
     entered = threading.Event()
     release = threading.Event()
     calls: list = []
@@ -246,7 +252,7 @@ async def test_concurrent_bundle_calls_mint_once(
     import threading
 
     app = build_app(probe_settings(tmp_path))
-    server = app.state.probe
+    server = must_probe(app)
     entered = threading.Event()
     release = threading.Event()
     calls: list = []
@@ -292,7 +298,7 @@ async def test_listener_serves_real_https_and_stops(tmp_path: Path) -> None:
     """The service speaks TLS from its own CA: a client that trusts
     that CA completes, and the fixed credential answers ok over it."""
     app = build_app(probe_settings(tmp_path))
-    server = app.state.probe
+    server = must_probe(app)
     certfile, keyfile = await server.material()
     ca_file = tmp_path / "state" / "probe" / ca.CA_CERT_FILE
     listener = TapListener(
@@ -304,6 +310,7 @@ async def test_listener_serves_real_https_and_stops(tmp_path: Path) -> None:
         ssl_keyfile=keyfile,
     )
     await server.start_listener("ws1", listener)
+    assert listener._sock is not None  # start_listener bound it
     port = listener._sock.getsockname()[1]
     context = ssl.create_default_context(cafile=str(ca_file))
     context.check_hostname = False  # the loopback dial names no host
@@ -322,7 +329,7 @@ async def test_listener_serves_real_https_and_stops(tmp_path: Path) -> None:
 
 async def test_listener_bind_failure_unregisters(tmp_path: Path) -> None:
     app = build_app(probe_settings(tmp_path))
-    server = app.state.probe
+    server = must_probe(app)
     squatter = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     squatter.bind(("127.0.0.1", 0))
     squatter.listen(1)
@@ -339,7 +346,7 @@ async def test_listener_bind_failure_unregisters(tmp_path: Path) -> None:
 def test_stop_mapping_leaves_a_replaced_listener(tmp_path: Path) -> None:
     """The registry forgets an entry only when it still names the
     listener asked about."""
-    server = build_app(probe_settings(tmp_path)).state.probe
+    server = must_probe(build_app(probe_settings(tmp_path)))
     first = TapListener(server.probe_app, tap="lo", tap_ip="10.0.0.1", port=1)
     second = TapListener(server.probe_app, tap="lo", tap_ip="10.0.0.1", port=1)
     server._listeners["ws1"] = first
@@ -353,7 +360,7 @@ def test_listener_port_reads_the_registry(tmp_path: Path) -> None:
     """The dial repoint's live answer (#532): the running
     listener's port while it serves, and None once the registry
     forgets it — the manager's fallback chain then decides."""
-    server = build_app(probe_settings(tmp_path)).state.probe
+    server = must_probe(build_app(probe_settings(tmp_path)))
     assert server.listener_port("ws1") is None
     listener = TapListener(
         server.probe_app, tap="lo", tap_ip="10.0.0.1", port=8644

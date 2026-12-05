@@ -49,11 +49,13 @@ async def hub_app(tmp_path: Path):
             net=NetSettings(enabled=False),
         )
     )
-    app.state.model.migrate()
-    await app.state.model.create_workspace(
+    model = app.state.model
+    assert model is not None  # build_app wires the model subsystem
+    model.migrate()
+    await model.create_workspace(
         VmSpec(workspace_id="ws-a", kernel=Path("/k"), rootfs=Path("/r"))
     )
-    await app.state.model.create_proxy(
+    await model.create_proxy(
         "ws-a", "forward", "127.0.0.1", 9, None, 8080, None
     )
     return app

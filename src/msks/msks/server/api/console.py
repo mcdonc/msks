@@ -12,6 +12,7 @@ from ...model.workspaces import AmbiguousRef
 from .rows import close_ambiguous
 from .streams import (
     DETACHED_DRAINS,  # noqa: F401 — re-exported for tests' discovery
+    SocketLike,
     close_reason,
     pump_streams,
 )
@@ -25,7 +26,7 @@ DETACHED_TEARDOWNS: set = set()
 
 
 async def bridge_console(
-    socket: WebSocket, reader, writer, stall_timeout_s: float = 60.0
+    socket: SocketLike, reader, writer, stall_timeout_s: float = 60.0
 ) -> None:
     """The console's pump: :func:`pump_streams` plus the echo
     watchdog.
@@ -131,7 +132,7 @@ class StallClock:
 CONSOLE_STALLED_CLOSE_CODE = 4502
 
 
-async def echo_watchdog(socket: WebSocket, clock: StallClock) -> None:
+async def echo_watchdog(socket: SocketLike, clock: StallClock) -> None:
     """Close the session when the armed echo deadline expires."""
     loop = asyncio.get_running_loop()
     while True:

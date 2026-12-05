@@ -12,6 +12,7 @@ from types import MappingProxyType
 
 import httpx
 import pytest
+from fastapi.requests import Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from msks.app import build_app
 from msks.llm import (
@@ -39,6 +40,7 @@ from msks.llm import (
 )
 from msks.llm import proxy as proxy_mod
 from msks.llm import router as router_mod
+from msks.model.model import Model
 from msks.settings import LlmSettings, Settings
 
 from msks import llm as llm_mod
@@ -185,13 +187,17 @@ def test_is_passthrough_is_exactly_one_wildcard() -> None:
 
 class FakeRegistry:
     """The litellm registry view litellm 1.110.2's Router exposes:
-    names() for the configured logical names."""
+    names() for the configured logical names, all() for the
+    configured entries themselves."""
 
-    def __init__(self, names: list[str]) -> None:
-        self._names = names
+    def __init__(self, entries: list[dict]) -> None:
+        self._entries = entries
 
     def names(self) -> list[str]:
-        return list(self._names)
+        return [entry["model_name"] for entry in self._entries]
+
+    def all(self) -> list[dict]:
+        return self._entries
 
 
 class FakeLitellmRouter:
@@ -209,7 +215,7 @@ class FakeLitellmRouter:
         return self.answer
 
     def registry(self) -> FakeRegistry:
-        return FakeRegistry(["one", "two"])
+        return FakeRegistry([{"model_name": "one"}, {"model_name": "two"}])
 
 
 async def _chunk_generator(chunks):
@@ -409,6 +415,7 @@ def test_bind_records_an_ephemeral_asks_chosen_port() -> None:
     try:
         listener.bind()
         assert listener.port != 0
+        assert listener._sock is not None  # bind() set it
         assert listener.port == listener._sock.getsockname()[1]
     finally:
         if listener._sock is not None:
@@ -421,11 +428,18 @@ def test_bind_to_device_pins_the_named_tap() -> None:
     terminated bytes value — the shape SO_BINDTODEVICE reads."""
     calls: list[tuple[int, int, bytes]] = []
 
-    class Sock:
-        def setsockopt(self, level, opt, value):
-            calls.append((level, opt, value))
+    class RecordingSock(socket.socket):
+        """An unbound socket that records the setsockopt calls the
+        device pin makes (the pin needs no bind first)."""
 
-    bind_to_device(Sock(), "tap-msks-ws1")  # type: ignore[arg-type]
+        def setsockopt(self, *args, **kwargs) -> None:
+            calls.append(args)
+
+    sock = RecordingSock()
+    try:
+        bind_to_device(sock, "tap-msks-ws1")
+    finally:
+        sock.close()
     assert calls == [
         (socket.SOL_SOCKET, socket.SO_BINDTODEVICE, b"tap-msks-ws1\0")
     ]
@@ -437,10 +451,12 @@ def test_bind_to_device_pins_the_named_tap() -> None:
 # --- the proxy app ---------------------------------------------------------
 
 
-class StubModel:
+class StubModel(Model):
     """The model surface the proxy reads: the daemon-token check.
     A presented bearer the daemon accepts is refused at the proxy;
-    every other value passes."""
+    every other value passes. A Model subclass that skips the
+    database wiring — the proxy's authorize path calls only
+    token_valid, which the override answers from the set."""
 
     def __init__(self, daemon_tokens: set[str] | None = None) -> None:
         self.daemon_tokens = daemon_tokens or set()
@@ -474,7 +490,9 @@ def proxy_under_test(
 ) -> LlmProxy:
     app = build_app(settings or llm_settings())
     app.state.model = model or StubModel()
-    return app.state.llm
+    proxy = app.state.llm
+    assert proxy is not None  # build_app wires the proxy subsystem
+    return proxy
 
 
 def async_client(
@@ -619,6 +637,7 @@ async def test_tap_listener_serves_real_http_and_stops() -> None:
     )
     await proxy.start_listener("ws1", listener)
     assert proxy._by_tap_ip["127.0.0.1"] == "ws1"
+    assert listener._sock is not None  # start_listener bound it
     port = listener._sock.getsockname()[1]
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
         reply = await http.get("/v1/models", headers=AUTH)
@@ -643,7 +662,7 @@ async def test_tap_listener_leaves_process_logging_and_signals_alone() -> None:
     disarmed. The listener's config carries no level and no config,
     and its serve captures no signals.
     """
-    proxy = proxy_under_test({}, llm_settings(()))
+    proxy = proxy_under_test(settings=llm_settings(()))
     # The pin uses "lo" here: the listener serves loopback in
     # this test, and packets from 127.0.0.1 arrive on lo — the
     # same device-match rule a tap listener applies to its tap.
@@ -791,6 +810,7 @@ async def test_tap_listener_accepts_a_prebound_socket() -> None:
     )
     listener.bind()  # the eager path start() would otherwise take
     await proxy.start_listener("ws1", listener)
+    assert listener._sock is not None  # the prebound socket
     port = listener._sock.getsockname()[1]
     async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as http:
         reply = await http.get("/v1/models", headers=AUTH)
@@ -800,7 +820,7 @@ async def test_tap_listener_accepts_a_prebound_socket() -> None:
 
 
 def test_stop_mapping_leaves_a_reassigned_address() -> None:
-    proxy = proxy_under_test({})
+    proxy = proxy_under_test()
     listener = FakeListener("172.31.0.2")
     proxy._listeners["ws1"] = listener
     proxy._by_tap_ip["172.31.0.2"] = "ws9"  # a successor took the tap
@@ -810,10 +830,11 @@ def test_stop_mapping_leaves_a_reassigned_address() -> None:
 
 
 def test_workspace_for_request_without_a_server_scope() -> None:
-    from types import SimpleNamespace
-
-    proxy = proxy_under_test({})
-    assert proxy.workspace_for_request(SimpleNamespace(scope={})) is None
+    proxy = proxy_under_test()
+    # A real Request whose scope names no server entry: the
+    # mapping has no tap to read.
+    request = Request({"type": "http"})
+    assert proxy.workspace_for_request(request) is None
 
 
 # --- review findings: injection, malformed bodies, oversize ----------------
@@ -1210,6 +1231,7 @@ def test_normalize_copies_deep_between_configures(real_litellm) -> None:
     }
     router = LlmRouter()
     router.ensure(llm_settings((entry,)))
+    assert router._router is not None  # ensure configured it
     first = router._router.registry().all()[0]
     first["litellm_params"]["metadata"]["team"] = "mutated"
     router.ensure(llm_settings((entry,)))

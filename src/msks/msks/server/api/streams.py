@@ -3,8 +3,21 @@
 
 import asyncio
 import contextlib
+from collections.abc import MutableMapping
+from typing import Any, Protocol
 
-from fastapi import WebSocket
+
+class SocketLike(Protocol):
+    """The websocket seam the bridges pump through: the receive
+    frames the client sends, the byte sends back, and the close
+    that ends either side protocol-clean. A starlette ``WebSocket``
+    in the routes; the suite's recording fakes in the tests."""
+
+    async def receive(self) -> MutableMapping[str, Any]: ...
+
+    async def send_bytes(self, data: bytes) -> None: ...
+
+    async def close(self, code: int = 1000, reason: str = "") -> None: ...
 
 
 def close_reason(text: str, limit: int = 120) -> str:
@@ -24,7 +37,7 @@ def noop(*_observed) -> None:
 
 
 async def pump_streams(
-    socket: WebSocket, reader, writer, *, on_input=None, on_output=None
+    socket: SocketLike, reader, writer, *, on_input=None, on_output=None
 ) -> str:
     """Pump raw bytes between a websocket and a byte stream.
 
@@ -104,7 +117,7 @@ async def settle(done, pending) -> None:
             task.result()
 
 
-async def ws_to_stream(socket: WebSocket, writer, on_input=noop) -> None:
+async def ws_to_stream(socket: SocketLike, writer, on_input=noop) -> None:
     """Client bytes to the stream; returns on disconnect."""
     while True:
         msg = await socket.receive()
@@ -122,7 +135,7 @@ async def ws_to_stream(socket: WebSocket, writer, on_input=noop) -> None:
             await writer.drain()
 
 
-async def stream_to_ws(reader, socket: WebSocket, on_output=None) -> None:
+async def stream_to_ws(reader, socket: SocketLike, on_output=None) -> None:
     """Stream bytes to the client; returns on stream EOF."""
     while True:
         data = await reader.read(4096)

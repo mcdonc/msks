@@ -30,6 +30,7 @@ from msks.conformance import (
     render,
     skipped,
 )
+from msks.conformance_args import CheckOptions
 from msks.microvm import MicrovmError, VmInfo, VmSpec
 from msks.settings import Settings
 from msks.spec.vm import VmStatus
@@ -456,7 +457,9 @@ async def test_archive_failure_skips_everything(tmp_path: Path) -> None:
         statuses(rows)[name] == "skip"
         for name in (*conformance.CORE_POINTS, EGRESS_DHCP)
     )
-    assert first_failure(rows).name == ARCHIVE
+    failure = first_failure(rows)
+    assert failure is not None  # the archive point failed
+    assert failure.name == ARCHIVE
 
     import tarfile
 
@@ -469,7 +472,9 @@ async def test_archive_failure_skips_everything(tmp_path: Path) -> None:
         app_factory=make_app(CheckMicrovm(FakeConsole())),
     )
     assert statuses(rows)[ARCHIVE] == "fail"
-    assert "manifest.json" in first_failure(rows).detail
+    failure = first_failure(rows)
+    assert failure is not None  # the empty archive failed
+    assert "manifest.json" in failure.detail
 
 
 async def test_boot_failure_skips_dependents(tmp_path: Path) -> None:
@@ -496,7 +501,9 @@ async def test_launch_failure_fails_boot(tmp_path: Path) -> None:
         app_factory=make_app(microvm),
     )
     assert statuses(rows)[BOOT] == "fail"
-    assert first_failure(rows).detail == "launch boom"
+    failure = first_failure(rows)
+    assert failure is not None  # boot failed
+    assert failure.detail == "launch boom"
 
 
 async def test_write_failure_fails_only_its_point(tmp_path: Path) -> None:
@@ -595,18 +602,14 @@ def test_run_check_requires_root_for_egress(
     assert conformance.run_check(check_args(egress=True, archive="x.tar")) == 2
 
 
-def check_args(**overrides) -> argparse.Namespace:
+def check_args(**overrides) -> CheckOptions:
     """The check subcommand's parsed-argument shape."""
-    fields = {
-        "archive": "img.tar",
-        "egress": False,
-        "uplink": None,
-        "boot_timeout_s": 1.0,
-        "shutdown_timeout_s": 1.0,
-        "keep": False,
-    }
-    fields.update(overrides)
-    return argparse.Namespace(**fields)
+    options = CheckOptions(
+        archive="img.tar", boot_timeout_s=1.0, shutdown_timeout_s=1.0
+    )
+    for name, value in overrides.items():
+        setattr(options, name, value)
+    return options
 
 
 def test_run_check_names_a_missing_archive(
@@ -679,7 +682,9 @@ async def test_boot_names_a_dead_vmm(tmp_path: Path) -> None:
         path, boot_timeout_s=0.5, app_factory=make_app(microvm)
     )
     assert statuses(rows)[BOOT] == "fail"
-    assert "absent" in first_failure(rows).detail
+    failure = first_failure(rows)
+    assert failure is not None  # boot failed
+    assert "absent" in failure.detail
 
 
 async def test_shutdown_failure_fails_acpi_row(tmp_path: Path) -> None:

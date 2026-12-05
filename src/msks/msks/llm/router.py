@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import TYPE_CHECKING, Any
+from collections.abc import Callable
+from typing import Any, Protocol
 
 import httpx
 
@@ -19,12 +20,28 @@ from .anthropic import DEFAULT_ANTHROPIC_VERSION
 from .entries import build_model_list, is_passthrough
 from .indirect import resolve_indirection
 
-if TYPE_CHECKING:
-    from litellm import Router
-
 logger = logging.getLogger(__name__)
 
 _aclose_tasks: set[asyncio.Task] = set()
+
+
+class RegistryLike(Protocol):
+    """The registry view :class:`RouterLike` exposes: the logical
+    model names a configured router holds."""
+
+    def names(self) -> list[str]: ...
+
+    def all(self) -> list[dict]: ...
+
+
+class RouterLike(Protocol):
+    """The routing seam the proxy calls: litellm's ``Router`` in
+    production, the suite's recording fake in the tests — both
+    answer completions and name their configured models."""
+
+    async def acompletion(self, **kwargs: Any) -> Any: ...
+
+    def registry(self) -> RegistryLike: ...
 
 
 def finish_aclose_task(task: asyncio.Task) -> None:
@@ -65,13 +82,15 @@ class LlmRouter:
 
     def __init__(self) -> None:
         self._settings = None
-        self._router: Router | None = None
+        self._router: RouterLike | None = None
         self._passthrough_base: str | None = None
         self._passthrough_key: str = ""
         self._http_client: httpx.AsyncClient | None = None
         # The test seam for the passthrough client: a factory the
         # suite replaces with a MockTransport-backed client.
-        self.client_factory = httpx.AsyncClient
+        self.client_factory: Callable[..., httpx.AsyncClient] = (
+            httpx.AsyncClient
+        )
         # Reconfigure serialization: concurrent first-requests after
         # one SIGHUP swap share a single configure.
         self._lock: asyncio.Lock | None = None

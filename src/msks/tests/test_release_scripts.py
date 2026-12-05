@@ -17,6 +17,7 @@ SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
 
 def load(name: str):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / f"{name}.py")
+    assert spec is not None and spec.loader is not None  # the script exists
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)

@@ -38,6 +38,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Protocol
 
 from .app import App, build_app
 from .conformance_args import CheckOptions, check_arguments
@@ -142,8 +143,17 @@ def render(results: list[CheckResult]) -> str:
     )
 
 
+class ConsoleReader(Protocol):
+    """The console-stream seam :func:`read_until` walks: the chunk
+    reads the marker hunt iterates — an ``asyncio.StreamReader`` in
+    the boot path, the suite's junk and closed doubles in the
+    deadline tests."""
+
+    async def read(self, n: int) -> bytes: ...
+
+
 async def read_until(
-    reader: asyncio.StreamReader, marker: bytes, timeout_s: float
+    reader: ConsoleReader, marker: bytes, timeout_s: float
 ) -> None:
     """Read until the marker's bytes arrive; timeout or close raises.
 

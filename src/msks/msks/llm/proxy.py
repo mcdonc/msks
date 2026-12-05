@@ -13,8 +13,8 @@ import contextlib
 import json
 import logging
 import socket
-from collections.abc import Generator
-from typing import Any
+from collections.abc import AsyncIterator, Generator, Mapping
+from typing import Any, Protocol
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -30,6 +30,32 @@ from .anthropic import (
 from .router import LlmRouter
 
 logger = logging.getLogger(__name__)
+
+
+class ListenerLike(Protocol):
+    """The registry seam :class:`LlmProxy` owns: the per-tap
+    address a mapping keys on, and the start/stop lifecycle the
+    registry drives. :class:`TapListener` in production, the
+    suite's recording fake in the tests."""
+
+    tap_ip: str
+
+    async def start(self) -> None: ...
+
+    async def stop(self) -> None: ...
+
+
+class BodyRequest(Protocol):
+    """The body-reading seam the request routes lean on: the
+    headers the size refusal reads and the stream the capped
+    body walk iterates — a starlette ``Request`` in the routes,
+    the suite's headerless stub in the parse tests."""
+
+    @property
+    def headers(self) -> Mapping[str, str]: ...
+
+    def stream(self) -> AsyncIterator[bytes]: ...
+
 
 #: The port the per-tap listeners bind (a setting; this is the
 #: default). Unprivileged by choice: the daemon's two low-port
@@ -266,7 +292,7 @@ class LlmProxy:
         self.app = app
         self.router = LlmRouter()
         self.proxy_app = build_proxy_app(self)
-        self._listeners: dict[str, TapListener] = {}
+        self._listeners: dict[str, ListenerLike] = {}
         self._by_tap_ip: dict[str, str] = {}
 
     def listener_for(self, attachment) -> TapListener | None:
@@ -288,7 +314,7 @@ class LlmProxy:
         return listener
 
     async def start_listener(
-        self, workspace_id: str, listener: TapListener
+        self, workspace_id: str, listener: ListenerLike
     ) -> None:
         """Bind one attachment's listener and record its mapping;
         a bind that fails un-registers first (a stale mapping would
@@ -301,7 +327,7 @@ class LlmProxy:
             self.stop_mapping(workspace_id, listener)
             raise
 
-    def stop_mapping(self, workspace_id: str, listener: TapListener) -> None:
+    def stop_mapping(self, workspace_id: str, listener: ListenerLike) -> None:
         """Forget one listener's registries (shared by stop and the
         failed-start unwind)."""
         if self._listeners.get(workspace_id) is listener:
@@ -383,7 +409,7 @@ MAX_BODY_BYTES = 16 * 1024 * 1024
 OVERSIZED = object()
 
 
-def body_refusal(request: Request) -> JSONResponse | None:
+def body_refusal(request: BodyRequest) -> JSONResponse | None:
     """413 when the request announces more than the ceiling on
     Content-Length — the honest case refuses before a byte is
     read; the streamed read enforces the same bound for bodies
@@ -402,7 +428,7 @@ def too_large() -> JSONResponse:
     )
 
 
-async def read_capped_json(request: Request):
+async def read_capped_json(request: BodyRequest):
     """The request's parsed JSON body, or OVERSIZED past the
     ceiling; a decode failure raises (the caller answers 400)."""
     chunks = []
@@ -415,7 +441,7 @@ async def read_capped_json(request: Request):
     return json.loads(b"".join(chunks))
 
 
-async def parse_body(request: Request) -> tuple:
+async def parse_body(request: BodyRequest) -> tuple:
     """(refusal, body): the named 413/400 answers, or (None, the
     parsed dict) — the whole request-body half of the completion
     route, split out so the stream-bounded path is testable

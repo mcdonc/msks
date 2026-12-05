@@ -11,7 +11,7 @@ import msks.server.main as main_mod
 import msks.settings as msks_settings
 import pytest
 import yaml
-from msks.app import build_app
+from msks.app import App, build_app
 from msks.config import (
     CONFIG_ENV_VARS,
     DEFAULT_CONFIG_PATH,
@@ -643,7 +643,8 @@ def test_kebab_spelling_reaches_the_setting(
 # --- SIGHUP reload ---
 
 
-def app_with_file(tmp_path, doc) -> object:
+def app_with_file(tmp_path, doc) -> App:
+    """The app over one config file, for the reload tests."""
     return build_app(load_settings(dump_config(tmp_path, doc)))
 
 
@@ -922,6 +923,8 @@ def test_llm_models_is_a_list_valued_key(tmp_path: Path) -> None:
     settings = load_settings(str(config))
     string, entry = settings.llm.models
     assert string == "openai/gpt-4o::sk-1"
+    # The dict entry: the LiteLLm-native shape rides through whole.
+    assert isinstance(entry, dict)
     assert entry["litellm_params"]["api_key"] == "sk-2"
 
 

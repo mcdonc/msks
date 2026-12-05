@@ -10,7 +10,9 @@ import logging
 import socket as pysocket
 import threading
 import time
+from collections.abc import MutableMapping
 from pathlib import Path
+from typing import Any
 
 import anyio
 import pytest
@@ -76,7 +78,10 @@ def bridge_api(
             settled.set()
 
     monkeypatch.setattr(BridgeHub, "publish_down", settled_publish_down)
-    hub.settled = settled
+    assert hub is not None  # build_app wires the bridge subsystem
+    # The settled marker is this test's own wait handle — the
+    # wrapper above reads it back through getattr.
+    hub.settled = settled  # ty: ignore[unresolved-attribute]
     api = build_api(app)
     yield api, app
 
@@ -191,15 +196,18 @@ def awaits_up(app, wid: str, budget_s: float = 5.0) -> bool:
     return False
 
 
-def receive_within(session: WebSocketTestSession, seconds: float) -> dict:
+def receive_within(
+    session: WebSocketTestSession, seconds: float
+) -> MutableMapping[str, Any]:
     """One receive on the holder's websocket under a deadline,
     raising a close like the plain receives do. The receive runs
     on the session's portal inside ``fail_after``, through the
     session's own receive stream (starlette keeps it private; its
     public receive is a portal call with no timeout, which a
-    missing frame parks for the run)."""
+    missing frame parks for the run). The message a websocket
+    receive answers is a mapping, not a plain dict."""
 
-    async def bounded() -> dict:
+    async def bounded() -> MutableMapping[str, Any]:
         with anyio.fail_after(seconds):
             message = await session._send_rx.receive()
         session._raise_on_close(message)
@@ -243,10 +251,10 @@ class RelayedConnection:
     def text(self, what: str) -> str:
         return self.frame(what)["text"]
 
-    def bytes(self, what: str) -> bytes:
+    def binary(self, what: str) -> bytes:
         return self.frame(what)["bytes"]
 
-    def frame(self, what: str) -> dict:
+    def frame(self, what: str) -> MutableMapping[str, Any]:
         try:
             return receive_within(self.session, self.budget_s)
         except TimeoutError:
@@ -357,7 +365,7 @@ def test_a_rows_connection_relays_to_the_holder(bridge_api) -> None:
                 s.send_bytes(pack_frame(0, b"HELLO"))
                 assert peer.recv(64) == b"HELLO"
                 peer.sendall(b"WORLD")
-                assert relay.bytes("WORLD frame") == pack_frame(0, b"WORLD")
+                assert relay.binary("WORLD frame") == pack_frame(0, b"WORLD")
                 peer.close()
                 assert json.loads(relay.text("CLOSE frame")) == {
                     "t": CLOSE,
@@ -446,7 +454,11 @@ async def test_dispatch_control_without_a_frame_is_nothing() -> None:
     """A binary-only receive shape dispatches nothing; a close
     text ends its relayed connection."""
 
-    class Manager:
+    class Manager(BridgeHub):
+        """The control seam's recorder: a BridgeHub subclass
+        whose end_channel answers from the records — the
+        constructor never builds one."""
+
         def __init__(self):
             self.ended = []
 

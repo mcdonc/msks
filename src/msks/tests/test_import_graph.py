@@ -16,6 +16,7 @@ SCRIPT = (
     Path(__file__).resolve().parents[3] / "scripts" / "check_import_graph.py"
 )
 spec = importlib.util.spec_from_file_location("check_import_graph", SCRIPT)
+assert spec is not None and spec.loader is not None  # the script exists
 check_import_graph = importlib.util.module_from_spec(spec)
 sys.modules["check_import_graph"] = check_import_graph
 spec.loader.exec_module(check_import_graph)

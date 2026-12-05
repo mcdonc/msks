@@ -1,6 +1,7 @@
 """The development reload watcher (#144)."""
 
 import os
+from typing import Any
 
 import pytest
 from msks.server.reload import (
@@ -91,7 +92,7 @@ def test_restart_argv_preserves_flags(monkeypatch):
 
 def test_watch_loop_restarts_on_change(tmp_path, monkeypatch):
     write(str(tmp_path / "a.py"))
-    calls = {"sleeps": 0, "restarts": []}
+    calls: dict[str, Any] = {"sleeps": 0, "restarts": []}
 
     def fake_sleep(seconds):
         assert seconds == POLL_SECONDS

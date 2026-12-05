@@ -643,9 +643,24 @@ class FakeProc:
         return self.returncode or 0
 
 
+class FsDaemonAppStub:
+    """The app surface the fs-daemon paths read: settings and
+    nothing else — the constructor needs no real subsystems."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.state = FsDaemonStateStub(settings)
+
+
+class FsDaemonStateStub:
+    """The state surface the fs-daemon paths read."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.settings = settings
+
+
 def driver_over(
     settings: Settings, version: tuple[int, ...] | None = (1, 13, 3)
-) -> LocalCloudHypervisor:
+) -> tuple[LocalCloudHypervisor, list[tuple[str, list[str], int]]]:
     """A driver over a throwaway app with a settings override
     and a spawn seam that records instead of exec'ing; the
     version seam reports at the floor by default (#655), so the
@@ -653,12 +668,7 @@ def driver_over(
     host's virtiofsd. The serve grace runs at milliseconds
     (#1088): the wait is real, the budget is the suite's."""
 
-    class App:
-        pass
-
-    app = App()
-    app.state = type("State", (), {})()
-    app.state.settings = settings
+    app = FsDaemonAppStub(settings)
     driver = LocalCloudHypervisor(app)
     spawned: list[tuple[str, list[str], int]] = []
 
@@ -720,7 +730,9 @@ async def test_fs_daemons_spawn_and_stop(tmp_path: Path) -> None:
     assert fs_socket_path(vm_dir, first_tag).exists()
     procs = driver._fs_procs["ws1"]
     await driver._stop_fs_daemons("ws1")
-    assert [proc.terminated for proc in procs] == [True, True]
+    # The spawn seam recorded FakeProc doubles; terminated is the
+    # double's own record, not a Process attribute.
+    assert [proc.terminated for proc in procs] == [True, True]  # ty: ignore[unresolved-attribute]
     assert not fs_pidfile_path(vm_dir, "proj").exists()
     assert not fs_pidfile_path(vm_dir, "data").exists()
     assert not fs_socket_path(vm_dir, "proj").exists()
@@ -1137,7 +1149,9 @@ async def test_the_stop_tolerates_an_unsignalable_child(
                 await asyncio_mod.sleep(0.01)
             return self.returncode or 0
 
-    driver._fs_procs["ws-eperm"][0] = immortal = Immortal()
+    # A Process double the registry slot holds for the stop walk;
+    # Immortal is the test's own class, not a subprocess.Process.
+    driver._fs_procs["ws-eperm"][0] = immortal = Immortal()  # ty: ignore[invalid-assignment]
     monkeypatch.setattr(procs_mod.os, "kill", eperm_kill)
     import msks.microvm.local.fsproc as fsproc_mod
 
@@ -1611,6 +1625,7 @@ async def test_stop_is_idempotent_and_kills_a_hang(tmp_path: Path) -> None:
     )
     await driver._start_fs_daemons(spec, vm_dir)
     proc = driver._fs_procs["ws-h"][0]
+    assert isinstance(proc, FakeProc)  # the spawn seam recorded the double
     try:
         await driver._stop_fs_daemons("ws-h")
         assert proc.killed  # ignored the TERM, died by KILL
@@ -1625,12 +1640,7 @@ async def test_real_spawn_wraps_a_missing_binary(tmp_path: Path) -> None:
     not a bare FileNotFoundError from the boot path."""
     from msks.microvm.errors import MicrovmError
 
-    class BareApp:
-        pass
-
-    bare = BareApp()
-    bare.state = type("State", (), {})()
-    bare.state.settings = Settings()
+    bare = FsDaemonAppStub(Settings())
     driver = LocalCloudHypervisor(bare)
     from msks.microvm.fsdaemons import virtiofsd_missing_message
 
@@ -1741,6 +1751,7 @@ async def test_stop_skips_an_already_exited_daemon(tmp_path: Path) -> None:
     # teardown (an exited-at-spawn proc is the serve wait's
     # refusal now, not this path).
     proc = driver._fs_procs["ws-x"][0]
+    assert isinstance(proc, FakeProc)  # the spawn seam recorded the double
     proc.returncode = 0
     await driver._stop_fs_daemons("ws-x")
     assert (
@@ -1981,11 +1992,14 @@ async def test_sweep_keeps_a_killproof_daemons_pidfile(tmp_path):
     pidfile = fs_pidfile_path(vm_dir, "proj")
     pidfile.write_text(str(live.pid), encoding="utf-8")
 
-    async def killproof(pid, socket_path=None):
+    async def killproof(pid: int, socket_path: Path) -> bool:
         return False  # survived even SIGKILL
 
     real_stop = local_mod.stop_fs_pid
-    local_mod.fsproc.stop_fs_pid = killproof
+    # ty 0.0.99 types a module-level function's attribute as that
+    # one function alone, so even a signature-identical stand-in
+    # is refused here; the seam swap is the test's own.
+    local_mod.fsproc.stop_fs_pid = killproof  # ty: ignore[invalid-assignment]
     try:
         await local_mod.sweep_fs_pidfile(vm_dir, pidfile)
     finally:
