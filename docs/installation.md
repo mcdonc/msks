@@ -409,10 +409,11 @@ removes the tree's contents as the installing user, then the
 emptied `/opt/msks` root through one sudo step.
 
 The tool runs as the installing user and refuses a root run up
-front, printing the remedy. `limactl` rejects root, and every
-phase writes the running account's home. A root run could never
-reach the installing user's VM, agent, or config. The one sudo
-step above is the only escalation a run needs.
+front, printing the remedy. `limactl` rejects root, so a root
+run dies at the first `limactl` call. An `--uninstall` under
+sudo dies after the agent phase, which leaves the half-removed
+state behind. The one sudo step above is the only escalation a
+run needs.
 
 The run also writes the client config, `~/.config/msks/msks.yaml`,
 with a daemon alias that points a bare `msks` at the VM. The

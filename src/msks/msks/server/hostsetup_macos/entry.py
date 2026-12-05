@@ -223,7 +223,7 @@ def refuse_readonly_shape(args: argparse.Namespace) -> None:
 def refuse_root() -> None:
     """#1421: the tool runs as the installing user, never as
     root. limactl refuses a root run outright (its guard covers
-    every subcommand, ``--version`` included), and each phase
+    every subcommand this tool runs), and each phase
     writes the running account's own ground — the VM under
     ``~/.lima``, the agent and its plist under ``~/Library``, the
     preset under ``~/.config`` — so a sudo run dies mid-arm (an
