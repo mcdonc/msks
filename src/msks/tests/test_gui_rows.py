@@ -5,10 +5,8 @@ and created cells (#939). The presenter holds no Qt import, so
 these tests drive it as plain Python, the same way the coverage
 gate does."""
 
-import ast
 from collections.abc import Sequence
 from datetime import datetime
-from pathlib import Path
 
 import pytest
 from msks.client import ages as ages_mod
@@ -269,26 +267,6 @@ def test_the_detail_line_reads_the_model() -> None:
         f"alpha  ·  id {WS}  ·  image debian:13.6  ·  "
         "cpu -  ·  mem -  ·  egress -  ·  storage -"
     )
-
-
-def test_the_module_imports_nothing_from_pyside6() -> None:
-    """The presenter stays Qt-free (#938): the widget module
-    owns every Qt import, and this module's plain data keeps the
-    coverage gate — and a base install's parse path, through the
-    package init's pin — off the binding."""
-    tree = ast.parse(Path(gui_rows.__file__).read_text())
-    roots = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    roots |= {
-        node.module
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module is not None
-    }
-    assert not any(root.split(".")[0] == "PySide6" for root in roots)
 
 
 def test_the_rows_action_reads_the_state() -> None:

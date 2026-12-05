@@ -67,9 +67,12 @@ The whitelist reads bottom-up:
   there and in ``ALLOWED_EDGES``.
 """
 
+import ast
 import importlib.util
 import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = (
     Path(__file__).resolve().parents[3] / "scripts" / "check_import_cycles.py"
@@ -207,6 +210,46 @@ CLIENT_ALLOWED = {
     "identity",
     "spec",
 }
+
+
+# The GUI presenter modules stay Qt-free (#938, #944, #963, #965):
+# each page's widget module owns every Qt import, and the
+# presenter's plain data keeps the coverage gate — and a base
+# install's parse path, through the package init's pin — off the
+# binding. The page suites each held their own copy of the guard;
+# the test-audit campaign (#1415) consolidated the four into this
+# one parametrized declaration, the import-discipline suite being
+# the contract's canonical owner.
+QT_FREE_PRESENTERS = (
+    "client/gui/rows.py",
+    "client/gui/imagerows.py",
+    "client/gui/secretrows.py",
+    "client/gui/detail.py",
+)
+
+
+@pytest.mark.parametrize("rel", QT_FREE_PRESENTERS)
+def test_the_presenter_modules_import_nothing_from_pyside6(rel: str) -> None:
+    """One presenter module stays Qt-free (#938): no import root
+    in its source resolves under PySide6."""
+    path = check_import_cycles.PKG_ROOT / rel
+    tree = ast.parse(path.read_text())
+    roots = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    roots |= {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None
+    }
+    assert not any(root.split(".")[0] == "PySide6" for root in roots), (
+        f"{rel} imports PySide6 — the page's widget module owns every Qt"
+        " import, and the presenter's plain data keeps the parse path off"
+        " the binding"
+    )
 
 
 def test_client_imports_stay_within_the_allowlist():

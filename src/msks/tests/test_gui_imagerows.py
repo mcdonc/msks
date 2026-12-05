@@ -4,9 +4,7 @@ markers, and the architecture guard. The presenter holds no Qt
 import, so these tests drive it as plain Python, the same way
 the coverage gate does."""
 
-import ast
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 from msks.client import images as images_mod
@@ -414,23 +412,3 @@ def test_the_validation_matches_the_tui_page() -> None:
         {"ref": "x:1", "url": "u", "description": None, "size": None},
     ):
         assert gui_images.checked_row(row) == tui_importer.manifest_row(row)
-
-
-def test_the_module_imports_nothing_from_pyside6() -> None:
-    """The presenter stays Qt-free (#963): the widget module
-    owns every Qt import, and this module's plain data keeps the
-    coverage gate — and a base install's parse path, through the
-    package init's pin — off the binding."""
-    tree = ast.parse(Path(gui_images.__file__).read_text())
-    roots = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    roots |= {
-        node.module
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module is not None
-    }
-    assert not any(root.split(".")[0] == "PySide6" for root in roots)

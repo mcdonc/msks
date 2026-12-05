@@ -4,9 +4,6 @@ mounts' derived state beside the compact lines the events tab
 reads, plain data the whole way. The presenter imports nothing
 from PySide6, so these tests drive it as plain Python."""
 
-import ast
-from pathlib import Path
-
 from msks.client.gui import detail as detail_mod
 
 WS = "ws-a"
@@ -190,23 +187,3 @@ def test_frame_names_reads_every_convention() -> None:
         {"workspace_id": "*", "workspaces": []}, WS
     )
     assert not detail_mod.frame_names({}, WS)
-
-
-def test_the_module_imports_nothing_from_pyside6() -> None:
-    """The presenter stays Qt-free (#944): the widget module owns
-    every Qt import, and this module's plain data keeps the
-    coverage gate — and a base install's parse path — off the
-    binding."""
-    tree = ast.parse(Path(detail_mod.__file__).read_text())
-    roots = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    roots |= {
-        node.module
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module is not None
-    }
-    assert not any(root.split(".")[0] == "PySide6" for root in roots)
