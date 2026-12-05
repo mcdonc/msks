@@ -2,7 +2,7 @@
 
 The import walk lives in ``scripts/check_import_cycles.py`` (the
 commit-time gate); this module loads it so the suite and the hook
-share one analyzer. Two assertions:
+share one analyzer. Three assertions:
 
 - **The module-level import graph is acyclic** — the gate's own
   check, asserted here so the suite catches a cycle even when the
@@ -12,6 +12,11 @@ share one analyzer. Two assertions:
   one fails with the ``file:line`` that created it and the set the
   source may import today, so widening the contract is a deliberate
   whitelist edit, not an accident that slipped in.
+- **Four GUI presenter modules import nothing from PySide6** —
+  the pages' widget modules own every Qt import, and the
+  presenters' plain data keeps the parse path off the binding
+  (#938, #944, #963, #965; one parametrized guard since #1415,
+  consolidated from the four page suites).
 
 The two granularities are both real on purpose: a package-collapsed
 pair can hide runtime composition behind an entry-point edge — the
@@ -67,9 +72,12 @@ The whitelist reads bottom-up:
   there and in ``ALLOWED_EDGES``.
 """
 
+import ast
 import importlib.util
 import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = (
     Path(__file__).resolve().parents[3] / "scripts" / "check_import_cycles.py"
@@ -207,6 +215,48 @@ CLIENT_ALLOWED = {
     "identity",
     "spec",
 }
+
+
+# Four GUI presenter modules stay Qt-free (#938, #944, #963,
+# #965): each page's widget module owns every Qt import, and
+# the presenter's plain data keeps the coverage gate — and a
+# base install's parse path, through the package init's pin —
+# off the binding. The four are the presenters whose page
+# suites each held their own copy of this guard before the
+# consolidation, not every Qt-free presenter under client/gui;
+# the test-audit campaign (#1415) folded the four into this one
+# parametrized declaration, the import-discipline suite being
+# the contract's canonical owner.
+QT_FREE_PRESENTERS = (
+    "client/gui/rows.py",
+    "client/gui/imagerows.py",
+    "client/gui/secretrows.py",
+    "client/gui/detail.py",
+)
+
+
+@pytest.mark.parametrize("rel", QT_FREE_PRESENTERS)
+def test_the_presenter_modules_import_nothing_from_pyside6(rel: str) -> None:
+    """One presenter module stays Qt-free: no import root in its
+    source resolves under PySide6."""
+    path = check_import_cycles.PKG_ROOT / rel
+    tree = ast.parse(path.read_text())
+    roots = {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    roots |= {
+        node.module
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module is not None
+    }
+    assert not any(root.split(".")[0] == "PySide6" for root in roots), (
+        f"{rel} imports PySide6 — the page's widget module owns every Qt"
+        " import, and the presenter's plain data keeps the parse path off"
+        " the binding"
+    )
 
 
 def test_client_imports_stay_within_the_allowlist():

@@ -6,11 +6,9 @@ rows. The presenter holds no Qt import, so these tests drive it
 as plain Python, the same way the coverage gate does.
 """
 
-import ast
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 from msks.client import ages as ages_mod
 from msks.client.gui import secretrows as gui_secrets
@@ -590,26 +588,6 @@ def test_the_audit_helpers_match_the_tui_page() -> None:
             f"{model.marker} {model.when:>19}  {model.kind:<8}"
             f"  {escape(model.who)}{escape(model.dest)}"
         )
-
-
-def test_the_module_imports_nothing_from_pyside6() -> None:
-    """The presenter stays Qt-free (#965): the widget module owns
-    every Qt import, and this module's plain data keeps the
-    coverage gate — and a base install's parse path, through the
-    package init's pin — off the binding."""
-    tree = ast.parse(Path(gui_secrets.__file__).read_text())
-    roots = {
-        alias.name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    }
-    roots |= {
-        node.module
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom) and node.module is not None
-    }
-    assert not any(root.split(".")[0] == "PySide6" for root in roots)
 
 
 def test_the_state_and_expiry_kinds_read_the_model() -> None:
