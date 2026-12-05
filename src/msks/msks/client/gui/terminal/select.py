@@ -304,7 +304,7 @@ def copy(screen) -> None:
     clear(screen)
 
 
-def primary_mode(clipboard) -> int:
+def primary_mode(clipboard) -> QClipboard.Mode:
     """The mode that carries the X11 PRIMARY selection: the
     Selection mode where the platform has one (X11, Wayland),
     the clipboard itself otherwise (offscreen CI runners,

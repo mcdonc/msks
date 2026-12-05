@@ -112,6 +112,14 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
             self.hub.shutdown()
         return False
 
+    def current_screen(self) -> WorkspaceList | WorkspaceDetail:
+        """The screen the operator sees: the page when the stack
+        shows it, the list otherwise — the stack's own two
+        widgets, so one of them always stands."""
+        if self.currentWidget() is self.detail:
+            return self.detail
+        return self.listing
+
     @QtCore.Slot(str)
     def open_shell(self, workspace_id: str) -> None:
         """A shell action named a workspace (#954, #974): the
@@ -142,12 +150,14 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         lives on the detail page now. Without a launcher the
         notice names the setting (``terminal_open_cmd``); the
         GUI has no terminal of its own to hand the session."""
-        screen = self.currentWidget()
+        screen = self.current_screen()
         if not self.terminal_cmd:
             screen.flash("set terminal_open_cmd to open external terminals")
             return
         argv = [*self.terminal_cmd, *shell_argv(workspace_id)]
-        ok = QtCore.QProcess.startDetached(argv[0], argv[1:])
+        # PySide6's static startDetached answers (started, pid)
+        # — the started flag alone decides the flash.
+        ok, _pid = QtCore.QProcess.startDetached(argv[0], argv[1:])
         label = self.detail_label(workspace_id)
         if ok:
             screen.flash(f"opened an external terminal — {label}")
@@ -251,7 +261,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         spawn this session made says the recovery once, on the
         screen the operator sees."""
         if self.bridge.reholder.serving(workspace_id):
-            self.currentWidget().flash(
+            self.current_screen().flash(
                 f"bridge re-held — {self.detail_label(workspace_id)}"
             )
 
@@ -268,7 +278,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         if ruling is None:
             return
         if ruling == GAVE_UP:
-            self.currentWidget().flash(
+            self.current_screen().flash(
                 f"bridge not re-held — {self.detail_label(workspace_id)}; "
                 "the row's cause names 'msks proxy hold'"
             )
@@ -310,7 +320,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         #1129), the standing outage's text returns when this
         flash's span ends, and a REST answer arriving over a
         still-down feed never reads as the feed's recovery."""
-        screen = self.currentWidget()
+        screen = self.current_screen()
         screen.flash(f"the events feed dropped — {reason}")
 
     @QtCore.Slot()
@@ -320,7 +330,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         connection that comes to serve refreshes the screen the
         operator sees, because frames published while no
         connection stood never landed."""
-        screen = self.currentWidget()
+        screen = self.current_screen()
         screen.flash("the events feed reconnected")
 
     @QtCore.Slot()
@@ -341,7 +351,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         the poke lands under the opening read and is carried
         (#1129): a second listing read, and a second capacity
         report behind it, is the bracket's price."""
-        self.currentWidget().refresh()
+        self.current_screen().refresh()
 
     @QtCore.Slot(str)
     def decider_refused(self, reason: str) -> None:
@@ -351,7 +361,7 @@ class WorkspaceShell(QtWidgets.QStackedWidget):
         way, so the link ended itself and one flash is the
         whole tell. The consent panel takes the surface over
         when the phase's later work docks it."""
-        screen = self.currentWidget()
+        screen = self.current_screen()
         screen.flash(f"the decider registration was refused — {reason}")
 
     @QtCore.Slot(str)

@@ -382,7 +382,11 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         Later answers carry the operator's hold by workspace id
         instead, moving nothing already held."""
         if was_empty and self.table.rowCount() > 0:
-            first = self.table.item(0, NAME_COLUMN).data(ROW_ID_ROLE)
+            name = self.table.item(0, NAME_COLUMN)
+        else:
+            name = None
+        if name is not None:
+            first = name.data(ROW_ID_ROLE)
             self.restore_rows(({first}, (first, NAME_COLUMN)))
         else:
             self.restore_rows(held)
@@ -461,9 +465,11 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         texts = []
         for row in range(self.table.rowCount()):
             items = [
-                self.table.item(row, column) for column in range(len(COLUMNS))
+                item
+                for column in range(len(COLUMNS))
+                if (item := self.table.item(row, column)) is not None
             ]
-            if any(item is None for item in items):
+            if len(items) < len(COLUMNS):
                 return None
             texts.append(
                 (
@@ -524,8 +530,9 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         """The workspace id per table row (#939): where each
         hold lands after a rebuild."""
         return {
-            self.table.item(row, NAME_COLUMN).data(ROW_ID_ROLE): row
+            name.data(ROW_ID_ROLE): row
             for row in range(self.table.rowCount())
+            if (name := self.table.item(row, NAME_COLUMN)) is not None
         }
 
     def restore_selection(self, held: set[str], rows: dict[str, int]) -> None:
@@ -599,8 +606,10 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         # the editor seeds from the row's whole facts — the
         # sizes the model carries no cell for — so the last
         # answer's rows stay keyed by id beside their models.
-        self.daemon_rows = {row.get("id"): row for row in result or []}
-        self.set_rows(workspace_rows(result))
+        # An answer that is not a listing reads as none.
+        rows = result if isinstance(result, list) else []
+        self.daemon_rows = {row.get("id"): row for row in rows}
+        self.set_rows(workspace_rows(rows))
         self.recover(RECOVERY_TEXT)
         self.load_storage()
         self.serve_due()
@@ -746,7 +755,9 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         report that predates the per-row fields keeps the
         standing figures."""
         self.storage_pending = False
-        self.storage_used = workspace_costs(report or {})
+        self.storage_used = workspace_costs(
+            report if isinstance(report, dict) else {}
+        )
         self.update_detail()
 
     def action_landed(self) -> None:

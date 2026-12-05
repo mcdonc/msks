@@ -125,7 +125,7 @@ class Zoom(QtCore.QObject):
         hidden one re-faces and re-derives its grid when its
         tab next shows it."""
         for widget in self.hub.terminals():
-            if widget.font.pointSize() != self.term_pt:
+            if widget.face.pointSize() != self.term_pt:
                 widget.apply_font_size(self.term_pt)
 
     @QtCore.Slot()
@@ -151,5 +151,5 @@ class Zoom(QtCore.QObject):
         if self.term_pt == fonts.DEFAULT_PT:
             return
         for widget in self.hub.terminals():
-            if widget.font.pointSize() != self.term_pt:
+            if widget.face.pointSize() != self.term_pt:
                 widget.set_face(self.term_pt)

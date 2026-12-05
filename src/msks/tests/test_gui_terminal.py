@@ -880,7 +880,7 @@ def test_a_metrics_change_at_the_same_pixels_repaints_every_row(screen, qt):
     screen.resize(size)
     screen.resizeEvent(qt.QtGui.QResizeEvent(size, screen.size()))
     screen.grab()  # the cache builds for this grid and font
-    larger = screen.font.pointSize()
+    larger = screen.face.pointSize()
     screen.set_face(larger - 4)  # smaller cells at the same pixels
     background = palette(screen).background
     image = screen.grab().toImage()
@@ -1805,17 +1805,17 @@ def test_the_widget_holds_no_font_keys(screen, qt):
     the application level now — a widget-level Ctrl+= or
     Ctrl+0 steps nothing."""
     Qt = qt.QtCore.Qt
-    start = screen.font.pointSize()
+    start = screen.face.pointSize()
     grow = key_event(
         qt, Qt.Key.Key_Equal, "=", Qt.KeyboardModifier.ControlModifier
     )
     screen.keyPressEvent(grow)
-    assert screen.font.pointSize() == start
+    assert screen.face.pointSize() == start
     reset = key_event(
         qt, Qt.Key.Key_0, "0", Qt.KeyboardModifier.ControlModifier
     )
     screen.keyPressEvent(reset)
-    assert screen.font.pointSize() == start
+    assert screen.face.pointSize() == start
 
 
 def test_a_bigger_font_keeps_the_grid_and_grows_the_window(screen, qt):
@@ -1839,7 +1839,7 @@ def test_a_bigger_font_keeps_the_grid_and_grows_the_window(screen, qt):
         before = host.size()
         old_grid = widget.sizeHint()
         old_cell = widget.metrics.cell_height
-        widget.apply_font_size(widget.font.pointSize() + 2)
+        widget.apply_font_size(widget.face.pointSize() + 2)
         new_grid = widget.sizeHint()
         assert widget.metrics.cell_height > old_cell
         assert (widget.cols, widget.rows) == (cols, rows)
@@ -1875,7 +1875,7 @@ def test_a_maximized_window_answers_no_fit(screen, qt):
         qt.app.processEvents()
         maximized = host.size()
         stepped = widget.metrics.cell_height
-        widget.apply_font_size(widget.font.pointSize() + 2)
+        widget.apply_font_size(widget.face.pointSize() + 2)
         assert widget.metrics.cell_height > stepped  # the face stepped
         assert host.size() == maximized  # the frame answered nothing
     finally:
@@ -1907,7 +1907,7 @@ def test_a_fit_that_cannot_reach_lands_the_pixels_grid(screen, qt):
         # layout cannot lift: the fit's growth stops at it
         qt.app.processEvents()
         held = (widget.cols, widget.rows)
-        widget.apply_font_size(widget.font.pointSize() + 2)
+        widget.apply_font_size(widget.face.pointSize() + 2)
         qt.app.processEvents()
         landed = widget.derived_grid()
         assert landed[1] < held[1]  # the cap held the fit short
@@ -1988,24 +1988,16 @@ def test_a_cleared_title_reaches_the_signal_empty(screen, qt):
     assert titles == ["", "named", ""]
 
 
-def test_a_refused_title_read_emits_nothing(qt):
+def test_a_refused_title_read_emits_nothing(qt, screen, monkeypatch):
     """A title read the library refuses has nothing to relay
     (#1163): no signal, and no crash on the absent value."""
-    from types import SimpleNamespace
-
     from msks.client.gui.terminal import callbacks
 
     heard: list = []
-    fake = SimpleNamespace(
-        lib=SimpleNamespace(get=lambda *_: (False, None), terminal_get=None),
-        terminal=None,
-        title_changed=SimpleNamespace(emit=heard.append),
-    )
-    callbacks.register(fake)
-    try:
-        assert callbacks.title_changed(None, id(fake)) is None
-    finally:
-        callbacks.unregister(fake)
+    screen.title_changed.connect(heard.append)
+    monkeypatch.setattr(screen.lib, "get", lambda *_: (False, None))
+    assert callbacks.title_changed(None, id(screen)) is None
+    qt.app.processEvents()
     assert heard == []
 
 

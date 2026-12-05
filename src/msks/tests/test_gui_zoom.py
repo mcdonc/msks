@@ -121,10 +121,10 @@ def test_one_step_moves_both_font_sets(qt, zoomed):
         *zoomed.hub.shells("ws"),
         *zoomed.hub.shells("other"),
     ]:
-        assert session.widget.font.pointSize() == fonts.DEFAULT_PT + 1
+        assert session.widget.face.pointSize() == fonts.DEFAULT_PT + 1
     zoomed.zoom.shrink()
     assert qt.app.font().pointSizeF() == chrome
-    assert first.font.pointSize() == fonts.DEFAULT_PT
+    assert first.face.pointSize() == fonts.DEFAULT_PT
 
 
 def test_the_window_resizes_around_the_visible_terminal(qt, zoomed):
@@ -147,7 +147,7 @@ def test_the_window_resizes_around_the_visible_terminal(qt, zoomed):
     # widget's pixels already answer its grid — no step, no
     # slack — and the window holds.
     steady = zoomed.window.size()
-    widget.apply_font_size(widget.font.pointSize())
+    widget.apply_font_size(widget.face.pointSize())
     qt.app.processEvents()
     assert zoomed.window.size() == steady
     assert (widget.cols, widget.rows) == (cols, rows)
@@ -165,7 +165,7 @@ def test_a_hidden_terminal_re_faces_without_the_window(qt, zoomed):
     before = zoomed.window.size()
     zoomed.zoom.grow()
     for session in zoomed.hub.shells("ws"):
-        assert session.widget.font.pointSize() == fonts.DEFAULT_PT + 1
+        assert session.widget.face.pointSize() == fonts.DEFAULT_PT + 1
     assert zoomed.window.size() == before
     hidden = zoomed.hub.shells("ws")[0].widget
     hidden.resize(hidden.sizeHint())  # its own pixels at the new cells
@@ -226,10 +226,10 @@ def test_a_shell_opened_after_a_zoom_joins_it(qt, zoomed):
     zoomed.zoom.grow()
     zoomed.zoom.grow()
     session = zoomed.hub.open_shell("ws")
-    assert session.widget.font.pointSize() == fonts.DEFAULT_PT + 2
+    assert session.widget.face.pointSize() == fonts.DEFAULT_PT + 2
     zoomed.hub.open_shell("plain")  # a fresh shell joins the zoom too
     joined = zoomed.hub.find("plain", 1)
-    assert joined.widget.font.pointSize() == fonts.DEFAULT_PT + 2
+    assert joined.widget.face.pointSize() == fonts.DEFAULT_PT + 2
 
 
 def test_the_keys_sit_on_the_window_application_wide(qt, zoomed):
@@ -354,7 +354,7 @@ def test_a_retarget_carries_the_steps_to_a_new_hub(qt, zoomed):
         assert zoomed.zoom.term_pt == stepped
         session = fresh.open_shell("ws-new")
         qt.app.processEvents()
-        assert session.widget.font.pointSizeF() == stepped
+        assert session.widget.face.pointSizeF() == stepped
         # The old hub no longer feeds the zoom, and a re-ask for
         # the standing hub changes nothing.
         zoomed.zoom.retarget(fresh)
