@@ -412,7 +412,7 @@ class ImagesTab(FeedPage, StatusFlash, ButtonRows, QtWidgets.QWidget):
         held it while this flight stood, and the move it names
         may postdate this answer."""
         self.pending = False
-        page = result or {}
+        page = result if isinstance(result, dict) else {}
         self.published_raw = list(page.get("published") or [])
         if self.page_seq == self.read_seq:
             self.catalog_raw = list(page.get("catalog") or [])
@@ -447,7 +447,7 @@ class ImagesTab(FeedPage, StatusFlash, ButtonRows, QtWidgets.QWidget):
         show or serve poke re-reads it."""
         self.catalog_pending = False
         if self.catalog_seq == self.read_seq:
-            self.catalog_raw = list(result or [])
+            self.catalog_raw = list(result) if isinstance(result, list) else []
         self.rebuild()
         self.standing(counts_text(self.catalog_raw, self.published_raw))
         if self.catalog_due:
@@ -672,8 +672,15 @@ class ImagesTab(FeedPage, StatusFlash, ButtonRows, QtWidgets.QWidget):
             return
         self.progress_ref = model.ref
         self.import_started = time.monotonic()
+        # The progress dialog carries no cancel button — the
+        # import is one flight the gate owns — and the binding's
+        # stub pins the button's text to str, naming no None arm.
         self.progress = QtWidgets.QProgressDialog(
-            importing_label(model.ref, 0), None, 0, 0, self
+            importing_label(model.ref, 0),
+            None,  # ty: ignore[invalid-argument-type]
+            0,
+            0,
+            self,
         )
         self.progress.setWindowTitle("Import image")
         self.progress.setWindowModality(QtCore.Qt.WindowModality.WindowModal)

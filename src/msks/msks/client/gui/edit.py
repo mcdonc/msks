@@ -226,6 +226,9 @@ def read_field(
     number, error = read_number(field, value)
     if error is not None or field != "root_mib":
         return number, error
+    # A size field that refused nothing always read its number:
+    # the refusal arm above carried the None back.
+    assert number is not None
     return number, root_error(number, seeds)
 
 
@@ -297,7 +300,7 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         self.setWindowTitle("Edit workspace")
         self.note = QtWidgets.QLabel(f"Edit {label}")
         form = QtWidgets.QFormLayout()
-        self.fields: dict[str, QtWidgets.QWidget] = {}
+        self.fields: dict[str, QtWidgets.QLineEdit] = {}
         for field, field_label in editor_fields():
             edit = QtWidgets.QLineEdit()
             edit.setText(self.seeds[field])
@@ -329,7 +332,13 @@ class EditDialog(BridgeClose, Centered, QtWidgets.QDialog):
         accepted signal the screen connected. Another key's
         answer is not this dialog's to take."""
         if key == RENAME_KEY:
-            self.seeds[NAME_FIELD] = str(result["name"])
+            # The rename's answer is the workspace's own row; a
+            # stranger's shape keeps the standing seed the row
+            # left.
+            answer = result if isinstance(result, dict) else {}
+            self.seeds[NAME_FIELD] = str(
+                answer.get("name", self.seeds[NAME_FIELD])
+            )
             if self.pending_sizes is not None:
                 body, self.pending_sizes = self.pending_sizes, None
                 self.note.setText("resizing …")

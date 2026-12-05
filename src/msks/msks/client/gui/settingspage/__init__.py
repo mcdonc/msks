@@ -63,7 +63,7 @@ from __future__ import annotations
 
 import copy
 import os
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
@@ -150,7 +150,7 @@ def session_document(operator: dict, values: dict) -> dict:
     return {key: value for key, value in doc.items() if value}
 
 
-class SettingsPage(QtWidgets.QWidget, StatusFlash):
+class SettingsPage(StatusFlash, QtWidgets.QWidget):
     """The settings tab (#1214, #1226). ``settings_saved`` carries the
     freshly resolved dictation settings to whoever wants them; the
     controller takes them back through :meth:`apply` itself. The
@@ -351,6 +351,9 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         focus stands even where the panel's own policy would refuse
         a Tab."""
         page = self.stack.currentWidget()
+        # The stack holds the page's panels from its own
+        # construction; the strip enters one on every focus ask.
+        assert page is not None
         target = first_tab_stop(page) or page
         target.setFocus(QtCore.Qt.FocusReason.OtherFocusReason)
 
@@ -363,7 +366,11 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         self.dirty = True
         self.apply_button.setEnabled(True)
         self.reload_button.setEnabled(True)
-        index = self.panels.index(self.sender())  # a panel alone connects
+        sender = self.sender()
+        # A panel alone connects the signal (the fields the
+        # panels build), so the sender is one of the page's own.
+        assert isinstance(sender, Panel)
+        index = self.panels.index(sender)  # a panel alone connects
         self.bar.setTabText(index, MODIFIED + SUBTAB_LABELS[index])
 
     def settled(self) -> None:
@@ -419,11 +426,21 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         with no config at all."""
         return self.conf is not None and self.conf.config_path != NO_CONFIG
 
+    def writable_conf(self) -> ClientConfig:
+        """The conf the writable arm holds (#1224): every method
+        the gate below reads — the file's name, the save, the
+        re-read, the re-materialization — runs behind a
+        ``writable()`` that answered true."""
+        # writable() is the gate every caller reads: a launch
+        # with no config answers false and never reaches here.
+        assert self.conf is not None
+        return self.conf
+
     def file_name(self) -> str:
         """The file Apply writes, by name, for the flashes (#1224):
         the launch's own file. Called only on the writable path — a
         session-only save flashes its own fixed line."""
-        return Path(self.conf.config_path).name
+        return Path(self.writable_conf().config_path).name
 
     def save(self, values: dict, daemons: dict | None = None) -> None:
         """Write the edits into the user's file (#1224, #1226) — or,
@@ -435,7 +452,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         if not self.writable():
             self.operator = session_document(self.operator, values)
         else:
-            save_keys(self.conf, values, daemons)
+            save_keys(self.writable_conf(), values, daemons)
 
     def reread(self) -> None:
         """The merged document read again (#1224) — after a save, and
@@ -443,8 +460,8 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         the one a re-dial's fresh page seeds from (#1235); a
         session-only save holds its document already."""
         if self.writable():
-            self.operator = reload_doc(self.conf)
-            self.conf.doc = self.operator
+            self.operator = reload_doc(self.writable_conf())
+            self.writable_conf().doc = self.operator
 
     def write_and_reread(
         self, values: dict, daemons: dict | None = None
@@ -473,7 +490,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
             )
             return None
 
-    def hand_live_keys(self, keys: Iterable[str]) -> None:
+    def hand_live_keys(self, keys: Sequence[str]) -> None:
         """The identity pair into the running window's environment
         (#1235): *keys* land off the page's document the way a
         launch materializes them, so the window's next create plants
@@ -483,7 +500,7 @@ class SettingsPage(QtWidgets.QWidget, StatusFlash):
         its file-backed subtabs stand dark — and a download's save
         carries neither key."""
         if keys and self.writable():
-            rematerialize(self.conf, keys, self.operator)
+            rematerialize(self.writable_conf(), keys, self.operator)
 
     def resolve_settings(self) -> DictateSettings:
         """The dictation settings as the layers resolve them right

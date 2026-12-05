@@ -43,9 +43,7 @@ from functools import partial
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-#: The insertion marker's width, pixels (#1203): the accent line
-#: the bar paints where a dragged shell will land.
-MARKER_PX = 2
+from .shellstrip import ShellSession, ShellStrip
 
 #: The drag's mime format (#1203): the workspace and the session's
 #: number, ``workspace:number`` in UTF-8 — a strip of another
@@ -119,12 +117,15 @@ class ShellDrag(QtCore.QObject):
     def __init__(self, hub) -> None:
         super().__init__(hub)
         self.hub = hub
-        self.strips: list = []
+        self.strips: list[ShellStrip] = []
         #: The strip a left press landed on a shell tab of, with
         #: the session and the pointer's place in the tab — the
         #: drag's source; None once the drag ended or none stands.
-        self.source = None
-        self.pressed = None
+        #: The strips are ShellTabs instances; the seam they type
+        #: against is the ShellStrip their class subclasses (the
+        #: strips' module imports this one for the controller).
+        self.source: ShellStrip | None = None
+        self.pressed: ShellSession | None = None
         self.grab = QtCore.QPoint()
         self.origin = QtCore.QPoint()
         #: The tab's place when the press landed on it (#1203): a
@@ -207,6 +208,7 @@ class ShellDrag(QtCore.QObject):
         # The application stands by construction: the drag started
         # from a mouse event it delivered.
         app = QtWidgets.QApplication.instance()
+        assert app is not None
         app.installEventFilter(self)
         self.cancel_watch = app
 
@@ -261,6 +263,10 @@ class ShellDrag(QtCore.QObject):
         """Whether the pressed shell still stands (#1203): its tab
         can close under the pointer, and a closed shell's widget is
         gone."""
+        # press() sets the source and the pressed session together,
+        # and every clear takes both: one stands only with the
+        # other.
+        assert self.source is not None and self.pressed is not None
         return (
             self.hub.find(self.source.hosted, self.pressed.no) is self.pressed
         )
@@ -282,6 +288,9 @@ class ShellDrag(QtCore.QObject):
         settles the drag."""
         self.dragging = True
         self.cancelled = False
+        # The move that started the drag armed the press: the
+        # pressed session stands.
+        assert self.pressed is not None
         bar = strip.tabBar()
         strip.setCurrentWidget(self.pressed.widget)
         drag = make_drag(bar)
@@ -348,7 +357,7 @@ class ShellDrag(QtCore.QObject):
         self.home = -1
         self.cancelled = False
         for watched in self.strips:
-            watched.tabBar().insertion = None
+            watched.bar().insertion = None
 
     # --- the drag over a strip -----------------------------------------
 

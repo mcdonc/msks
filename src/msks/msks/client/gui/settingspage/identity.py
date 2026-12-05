@@ -32,6 +32,7 @@ from pathlib import Path
 
 from PySide6 import QtWidgets
 
+from ..dictatekeys import DictateSettings
 from .fields import BROWSE, Panel
 from .vocabulary import IDENTITY_LABEL, pin_notice
 
@@ -180,7 +181,7 @@ def beside(*buttons: QtWidgets.QPushButton) -> QtWidgets.QWidget:
     """One row's side widget holding several buttons: the panel
     darkens the one container under a pin, so every button goes with
     its field."""
-    box = QtWidgets.QWidget(buttons[0].parent())
+    box = QtWidgets.QWidget(buttons[0].parentWidget())
     line = QtWidgets.QHBoxLayout(box)
     line.setContentsMargins(0, 0, 0, 0)
     for button in buttons:
@@ -206,12 +207,12 @@ class IdentityPanel(Panel):
         self.text("pubkey_file", browse="file")
         self.load()
 
-    def load(self, _settings=None) -> None:
+    def load(self, settings: DictateSettings | None = None) -> None:
         """The seed, then the key note cleared: it described a key
         made since the last seed, and the reseed is the page's own
         answer (the save's flash lands beside it). A launch with no
         file writes its own note back after every seed."""
-        super().load(_settings)
+        super().load(settings)
         self.note.setText("")
         self.note.setVisible(False)
 

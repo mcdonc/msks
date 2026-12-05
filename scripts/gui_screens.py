@@ -51,6 +51,8 @@ the local clock at capture time, and the terminal shows the
 child's own output.
 """
 
+from __future__ import annotations
+
 import os
 import shutil
 import sys
@@ -508,6 +510,20 @@ def main() -> int:
 HUBS: list = []
 
 
+def screens_app():
+    """The capture's application: the standing one when a test
+    or a prior capture left it, a fresh one otherwise."""
+    from PySide6 import QtWidgets
+
+    standing = QtWidgets.QApplication.instance()
+    if standing is None:
+        return QtWidgets.QApplication(["msks-screens"])
+    # A standing instance in this script is a QApplication: the
+    # script builds no bare core application.
+    assert isinstance(standing, QtWidgets.QApplication)
+    return standing
+
+
 def capture() -> None:
 
     from msks.client import ages as ages_mod
@@ -550,9 +566,7 @@ def capture() -> None:
 
     events_mod.time = PinnedClock
 
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
-        ["msks-screens"]
-    )
+    app = screens_app()
     app.setStyle(FUSION_STYLE)
     # The window's own chrome anchor (open_window's write, #939,
     # #1056): the terminal face's 15 logical pixels converted

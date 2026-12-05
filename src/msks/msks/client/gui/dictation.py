@@ -117,7 +117,10 @@ class CaptureStream(QtCore.QObject):
         nothing — its controller has moved on, and the bytes still
         in the pipe are the child's own to flush until it exits."""
         while not self.stopping and self.proc.bytesAvailable():
-            self.frames.emit(bytes(self.proc.read(self.READ)))
+            # QByteArray's data() answers the bytes the stub
+            # knows; bytes() on the array itself is a shiboken
+            # conversion the stub does not declare.
+            self.frames.emit(bytes(self.proc.read(self.READ).data()))
 
     def stop(self) -> None:
         """End the child (#1212's own stop): the terminate signal
@@ -143,7 +146,7 @@ class CaptureStream(QtCore.QObject):
             return
         self.reported = True
         detail = (
-            bytes(self.proc.readAllStandardError())
+            bytes(self.proc.readAllStandardError().data())
             .decode("utf-8", "replace")
             .strip()[-300:]
         )
@@ -178,7 +181,7 @@ class Dictation(QtCore.QObject):
         command_for: Callable[[str], list[str]] = capture_command,
         transcriber: Callable[[Path, DictateSettings], str] | None = None,
         tone: Callable[[int], None] | None = None,
-        notifier: Callable[[str], None] = notify,
+        notifier: Callable[[str], bool | None] = notify,
         clipboard: Callable[[str], None] = copy_both,
     ) -> None:
         super().__init__(parent)
@@ -195,7 +198,7 @@ class Dictation(QtCore.QObject):
         self.note = ""
         self.elapsed = 0.0
         self.stream: CaptureStream | None = None
-        self.detector = None
+        self.detector: Detector | None = None
         self.framer = Framer()
         #: True from the gate's stop to the deferred finish
         #: (#1214): no frame feeds the gate twice past its stop.
@@ -309,6 +312,9 @@ class Dictation(QtCore.QObject):
         """Feed one frame (#1214) and answer whether the cap ended
         the clip: the gate's quiet stop and its wait's timeout end
         nothing here — only the cap does."""
+        # heard's None guard holds a detector standing here: the
+        # frames the gate reads come off one.
+        assert self.detector is not None
         decision = self.detector.feed(frame, frame_db(frame))
         return decision == "stop" and self.detector.capped()
 
@@ -318,6 +324,9 @@ class Dictation(QtCore.QObject):
         stream reads nothing more, and the zero timer lands the
         finish outside this read slot."""
         self.finishing = True
+        # The cap's finish follows the gate's frames: a stream
+        # stands (the frame that tripped the cap came off it).
+        assert self.stream is not None
         self.stream.stopping = True
         QtCore.QTimer.singleShot(0, self, self.capped_finish)
 

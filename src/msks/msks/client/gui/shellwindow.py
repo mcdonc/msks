@@ -34,6 +34,7 @@ contract: nothing imports it at CLI parse time.
 from PySide6 import QtCore, QtWidgets
 
 from .shellkeys import ShellKeys
+from .shellstrip import ShellStrip
 
 
 class NoPageTabs:
@@ -62,7 +63,7 @@ class ShellWindow(QtWidgets.QMainWindow):
         self.hub = hub
         self.workspace_id = workspace_id
         self.setAttribute(QtCore.Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.strip = None
+        self.strip: ShellStrip | None = None
         # The page-tab stand-in (#1203): the shell keys read a
         # page's bar for the Alt+N set; this window has none.
         self.bar = NoPageTabs()
@@ -79,6 +80,10 @@ class ShellWindow(QtWidgets.QMainWindow):
         the window over it. The strip's own hub handlers connected
         at its construction, so the window's connect after them
         and hear the news with the strip already settled."""
+        # The strip is a ShellTabs; the seam the attribute names
+        # is the ShellStrip its own class subclasses — the strip's
+        # module imports this one for the tear-off, so the window
+        # cannot name the strip's class here.
         self.strip = strip
         self.shells = strip
         strip.host(self.workspace_id)
@@ -98,6 +103,9 @@ class ShellWindow(QtWidgets.QMainWindow):
     def size_to(self, size: QtCore.QSize) -> None:
         """The window opens around the terminal's standing size
         (#1203) under its strip's bar."""
+        # fill() seated the strip before the sizing: the tear-off
+        # builds the window and fills it in one breath.
+        assert self.strip is not None
         bar = self.strip.tabBar().sizeHint().height()
         self.resize(size.width(), size.height() + bar)
 
@@ -108,6 +116,8 @@ class ShellWindow(QtWidgets.QMainWindow):
         (#1203) — the tab's own reading — with the client's name
         beside it for the taskbar; a window between shells
         carries the workspace's id."""
+        # fill() seated the strip before any title read.
+        assert self.strip is not None
         session = self.strip.current_session()
         label = session.label if session is not None else self.workspace_id
         self.setWindowTitle(f"{label} — msks")
@@ -115,6 +125,8 @@ class ShellWindow(QtWidgets.QMainWindow):
     def heard(self, workspace_id: str, no: int) -> None:
         """A rename or a program title on the hub (#1163): the
         window follows when the news is the current shell's."""
+        # fill() seated the strip before any news lands.
+        assert self.strip is not None
         session = self.strip.current_session()
         if session is not None and (workspace_id, no) == (
             self.workspace_id,
@@ -139,6 +151,8 @@ class ShellWindow(QtWidgets.QMainWindow):
         """Where a shell action leaves the keyboard (#1163): the
         current shell's terminal, the bar when the "+" alone
         stands."""
+        # fill() seated the strip before the keyboard moves.
+        assert self.strip is not None
         widget = self.strip.currentWidget()
         if widget is not None and widget is not self.strip.plus_page:
             widget.setFocus()

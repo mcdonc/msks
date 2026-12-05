@@ -185,6 +185,9 @@ class PtySession:
         slave side closed (the kernel still holds the child's
         last output; this path delivers it), or the empty read
         macOS answers with."""
+        # The reads that reach here hold a live master: their
+        # guards returned None on a closed one.
+        assert self.master_fd is not None
         try:
             data = os.read(self.master_fd, 65536)
         except BlockingIOError:
@@ -231,6 +234,7 @@ class PtySession:
         an explicit close(). Called only with a live master — the
         reads that reach it have one."""
         self.exited = True
+        assert self.master_fd is not None
         os.close(self.master_fd)
         self.master_fd = None
         self.reap()
@@ -287,6 +291,9 @@ class PtySession:
         arms cover the child dying between the grace loop and
         here, or belonging to another user — races the suite
         cannot arrange."""
+        # close() escalates only past a child the grace left: the
+        # pid stands.
+        assert self.child_pid is not None
         try:
             os.killpg(os.getpgid(self.child_pid), signal.SIGKILL)
         except (  # pragma: no cover — the races named above
