@@ -11,26 +11,72 @@ reach the widget through its own attributes only.
 from __future__ import annotations
 
 import ctypes
+from typing import Protocol
 
 from .. import ghostty as gt
 
+
+class CellGrid(Protocol):
+    """The cell pixel sizes the size query reads off the
+    screen's measured face."""
+
+    @property
+    def cell_width(self) -> int: ...
+
+    @property
+    def cell_height(self) -> int: ...
+
+
+class TitleChanged(Protocol):
+    """The screen's title signal: OSC 0/2 relays through it.
+    Qt's signal emit takes the signal's own arguments — this
+    one carries the title string."""
+
+    def emit(self, *args: object) -> None: ...
+
+
+class Screen(Protocol):
+    """The widget a callback reaches through its userdata: the
+    terminal screen's own seam, spelled structurally — the
+    module imports no Qt, so the protocol states the members
+    the callbacks use and the registered widget answers."""
+
+    cols: int
+    rows: int
+    color_scheme: int | None
+    lib: gt.Lib
+    terminal: int
+
+    @property
+    def metrics(self) -> CellGrid: ...
+
+    @property
+    def title_changed(self) -> TitleChanged: ...
+
+    def write(self, data: bytes) -> None: ...
+
+    def flash(self) -> None: ...
+
+    def osc52_clipboard(self, write: gt.ClipboardWrite) -> None: ...
+
+
 # The live screens, keyed by the userdata id each registered
 # with — the pointer the library hands back on every call.
-REGISTRY: dict[int, object] = {}
+REGISTRY: dict[int, Screen] = {}
 
 
-def register(screen: object) -> None:
+def register(screen: Screen) -> None:
     """Seat a screen in the registry under its id — the value
     the library hands back on every callback."""
     REGISTRY[id(screen)] = screen
 
 
-def unregister(screen: object) -> None:
+def unregister(screen: Screen) -> None:
     """Drop a closed screen from the registry."""
     REGISTRY.pop(id(screen), None)
 
 
-def screen_for(userdata) -> object | None:
+def screen_for(userdata) -> Screen | None:
     """The registered screen for a userdata pointer, when one
     is seated (a freed screen's late callback finds none)."""
     if not userdata:
@@ -111,10 +157,9 @@ def color_scheme(_terminal, userdata, out) -> bool:
     reached answers nothing — the library ignores the query,
     the same fallback a desktop that names no scheme keeps."""
     screen = screen_for(userdata)
-    scheme = getattr(screen, "color_scheme", None)
-    if scheme is None:
+    if screen is None or screen.color_scheme is None:
         return False
-    out[0] = scheme
+    out[0] = screen.color_scheme
     return True
 
 
@@ -155,7 +200,7 @@ def clipboard_payload(write) -> tuple[str | None, int]:
     return None, write.location
 
 
-def registrations(screen: object) -> list[tuple[int, ctypes._CData]]:
+def registrations(screen: Screen) -> list[tuple[int, ctypes._CData]]:
     """The option/value pairs that seat a screen's callbacks on
     its terminal: the userdata id beside every effect."""
     uid = ctypes.c_void_p(id(screen))

@@ -26,6 +26,12 @@ tagged `vX.Y.Z`.
   takes (`builder failed due to signal 9`) retries once in-job.
   See
   [docs/development.md](development.md#the-nixos-host-module-test).
+- **The external-terminal launcher's failure notice (#1381).** The
+  GUI's external-terminal action now unpacks the `(started, pid)` pair
+  PySide6's `QProcess.startDetached` answers, so a launcher that
+  cannot start flashes the failure notice on the screen the operator
+  sees. Before, the always-truthy pair made every attempt read as
+  opened.
 
 - **`fastapi` is capped below 0.142 (#1396).** A fresh
   `pip install msks` could resolve fastapi 0.165.1 with

@@ -70,7 +70,10 @@ KEY_NAMES = (
     "AUDIO_VOLUME_MUTE AUDIO_VOLUME_UP WAKE_UP COPY CUT PASTE"
 ).split()
 assert len(KEY_NAMES) == 176, len(KEY_NAMES)
-KEY = {name: code for code, name in enumerate(KEY_NAMES)}
+# Annotated wide: the input encoders index the table by computed
+# names (f-strings, the named-key table's values), which narrow
+# to no literal.
+KEY: dict[str, int] = {name: code for code, name in enumerate(KEY_NAMES)}
 
 # Modifier bits (GhosttyMods, a uint16 bitmask).
 MOD_SHIFT = 1 << 0

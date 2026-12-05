@@ -109,9 +109,9 @@ class TerminalWidget(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_OpaquePaintEvent)
         self.cols, self.rows = 80, 24
         fonts.register_faces()
-        self.font = fonts.make_font()
-        self.metrics = fonts.measure(self.font)
-        self.fonts = fonts.variants(self.font)
+        self.face = fonts.make_font()
+        self.metrics = fonts.measure(self.face)
+        self.fonts = fonts.variants(self.face)
         self.lib = gt.Lib()
         self.terminal = self.lib.new_handle(
             self.lib.terminal_new, self.cols, self.rows
@@ -442,8 +442,8 @@ class TerminalWidget(QWidget):
         """Measure the face and push the pixel metrics into the
         emulator — the session-free half of a font change, run
         at construction before the child exists."""
-        self.metrics = fonts.measure(self.font)
-        self.fonts = fonts.variants(self.font)
+        self.metrics = fonts.measure(self.face)
+        self.fonts = fonts.variants(self.face)
         self.lib.terminal_resize(
             self.terminal,
             self.cols,
@@ -460,7 +460,7 @@ class TerminalWidget(QWidget):
         zoom gives a terminal whose window must not move (a
         shell that just opened, one hidden behind another
         tab)."""
-        self.font.setPointSize(points)
+        self.face.setPointSize(points)
         self.apply_metrics()
         self.session.resize(
             self.cols,
@@ -627,7 +627,11 @@ class TerminalWidget(QWidget):
         The claim names the bare Esc alone — a modified one
         or another key passes to the base, so the zoom keys
         and every other shortcut keep their answers."""
-        if event.type() == QEvent.Type.ShortcutOverride:
+        # Qt delivers the override itself as a QKeyEvent, so
+        # the press reads its own key and modifiers here.
+        if event.type() == QEvent.Type.ShortcutOverride and isinstance(
+            event, QKeyEvent
+        ):
             key = event.key()
             # Belt-and-braces: Qt only delivers the override
             # when a shortcut matches the press, and the page's

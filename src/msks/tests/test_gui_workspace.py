@@ -749,6 +749,20 @@ def test_the_page_renders_the_footer(qt) -> None:
         "  ·  mounts ✗1  ·  1 change applies at the next start"
         "  ·  storage -"
     )
+    # A capacity report lands the figure; an answer that is
+    # not a mapping reads as no report — the dash returns, the
+    # same as a report with no entries, not a crash.
+    page.on_succeeded(
+        qt.page_mod.STORAGE_KEY,
+        {
+            "workspaces": [
+                {"id": "ws-a", "root_bytes": 1048576, "home_bytes": 1}
+            ]
+        },
+    )
+    assert "storage 1M" in page.footer.text()
+    page.on_succeeded(qt.page_mod.STORAGE_KEY, "not a report")
+    assert "storage -" in page.footer.text()
     # The mounts table the page renders is the Mounts tab's
     # own (#987): the read-only copy is gone with the pane.
     assert page.mounts_tab.table.rowCount() == 2
@@ -1145,6 +1159,18 @@ def test_the_removed_workspace_closes_its_page(qt) -> None:
     assert not shell.listing.daemon_down
     shell.listing.on_succeeded("workspaces-list", [daemon_row()])
     assert "alpha removed" in shell.listing.status.text()  # the notice stood
+
+
+def test_a_shapeless_row_answer_closes_its_page(qt) -> None:
+    """A row read whose answer is not a listing (#945): the
+    bridge answers decoded JSON, and the page reads a
+    shapeless answer as no row — the removed path, not a
+    crash."""
+    shell, window, bridge = make_shell(qt)
+    shell.listing.opened.emit("ws-a")
+    shell.detail.on_succeeded("detail-row", "not a listing")
+    assert shell.currentWidget() is shell.listing
+    assert "alpha removed" in shell.listing.status.text()
 
 
 def test_opening_resets_the_page(qt) -> None:
