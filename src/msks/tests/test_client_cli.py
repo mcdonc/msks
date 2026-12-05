@@ -1706,9 +1706,7 @@ async def api_transport(tmp_path: Path):
         ),
     )
     app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the state's
-    # annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     api = build_api(app)
     async with api.router.lifespan_context(api):
         yield httpx.ASGITransport(app=api)

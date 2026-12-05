@@ -2987,9 +2987,7 @@ async def test_tui_data_clone_posts_through_the_real_api(
         ),
     )
     api_app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    api_app.state.microvm = StubMicrovm()
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):
@@ -3046,9 +3044,7 @@ async def test_tui_data_rename_posts_through_the_real_api(
         ),
     )
     api_app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    api_app.state.microvm = StubMicrovm()
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):
@@ -10003,9 +9999,7 @@ async def test_the_mounts_editor_deletes_through_the_real_api(
     )
     settings.mounts = MountSettings(host_roots=(str(tmp_path),))
     api_app = build_app(settings)
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    api_app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    api_app.state.microvm = StubMicrovm()
     api = build_api(api_app)
     transport = httpx.ASGITransport(app=api)
     async with api.router.lifespan_context(api):

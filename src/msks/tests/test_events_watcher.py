@@ -147,9 +147,7 @@ def api_with_stub(tmp_path: Path, settings: Settings | None = None):
     )
     app = build_app(settings)
     stub = StubMicrovm()
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = stub  # ty: ignore[invalid-assignment]
+    app.state.microvm = stub
     return build_api(app), app, stub
 
 
@@ -670,9 +668,7 @@ def sweep_app(tmp_path: Path):
     # A stubbed seam lets the watch loop's first pass finish during
     # lifespan startup (the real seam's socket probes would delay it
     # into the test body, racing the manual sweep).
-    # The stub is a duck-typed stand-in for the facade; the
-    # state's annotation names the concrete class the daemon ships.
-    app.state.microvm = StubMicrovm()  # ty: ignore[invalid-assignment]
+    app.state.microvm = StubMicrovm()
     return build_api(app), app
 
 
