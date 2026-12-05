@@ -16,6 +16,7 @@ one fake at ``subprocess.run`` (the whole tool is subprocesses;
 the fakes answer at that boundary so every real body runs).
 """
 
+import argparse
 import grp
 import json
 import os
@@ -470,6 +471,7 @@ def test_creation_carries_the_flagged_sizing(
             return out
 
     reading = Reading().install(monkeypatch)
+    assert isinstance(reading, Reading)  # install answers the fake itself
     patch_phase(monkeypatch, "say", lambda _message: None)
     monkeypatch.setattr(mac.Path, "home", lambda: tmp_path)
     reading.listing = ""
@@ -851,7 +853,7 @@ def test_a_dev_build_preflights_before_the_mutating_phases(
     monkeypatch.setattr(host_venv, "tool_version", lambda: "9.9.9.dev0")
     with pytest.raises(mac.MacSetupError, match="--wheel"):
         mac.run_setup(
-            SimpleNamespace(
+            argparse.Namespace(
                 wheel=None, port=None, cpus=None, memory=None, disk=None
             )
         )
@@ -871,7 +873,15 @@ def test_any_http_answer_proves_the_stack(
 
     def fake_urlopen(url, timeout, context=None):
         opened.append(url)
-        raise HTTPError(url, 401, "no token", None, None)
+        # None headers: the 401 the forward answers carries no
+        # message worth modeling beyond the code.
+        raise HTTPError(
+            url,
+            401,
+            "no token",
+            None,  # ty: ignore[invalid-argument-type]
+            None,
+        )
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     mac.verify_daemon(mac.PORT, timeout_s=1.0)
@@ -916,7 +926,14 @@ def test_a_retry_then_answer_proves_the_stack(
         attempts.append(url)
         if len(attempts) == 1:
             raise OSError("refused")
-        raise HTTPError(url, 401, "no token", None, None)
+        # None headers: the same minimal 401 shape.
+        raise HTTPError(
+            url,
+            401,
+            "no token",
+            None,  # ty: ignore[invalid-argument-type]
+            None,
+        )
 
     sleeps = []
 
@@ -950,7 +967,12 @@ def test_the_chain_holds_on_a_verified_socket(
     ca_pem = (Path(ca_dir) / "msks-ca.pem").read_text()
     context = ssl_mod.SSLContext(ssl_mod.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert, key)
-    server = http.server.HTTPServer(("127.0.0.1", 0), None)
+    # A None handler: verify_chain dials the TLS handshake and
+    # never completes an HTTP request, so no handler is built.
+    server = http.server.HTTPServer(
+        ("127.0.0.1", 0),
+        None,  # ty: ignore[invalid-argument-type]
+    )
     server.socket = context.wrap_socket(server.socket, server_side=True)
     port = server.server_address[1]
     thread = threading.Thread(target=server.serve_forever, daemon=True)

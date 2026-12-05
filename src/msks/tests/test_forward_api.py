@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from msks.app import build_app
 from msks.events import EventHub
 from msks.microvm import MicrovmError
+from msks.net import NetManager
 from msks.server.api import build_api
 from msks.server.api.console import bridge_console
 from msks.server.api.forward import forward_allowed, forward_port
@@ -24,12 +25,15 @@ from test_api import TOKEN, StubMicrovm, auth
 from test_console_api import _SilentWriter, _StallSocket
 
 
-class ForwardNet:
+class ForwardNet(NetManager):
     """The net seam for the forward route: a lazily-started echo
     listener dialed in the app's own loop (one websocket session per
     forward_stream call, recorded). ``close_after_echo`` ends each
     connection after its first answer, so a test can end the session
-    from the guest side deterministically."""
+    from the guest side deterministically. A :class:`NetManager`
+    subclass whose overrides answer from the records — the
+    constructor never builds one, and no seam call reaches the real
+    egress plumbing."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, int]] = []
@@ -37,7 +41,7 @@ class ForwardNet:
         self.untracked: list[tuple] = []
         self.refusal: str | None = None
         self.close_after_echo = False
-        self._server: asyncio.AbstractServer | None = None
+        self._server: asyncio.Server | None = None
 
     async def _echo(self, reader, writer) -> None:
         while True:
@@ -414,9 +418,16 @@ def test_forward_closed_publishes_before_a_cancelling_teardown(
 
 def test_forward_port_parses_and_refuses() -> None:
     assert forward_port("22") == (22, None)
-    assert "must be an integer" in forward_port("ssh")[1]
-    assert "out of range" in forward_port("0")[1]
-    assert "out of range" in forward_port("65536")[1]
+    assert "must be an integer" in must_err(forward_port("ssh"))
+    assert "out of range" in must_err(forward_port("0"))
+    assert "out of range" in must_err(forward_port("65536"))
+
+
+def must_err(answer: tuple[int, str | None]) -> str:
+    """The refusal reason a rejected port form produced."""
+    reason = answer[1]
+    assert reason is not None
+    return reason
 
 
 def test_bearer_token_reads_the_header() -> None:
@@ -451,6 +462,9 @@ async def test_pump_streams_ends_on_stream_eof() -> None:
 
         async def send_bytes(self, data: bytes) -> None:
             return
+
+        async def close(self, code: int = 1000, reason: str = "") -> None:
+            return  # never reached: the stream's EOF ends the pump
 
     reader = asyncio.StreamReader()
     reader.feed_data(b"tail\n")

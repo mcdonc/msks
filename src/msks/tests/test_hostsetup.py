@@ -100,8 +100,14 @@ class Host:
         self.command_timeouts: list[float] = []
         # The wheel's console scripts the fake's uv install lands
         # — a client-only wheel ships none, and the service phase
-        # stands down over the empty resolution (#1118).
-        self.venv_scripts = ("python", "msks", "msksd", "msks-term-popup")
+        # stands down over the empty resolution (#1118). The
+        # length varies with the wheel under test.
+        self.venv_scripts: tuple[str, ...] = (
+            "python",
+            "msks",
+            "msksd",
+            "msks-term-popup",
+        )
         # The helper phase's dials (#1261): whether the venv's
         # wheel carries the bundled virtiofsd-as (the platform
         # wheel lands it; the pure wheel lands none), the
@@ -128,6 +134,11 @@ class Host:
         # that will not speak its version (the unreadable word).
         self.venv_install_lands = True
         self.venv_python_answers = True
+        # The dials the phases' fixtures pin from outside: the
+        # mount table the setuid proof walks, and the chowns the
+        # login-path phase records.
+        self.mounts_file = Path("/proc/mounts")
+        self.chowns: list[tuple[str, int, int]] = []
 
     def sh(self, cmd, timeout=10.0, env=None):
         self.commands.append(cmd)
@@ -1720,11 +1731,13 @@ def test_missing_setpriv_refuses(
         return None if tool == "setpriv" else real_which(tool)
 
     patch_phase(monkeypatch, "which", lacking)
-    debian_host.sh = lambda cmd, timeout=10.0: (  # apt "succeeds"
-        (0, "", "")
-        if cmd[0] == "apt-get"
-        else Host.sh(debian_host, cmd, timeout)
-    )
+
+    def apt_green(cmd, timeout=10.0, env=None):  # apt "succeeds"
+        if cmd[0] == "apt-get":
+            return 0, "", ""
+        return Host.sh(debian_host, cmd, timeout)
+
+    debian_host.sh = apt_green
     assert main() == 1
     assert "setpriv not found after package install" in (
         capsys.readouterr().err

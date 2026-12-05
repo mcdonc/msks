@@ -29,9 +29,11 @@ from testkeys import mint as mint_key
 
 def store_for(tmp_path) -> SecretStore:
     """A store (the cache owner) under *tmp_path*."""
-    return build_app(
+    store = build_app(
         Settings.from_env({"MSKSD_STATE_DIR": str(tmp_path)})
     ).state.secrets
+    assert store is not None  # build_app wires the secrets subsystem
+    return store
 
 
 def decode_bech32(text: str) -> tuple[str, list[int], list[int]]:

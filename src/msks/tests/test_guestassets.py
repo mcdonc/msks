@@ -1346,7 +1346,9 @@ def test_the_extension_prints_a_failure_reason() -> None:
     src = (
         REPO_ROOT / "src" / "msks" / "msks" / "llm" / "proxy.py"
     ).read_text()
-    block = re.search(r"detail=\((.*?)\),\n", src, re.S).group(1)
+    block = re.search(r"detail=\((.*?)\),\n", src, re.S)
+    assert block is not None  # the proxy's 401 detail names itself
+    block = block.group(1)
     detail = ast.literal_eval("(" + block + ")")
     assert isinstance(detail, str), (
         "the proxy's 401 detail must be one string — a tuple "
@@ -1366,6 +1368,7 @@ def load_integrity_table():
     spec = importlib.util.spec_from_file_location(
         "pi_shrinkwrap_patch", REPO_ROOT / "nix" / "pi-shrinkwrap-patch.py"
     )
+    assert spec is not None and spec.loader is not None  # the script exists
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     table = mod.load_missing(

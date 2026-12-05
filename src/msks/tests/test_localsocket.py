@@ -13,6 +13,7 @@ import socket as socketlib
 import stat
 import sys
 import tempfile
+from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -46,7 +47,7 @@ needs_peercred = pytest.mark.skipif(
 
 
 @pytest.fixture
-def shallow_socket_dir() -> Path:
+def shallow_socket_dir() -> Generator[Path]:
     """A directory short enough for AF_UNIX's sun_path on every
     host: darwin caps the path at 104 bytes (Linux at 108), and a
     deep xdist tmp tree under /private/tmp overflows it — the
@@ -329,9 +330,10 @@ async def test_the_listener_captures_the_gid_after_the_sharing_chgrp(
 
 
 class FakeTransport:
-    """A transport whose extra info answers a real socketpair."""
+    """A transport whose extra info answers a real socketpair —
+    or no socket at all (the socketless shape)."""
 
-    def __init__(self, sock: socketlib.socket) -> None:
+    def __init__(self, sock: socketlib.socket | None) -> None:
         self.sock = sock
 
     def get_extra_info(self, name: str):
@@ -549,8 +551,11 @@ def test_socket_config_serves_plain_with_no_lifespan() -> None:
 def test_wrap_protocols_subclasses_uvicons_own() -> None:
     config = uvicorn.Config(FastAPI(), lifespan="off")
     localsocket.wrap_protocols(config)
-    http_base = config.http_protocol_class.__bases__[0]
-    ws_base = config.ws_protocol_class.__bases__[0]
+    http_protocol = config.http_protocol_class
+    ws_protocol = config.ws_protocol_class
+    assert http_protocol is not None and ws_protocol is not None
+    http_base = http_protocol.__bases__[0]
+    ws_base = ws_protocol.__bases__[0]
     assert http_base.__module__.startswith("uvicorn.protocols")
     assert ws_base.__module__.startswith("uvicorn.protocols")
 

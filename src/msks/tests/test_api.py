@@ -13,6 +13,7 @@ import httpx
 import pytest
 from ext4tools import realtools, write_e2fsck_stub
 from msks.app import build_app
+from msks.microvm import Microvm
 from msks.microvm.errors import MicrovmError, MicrovmTimeoutError
 from msks.server import api as api_mod
 from msks.server.api import build_api
@@ -44,8 +45,13 @@ def auth(token: str = TOKEN) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
-class StubMicrovm:
-    """Records seam calls; reports a controllable status per workspace."""
+class StubMicrovm(Microvm):
+    """Records seam calls; reports a controllable status per workspace.
+
+    A :class:`Microvm` subclass whose overrides answer from the
+    records instead of the driver — the constructor never builds
+    one (no ``super()``), and no seam call reaches the real
+    dispatch."""
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []

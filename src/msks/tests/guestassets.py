@@ -104,7 +104,9 @@ def _guest_assets(base: Path, raw: dict) -> GuestAssets | None:
     rootfs = _artifact(base, raw.get("rootfs"))
     cmdline = _as_str(raw.get("cmdline"))
     version = _as_str(raw.get("kernel_version"))
-    if None in (vmlinux, rootfs, cmdline, version):
+    if vmlinux is None or rootfs is None:
+        return None
+    if cmdline is None or version is None:
         return None
     return GuestAssets(
         vmlinux=vmlinux,

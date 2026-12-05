@@ -1070,7 +1070,7 @@ def test_clone_file_takes_the_reflink_path(tmp_path, monkeypatch) -> None:
 
     src = tmp_path / "src.img"
     src.write_bytes(b"reflinkable")
-    calls: list[tuple[int, int]] = []
+    calls: list[tuple[int, int, object]] = []
 
     def fake_ioctl(fd, request, arg):
         calls.append((fd, request, arg))

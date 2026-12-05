@@ -135,7 +135,9 @@ def env(tmp_path: Path):
     # an overlay bumps the row, so the driver's app needs a real
     # model on a migrated tmp db — not the dev daemon's path.
     app.state.settings.server.db_path = tmp_path / "driver.db"
-    app.state.model.migrate()
+    model = app.state.model
+    assert model is not None  # build_app wires the model subsystem
+    model.migrate()
     yield app, state_dir, None
     shutil.rmtree(state_dir, ignore_errors=True)
 
@@ -396,8 +398,10 @@ async def test_launch_rejects_overlong_socket_path(tmp_path: Path) -> None:
         vmm=VmmSettings(cloud_hypervisor="false", state_dir=deep)
     )
     app = build_app(settings)
+    microvm = app.state.microvm
+    assert microvm is not None  # build_app wires the microvm subsystem
     with pytest.raises(MicrovmError, match="AF_UNIX"):
-        await app.state.microvm.launch(spec(tmp_path))
+        await microvm.launch(spec(tmp_path))
 
 
 async def test_launch_rejects_double_launch(env, fake, tmp_path: Path) -> None:

@@ -20,6 +20,7 @@ import pytest
 from msks.app import build_app
 from msks.config import file_env_overrides
 from msks.microvm import VmSpec
+from msks.model import Model
 from msks.server.api.rows import (
     starting_workspaces,
     stopping_workspaces,
@@ -214,6 +215,14 @@ def msks_server_settings(db_path: Path) -> ServerSettings:
     return ServerSettings(db_path=db_path)
 
 
+async def must_row(model: Model, workspace_id: str) -> dict:
+    """The workspace row a read answered — pinned not None, so
+    the field reads below it check clean."""
+    row = await model.get_workspace(workspace_id)
+    assert row is not None
+    return row
+
+
 async def test_set_mounts_roundtrip(tmp_path: Path) -> None:
     """set_mounts writes the whole list; the row view decodes it
     back; None clears to the mountless row. The pending flag
@@ -224,9 +233,10 @@ async def test_set_mounts_roundtrip(tmp_path: Path) -> None:
     settings = Settings(server=msks_server_settings(tmp_path / "roundtrip.db"))
     app = build_app(settings)
     model = app.state.model
+    assert model is not None  # build_app wires the model subsystem
     model.migrate()
     await model.create_workspace(
-        VmSpec(workspace_id="ws-m", kernel="/k", rootfs="/r")
+        VmSpec(workspace_id="ws-m", kernel=Path("/k"), rootfs=Path("/r"))
     )
     await model.set_mounts(
         "ws-m",
@@ -235,7 +245,7 @@ async def test_set_mounts_roundtrip(tmp_path: Path) -> None:
             {"host": "/srv/other", "guest": "/mnt/o"},
         ],
     )
-    row = await model.get_workspace("ws-m")
+    row = await must_row(model, "ws-m")
     assert row["mounts"] == [
         {"host": "/srv/projects", "guest": "/mnt/p", "mode": "rw"},
         {"host": "/srv/other", "guest": "/mnt/o", "mode": "rw"},
@@ -248,22 +258,22 @@ async def test_set_mounts_roundtrip(tmp_path: Path) -> None:
         ::-1
     ]
     await model.set_attached_mounts("ws-m", reversed_set)
-    row = await model.get_workspace("ws-m")
+    row = await must_row(model, "ws-m")
     assert row["mounts_pending"] is False
     await model.set_mounts("ws-m", None)
-    row = await model.get_workspace("ws-m")
+    row = await must_row(model, "ws-m")
     assert row["mounts"] == []
     # The cleared list still stands pending while the snapshot
     # holds the set the last start took — the removal is a change
     # the next start reconciles (the empty snapshot).
     assert row["mounts_pending"] is True
     await model.set_attached_mounts("ws-m", [])
-    row = await model.get_workspace("ws-m")
+    row = await must_row(model, "ws-m")
     assert row["mounts_pending"] is False
     # A configured set the snapshot does not match stands pending
     # again.
     await model.set_mounts("ws-m", [{"host": "/srv/other", "guest": "/mnt/o"}])
-    row = await model.get_workspace("ws-m")
+    row = await must_row(model, "ws-m")
     assert row["mounts_pending"] is True
 
 
@@ -983,7 +993,9 @@ def test_prefix_translation_refuses_unprefixed_vm_paths() -> None:
     with pytest.raises(ValueError, match="host mode"):
         translate_host_path("bridged", "/Users/chrism")
     with pytest.raises(ValueError, match="non-empty string"):
-        untranslate_vm_path(HOST_MODE_PREFIX, 5)
+        # The 5 is deliberately the wrong type: the guard refuses
+        # non-strings at runtime, and the checker sees the same.
+        untranslate_vm_path(HOST_MODE_PREFIX, 5)  # ty: ignore[invalid-argument-type]
 
 
 def test_untranslate_refuses_paths_that_lexically_escape() -> None:
