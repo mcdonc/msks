@@ -31,6 +31,8 @@ class RegistryLike(Protocol):
 
     def names(self) -> list[str]: ...
 
+    # all() is the suite's reach: the tests read the configured
+    # entries themselves; production reads only the names.
     def all(self) -> list[dict]: ...
 
 

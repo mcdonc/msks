@@ -38,9 +38,8 @@ from .spec.tokens import validate_token_plaintext
 
 VALID_DRIVERS = ("local",)
 
-#: The env the settings read: string variables, plus the config
-#: file's list-valued keys as sequences.
-Env = Mapping[str, "str | Sequence[object]"]
+#: The env the settings read: string variables plus the file's lists.
+Env = Mapping[str, str | Sequence[object]]
 
 
 def live_env(env: Env | None) -> Env:
@@ -983,8 +982,7 @@ def optional_env(env: Env, name: str) -> str | None:
 
 def raw_env(env: Env, name: str) -> str | None:
     """One string variable keeping its empty string (the disable
-    spelling #555/#799): None when unset, a non-string value a
-    named error."""
+    spelling #555/#799); non-strings are named errors."""
     value = env.get(name)
     if value is None:
         return None
