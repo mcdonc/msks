@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.14.3] - 2026-12-05
+
 ### Fixed
 
 - **`msks-setup-macos-host` under sudo (#1421).** A root run now
