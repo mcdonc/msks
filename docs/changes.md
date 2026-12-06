@@ -14,10 +14,10 @@ tagged `vX.Y.Z`.
   a request that asked for less must ask for 2048 or more, and
   a transfer must grow its source volume before the export. The
   floor exists because a workspace home carries two skeleton
-  copies at first boot, the placeholder msks user's and the
-  login user's, and the per-user toolchain makes each copy hold
-  the pi install (~120 MiB, ~17,000 files) and the Claude Code
-  native install (~384 MiB). Two copies run past ~1 GiB, and a
+  copies at first boot: the placeholder msks user's and the
+  login user's. The per-user toolchain makes each copy hold the
+  pi install (~120 MiB, ~17,000 files) and the Claude Code
+  native install (~384 MiB), and two copies run past ~1 GiB. A
   smaller home fills before the login user's key write, leaving
   the workspace unreachable. New home volumes also
   format with one ext4 inode per 8 KiB instead of the default

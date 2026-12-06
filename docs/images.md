@@ -330,7 +330,7 @@ staged pin, re-points the launcher at it, and exits 0. The
 downloaded binary then fails to exec through the stub loader
 (rc-127), and `claude` stays broken until the launcher is
 re-pointed at a version that runs. The staged, patched pin
-remains in the versions directory at that moment; Claude's own
+remains in the versions directory at that moment. Claude's own
 version pruning can remove it later, exactly as it prunes any
 old version. That is the tool's own behavior on NixOS, not the
 staging's. A `programs.nix-ld` shim added through the

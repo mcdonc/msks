@@ -506,7 +506,8 @@ def router(app, hub) -> APIRouter:
             if body.root_mib is not None:
                 # The files are the truth, not the row: create clamps
                 # the overlay to the base image's size, and a home
-                # import can swap the volume in at any size. Root
+                # import can swap the volume in at any size above
+                # the home floor (#1429). Root
                 # grows only — its partition table and filesystem
                 # belong to the guest. (#187.)
                 if overlay.is_file():

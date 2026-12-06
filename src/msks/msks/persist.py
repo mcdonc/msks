@@ -386,7 +386,7 @@ async def create_home_volume(target: Path, spec: VmSpec, settings) -> None:
                 # binary). The default density's table starved
                 # that baseline on #1428's floor-sized volume —
                 # a copy failed with blocks free. The #1429 floor
-                # rise puts the baseline at an eighth of a
+                # rise puts the baseline at a quarter of a
                 # floor-sized default table; the doubled density
                 # stays as cheap insurance for a home grown dense
                 # past its table, and costs ~3% of the volume.

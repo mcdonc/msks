@@ -783,8 +783,10 @@ in
         # absent, so the updater's own launcher edits survive
         # re-activation. A DANGLING link is not an edit — the
         # version it named is gone (the updater's pruning, or a
-        # user's delete) — and the staged pin is present, so the
-        # link re-heals to it. The link is relative: the skeleton
+        # user's delete) — so the link re-heals to the staged
+        # pin when that file survived, and points no worse than
+        # the dangling link it replaced when it did not. The
+        # link is relative: the skeleton
         # copy lands in any user's home.
         if [ ! -e "$home"/.local/share/claude ]; then
           rm -rf "$home"/.local/share/claude.staging
