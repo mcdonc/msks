@@ -313,10 +313,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-one-command-install" class="md-nav__link">
+  <a href="#installation-script-on-debian-or-fedora" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The one-command install
+        Installation script on Debian or Fedora
       </span>
     </span>
   </a>
@@ -339,28 +339,6 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         What the setup lands
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#setup-on-a-debian-host" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Setup on a Debian host
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#setup-on-a-fedora-host" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Setup on a Fedora host
       </span>
     </span>
   </a>
@@ -1114,10 +1092,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-one-command-install" class="md-nav__link">
+  <a href="#installation-script-on-debian-or-fedora" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The one-command install
+        Installation script on Debian or Fedora
       </span>
     </span>
   </a>
@@ -1140,28 +1118,6 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         What the setup lands
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#setup-on-a-debian-host" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Setup on a Debian host
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#setup-on-a-fedora-host" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Setup on a Fedora host
       </span>
     </span>
   </a>
@@ -1290,20 +1246,16 @@
 
 <h1 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h1>
 <p>msks ships as a Python distribution with everything inside: the client
-(<code>msks</code>), the daemon (<code>msksd</code>), the consent-decider terminal
-(<code>msks-term-popup</code>), and the host setup tools this chapter describes
-(<code>msks-setup-debian-host</code>, <code>msks-setup-fedora-host</code>, and
-<code>msks-setup-macos-host</code>).</p>
-<p>The wheel needs Python 3.14 or newer. A stock Debian or Fedora host
-holds no 3.14, so the installer provisions its own interpreter (see
-below). The script needs <code>curl</code> and <code>tar</code> on the host. Beyond that,
-nothing needs installing first.</p>
-<h2 id="the-one-command-install">The one-command install<a class="headerlink" href="#the-one-command-install" title="Permanent link">&para;</a></h2>
+(<code>msks</code>), the daemon (<code>msksd</code>), and the host setup tools this chapter
+describes.</p>
+<p>The wheel needs Python 3.14 or newer. A stock Debian, Fedora, or MacOs host
+does not supply 3.14, so the installer provisions its own interpreter (see
+below). The script needs <code>curl</code> and <code>tar</code> on the host. On MacOS, <code>brew</code> should
+be installed. Beyond that, nothing needs installing first.</p>
+<h2 id="installation-script-on-debian-or-fedora">Installation script on Debian or Fedora<a class="headerlink" href="#installation-script-on-debian-or-fedora" title="Permanent link">&para;</a></h2>
 <p>Every release carries two bootstrap scripts, one per platform family.
 The script is the whole installer: it fetches the release's artifacts,
 verifies them, and runs the platform setup tool.</p>
-<p>A NixOS host installs from the flake instead. The <a href="../nixos/">NixOS
-module</a> chapter documents that install.</p>
 <p>Debian-derived hosts (Debian, Ubuntu 24.04 or newer, Linux Mint 22
 or newer):</p>
 <div class="language-console highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="go">curl -LsSf https://github.com/mcdonc/msks/releases/latest/download/msks-setup-debian.sh | sudo sh</span>
@@ -1356,17 +1308,16 @@ area. Its <a href="../nixos/#seed-images-and-storage">Seed images and storage</a
 section walks a fresh host to its first <code>msks create</code>: one image,
 seeded from the flake, imported from the published channel, or picked
 in the TUI.</p>
-<p>The module runs on <code>x86_64-linux</code> and <code>aarch64-linux</code> hosts. The flake
-builds every package for both systems, and the module's default
-package is that pinned build for the host's system
-(<a href="../nixos/#the-package-the-module-runs">the package the module runs</a>).
-The guest images come
-in both architectures (<a href="../images/">Workspace images</a>).</p>
+<p>The module runs on <code>x86_64-linux</code> and <code>aarch64-linux</code> hosts. The flake builds
+every package for both systems, and the module's default package is that pinned
+build for the host's system (<a href="../nixos/#the-package-the-module-runs">the package the module
+runs</a>). The guest images come in both
+architectures (<a href="../images/">Workspace images</a>).</p>
 <p>The flake's checks key by system too. CI runs the module's evaluation
 check on both architectures. The VM checks (<code>host</code> and <code>host-tcp</code>)
 exist for both systems, and CI runs them on x86_64 runners. The <code>host</code>
 check boots its workspace microvm over nested KVM, and the hosted
-arm64 runners expose no <code>/dev/kvm</code> (#1287).</p>
+arm64 runners expose no <code>/dev/kvm</code>.</p>
 <h2 id="what-the-setup-lands">What the setup lands<a class="headerlink" href="#what-the-setup-lands" title="Permanent link">&para;</a></h2>
 <p>Each phase runs in order, and the first refusal stops the run with an
 error. On Apple Silicon, everything except the msks client is
@@ -1502,30 +1453,6 @@ directory leaves with it when nothing else holds it. The
 owner-exec helper, the account line, the sysctl, the modules file,
 the tools' paths, <code>/dev/kvm</code>, the login PATH block, the client links,
 the consent verdict, the detected uplink, and the service line.</p>
-<h2 id="setup-on-a-debian-host">Setup on a Debian host<a class="headerlink" href="#setup-on-a-debian-host" title="Permanent link">&para;</a></h2>
-<p>The platform gate accepts the <code>debian</code>, <code>ubuntu</code>, and <code>linuxmint</code>
-os-release IDs with those release floors. Older Ubuntu and Mint
-archives lack <code>virtiofsd</code>, which the setup requires.</p>
-<p>One version caveat: host mounts need virtiofsd 1.13.0 or newer, and
-Linux Mint 22's archive ships 1.10.0. <code>msksd doctor</code> gives the gap,
-and the workaround is a self-built virtiofsd pointed at with
-<code>MSKSD_VIRTIOFSD</code> (see <a href="../mounts/">mounts</a>).</p>
-<h2 id="setup-on-a-fedora-host">Setup on a Fedora host<a class="headerlink" href="#setup-on-a-fedora-host" title="Permanent link">&para;</a></h2>
-<p>The Fedora tool runs the same phases over its own package map and
-verbs. The run installs through dnf the packages a stock Fedora
-answers without: <code>conntrack-tools</code>, <code>qemu-img</code>, <code>tmux</code>, <code>virtiofsd</code>,
-and the consent stack's <code>libnetfilter_queue</code> when the linker cache
-lacks the soname. A stock install already carries the rest of the
-probed set (<code>setpriv</code>, <code>setcap</code>, <code>ip</code>, <code>nft</code>, <code>modprobe</code>, <code>sysctl</code>,
-the e2fsprogs trio, <code>mkisofs</code>, <code>ssh</code>, and <code>rsync</code>), so those probes
-read present and the run moves on. The CA probe runs Fedora's own
-command, <code>update-ca-trust</code> (the ca-certificates package), where the
-Debian map probes <code>update-ca-certificates</code>.</p>
-<p>The group commands run through <code>usermod -aG</code> and <code>gpasswd -d</code>, and
-the uninstall summary's removal line is dnf's.</p>
-<p>The same pieces land at the same paths for the same reasons the
-inventory above documents. <code>--uninstall</code> reverses the run the same
-way.</p>
 <h2 id="the-same-install-by-hand">The same install by hand<a class="headerlink" href="#the-same-install-by-hand" title="Permanent link">&para;</a></h2>
 <p>The bootstrap script is a release asset, and running it means running
 shipped code as root. An operator who prefers to read every step
@@ -1623,12 +1550,6 @@ same shared install. <code>--wheel &lt;path&gt;</code> (a wheel in hand) and
 <code>--uninstall</code> carry the Linux tools' vocabulary. <code>--uninstall</code>
 removes the tree's contents as the installing user, then the
 emptied <code>/opt/msks</code> root through one sudo step.</p>
-<p>The tool runs as the installing user and refuses a root run up
-front, printing the remedy. <code>limactl</code> rejects root, so a root
-run dies at the first <code>limactl</code> call. An <code>--uninstall</code> under
-sudo dies after the agent phase, which leaves the half-removed
-state behind. The one sudo step above is the only escalation a
-run needs.</p>
 <p>The run also writes the client config, <code>~/.config/msks/msks.yaml</code>,
 with a daemon alias that points a bare <code>msks</code> at the VM. The
 run's last line names that file. An existing file stays as it is.
@@ -1640,24 +1561,6 @@ exports only into a shell that needs them. When the shell already
 carries <code>MSKSC_URL</code>, <code>MSKSC_TOKEN</code>, <code>MSKSC_CAFILE</code>, or
 <code>MSKSC_SOCKET</code>, the last line lists the variables, because each
 one overrides the file in that shell.</p>
-<p>The dictation prerequisites land with the run (#1216). The GUI's
-dictate pill calls <code>pw-record</code>, <code>pw-cat</code>, and <code>notify-send</code>. A stock
-Mac carries none of the three. The tool brews the two engines the Mac
-can hold: <code>whisper.cpp</code> provides <code>whisper-cli</code>, and <code>ffmpeg</code> captures.
-It then lands three shims at the brew prefix's bin, beside the client
-links. <code>pw-record</code> captures through ffmpeg's avfoundation,
-<code>pw-cat</code> plays through <code>afplay</code>, and <code>notify-send</code> shows the
-notification through <code>osascript</code>. Each shim carries the tool's
-sentinel. A foreign file at a shim path refuses by name, and the
-uninstall arm removes only the tool's own shims. The brew packages
-stay on uninstall, the Linux tools' rule for shared packages.</p>
-<p>The first recording asks macOS for the microphone. The prompt shows
-the name of the terminal that launched the GUI, and the grant lands
-in Privacy &amp; Security. The capture device is the desktop's default
-input. The Device setting in the GUI selects another one by its
-avfoundation index, and <code>ffmpeg -f avfoundation -list_devices true -i
-""</code> lists the indexes. <code>PW_RECORD_AUDIO_INDEX</code> overrides the setting
-for one launch.</p>
 <p>The msksd VM that <code>msks-setup-macos-host</code> creates from the shipped
 Lima template is the host that shares Mac folders into workspaces.
 The VM mounts them under its reserved prefix and forwards each
