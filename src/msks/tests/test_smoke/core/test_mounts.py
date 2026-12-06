@@ -63,7 +63,12 @@ def spec_of(wid: str, mounts: tuple) -> VmSpec:
         rootfs=Path(ROOTFS),
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
-        root_mib=2048,
+        # 4 GiB root: the per-user pi staging (#1428) needs
+        # ~250 MiB the NixOS base root's ~400 MiB of free space
+        # cannot hold together with first-boot writes — the out-of-space
+        # boots could not log anyone in. The sizing story lives in
+        # docs/images.md's toolchain section.
+        root_mib=4096,
         home_mib=256,
         egress=False,
         mounts=mounts,

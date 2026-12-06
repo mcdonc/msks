@@ -623,20 +623,20 @@ in
       # ssh-keygen for the workspace's own key handling (the
       # Debian image's openssh carries it in /usr/bin).
       pkgs.openssh
-      # The agent toolchain (#266, #268): nixpkgs' Node — the
-      # platform's own packaging, current enough for pi's
-      # engines floor (asserted below) — plus the shared pins.
-      # The profile puts every bin on each login PATH, the same
-      # posture the Debian image's /usr/local staging gives: a
-      # workspace boots with a working agent toolchain and no
-      # per-user installer steps. pi's `env node` shebang resolves
-      # because Node rides the same profile; Claude Code ships as
-      # the loader-patched variant (a stock NixOS ships no
-      # /lib64 loader shim — see nix/agent-toolchain.nix). The
-      # pins move with an image rebuild; a workspace that already
+      # The agent toolchain's system-wide half (#266, #268, #1428):
+      # nixpkgs' Node — the platform's own packaging, current
+      # enough for pi's engines floor (asserted below) — plus the
+      # shared pins that stay global (herdr; Claude Code, shipped
+      # as the loader-patched variant — a stock NixOS ships no
+      # /lib64 loader shim, see nix/agent-toolchain.nix). pi rides
+      # the per-user managed install below instead of this
+      # profile: a store copy is read-only even for root, which
+      # is exactly the posture `pi update` refuses. Node stays
+      # here because the per-user pi's `env node` shebang resolves
+      # it, and `pi update`'s own npm child with it. The pins
+      # move with an image rebuild; a workspace that already
       # booted keeps what it booted with.
       pkgs.nodejs_22
-      toolchain.piPackage
       toolchain.claudeLoaderPatched
       toolchain.herdrPackage
       # fd and rg (#272): pi resolves its fd and rg tools from
@@ -685,6 +685,106 @@ in
       "C /etc/skel/.pi/agent/extensions/msks-screenshot/package.json 0644 root root - ${piScreenshot}/package.json"
       "C /root/.pi/agent/extensions/msks-screenshot/package.json 0644 root root - ${piScreenshot}/package.json"
     ];
+
+    # The root fs grow (#1428): the workspace's root overlay can
+    # exceed the base image's filesystem (root_mib sizes the
+    # device, the packed fs keeps the base size), and the staging
+    # below writes ~250 MiB the base fs cannot hold — NixOS runs
+    # cloud-init too late to rely on its resizefs, and activation
+    # runs inside the initrd, where the real root sits at
+    # /sysroot before switch_root (a rebuild's re-activation sees
+    # it at /). The grow runs as its own activation snippet (the
+    # stock snippets run first — /proc is up — and the custom ones
+    # sort alphabetically, so msksGrowRoot precedes the staging).
+    # resize2fs grows a mounted ext4 in place and no-ops at the
+    # device's size; a failure prints and continues, and the
+    # staging's own copy is the loud failure if space is still
+    # short.
+    system.activationScripts.msksGrowRoot.text = ''
+      # /proc/self/mounts parsing with shell builtins only: the
+      # activation environment carries no awk (the first version
+      # of this snippet failed at 127 — command not found — and
+      # left the fs ungrown).
+      rootdev=
+      while read -r dev mount _rest; do
+        if [ "$mount" = "/sysroot" ] || [ "$mount" = "/" ]; then
+          rootdev=$dev
+          break
+        fi
+      done < /proc/self/mounts
+      case "$rootdev" in
+        /dev/*)
+          if ! ${pkgs.e2fsprogs}/sbin/resize2fs "$rootdev" >/dev/null 2>&1; then
+            echo "msks: root fs grow on $rootdev failed; continuing" >&2
+          fi
+          ;;
+        *)
+          echo "msks: no root device found to grow; continuing" >&2
+          ;;
+      esac
+    '';
+
+    # The per-user managed pi install (#1428): the same tree the
+    # overlay stages for Debian and Fedora, planted the NixOS
+    # way — copy-once into the skeleton every seed-provisioned
+    # account copies at useradd -m, and into root's home, which
+    # seeds no skeleton. It rides an activation script, not the
+    # tmpfiles C rules above: those preserve the store's
+    # read-only mode bits, and this tree must be the user's to
+    # write — `pi update` stages new releases into it. Each
+    # piece lands by rename with its write bits already
+    # restored, a copy that exists is never re-overwritten (a
+    # user's later edits are theirs), and activation runs ahead
+    # of the cloud-init that runs the seed's useradd.
+    system.activationScripts.msksPiUserInstall.text = ''
+      # Each top-level piece lands by rename: a copy that dies
+      # midway (ENOSPC is the failure this tree hedges against)
+      # leaves only a .staging dir the next activation removes
+      # and retries, never a half tree the copy-once guards
+      # below would then honor forever.
+      for home in /etc/skel /root; do
+        install -d -m 0755 "$home"/.pi/agent "$home"/.local
+        if [ ! -e "$home"/.pi/agent/bin ]; then
+          rm -rf "$home"/.pi/agent/bin.staging
+          cp -r ${toolchain.piManagedUserInstall}/.pi/agent/bin \
+            "$home"/.pi/agent/bin.staging
+          chmod -R u+w "$home"/.pi/agent/bin.staging
+          mv "$home"/.pi/agent/bin.staging "$home"/.pi/agent/bin
+        fi
+        if [ ! -e "$home"/.pi/agent/install ]; then
+          rm -rf "$home"/.pi/agent/install.staging
+          cp -r ${toolchain.piManagedUserInstall}/.pi/agent/install \
+            "$home"/.pi/agent/install.staging
+          chmod -R u+w "$home"/.pi/agent/install.staging
+          mv "$home"/.pi/agent/install.staging \
+            "$home"/.pi/agent/install
+        fi
+        if [ ! -e "$home"/.local/bin ]; then
+          rm -rf "$home"/.local/bin.staging
+          cp -r ${toolchain.piManagedUserInstall}/.local/bin \
+            "$home"/.local/bin.staging
+          chmod -R u+w "$home"/.local/bin.staging
+          mv "$home"/.local/bin.staging "$home"/.local/bin
+        fi
+      done
+    '';
+
+    # `~/.local/bin` on every login PATH (#1428), root included —
+    # where the per-user pi launcher rides. shellInit lands in
+    # /etc/set-environment, which both /etc/profile and
+    # /etc/bashrc source, so login and interactive shells reach
+    # it alike. The seed's own /etc/profile.local append stays
+    # untouched: this hook ships with the image, and the seed's
+    # CA exports keep their own road.
+    environment.shellInit = ''
+      case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *)
+          PATH="$HOME/.local/bin:$PATH"
+          export PATH
+          ;;
+      esac
+    '';
 
     # Every `env`-shebang in the toolchain (`env node` for pi,
     # and whatever the build leaves beside it) resolves through

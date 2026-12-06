@@ -89,19 +89,16 @@
 
       printf 'msks-guest\n' > $out/etc/hostname
 
-      # The agent toolchain (#266): pinned Node from the official
-      # tarball and pi in npm's global layout, both under /usr/local —
-      # system-wide, root-owned, on every account's default PATH, so
-      # a workspace boots with a working agent toolchain and no
-      # per-user installer steps. The pins move with an image
-      # rebuild; a workspace that already booted keeps what it has.
+      # The agent toolchain's system-wide half (#266, #1428):
+      # pinned Node from the official tarball under /usr/local —
+      # root-owned, on every account's default PATH. Node is the
+      # interpreter the per-user pi's `env node` shebang resolves;
+      # npm rides beside it for `pi update`'s own child. The pins
+      # move with an image rebuild; a workspace that already
+      # booted keeps what it has.
       mkdir -p $out/usr/local/lib/node_modules
       tar -xzf ${agentNodeTarball} \
         -C $out/usr/local --strip-components=1
-      cp -r "${toolchain.piPackage}/lib/node_modules/pi-coding-agent" \
-        $out/usr/local/lib/node_modules/
-      ln -s ../lib/node_modules/pi-coding-agent/dist/bundle/cli.js \
-        $out/usr/local/bin/pi
 
       # herdr (#266): the pinned static binary, executable as-is,
       # with its license beside it (Apache-2.0's notice travels
@@ -119,8 +116,8 @@
         ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe \
         $out/usr/local/bin/claude
 
-      # The pi seeds (#266, #1197, #616, #1204): staged into
-      # the two homes — /etc/skel, which every account the
+      # The pi seeds (#266, #1197, #616, #1204, #1428): staged
+      # into the two homes — /etc/skel, which every account the
       # identity seed provisions copies the skeleton from, and
       # root's own home, since root seeds no skeleton. pi
       # discovers extensions from per-user directories only, so
@@ -133,7 +130,10 @@
       # package.json marks it an ES module and declares no
       # manifest. The settings hide the model's thinking blocks
       # in the transcript and run regular mode, keeping the
-      # transcript in the terminal's scrollback.
+      # transcript in the terminal's scrollback. The managed
+      # install is the same story per home (#1428): the launcher
+      # at `~/.local/bin/pi` and the release tree it execs, the
+      # layout `pi update` rewrites in place without root.
       for home in $out/etc/skel $out/root; do
         install -D -m 0644 ${./guest-pi-extension.ts} \
           "$home"/.pi/agent/extensions/llm-models.ts
@@ -145,7 +145,27 @@
           "$home"/.pi/agent/extensions/msks-screenshot/package.json
         install -D -m 0644 ${./guest-pi-settings.json} \
           "$home"/.pi/agent/settings.json
+        cp -r "${toolchain.piManagedUserInstall}/.pi/agent/bin" \
+          "$home"/.pi/agent/bin
+        cp -r "${toolchain.piManagedUserInstall}/.pi/agent/install" \
+          "$home"/.pi/agent/install
+        mkdir -p "$home"/.local
+        cp -r "${toolchain.piManagedUserInstall}/.local/bin" \
+          "$home"/.local/bin
+        # Store copies carry the store's read-only mode bits, and
+        # this tree must be the user's to write (`pi update` stages
+        # releases into it): put the write bits back the copy
+        # propagated away.
+        chmod -R u+w "$home"/.pi/agent/bin \
+          "$home"/.pi/agent/install "$home"/.local
       done
+
+      # The PATH hook (#1428): `~/.local/bin` on every login
+      # PATH, root included. /etc/profile's profile.d loop
+      # reaches both distros' login shells; the hook guards
+      # against a second source in one shell.
+      install -D -m 0644 ${./guest-pi-path.sh} \
+        $out/etc/profile.d/msks-pi-local-bin.sh
 
       # The sshd posture (#110): every login is a key login. The
       # image ships sshd enabled — Debian's genericcloud base

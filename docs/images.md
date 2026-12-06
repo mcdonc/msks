@@ -283,16 +283,34 @@ pi model-discovery extension in `/etc/skel` and root's home. The
 internal `docs/llm.md` describes what the extension does at pi
 startup.
 
-The staging differs per image. Debian puts the official Node
-tarball and the pinned packages under `/usr/local`. NixOS uses
-nixpkgs' own Node and the same pinned packages through the
-system profile. Claude Code's native binary is loader-patched to
-the closure's glibc, because a stock NixOS ships no usable
-loader where the published interpreter points. The extension is
-planted by tmpfiles copy-once rules.
+pi itself is per-user (#1428): every image stages the managed
+install the pi.dev installer's own layout defines. The sh
+launcher sits at `~/.local/bin/pi`. The release tree, the
+current-version file, and the managed-install marker sit under
+`~/.pi/agent/install`. The staging lands in `/etc/skel` and
+`/root`, and every login PATH carries `~/.local/bin`. `pi`
+answers from a login or interactive shell. The previous
+`/usr/local/bin/pi` answered from any exec shape, so a script
+that ran `pi` through a non-login ssh channel needs an explicit
+login shell now. `pi update` rewrites the user's own copy in
+place, without root. The system-wide staging it replaces put
+the tree where the workspace user could not write it, and the
+update refused. A store copy would be read-only even for root.
+
+The staging differs per image. Debian and Fedora put the
+official Node tarball and the global packages under `/usr/local`.
+NixOS uses nixpkgs' own Node and the same global packages
+through the system profile. Claude Code's native binary is
+loader-patched to the closure's glibc, because a stock NixOS
+ships no usable loader where the published interpreter points.
+The extension is planted by tmpfiles copy-once rules. The
+per-user pi install rides the same skeleton delivery: baked at
+build on Debian and Fedora, activation-scripted on NixOS. Both
+restore the write bits a store copy propagates away, because
+`pi update` writes into the user's copy.
 
 The pins move with an image rebuild: `agentNodeTarball` in
-`nix/guest-debian.nix`; `piTarball`, `npmDepsHash` (and, on a pi
+`nix/guest-debian.nix`; `piVersion`, `npmDepsHash` (and, on a pi
 bump, the table in `nix/pi-shrinkwrap-integrity.json`),
 `agentHerdrBinary` and its license pin, and the two
 `agentClaude*` tarballs in `nix/agent-toolchain.nix`. The build
@@ -352,10 +370,24 @@ daemon serves it with nothing keyed off the image's name. The
 output is written under `.devenv/state/guest-nixos/`
 (`GUEST_NIXOS_DIR` relocates it); `nix/guest-nixos.nix`
 documents every step. The image ships the same agent toolchain
-as the Debian one: nixpkgs' own Node and the shared pins
+as the Debian one: nixpkgs' own Node and the global pins
 (`nix/agent-toolchain.nix`) are on the system profile, with the
 loader-patched Claude Code and the tmpfiles-planted extension
-staging described above.
+staging described above. pi rides the per-user managed install
+the same way, planted by an activation script instead of the
+overlay. The NixOS leg also grows its own root filesystem at
+activation. `root_mib` sizes the overlay's device while the
+packed filesystem keeps the base image's size, and the base
+root ships only ~400 MiB free. The staging adds ~250 MiB, and
+first boot writes more. A boot that ran out of space could not
+log anyone in. NixOS runs cloud-init too late for its
+`resizefs` to help, so the `msksGrowRoot` activation snippet
+calls `resize2fs` on the root device first. The snippet finds
+the device at `/sysroot`, where activation runs, or at `/`
+after a rebuild. A workspace whose root budget matches the base
+filesystem size sees the grow no-op. The staging itself lands
+piece by piece through a rename. A copy that dies midway never
+leaves a half tree behind.
 
 #### Rebuilding the system inside a NixOS workspace
 
@@ -444,10 +476,13 @@ on one that does not run. The Debian build runs `node`, `pi`,
 `claude`, `fdfind`, and `rg` through the tree's own dynamic
 loader and libraries, the same world the guest execs them in,
 because the build sandbox carries no `/usr/bin/env` or
-`/lib64`. `herdr`, a static binary, runs as-is. pi's and npm's
+`/lib64`. `herdr`, a static binary, runs as-is. `pi` runs here
+against its staged release tree, the tree the launcher execs on
+a real guest. pi's and npm's
 published `#!/usr/bin/env node` shebangs, which that sandbox
 cannot resolve, are asserted byte-exact instead. The NixOS build
-runs the profile binaries directly.
+runs the profile binaries directly, and pi's staged release
+tree under the profile's node.
 
 The first image that shipped the toolchain passed every presence
 check while `pi` could not start: the npm build had rewritten
@@ -512,8 +547,9 @@ with Fedora's own divergences adapted at each step:
 The output is written under `.devenv/state/guest-fedora/`
 (`GUEST_FEDORA_DIR` relocates it); `nix/guest-fedora.nix`
 documents every step. The image stages the same agent toolchain
-as the Debian one (the official Node tarball and the shared pins
-under `/usr/local`) and the same fd/rg staging described above,
+as the Debian one (the official Node tarball and the global pins
+under `/usr/local`, the per-user managed pi install in the two
+homes) and the same fd/rg staging described above,
 from the distro's own rpm. The shared additions both flavors
 stage come from `nix/guest-overlay.nix`; this file owns the
 Fedora-specific legs (btrfs extraction, the in-image kernel, the

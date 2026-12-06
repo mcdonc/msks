@@ -2,20 +2,23 @@
 # the digest-pinned upstream artifacts and the offline builds,
 # factored out of the Debian image when the NixOS image came to
 # ship the same tools. One file owns every pin, so a bump moves
-# both images together.
+# all images together.
 #
-# The derivations are pin-agnostic about staging: pi and Claude
-# Code build into npm's global layout (lib/node_modules) without
-# bin links — the Debian overlay and the NixOS profile each make
-# their own, at the published bin (dist/bundle/cli.js for pi, the
-# wrapper's bin stub for Claude Code). herdr installs the release's
-# static binary with its license. Each image lands them its own
-# way — Debian under /usr/local from the overlay tree, NixOS
-# through the system profile. Node itself is the one pin each image
-# owns separately: the Debian image stages the official standalone
-# tarball (Debian's own Node is older than pi's engines floor),
-# while the NixOS image uses nixpkgs' Node — the platform's own
-# packaging where it exists is the rule, and on NixOS it exists.
+# The derivations are pin-agnostic about staging: pi builds into
+# the per-user managed install the pi.dev installer's own layout
+# defines (#1428, staged into each home), Claude Code builds
+# into npm's global layout (lib/node_modules) without a bin
+# link — the Debian overlay and the NixOS profile each make
+# their own, at the wrapper's bin stub — and herdr installs the
+# release's static binary with its license. Each image lands the
+# global-layout tools its own way — Debian under /usr/local from
+# the overlay tree, NixOS through the system profile — while the
+# pi tree lands in `/etc/skel` and `/root` everywhere. Node is
+# the one pin each image owns separately: the Debian and Fedora
+# images stage the official standalone tarball (Debian's own
+# Node is older than pi's engines floor), while the NixOS image
+# uses nixpkgs' Node — the platform's own packaging where it
+# exists is the rule, and on NixOS it exists.
 #
 # Everything here stays pure derivations: pi's dependency closure
 # is prefetched against its shrinkwrap (npmDepsHash) and installed
@@ -31,28 +34,33 @@
 }:
 
 let
+  # The pi pin's version (#1428): one name for the registry
+  # tarball, the offline build's version, and the managed
+  # release the per-user install stages — they move together.
+  piVersion = "1.8.0";
+
   # The registry tarball behind the pi pin itself. The published
   # tarball ships dist/ prebuilt and no lock: the lock the offline
   # build needs is the install lock below.
   piTarball = pkgs.fetchurl {
     url =
       "https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/"
-      + "pi-coding-agent-1.7.0.tgz";
-    hash = "sha256-ywMf85t10EJ5fXSAM5h92cDlZzczlxcsC07WYdC/SCQ=";
+      + "pi-coding-agent-${piVersion}.tgz";
+    hash = "sha256-MrC6bcFRpMo+9GOE56YoNd9aeF90+BugzxHXvipdtrw=";
   };
 
   # The pi pin's lock (#616): upstream stopped shipping a
   # shrinkwrap inside the tarball, but keeps the pi.dev
   # installer's lock root in the monorepo — a package-lock.json
   # that pins the agent's whole runtime closure, digest-pinned to
-  # the v1.7.0 tag; the patch step rebases the lock's root onto
+  # the pin's own tag; the patch step rebases the lock's root onto
   # the agent itself (the installer's root shape is not a build
   # root).
   piInstallLock = pkgs.fetchurl {
     url =
       "https://raw.githubusercontent.com/earendil-works/pi/"
-      + "v1.7.0/packages/coding-agent/install-lock/package-lock.json";
-    hash = "sha256-taFdIfeAXLuzUWUgKhF3Z1tnWq33/Kc6S68k+BUn3II=";
+      + "v${piVersion}/packages/coding-agent/install-lock/package-lock.json";
+    hash = "sha256-miTr/Ry0ecjTovwlXi362Q9/iS1eXpKCADhoGOcFmo8=";
   };
 
   # The herdr pin (#266): the terminal workspace manager for AI
@@ -176,17 +184,14 @@ let
   # The pi pin (#266): the npm package built offline from its own
   # shrinkwrap — npmDepsHash pins the whole dependency closure, so
   # the build is reproducible and no network touches the sandbox.
-  # The output is the npm tree each image stages its own way; the
-  # bin link here serves the profile consumers (the NixOS image's
-  # systemPackages) at the published bin, the same target the
-  # Debian overlay links itself. pi's shebangs carry
-  # `env node` — a workspace's PATH must hold Node wherever pi is
-  # reachable.
+  # The output is the npm tree the per-user managed install below
+  # stages; pi's shebangs carry `env node` — a workspace's PATH
+  # must hold Node wherever pi is reachable.
   piPackage = pkgs.buildNpmPackage {
     pname = "pi-coding-agent";
-    version = "1.7.0";
+    version = piVersion;
     src = patchedPiSource;
-    npmDepsHash = "sha256-pCR0JfNE3mjy/joxYyYjTZKlblbr0shsvMUvfYi0i8Y=";
+    npmDepsHash = "sha256-t82NONij1PHt+acGahdIegQw+UQp7fzeilZzyxugbP0=";
     # The published package ships dist/ prebuilt; there is nothing
     # to compile.
     buildPhase = ''
@@ -195,10 +200,8 @@ let
     '';
     installPhase = ''
       runHook preInstall
-      mkdir -p $out/lib/node_modules/pi-coding-agent $out/bin
+      mkdir -p $out/lib/node_modules/pi-coding-agent
       cp -r ./. $out/lib/node_modules/pi-coding-agent/
-      ln -s ../lib/node_modules/pi-coding-agent/dist/bundle/cli.js \
-        $out/bin/pi
       runHook postInstall
     '';
     # stdenv's fixup patchShebangs rewrites `env node` (and `env
@@ -229,6 +232,57 @@ let
       fi
     '';
   };
+
+  # The per-user managed pi install (#1428): the layout the
+  # pi.dev installer leaves behind for one user, assembled from
+  # the same pinned piPackage tree the build already produces.
+  # Every image stages this tree into `/etc/skel` (every
+  # identity-seeded login user copies the skeleton at useradd -m)
+  # and into `/root` (root seeds no skeleton), with `~/.local/bin`
+  # on every login PATH. That layout is the one `pi update`
+  # rewrites in place without root — the system-wide staging it
+  # replaces refused the update for the workspace user and
+  # failed at npm's EEXIST under sudo, and a nix-store copy is
+  # read-only even for root. The sh launcher is the installer's
+  # own script, copied verbatim: it resolves its own symlink
+  # (`~/.local/bin/pi`), reads the managed root's current-version
+  # file, execs the release tree's `.bin/pi`, and exports
+  # PI_MANAGED_INSTALL_ROOT — the variable pi's updater keys on.
+  # The release tree nests the pinned package at
+  # `node_modules/@earendil-works/pi-coding-agent` with its
+  # dependency node_modules inside, a resolution layout npm's ci
+  # would flatten; the launcher's `.bin` link points into it, and
+  # an update installs its own release beside it and prunes this
+  # one. The marker carries no entrypoint (pi treats it as
+  # optional); the installer rewrites marker and launcher, with
+  # the entrypoint of its own PATH link, on the first real
+  # install staged over this one.
+  piManagedUserInstall = pkgs.runCommand "agent-pi-user-install" { } ''
+    set -eu
+    mods=$out/.pi/agent/install/releases/${piVersion}/node_modules
+    mkdir -p $mods/@earendil-works $mods/.bin
+    cp -r ${piPackage}/lib/node_modules/pi-coding-agent \
+      $mods/@earendil-works/pi-coding-agent
+    ln -s \
+      ../@earendil-works/pi-coding-agent/dist/bundle/cli.js \
+      $mods/.bin/pi
+    install -D -m 0755 ${./guest-pi-launcher.sh} \
+      $out/.pi/agent/bin/pi
+    install -D -m 0644 ${./guest-pi-managed-install.json} \
+      $out/.pi/agent/install/managed-install.json
+    printf '%s\n' '${piVersion}' \
+      > $out/.pi/agent/install/current-version
+    mkdir -p $out/.local/bin
+    ln -s ../../.pi/agent/bin/pi $out/.local/bin/pi
+    # The contract the launcher and pi's updater both walk:
+    # the release bin resolves through its link, and the
+    # current-version file names a release dir that exists.
+    test -x $out/.pi/agent/bin/pi
+    test -x $out/.local/bin/pi
+    test -x $mods/.bin/pi
+    test -d \
+      $out/.pi/agent/install/releases/"$(cat $out/.pi/agent/install/current-version)"
+  '';
 
   # herdr installed (#266): the static binary, executable as-is,
   # with its license beside it, in the layout every image's staging
@@ -271,7 +325,8 @@ in
     claudePackage
     claudeLoaderPatched
     herdrPackage
-    piPackage
+    piManagedUserInstall
+    piVersion
     ;
   # The platform package's name (#637): staging-side guards walk
   # the nested native binary by this path segment.
