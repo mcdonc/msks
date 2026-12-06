@@ -309,12 +309,11 @@ profile, where the workspace user could not write it.
 The staging differs per image. Debian and Fedora put the
 official Node tarball and herdr under `/usr/local`. NixOS uses
 nixpkgs' own Node and herdr through the system profile. The
-extension is planted by tmpfiles copy-once rules. The
-per-user pi and Claude Code installs ride the same skeleton
-delivery: baked at build on Debian and Fedora,
-activation-scripted on NixOS. Both restore the write bits a
-store copy propagates away, because the updaters write into the
-user's copies.
+extension is planted by tmpfiles copy-once rules. The per-user
+pi and Claude Code installs use the same skeleton delivery:
+baked at build on Debian and Fedora, activation-scripted on
+NixOS. Both restore the write bits a store copy propagates away,
+because the updaters write into the user's copies.
 
 The NixOS leg keeps a loader patch on the staged Claude Code
 binary. The published binary's interpreter is
@@ -322,18 +321,20 @@ binary. The published binary's interpreter is
 path with a refusal, not a loader: activation materializes
 `/lib64` as nixpkgs' stub-ld, which exits 127 with a "NixOS
 cannot run dynamically linked executables" message. The staged
-binary is patched against the closure's glibc, so it runs. The
-same question reaches Claude's own updater there, and the
+binary is patched against the closure's glibc, so it runs.
+
+The same question reaches Claude's own updater there, and the
 verified answer: `claude update` on a NixOS workspace installs
 the newer self into the user's versions directory beside the
-staged pin, re-points the launcher at it, and exits 0 — and the
+staged pin, re-points the launcher at it, and exits 0. The
 downloaded binary then fails to exec through the stub loader
-(rc-127), so `claude` stays broken until the launcher is
-re-pointed at a version that runs (the staged, patched pin
-remains in the versions directory). That is the tool's own
-behavior on NixOS, not the staging's; a `programs.nix-ld` shim
-added through the workspace's own rebuild would let the
-downloaded selves run too.
+(rc-127), and `claude` stays broken until the launcher is
+re-pointed at a version that runs. The staged, patched pin
+remains in the versions directory at that moment; Claude's own
+version pruning can remove it later, exactly as it prunes any
+old version. That is the tool's own behavior on NixOS, not the
+staging's. A `programs.nix-ld` shim added through the
+workspace's own rebuild would let the downloaded selves run too.
 
 The pins move with an image rebuild: `agentNodeTarball` in
 `nix/guest-debian.nix`; `piVersion`, `npmDepsHash` (and, on a pi
@@ -408,9 +409,9 @@ activation script instead of the overlay. The NixOS leg also
 grows its own root filesystem at
 activation. `root_mib` sizes the overlay's device while the
 packed filesystem keeps the base image's size, and the base
-root ships only ~400 MiB free. The staging adds ~1.2 GiB — a
+root ships only ~400 MiB free. The staging adds ~1.0 GiB, a
 copy of the per-user pi install and one of the per-user Claude
-Code install for each of the two homes it seeds — and first
+Code install for each of the two homes it seeds, and first
 boot writes more. A boot that ran out of space could not
 log anyone in. NixOS runs cloud-init too late for its
 `resizefs` to help, so the `msksGrowRoot` activation snippet
@@ -514,9 +515,9 @@ a real guest. `claude` runs from its staged launcher, the link
 that resolves to the versioned binary. pi's and npm's
 published `#!/usr/bin/env node` shebangs, which that sandbox
 cannot resolve, are asserted byte-exact instead. The NixOS build
-runs the profile binaries directly, and the staged per-user
-trees — pi's release under the profile's node, and claude's
-loader-patched version file — alongside them.
+runs the profile binaries directly. It also runs the staged
+per-user trees: pi's release under the profile's node, and
+claude's loader-patched version file.
 
 The first image that shipped the toolchain passed every presence
 check while `pi` could not start: the npm build had rewritten

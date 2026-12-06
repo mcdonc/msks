@@ -4,16 +4,17 @@
 # ship the same tools. One file owns every pin, so a bump moves
 # all images together.
 #
-# The derivations are pin-agnostic about staging: pi builds into
-# the per-user managed install the pi.dev installer's own layout
-# defines (#1428, staged into each home), Claude Code builds
-# into npm's global layout (lib/node_modules) without a bin
-# link — the Debian overlay and the NixOS profile each make
-# their own, at the wrapper's bin stub — and herdr installs the
-# release's static binary with its license. Each image lands the
-# global-layout tools its own way — Debian under /usr/local from
-# the overlay tree, NixOS through the system profile — while the
-# pi tree lands in `/etc/skel` and `/root` everywhere. Node is
+# The derivations are pin-agnostic about staging: pi builds
+# into the per-user managed install the pi.dev installer's own
+# layout defines (#1428) and Claude Code into the per-user
+# native install its own updater owns (#1429) — the versioned
+# binary under `~/.local/share/claude/versions` with the
+# `~/.local/bin/claude` launcher — both staged into `/etc/skel`
+# and `/root` by every image, and herdr installs the release's
+# static binary with its license. herdr lands its own way per
+# image — under /usr/local from the Debian and Fedora overlay
+# trees, on the NixOS system profile — while the per-user trees
+# land in the two homes everywhere. Node is
 # the one pin each image owns separately: the Debian and Fedora
 # images stage the official standalone tarball (Debian's own
 # Node is older than pi's engines floor), while the NixOS image

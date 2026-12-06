@@ -2298,6 +2298,39 @@ async def test_home_import_refused_below_the_storage_floor(
     assert "before importing a home volume" in refused.json()["detail"]
 
 
+@realtools
+async def test_home_import_refused_below_the_home_floor(client) -> None:
+    """The home floor holds at the import path too (#1429): a body
+    that lands a volume below the skeleton floor is a named client
+    refusal before the atomic install, so the workspace keeps its
+    existing volume — an imported home too small for the first
+    boot's skeleton copies is the exact failure the create and
+    resize gates prevent, and the byte stream is the third door
+    the same floor must close."""
+    http, app, _stub = client
+    app.state.settings.vmm.state_dir.mkdir(parents=True, exist_ok=True)
+    created = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-home-small", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    assert created.status_code == 201
+    wid = created.json()["id"]
+    await plant_volume(app, wid, 64)
+    volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
+    body = volume.read_bytes()
+    refused = await http.put(
+        f"/api/v1/workspaces/{wid}/home",
+        content=body,
+        headers=auth(),
+    )
+    assert refused.status_code == 400
+    assert "skeleton copies" in refused.json()["detail"]
+    # The refused import installed nothing: the volume it found is
+    # the volume that stays.
+    assert volume.stat().st_size == 64 * 1024 * 1024
+
+
 async def test_image_import_refused_by_incoming_size(
     client, monkeypatch, tmp_path
 ) -> None:

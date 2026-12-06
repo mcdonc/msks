@@ -380,18 +380,16 @@ async def create_home_volume(target: Path, spec: VmSpec, settings) -> None:
                 "-F",
                 # One inode per 8 KiB, not ext4's one-per-16-KiB
                 # default (#1428): a home volume holds whole user
-                # homes, and the per-user installs each copied
-                # home carries tens of thousands of files — pi's
-                # ~17,000, Claude Code's one big binary, and
-                # the dotfiles both accrue. Two skeleton copies
-                # (the placeholder msks user's and the login
-                # user's) sat past the default density's ceiling on
-                # a floor-sized volume, where a copy fails
-                # inode-starved with blocks free. The #1429 floor
-                # rise buys headroom; the doubled density keeps the
-                # two-copy baseline at half the table on any size a
-                # workspace takes, and the table itself costs ~3% of
-                # the volume.
+                # homes, and the per-user installs make the
+                # two-copy skeleton baseline ~35,000 files (pi's
+                # ~17,000 per copy; Claude Code adds one big
+                # binary). The default density's table starved
+                # that baseline on #1428's floor-sized volume —
+                # a copy failed with blocks free. The #1429 floor
+                # rise puts the baseline at an eighth of a
+                # floor-sized default table; the doubled density
+                # stays as cheap insurance for a home grown dense
+                # past its table, and costs ~3% of the volume.
                 "-i",
                 "8192",
                 "-L",
@@ -868,7 +866,10 @@ async def read_volume(fd: int) -> AsyncIterator[bytes]:
 
 
 async def import_home_volume(
-    state_dir: Path, workspace_id: str, chunks: AsyncIterator[bytes]
+    state_dir: Path,
+    workspace_id: str,
+    chunks: AsyncIterator[bytes],
+    floor_b: int = 0,
 ) -> int:
     """Install an uploaded ext4 image as the workspace's volume (#80).
 
@@ -880,7 +881,11 @@ async def import_home_volume(
     refused at kilobyte cost, not its full size) and again before
     the atomic install for short bodies: a refused body leaves the
     old volume in place, and the ``finally`` sweeps the scratch
-    either way.
+    either way. ``floor_b`` is the home floor in bytes (#1429): a
+    body whose pinned size lands under it is refused the same way,
+    before the install — an imported volume below the floor cannot
+    hold the skeleton copies a first boot makes, the exact failure
+    the create and resize gates refuse.
     """
     home = home_volume_path(state_dir, workspace_id)
     home.parent.mkdir(parents=True, exist_ok=True)
@@ -897,6 +902,13 @@ async def import_home_volume(
                 checked = True
             total = await drain_windows(fd, pending, total)
         total = await finish_volume(fd, scratch, pending, total, checked)
+        if total < floor_b:
+            raise ValueError(
+                "the imported home volume is "
+                f"{total // (1024 * 1024)} MiB; a workspace home must be "
+                f"at least {floor_b // (1024 * 1024)} MiB to hold the "
+                "skeleton copies its first boot makes"
+            )
         install(scratch, home)
         return total
     finally:

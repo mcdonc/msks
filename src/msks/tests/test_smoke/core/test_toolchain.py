@@ -77,10 +77,11 @@ async def test_local_agent_toolchain() -> None:
         # Claude Code ~384 MiB). The root holds two copies (the
         # skeleton and root's own) beside the base image's own
         # tree — an out-of-space boot cannot log anyone in. The
-        # home carries two copies too (the seed-made msks home
-        # plus the probe account the skel delivery check
-        # creates). The sizing story lives in docs/images.md's
-        # toolchain section.
+        # home holds two copies too: the create seeds an identity,
+        # so the placeholder msks user's home is made at first
+        # boot, and the probe account the skel delivery check
+        # creates takes the second. The sizing story lives in
+        # docs/images.md's toolchain section.
         root_mib=4096,
         home_mib=2048,
         egress=False,
@@ -161,6 +162,8 @@ async def test_local_agent_toolchain() -> None:
                 microvm,
                 wid,
                 f'test -x "{home}/.local/share/claude/versions/2.1.332" '
+                f'&& test "$(readlink "{home}/.local/bin/claude")" '
+                '= "../share/claude/versions/2.1.332" '
                 "&& echo CLAUDEHOME-$((6*7))",
                 "CLAUDEHOME-42",
             )

@@ -681,13 +681,18 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert 'mv "$home"/.pi/agent/bin.staging' in configuration
     # The claude launcher (#1429): a relative link the updater
     # re-points, created only when absent so the updater's own
-    # launcher edits survive re-activation.
+    # launcher edits survive re-activation — and re-healed to the
+    # staged pin when it dangles (the version it named is gone).
     assert (
         "ln -s ../share/claude/versions/${toolchain.claudeVersion}"
         in configuration
     )
     assert '[ ! -L "$home"/.local/bin/claude ]' in configuration
-    # The root grow (#1428, #1429): the staging needs ~1.2 GiB the
+    assert (
+        'rm -f "$home"/.local/bin/claude\n        fi\n'
+        '        if [ ! -e "$home"/.local/bin/claude ]' in configuration
+    )
+    # The root grow (#1428, #1429): the staging needs ~1.0 GiB the
     # packed base filesystem cannot hold, and activation runs
     # inside the initrd (the real root at /sysroot), where no unit
     # or cloud-init resize can help — the snippet resolves the

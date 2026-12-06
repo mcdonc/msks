@@ -6,6 +6,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ...identity import LOGIN_NAME_RE
 
+#: The home volume's create and resize floor (#1428, #1429), in
+#: MiB — the import path holds the same line against a body that
+#: would land below it. Two skeleton copies (the placeholder msks
+#: user's and the login user's) carry ~1 GiB of per-user
+#: toolchain, so a smaller home fills at the first boot's
+#: ``useradd -m`` and the workspace cannot be reached.
+HOME_MIB_FLOOR = 2048
+
 
 class TokenCreate(BaseModel):
     name: str = "api"
@@ -106,7 +114,7 @@ class WorkspaceResize(BaseModel):
     root_mib: int | None = Field(default=None, ge=256, le=65536)
     # The create floor holds here too (the comment above): the
     # home must keep holding the skeleton the login user copied.
-    home_mib: int | None = Field(default=None, ge=2048, le=65536)
+    home_mib: int | None = Field(default=None, ge=HOME_MIB_FLOOR, le=65536)
     cpus: int | None = Field(default=None, ge=1, le=64)
     mem_mib: int | None = Field(default=None, ge=64, le=1 << 15)
 
@@ -237,7 +245,7 @@ class WorkspaceCreate(BaseModel):
     # ~1 GiB, and a smaller home fills at first boot, the login
     # user's key write fails, and the workspace cannot be
     # reached.
-    home_mib: int | None = Field(default=None, ge=2048, le=65536)
+    home_mib: int | None = Field(default=None, ge=HOME_MIB_FLOOR, le=65536)
     # Egress networking (#52): boots with a virtio-net NIC onto a
     # per-VM host tap — the default. "egress": false opts
     # into the no-NIC posture.

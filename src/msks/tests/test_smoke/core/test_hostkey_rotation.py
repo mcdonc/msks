@@ -59,7 +59,7 @@ def spec_of(wid: str, mounts: tuple) -> VmSpec:
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
         # 4 GiB root / 1 GiB home: the per-user toolchain staging
-        # (#1428, #1429) writes ~1.2 GiB onto the root — a copy of
+        # (#1428, #1429) writes ~1.0 GiB onto the root — a copy of
         # the pi install (~120 MiB) plus a copy of the Claude Code
         # native install (~384 MiB), for each of the two homes it
         # seeds — and ~500 MiB onto the home for the seed-made msks

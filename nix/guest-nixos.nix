@@ -454,7 +454,7 @@ let
         # pinned version — but the glob must expand before the
         # readelf guards below quote it.
         claudeElf=$(echo "$claudeInstall"/.local/share/claude/versions/*)
-        test -n "$claudeElf" \
+        test -f "$claudeElf" \
           || { echo "the staged claude tree names no version file" >&2; \
                exit 1; }
         test -x "$claudeInstall"/.local/bin/claude

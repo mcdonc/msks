@@ -691,7 +691,7 @@ in
     # The root fs grow (#1428): the workspace's root overlay can
     # exceed the base image's filesystem (root_mib sizes the
     # device, the packed fs keeps the base size), and the staging
-    # below writes ~1.2 GiB the base fs cannot hold — a copy of
+    # below writes ~1.0 GiB the base fs cannot hold — a copy of
     # the per-user pi install (~120 MiB) plus a copy of the
     # per-user Claude Code native install (~384 MiB), for each of
     # the two homes it seeds — and NixOS runs cloud-init too late
@@ -778,10 +778,14 @@ in
           mv "$home"/.local/bin.staging "$home"/.local/bin
         fi
         # Claude Code (#1429): the versions tree lands by the same
-        # rename, then the launcher — the link `claude update`
-        # re-points — only when absent, so the updater's own
-        # launcher edits survive re-activation. The link is
-        # relative: the skeleton copy lands in any user's home.
+        # rename, then the launcher. The link the updater re-points
+        # is the user's once it exists: it is created only when
+        # absent, so the updater's own launcher edits survive
+        # re-activation. A DANGLING link is not an edit — the
+        # version it named is gone (the updater's pruning, or a
+        # user's delete) — and the staged pin is present, so the
+        # link re-heals to it. The link is relative: the skeleton
+        # copy lands in any user's home.
         if [ ! -e "$home"/.local/share/claude ]; then
           rm -rf "$home"/.local/share/claude.staging
           mkdir -p "$home"/.local/share
@@ -791,6 +795,10 @@ in
           chmod -R u+w "$home"/.local/share/claude.staging
           mv "$home"/.local/share/claude.staging \
             "$home"/.local/share/claude
+        fi
+        if [ -L "$home"/.local/bin/claude ] \
+          && [ ! -e "$home"/.local/bin/claude ]; then
+          rm -f "$home"/.local/bin/claude
         fi
         if [ ! -e "$home"/.local/bin/claude ] \
           && [ ! -L "$home"/.local/bin/claude ]; then

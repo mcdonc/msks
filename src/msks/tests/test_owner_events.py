@@ -157,6 +157,7 @@ def test_the_live_tail_scopes_workspace_frames_by_owner(
 @realtools
 def test_the_live_tail_scopes_home_volume_frames_by_owner(
     tmp_path: Path,
+    monkeypatch,
 ) -> None:
     """#1095: the home-volume move frames attribute to the moving
     workspace's owner — alice's export reaches her socket alone,
@@ -164,7 +165,12 @@ def test_the_live_tail_scopes_home_volume_frames_by_owner(
     follow-up starts (the known frames that would displace a
     leak) stay on their own sockets."""
     from fastapi.testclient import TestClient
+    from msks.server.api import volumes as volumes_mod
 
+    # The volumes are 8 MiB stand-ins; the home import floor
+    # (#1429) is zeroed so the import under test is admitted —
+    # the floor's own contract is pinned in test_api.
+    monkeypatch.setattr(volumes_mod, "HOME_MIB_FLOOR", 0)
     app, api = owner_daemon(tmp_path)
     client = TestClient(peer_from_header(api))
     with client:
