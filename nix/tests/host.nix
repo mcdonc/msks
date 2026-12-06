@@ -58,13 +58,13 @@ pkgs.testers.runNixOSTest {
 
   meta = {
     maintainers = [ ];
-    # 2700s: the first boot's skeleton copies (the per-user pi
-    # install, #1428) write ~250 MiB and ~35,000 inodes through
-    # two levels of virtual disks on the pool's slower runner
-    # class, past the 900s the first ssh read's wait once
-    # allowed — the budget holds that plus the restart and
-    # egress legs.
-    timeout = 2700;
+    # 2700s→5400s: the first boot's skeleton copies (the
+    # per-user pi and Claude Code installs, #1428 and #1429)
+    # write ~1 GiB and ~35,000 inodes through two levels of
+    # virtual disks on the pool's slower runner class, past the
+    # 900s the first ssh read's wait once allowed — the budget
+    # holds that plus the restart and egress legs.
+    timeout = 5400;
   };
   nodes.machine =
     { ... }:
@@ -137,10 +137,14 @@ pkgs.testers.runNixOSTest {
       # The workspace's microvm: 2 GiB of the 6 GiB the daemon,
       # the daemon's tools, and the share's virtiofsd share with
       # it; the disk holds the store, the imported image, and the
-      # workspace's volumes.
+      # workspace's volumes. The image grew with the per-user
+      # Claude Code staging (#1429, ~1 GiB baked into the
+      # archive): the import's admission counts the archive twice
+      # (the retained copy plus its unpacked cache), and 12 GiB
+      # no longer cleared the floor plus the bytes.
       virtualisation.memorySize = 6144;
       virtualisation.cores = 4;
-      virtualisation.diskSize = 12288;
+      virtualisation.diskSize = 16384;
     };
 
   nodes.egressoff =
@@ -185,10 +189,11 @@ pkgs.testers.runNixOSTest {
       # The workspace's microvm without a share: 2 GiB of 4 for the
       # guest, the daemon, and the imported image; no virtiofsd to
       # share memory with. The disk mirrors the machine's for the same
-      # reasons: the store, the imported image, and the volumes.
+      # reasons: the store, the imported image, and the volumes —
+      # and the same #1429 image growth.
       virtualisation.memorySize = 4096;
       virtualisation.cores = 2;
-      virtualisation.diskSize = 12288;
+      virtualisation.diskSize = 16384;
     };
 
   # The resolver's success path (#1270): the bare enable — egress
@@ -487,15 +492,16 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the workspace boots with a share"):
         # Small for a lane VM: 2 vCPU, 2 GiB, a 1 GiB root
-        # overlay and a 512 MiB home (the create floor since
-        # #1428 — the home carries two skeleton copies, the
-        # placeholder msks user's and the login user's, each with
-        # the per-user pi install). The share is alice's tree,
+        # overlay (clamped up to the image's own size) and a
+        # 2048 MiB home (the create floor since #1429 — the home
+        # carries two skeleton copies, the placeholder msks
+        # user's and the login user's, each with the per-user pi
+        # and Claude Code installs). The share is alice's tree,
         # mounted at /mnt/share in the guest.
         machine.succeed(
             "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
             "msks create --start --cpus 2 --mem-mib 2048 "
-            "--root-mib 1024 --home-mib 512 "
+            "--root-mib 1024 --home-mib 2048 "
             "--share ~/share:/mnt/share module-ws'"
         )
         try:
@@ -525,10 +531,11 @@ pkgs.testers.runNixOSTest {
         # the workspace's ssh (the forward over the tap, the
         # identity the create planted). The bound is the default
         # wait's 900s grown past: this read waits out the first
-        # boot's skeleton copies (the per-user pi install, #1428,
-        # ~250 MiB), which a fast host finishes in under a minute
-        # and the pool's nested disks take many more — the pre-
-        # #1426 pool read already ran 9x a hosted one. A timeout
+        # boot's skeleton copies (the per-user pi and Claude Code
+        # installs, #1428 and #1429, ~1 GiB), which a fast host
+        # finishes in under a minute and the pool's nested disks
+        # take many more — the pre-#1426 pool read already ran 9x
+        # a hosted one. A timeout
         # dumps the guest's own serial log and the daemon's tail
         # before failing: the wait's verdict alone cannot say
         # whether the guest was still copying or wedged.
@@ -536,7 +543,7 @@ pkgs.testers.runNixOSTest {
             out = machine.wait_until_succeeds(
                 "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
                 "msks ssh module-ws cat /mnt/share/who.txt'",
-                timeout=dt.timedelta(seconds=1800),
+                timeout=dt.timedelta(seconds=3600),
             )
         except Exception:
             # The guest's own console is the only window into its
@@ -712,7 +719,7 @@ pkgs.testers.runNixOSTest {
         egressoff.succeed(
             "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
             "msks create --start --no-egress --cpus 2 --mem-mib 2048 "
-            "--root-mib 1024 --home-mib 512 module-ws-off'"
+            "--root-mib 1024 --home-mib 2048 module-ws-off'"
         )
         try:
             egressoff.wait_until_succeeds(

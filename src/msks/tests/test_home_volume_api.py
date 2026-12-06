@@ -31,8 +31,17 @@ IMAGE = ext4_image([b"volume-bytes".ljust(persist.HOME_WINDOW_B, b"v")])
 
 
 @pytest.fixture
-async def home_api(tmp_path: Path):
-    """The real API surface with the seam stubbed, and its parts."""
+async def home_api(tmp_path: Path, monkeypatch):
+    """The real API surface with the seam stubbed, and its parts.
+
+    The home import floor (#1429) is zeroed for this suite: its
+    images are kilobyte-scale stand-ins pinning the stream, lock,
+    and CLI mechanics, while the floor's own contract is pinned
+    in test_api against the real constant and a real volume.
+    """
+    from msks.server.api import volumes as volumes_mod
+
+    monkeypatch.setattr(volumes_mod, "HOME_MIB_FLOOR", 0)
     settings = Settings(
         vmm=VmmSettings(state_dir=tmp_path / "vms"),
         net=NetSettings(enabled=False),
@@ -361,7 +370,7 @@ async def test_import_disk_failure_is_503(home_api, monkeypatch) -> None:
     the named cause; the workspace keeps its row and its volume."""
     from msks.microvm.errors import MicrovmError
 
-    async def boom(state_dir, workspace_id, chunks):
+    async def boom(state_dir, workspace_id, chunks, floor_b=0):
         raise MicrovmError("could not install the volume: no space")
 
     monkeypatch.setattr(

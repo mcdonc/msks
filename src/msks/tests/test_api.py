@@ -716,7 +716,7 @@ async def test_resize_refuses_a_stopping_workspace(client) -> None:
     await app.state.model.set_status(wid, "stopping")
     refused = await http.post(
         "/api/v1/workspaces/ws-sg/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert refused.status_code == 409
@@ -1525,13 +1525,13 @@ async def test_create_records_requested_sizes(client) -> None:
             "kernel": "/k",
             "rootfs": "/r",
             "root_mib": 512,
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     row = created.json()
-    assert (row["root_mib"], row["home_mib"]) == (512, 512)
+    assert (row["root_mib"], row["home_mib"]) == (512, 2048)
 
 
 async def test_start_on_foreign_host_is_rejected(client) -> None:
@@ -2298,6 +2298,39 @@ async def test_home_import_refused_below_the_storage_floor(
     assert "before importing a home volume" in refused.json()["detail"]
 
 
+@realtools
+async def test_home_import_refused_below_the_home_floor(client) -> None:
+    """The home floor holds at the import path too (#1429): a body
+    that lands a volume below the skeleton floor is a named client
+    refusal before the atomic install, so the workspace keeps its
+    existing volume — an imported home too small for the first
+    boot's skeleton copies is the exact failure the create and
+    resize gates prevent, and the byte stream is the third door
+    the same floor must close."""
+    http, app, _stub = client
+    app.state.settings.vmm.state_dir.mkdir(parents=True, exist_ok=True)
+    created = await http.post(
+        "/api/v1/workspaces",
+        json={"id": "ws-home-small", "kernel": "/k", "rootfs": "/r"},
+        headers=auth(),
+    )
+    assert created.status_code == 201
+    wid = created.json()["id"]
+    await plant_volume(app, wid, 64)
+    volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
+    body = volume.read_bytes()
+    refused = await http.put(
+        f"/api/v1/workspaces/{wid}/home",
+        content=body,
+        headers=auth(),
+    )
+    assert refused.status_code == 400
+    assert "skeleton copies" in refused.json()["detail"]
+    # The refused import installed nothing: the volume it found is
+    # the volume that stays.
+    assert volume.stat().st_size == 64 * 1024 * 1024
+
+
 async def test_image_import_refused_by_incoming_size(
     client, monkeypatch, tmp_path
 ) -> None:
@@ -2415,7 +2448,7 @@ async def test_resize_grows_the_home_volume(client) -> None:
     http, app, _stub = client
     created = await http.post(
         "/api/v1/workspaces",
-        json={"id": "ws-rs", "kernel": "/k", "rootfs": "/r", "home_mib": 512},
+        json={"id": "ws-rs", "kernel": "/k", "rootfs": "/r", "home_mib": 2048},
         headers=auth(),
     )
     assert created.status_code == 201
@@ -2423,14 +2456,14 @@ async def test_resize_grows_the_home_volume(client) -> None:
     await plant_volume(app, wid, 64)
     resized = await http.post(
         "/api/v1/workspaces/ws-rs/resize",
-        json={"home_mib": 1024},
+        json={"home_mib": 4096},
         headers=auth(),
     )
     assert resized.status_code == 200
     body = resized.json()
-    assert body["home_mib"] == 1024
+    assert body["home_mib"] == 4096
     volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
-    assert volume.stat().st_size == 1024 * 1024 * 1024
+    assert volume.stat().st_size == 4096 * 1024 * 1024
 
 
 @realtools
@@ -2438,20 +2471,20 @@ async def test_resize_shrinks_the_home_volume(client) -> None:
     http, app, _stub = client
     created = await http.post(
         "/api/v1/workspaces",
-        json={"id": "ws-sh", "kernel": "/k", "rootfs": "/r", "home_mib": 1024},
+        json={"id": "ws-sh", "kernel": "/k", "rootfs": "/r", "home_mib": 4096},
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    await plant_volume(app, wid, 1024)
+    await plant_volume(app, wid, 4096)
     resized = await http.post(
         "/api/v1/workspaces/ws-sh/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert resized.status_code == 200
     volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
-    assert volume.stat().st_size == 512 * 1024 * 1024
+    assert volume.stat().st_size == 2048 * 1024 * 1024
 
 
 async def test_resize_grows_the_overlay(client) -> None:
@@ -2591,18 +2624,18 @@ async def test_resize_without_a_volume_updates_the_row(client) -> None:
             "id": "ws-heal",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     resized = await http.post(
         "/api/v1/workspaces/ws-heal/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert resized.status_code == 200
-    assert resized.json()["home_mib"] == 512
+    assert resized.json()["home_mib"] == 2048
 
 
 async def test_resize_maps_a_refused_shrink_to_409(client, tmp_path) -> None:
@@ -2622,16 +2655,16 @@ async def test_resize_maps_a_refused_shrink_to_409(client, tmp_path) -> None:
             "id": "ws-full",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 1024,
+            "home_mib": 4096,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    await plant_raw_volume(app, wid, 1024)
+    await plant_raw_volume(app, wid, 4096)
     refused = await http.post(
         "/api/v1/workspaces/ws-full/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert refused.status_code == 409
@@ -2668,7 +2701,7 @@ async def test_resize_names_a_vanished_row(client, monkeypatch) -> None:
             "id": "ws-gone",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
@@ -2687,7 +2720,7 @@ async def test_resize_names_a_vanished_row(client, monkeypatch) -> None:
     monkeypatch.setattr(app.state.model, "get_workspace", vanishing)
     resized = await http.post(
         "/api/v1/workspaces/ws-gone/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert resized.status_code == 404
@@ -2747,7 +2780,7 @@ async def test_resize_combined_failure_leaves_nothing_moved(client) -> None:
             "kernel": "/k",
             "rootfs": "/r",
             "root_mib": 256,
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
@@ -2759,13 +2792,13 @@ async def test_resize_combined_failure_leaves_nothing_moved(client) -> None:
     overlay.write_bytes(b"")
     failed = await http.post(
         "/api/v1/workspaces/ws-combined/resize",
-        json={"root_mib": 512, "home_mib": 512},
+        json={"root_mib": 512, "home_mib": 2048},
         headers=auth(),
     )
     assert failed.status_code == 503
     row = await app.state.model.get_workspace(wid)
     assert row["root_mib"] == 256
-    assert row["home_mib"] == 512
+    assert row["home_mib"] == 2048
     volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
     assert volume.stat().st_size == 64 * 1024 * 1024
 
@@ -2780,7 +2813,7 @@ async def test_resize_refuses_a_foreign_host(client, monkeypatch) -> None:
             "id": "ws-foreign",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
@@ -2788,7 +2821,7 @@ async def test_resize_refuses_a_foreign_host(client, monkeypatch) -> None:
     monkeypatch.setattr(app.state.settings.vmm, "host_name", "hv-elsewhere")
     refused = await http.post(
         "/api/v1/workspaces/ws-foreign/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert refused.status_code == 409
@@ -2842,16 +2875,16 @@ async def test_resize_maps_an_e2fsck_operational_failure_to_503(
             "id": "ws-op",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 1024,
+            "home_mib": 4096,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    await plant_raw_volume(app, wid, 1024)
+    await plant_raw_volume(app, wid, 4096)
     failed = await http.post(
         "/api/v1/workspaces/ws-op/resize",
-        json={"home_mib": 512},
+        json={"home_mib": 2048},
         headers=auth(),
     )
     assert failed.status_code == 503
@@ -2876,7 +2909,7 @@ async def test_resize_maps_a_grow_failure_to_503(client, tmp_path) -> None:
             "id": "ws-grow",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
@@ -2885,7 +2918,7 @@ async def test_resize_maps_a_grow_failure_to_503(client, tmp_path) -> None:
     await plant_raw_volume(app, wid, 64)
     failed = await http.post(
         "/api/v1/workspaces/ws-grow/resize",
-        json={"home_mib": 1024},
+        json={"home_mib": 4096},
         headers=auth(),
     )
     assert failed.status_code == 503
@@ -2905,32 +2938,33 @@ async def test_resize_follows_the_file_not_the_row(client) -> None:
             "id": "ws-big",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 2048,
+            "home_mib": 8192,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    # The imported volume: 1024 MiB under a 512 MiB row would be
-    # the pre-floor shape; the values scale to clear the #1428
+    # The imported volume: 4096 MiB under an 8192 MiB row is the
+    # pre-resize shape; the target sits below the file (the
+    # shrink the move must classify by) and above the #1429
     # floor.
-    await plant_volume(app, wid, 1024)
+    await plant_volume(app, wid, 4096)
     reconciled = await http.post(
         "/api/v1/workspaces/ws-big/resize",
-        json={"home_mib": 768},
+        json={"home_mib": 3072},
         headers=auth(),
     )
     assert reconciled.status_code == 200
     body = reconciled.json()
-    assert body["home_mib"] == 768
-    assert body["changes"] == ["home shrank to 768 MiB"]
+    assert body["home_mib"] == 3072
+    assert body["changes"] == ["home shrank to 3072 MiB"]
     volume = app.state.settings.vmm.state_dir / "volumes" / f"{wid}.ext4"
-    assert volume.stat().st_size == 768 * 1024 * 1024
+    assert volume.stat().st_size == 3072 * 1024 * 1024
     # A second identical resize is a no-op: the row now agrees with
     # the file, and the heal path records nothing.
     again = await http.post(
         "/api/v1/workspaces/ws-big/resize",
-        json={"home_mib": 768},
+        json={"home_mib": 3072},
         headers=auth(),
     )
     assert again.status_code == 200
@@ -2948,26 +2982,26 @@ async def test_resize_combined_success_reports_each_side(client) -> None:
             "kernel": "/k",
             "rootfs": "/r",
             "root_mib": 256,
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    await plant_volume(app, wid, 1024)
+    await plant_volume(app, wid, 4096)
     await plant_qcow2(app, wid, 256)
     resized = await http.post(
         "/api/v1/workspaces/ws-both/resize",
-        json={"root_mib": 512, "home_mib": 512},
+        json={"root_mib": 512, "home_mib": 2048},
         headers=auth(),
     )
     assert resized.status_code == 200
     body = resized.json()
     assert body["root_mib"] == 512
-    assert body["home_mib"] == 512
+    assert body["home_mib"] == 2048
     assert body["changes"] == [
         "root grew to 512 MiB",
-        "home shrank to 512 MiB",
+        "home shrank to 2048 MiB",
     ]
 
 
@@ -3088,10 +3122,10 @@ async def test_resize_topology_bounds_mirror_create(client) -> None:
         {"cpus": 65},
         {"mem_mib": 63},
         {"mem_mib": 32769},
-        # The home floor (#1428): below it, the login user's
-        # skeleton copy cannot fit the per-user managed pi
-        # install at first boot.
-        {"home_mib": 511},
+        # The home floor (#1428, #1429): below it, the login
+        # user's skeleton copy cannot fit the per-user pi and
+        # Claude Code installs at first boot.
+        {"home_mib": 2047},
     ):
         refused = await http.post(
             "/api/v1/workspaces/ws-bounds/resize",
@@ -3108,7 +3142,7 @@ async def test_resize_topology_bounds_mirror_create(client) -> None:
             "id": "ws-small",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 511,
+            "home_mib": 2047,
         },
         headers=auth(),
     )
@@ -3126,23 +3160,23 @@ async def test_resize_mixes_disks_and_topology(client) -> None:
             "id": "ws-mix",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
     assert created.status_code == 201
     wid = created.json()["id"]
-    await plant_volume(app, wid, 512)
+    await plant_volume(app, wid, 2048)
     resized = await http.post(
         "/api/v1/workspaces/ws-mix/resize",
-        json={"home_mib": 1024, "cpus": 6},
+        json={"home_mib": 4096, "cpus": 6},
         headers=auth(),
     )
     assert resized.status_code == 200
     body = resized.json()
-    assert body["home_mib"] == 1024
+    assert body["home_mib"] == 4096
     assert body["cpus"] == 6
-    assert body["changes"] == ["home grew to 1024 MiB", "cpus set to 6"]
+    assert body["changes"] == ["home grew to 4096 MiB", "cpus set to 6"]
 
 
 async def test_a_resized_topology_boots(client) -> None:
@@ -3187,7 +3221,7 @@ async def test_resize_names_a_vanished_volume(
             "id": "ws-van",
             "kernel": "/k",
             "rootfs": "/r",
-            "home_mib": 512,
+            "home_mib": 2048,
         },
         headers=auth(),
     )
@@ -3201,7 +3235,7 @@ async def test_resize_names_a_vanished_volume(
     monkeypatch.setattr("msks.server.api.volumes.volume_move", vanish)
     failed = await http.post(
         "/api/v1/workspaces/ws-van/resize",
-        json={"home_mib": 1024},
+        json={"home_mib": 4096},
         headers=auth(),
     )
     assert failed.status_code == 503
