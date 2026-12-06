@@ -8,20 +8,34 @@ tagged `vX.Y.Z`.
 
 ### Breaking
 
-- **The home volume floor (#1428).** `home_mib` now refuses
-  values under 512 on create and resize; a request that asked
-  for less must ask for 512 or more. The floor exists because a
-  workspace home carries two skeleton copies at first boot, the
-  placeholder msks user's and the login user's, each with the
-  per-user managed pi install (~120 MiB and ~17,000 files
-  each). A smaller home filled before the login user's key
-  write, and the workspace could not be reached. New home
-  volumes also format with one ext4 inode per 8 KiB instead of
-  the default 16: the two copies sit past the default inode
-  ceiling on a 512 MiB volume. Existing volumes keep their
+- **The home volume floor (#1428, #1429).** `home_mib` now
+  refuses values under 2048 on create and resize; a request
+  that asked for less must ask for 2048 or more. The floor
+  exists because a workspace home carries two skeleton copies
+  at first boot, the placeholder msks user's and the login
+  user's, and the per-user toolchain makes each copy hold the
+  pi install (~120 MiB, ~17,000 files) and the Claude Code
+  native install (~384 MiB) — two copies run past ~1 GiB, and a
+  smaller home filled before the login user's key write, and
+  the workspace could not be reached. New home volumes also
+  format with one ext4 inode per 8 KiB instead of the default
+  16, keeping the two-copy baseline far under the inode table
+  on any size a workspace takes. Existing volumes keep their
   format.
 
 ### Changed
+
+- **The guest images' Claude Code is per-user (#1429).** Every
+  image stages Claude Code as its own native layout — the
+  versioned binary at `~/.local/share/claude/versions` and the
+  `~/.local/bin/claude` launcher — for the workspace login
+  user and root, on every login PATH, and drops the `/usr/local`
+  and NixOS-profile staging. `claude update` in a workspace now
+  writes the user's own versions directory, and the NixOS leg
+  keeps the loader patch on the staged pin (a self the tool
+  downloads still carries the published interpreter, which a
+  stock NixOS cannot exec). See
+  [docs/images.md](images.md).
 
 - **The guest images' pi is per-user (#1428).** Every image
   stages pi in the pi.dev installer's managed layout under

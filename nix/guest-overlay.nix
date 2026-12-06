@@ -89,13 +89,15 @@
 
       printf 'msks-guest\n' > $out/etc/hostname
 
-      # The agent toolchain's system-wide half (#266, #1428):
-      # pinned Node from the official tarball under /usr/local —
-      # root-owned, on every account's default PATH. Node is the
-      # interpreter the per-user pi's `env node` shebang resolves;
-      # npm rides beside it for `pi update`'s own child. The pins
-      # move with an image rebuild; a workspace that already
-      # booted keeps what it has.
+      # The agent toolchain's system-wide half (#266, #1428,
+      # #1429): pinned Node from the official tarball under
+      # /usr/local — root-owned, on every account's default PATH.
+      # Node is the interpreter the per-user pi's `env node`
+      # shebang resolves; npm rides beside it for `pi update`'s own
+      # child. herdr stays beside it (#266); the per-user tools —
+      # pi (#1428) and Claude Code (#1429) — stage through the
+      # homes loop below. The pins move with an image rebuild; a
+      # workspace that already booted keeps what it has.
       mkdir -p $out/usr/local/lib/node_modules
       tar -xzf ${agentNodeTarball} \
         -C $out/usr/local --strip-components=1
@@ -109,12 +111,11 @@
         ${toolchain.herdrPackage}/share/doc/herdr/LICENSE \
         $out/usr/local/share/doc/herdr/LICENSE
 
-      # Claude Code (#266): the staged npm tree, merged into
-      # /usr/local.
-      cp -r "${toolchain.claudePackage}/lib/." $out/usr/local/lib/
-      ln -s \
-        ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe \
-        $out/usr/local/bin/claude
+      # Claude Code (#1429) moved out of /usr/local into the
+      # per-user native install the homes loop stages: nothing
+      # claude-shaped stays under it.
+      test ! -e $out/usr/local/bin/claude
+      test ! -e $out/usr/local/lib/node_modules/@anthropic-ai
 
       # The pi seeds (#266, #1197, #616, #1204, #1428): staged
       # into the two homes — /etc/skel, which every account the
@@ -133,7 +134,13 @@
       # transcript in the terminal's scrollback. The managed
       # install is the same story per home (#1428): the launcher
       # at `~/.local/bin/pi` and the release tree it execs, the
-      # layout `pi update` rewrites in place without root.
+      # layout `pi update` rewrites in place without root. The
+      # Claude Code native install rides the same delivery
+      # (#1429): the versioned binary at
+      # `~/.local/share/claude/versions/<version>` and the
+      # `~/.local/bin/claude` launcher — the layout `claude
+      # update` writes its newer selves into and re-points, the
+      # user's own to run and to update.
       for home in $out/etc/skel $out/root; do
         install -D -m 0644 ${./guest-pi-extension.ts} \
           "$home"/.pi/agent/extensions/llm-models.ts
@@ -152,12 +159,20 @@
         mkdir -p "$home"/.local
         cp -r "${toolchain.piManagedUserInstall}/.local/bin" \
           "$home"/.local/bin
+        mkdir -p "$home"/.local/share
+        cp -r "${toolchain.claudeUserInstall}/.local/share/claude" \
+          "$home"/.local/share/claude
         # Store copies carry the store's read-only mode bits, and
-        # this tree must be the user's to write (`pi update` stages
-        # releases into it): put the write bits back the copy
-        # propagated away.
+        # these trees must be the user's to write (`pi update`
+        # stages releases into its tree, `claude update` versions
+        # into its own): put the write bits back the copy
+        # propagated away — before the claude launcher lands, so
+        # the link writes into a writable dir.
         chmod -R u+w "$home"/.pi/agent/bin \
           "$home"/.pi/agent/install "$home"/.local
+        ln -s \
+          ../share/claude/versions/${toolchain.claudeVersion} \
+          "$home"/.local/bin/claude
       done
 
       # The PATH hook (#1428): `~/.local/bin` on every login

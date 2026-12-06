@@ -378,16 +378,20 @@ async def create_home_volume(target: Path, spec: VmSpec, settings) -> None:
                 settings.mkfs_ext4,
                 "-q",
                 "-F",
-                # One inode per 8 KiB, not ext4's one-per-16 KiB
+                # One inode per 8 KiB, not ext4's one-per-16-KiB
                 # default (#1428): a home volume holds whole user
-                # homes, and since the per-user managed pi install
-                # each copied home carries ~17,000 files — two
-                # copies (the placeholder msks user's and the login
-                # user's) sit past the default density's ceiling on
-                # a 512 MiB volume, where a copy fails inode-starved
-                # with blocks free. Doubling the density keeps the
-                # two-copy baseline at half the table; the table
-                # itself costs ~3% of the volume.
+                # homes, and the per-user installs each copied
+                # home carries tens of thousands of files — pi's
+                # ~17,000, Claude Code's one big binary, and
+                # the dotfiles both accrue. Two skeleton copies
+                # (the placeholder msks user's and the login
+                # user's) sat past the default density's ceiling on
+                # a floor-sized volume, where a copy fails
+                # inode-starved with blocks free. The #1429 floor
+                # rise buys headroom; the doubled density keeps the
+                # two-copy baseline at half the table on any size a
+                # workspace takes, and the table itself costs ~3% of
+                # the volume.
                 "-i",
                 "8192",
                 "-L",

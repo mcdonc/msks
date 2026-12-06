@@ -1,18 +1,19 @@
-"""The baked agent toolchain (#266, #268, #1428): every tool
-runs, in the booted image.
+"""The baked agent toolchain (#266, #268, #1428, #1429): every
+tool runs, in the booted image.
 
 The global half differs per image: Debian and Fedora stage the
-official Node tarball and the npm trees that stay global under
-/usr/local; NixOS rides nixpkgs' Node plus the same pins through
-the system profile, with Claude Code's native binary
-loader-patched (a stock NixOS ships no usable loader where the
-published interpreter points — see nix/agent-toolchain.nix). pi
-is per-user everywhere (#1428): the managed install the pi.dev
-installer's layout defines rides /etc/skel and /root, with
-~/.local/bin on every login PATH, so `pi update` rewrites the
-user's own copy without root. The observable outcome: every
-tool answers on a login PATH, pi's `env node` shebang resolves
-through the launcher, the claude symlink chain reaches a binary
+official Node tarball under /usr/local with herdr beside it;
+NixOS rides nixpkgs' Node and herdr through the system profile.
+pi and Claude Code are per-user everywhere: pi's managed install
+(the pi.dev installer's layout, #1428) and Claude Code's native
+install (the layout its own updater owns, #1429) ride /etc/skel
+and /root, with ~/.local/bin on every login PATH, so `pi update`
+and `claude update` rewrite the user's own copy without root. On
+NixOS the staged Claude binary is loader-patched (a stock NixOS
+answers the published interpreter with nixpkgs' stub-ld refusal —
+see nix/agent-toolchain.nix). The observable outcome: every tool
+answers on a login PATH, pi's `env node` shebang resolves through
+the launcher, claude's launcher resolves to the versioned binary
 that runs, and the model-discovery extension is planted where
 accounts copy it.
 """
@@ -71,17 +72,17 @@ async def test_local_agent_toolchain() -> None:
         rootfs=Path(ROOTFS),
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
-        # 4 GiB root / 1 GiB home: the per-user pi install (#1428)
-        # costs ~120 MiB per account. The root holds two copies
-        # (the skeleton and root's own), which the NixOS base
-        # root's ~400 MiB of free space cannot hold together with
-        # first-boot writes. The out-of-space boots could not
-        # log anyone in. The home carries two copies too (the seed-made msks
-        # home plus the probe account the skel delivery check
+        # 4 GiB root / 2 GiB home: the per-user toolchain
+        # (#1428, #1429) costs ~500 MiB per account (pi ~120 MiB,
+        # Claude Code ~384 MiB). The root holds two copies (the
+        # skeleton and root's own) beside the base image's own
+        # tree — an out-of-space boot cannot log anyone in. The
+        # home carries two copies too (the seed-made msks home
+        # plus the probe account the skel delivery check
         # creates). The sizing story lives in docs/images.md's
         # toolchain section.
         root_mib=4096,
-        home_mib=1024,
+        home_mib=2048,
         egress=False,
     )
     try:
@@ -137,15 +138,32 @@ async def test_local_agent_toolchain() -> None:
             'test "$(herdr --version)" = "herdr 0.9.5" && echo HERDR-$((6*7))',
             "HERDR-42",
         )
-        # claude: the symlink chain down into the npm tree and, on
-        # NixOS, through the loader-patched platform binary.
+        # claude: the per-user native install (#1429) — root's own
+        # copy first, through the login PATH the profile hook
+        # (Debian/Fedora: /etc/profile.d) or shellInit (NixOS:
+        # /etc/set-environment) puts ~/.local/bin on. The version
+        # check pins the toolchain; command -v pins the layout: the
+        # launcher must resolve through the ~/.local/bin link, not
+        # through any system-global staging, and the staging is
+        # gone — the probe pins /usr/local's emptiness too.
         await run_in_console(
             microvm,
             wid,
             'test "$(claude --version)" = "2.1.332 (Claude Code)" '
+            '&& test "$(command -v claude)" '
+            '= "/root/.local/bin/claude" '
+            "&& test ! -e /usr/local/bin/claude "
             "&& echo CLAUDE-$((6*7))",
             "CLAUDE-42",
         )
+        for home in ("/etc/skel", "/root"):
+            await run_in_console(
+                microvm,
+                wid,
+                f'test -x "{home}/.local/share/claude/versions/2.1.332" '
+                "&& echo CLAUDEHOME-$((6*7))",
+                "CLAUDEHOME-42",
+            )
         # The root filesystem actually grew to the requested
         # budget (#1428): NixOS grows it at activation
         # (msksGrowRoot) because cloud-init runs too late, and
@@ -191,12 +209,19 @@ async def test_local_agent_toolchain() -> None:
             "&& test -f /home/probe/.pi/agent/install/managed-install.json "
             "&& test -x /home/probe/.pi/agent/install/releases/1.8.0"
             "/node_modules/.bin/pi "
+            # The claude tree rides the same delivery (#1429): the
+            # versioned binary and the launcher both come from the
+            # skeleton.
+            "&& test -x "
+            "/home/probe/.local/share/claude/versions/2.1.332 "
+            "&& test -x /home/probe/.local/bin/claude "
             "&& echo SKEL-$((6*7))",
             "SKEL-42",
         )
-        # The login user's copy runs (#1428): through a real login
-        # shell, so the PATH hook is the road pi takes — the same
-        # road a seed-provisioned user's `pi update` takes.
+        # The login user's copies run (#1428, #1429): through a
+        # real login shell, so the PATH hook is the road pi and
+        # claude take — the same road a seed-provisioned user's
+        # `pi update` and `claude update` take.
         await run_in_console(
             microvm,
             wid,
@@ -205,17 +230,24 @@ async def test_local_agent_toolchain() -> None:
             '\'test "$(pi --version)" = "1.8.0" '
             '&& test "$(command -v pi)" '
             '= "/home/probe/.local/bin/pi"\' '
+            "&& su -l probe -c "
+            '\'test "$(claude --version)" = "2.1.332 (Claude Code)" '
+            '&& test "$(command -v claude)" '
+            '= "/home/probe/.local/bin/claude"\' '
             "&& echo LOGINPI-$((6*7))",
             "LOGINPI-42",
         )
         # The workspace user's PATH carries the toolchain too —
         # the same bins a seed-provisioned login user gets, with
-        # pi from the user's own ~/.local/bin (#1428).
+        # pi and claude from the user's own ~/.local/bin (#1428,
+        # #1429).
         await run_in_console(
             microvm,
             wid,
             "command -v node pi herdr claude >/dev/null "
             '&& test "$(command -v pi)" = "/root/.local/bin/pi" '
+            '&& test "$(command -v claude)" '
+            '= "/root/.local/bin/claude" '
             "&& echo UPATH-$((6*7))",
             "UPATH-42",
         )

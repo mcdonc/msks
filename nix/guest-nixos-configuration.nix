@@ -30,10 +30,12 @@
 
 let
   # The agent toolchain (#266, #268): the shared pins and offline
-  # builds — pi, herdr, Claude Code — staged the NixOS way, through
-  # the system profile. One file (nix/agent-toolchain.nix) owns
-  # every pin; the Debian image stages the same derivations under
-  # /usr/local. Node itself comes from nixpkgs below — the
+  # builds — pi, herdr, Claude Code — staged the NixOS way: herdr
+  # through the system profile, pi and Claude Code per-user through
+  # the activation script below. One file (nix/agent-toolchain.nix)
+  # owns every pin; the Debian and Fedora images stage the same
+  # derivations under /usr/local and through the homes loop of the
+  # shared overlay. Node itself comes from nixpkgs below — the
   # platform's own packaging where it exists is the rule, and on
   # NixOS it exists (the Debian image stages the official tarball
   # because Debian's own Node is older than pi's engines floor).
@@ -623,21 +625,21 @@ in
       # ssh-keygen for the workspace's own key handling (the
       # Debian image's openssh carries it in /usr/bin).
       pkgs.openssh
-      # The agent toolchain's system-wide half (#266, #268, #1428):
+      # The agent toolchain's system-wide half (#266, #1429):
       # nixpkgs' Node — the platform's own packaging, current
       # enough for pi's engines floor (asserted below) — plus the
-      # shared pins that stay global (herdr; Claude Code, shipped
-      # as the loader-patched variant — a stock NixOS ships no
-      # /lib64 loader shim, see nix/agent-toolchain.nix). pi rides
-      # the per-user managed install below instead of this
-      # profile: a store copy is read-only even for root, which
-      # is exactly the posture `pi update` refuses. Node stays
+      # pins that stay global (herdr alone, now that Claude Code
+      # rides the per-user native install: its own updater
+      # rewrites `~/.local/share/claude` in place, which a store
+      # copy forbids). pi and Claude Code ride the per-user
+      # installs below instead of this profile: a store copy is
+      # read-only even for root, which is exactly the posture
+      # `pi update` and `claude update` both refuse. Node stays
       # here because the per-user pi's `env node` shebang resolves
       # it, and `pi update`'s own npm child with it. The pins
       # move with an image rebuild; a workspace that already
       # booted keeps what it booted with.
       pkgs.nodejs_22
-      toolchain.claudeLoaderPatched
       toolchain.herdrPackage
       # fd and rg (#272): pi resolves its fd and rg tools from
       # PATH (fd, fdfind, or rg) and downloads them from GitHub
@@ -689,13 +691,16 @@ in
     # The root fs grow (#1428): the workspace's root overlay can
     # exceed the base image's filesystem (root_mib sizes the
     # device, the packed fs keeps the base size), and the staging
-    # below writes ~250 MiB the base fs cannot hold — NixOS runs
-    # cloud-init too late to rely on its resizefs, and activation
-    # runs inside the initrd, where the real root sits at
-    # /sysroot before switch_root (a rebuild's re-activation sees
-    # it at /). The grow runs as its own activation snippet (the
-    # stock snippets run first — /proc is up — and the custom ones
-    # sort alphabetically, so msksGrowRoot precedes the staging).
+    # below writes ~1.2 GiB the base fs cannot hold — a copy of
+    # the per-user pi install (~120 MiB) plus a copy of the
+    # per-user Claude Code native install (~384 MiB), for each of
+    # the two homes it seeds — and NixOS runs cloud-init too late
+    # to rely on its resizefs, and activation runs inside the
+    # initrd, where the real root sits at /sysroot before
+    # switch_root (a rebuild's re-activation sees it at /). The
+    # grow runs as its own activation snippet (the stock snippets
+    # run first — /proc is up — and the custom ones sort
+    # alphabetically, so msksGrowRoot precedes the staging).
     # resize2fs grows a mounted ext4 in place and no-ops at the
     # device's size; a failure prints and continues, and the
     # staging's own copy is the loud failure if space is still
@@ -724,21 +729,27 @@ in
       esac
     '';
 
-    # The per-user managed pi install (#1428): the same tree the
-    # overlay stages for Debian and Fedora, planted the NixOS
-    # way — copy-once into the skeleton every seed-provisioned
-    # account copies at useradd -m, and into root's home, which
-    # seeds no skeleton. It rides an activation script, not the
-    # tmpfiles C rules above: those preserve the store's
-    # read-only mode bits, and this tree must be the user's to
-    # write — `pi update` stages new releases into it. Each
-    # piece lands by rename with its write bits already
-    # restored, a copy that exists is never re-overwritten (a
-    # user's later edits are theirs), and activation runs ahead
-    # of the cloud-init that runs the seed's useradd.
-    system.activationScripts.msksPiUserInstall.text = ''
+    # The per-user toolchain installs (#1428, #1429): the same
+    # trees the overlay stages for Debian and Fedora, planted the
+    # NixOS way — copy-once into the skeleton every
+    # seed-provisioned account copies at useradd -m, and into
+    # root's home, which seeds no skeleton. pi's managed install
+    # and Claude Code's native install ride together: the version
+    # trees `pi update` and `claude update` write into, and the
+    # launchers they re-point. It rides an activation script, not
+    # the tmpfiles C rules above: those preserve the store's
+    # read-only mode bits, and these trees must be the user's to
+    # write — the updaters stage new versions into them. Claude's
+    # tree is the loader-patched variant (a stock NixOS answers
+    # the published interpreter with nixpkgs' stub-ld refusal,
+    # and the pinned tree must run). Each piece lands by rename with
+    # its write bits already restored, a copy that exists is never
+    # re-overwritten (a user's later edits are theirs), and
+    # activation runs ahead of the cloud-init that runs the seed's
+    # useradd.
+    system.activationScripts.msksToolchainUserInstall.text = ''
       # Each top-level piece lands by rename: a copy that dies
-      # midway (ENOSPC is the failure this tree hedges against)
+      # midway (ENOSPC is the failure these trees hedge against)
       # leaves only a .staging dir the next activation removes
       # and retries, never a half tree the copy-once guards
       # below would then honor forever.
@@ -766,11 +777,31 @@ in
           chmod -R u+w "$home"/.local/bin.staging
           mv "$home"/.local/bin.staging "$home"/.local/bin
         fi
+        # Claude Code (#1429): the versions tree lands by the same
+        # rename, then the launcher — the link `claude update`
+        # re-points — only when absent, so the updater's own
+        # launcher edits survive re-activation. The link is
+        # relative: the skeleton copy lands in any user's home.
+        if [ ! -e "$home"/.local/share/claude ]; then
+          rm -rf "$home"/.local/share/claude.staging
+          mkdir -p "$home"/.local/share
+          cp -r \
+            ${toolchain.claudeUserInstallLoaderPatched}/.local/share/claude \
+            "$home"/.local/share/claude.staging
+          chmod -R u+w "$home"/.local/share/claude.staging
+          mv "$home"/.local/share/claude.staging \
+            "$home"/.local/share/claude
+        fi
+        if [ ! -e "$home"/.local/bin/claude ] \
+          && [ ! -L "$home"/.local/bin/claude ]; then
+          ln -s ../share/claude/versions/${toolchain.claudeVersion} \
+            "$home"/.local/bin/claude
+        fi
       done
     '';
 
     # `~/.local/bin` on every login PATH (#1428), root included —
-    # where the per-user pi launcher rides. shellInit lands in
+    # where the per-user pi and Claude Code launchers ride. shellInit lands in
     # /etc/set-environment, which both /etc/profile and
     # /etc/bashrc source, so login and interactive shells reach
     # it alike. The seed's own /etc/profile.local append stays

@@ -66,13 +66,16 @@ async def test_local_workspace_user_sudo() -> None:
         rootfs=Path(ROOTFS),
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
-        # 4 GiB root: the per-user pi staging (#1428) needs
-        # ~250 MiB the NixOS base root's ~400 MiB of free space
-        # cannot hold together with first-boot writes — the out-of-space
-        # boots could not log anyone in. The sizing story lives in
-        # docs/images.md's toolchain section.
+        # 4 GiB root / 1 GiB home: the per-user toolchain staging
+        # (#1428, #1429) writes ~1.2 GiB onto the root — a copy of
+        # the pi install (~120 MiB) plus a copy of the Claude Code
+        # native install (~384 MiB), for each of the two homes it
+        # seeds — and ~500 MiB onto the home for the seed-made msks
+        # user's copy; an out-of-space boot cannot log anyone in.
+        # The sizing story lives in docs/images.md's toolchain
+        # section.
         root_mib=4096,
-        home_mib=256,
+        home_mib=1024,
         egress=False,
     )
     try:
