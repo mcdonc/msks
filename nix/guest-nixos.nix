@@ -354,19 +354,20 @@ let
         # upstream package or profile change must fail the build
         # here, not boot a workspace with a broken agent (the #36
         # bug class). Each sw/bin link resolves its whole symlink
-        # chain — claude's runs down through the loader-patched
-        # platform binary — and the tmpfiles conf plus the
-        # extension's own store path prove the planting rules
-        # ride the closure.
-        # pi (#1428) rides the per-user managed install, not the
-        # profile: the store is read-only even for root, which is
-        # the posture `pi update` refuses.
-        for bin in node npm npx herdr claude fd rg; do
+        # chain, and the tmpfiles conf plus the extension's own
+        # store path prove the planting rules ride the closure.
+        # pi (#1428) and Claude Code (#1429) ride the per-user
+        # installs, not the profile: the store is read-only even
+        # for root, which is the posture their updaters refuse —
+        # the staged trees are pinned below instead.
+        for bin in node npm npx herdr fd rg; do
           test -x "$toplevel"/sw/bin/$bin \
             || { echo "sw/bin/$bin missing from the system profile" >&2; exit 1; }
         done
         ! test -e "$toplevel"/sw/bin/pi \
           || { echo "pi must not ride the system profile (#1428)" >&2; exit 1; }
+        ! test -e "$toplevel"/sw/bin/claude \
+          || { echo "claude must not ride the system profile (#1429)" >&2; exit 1; }
         # The rebuild posture (#274): nix answers, the rebuild
         # driver rides the profile, the store db registers the
         # shipped closure exactly, the profiles resolve, and
@@ -437,8 +438,9 @@ let
           '<nixos-system>' \
           -A config.system.build.toplevel.outPath \
           > /dev/null
-        # The claude ELF's linkage (#268 review): the loader-patched
-        # binary must resolve everything inside the closure — its
+        # The claude ELF's linkage (#268 review, #1429): the
+        # staged per-user tree's binary is the loader-patched one,
+        # and it must resolve everything inside the closure — its
         # interpreter, every NEEDED soname, and every version symbol
         # it asks a library for. A pin bump onto a libc newer than
         # nixpkgs' glibc fails here, not at a workspace's first
@@ -446,7 +448,16 @@ let
         # the toolchain). Every NEEDED soname this binary carries is
         # glibc-internal, so the loader's own glibc directory is the
         # tree's copy to ask.
-        claudeElf="$root$(readlink -f "$toplevel"/sw/bin/claude)"
+        claudeInstall=$(grep -m1 'agent-claude-user-install-nixos' \
+          "$closureInfo"/store-paths)
+        # The versions directory holds exactly one file — the
+        # pinned version — but the glob must expand before the
+        # readelf guards below quote it.
+        claudeElf=$(echo "$claudeInstall"/.local/share/claude/versions/*)
+        test -f "$claudeElf" \
+          || { echo "the staged claude tree names no version file" >&2; \
+               exit 1; }
+        test -x "$claudeInstall"/.local/bin/claude
         interp=$(readelf -l "$claudeElf" \
           | awk '/interpreter/{gsub(/[\[\]]/,"",$NF); print $NF}')
         test -e "$root""$interp" \
@@ -530,6 +541,7 @@ let
         grep -q 'guest-pi-extension' "$closureInfo"/store-paths
         grep -q 'guest-pi-screenshot' "$closureInfo"/store-paths
         grep -q 'agent-pi-user-install' "$closureInfo"/store-paths
+        grep -q 'agent-claude-user-install-nixos' "$closureInfo"/store-paths
         # The activation grow's tool must exist and execute in the
         # shipped closure (#1428, the #36 bug class): the snippet
         # soft-fails at boot, so a nixpkgs layout drift (a moved
@@ -547,14 +559,17 @@ let
         # shipped a cli.js whose shebang named a store node no guest
         # carries, and every launcher passed test -x. The store
         # binaries resolve against their own closure, so each runs
-        # directly; pi (#1428) moved off the profile into the
-        # per-user managed install, so the build runs the staged
-        # release tree's bin under the profile's node with a
-        # scratch HOME — the sh launcher execs exactly that bin on
-        # a real guest, after reading current-version and exporting
-        # PI_MANAGED_INSTALL_ROOT. The profile carries no pi: the
-        # store is read-only even for root, which is the posture
-        # `pi update` refuses. The version greps pin output
+        # directly; pi (#1428) and Claude Code (#1429) moved off the
+        # profile into the per-user installs, so the build runs the
+        # staged release tree's bin under the profile's node and the
+        # staged claude version file with a scratch HOME — the sh
+        # launcher execs exactly that bin on a real guest, after
+        # reading current-version and exporting
+        # PI_MANAGED_INSTALL_ROOT, and the claude launcher resolves
+        # through its link to the version file. The profile carries
+        # neither: the store is read-only even for root, which is
+        # the posture `pi update` and `claude update` both refuse.
+        # The version greps pin output
         # shape, not version: the pins live in nix/agent-toolchain.nix.
         ! test -e "$toplevel"/sw/bin/pi
         nodeBin=$(readlink -f "$toplevel"/sw/bin/node)
@@ -565,7 +580,7 @@ let
           "$piInstall"/.pi/agent/install/releases/*/node_modules/.bin/pi --version \
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
         HOME="$PWD"/pi-home \
-          "$(readlink -f "$toplevel"/sw/bin/claude)" --version \
+          "$claudeInstall"/.local/bin/claude --version \
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'
         "$(readlink -f "$toplevel"/sw/bin/herdr)" --version \
           | grep -q '^herdr [0-9]'

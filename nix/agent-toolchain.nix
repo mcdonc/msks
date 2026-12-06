@@ -4,16 +4,17 @@
 # ship the same tools. One file owns every pin, so a bump moves
 # all images together.
 #
-# The derivations are pin-agnostic about staging: pi builds into
-# the per-user managed install the pi.dev installer's own layout
-# defines (#1428, staged into each home), Claude Code builds
-# into npm's global layout (lib/node_modules) without a bin
-# link — the Debian overlay and the NixOS profile each make
-# their own, at the wrapper's bin stub — and herdr installs the
-# release's static binary with its license. Each image lands the
-# global-layout tools its own way — Debian under /usr/local from
-# the overlay tree, NixOS through the system profile — while the
-# pi tree lands in `/etc/skel` and `/root` everywhere. Node is
+# The derivations are pin-agnostic about staging: pi builds
+# into the per-user managed install the pi.dev installer's own
+# layout defines (#1428) and Claude Code into the per-user
+# native install its own updater owns (#1429) — the versioned
+# binary under `~/.local/share/claude/versions` with the
+# `~/.local/bin/claude` launcher — both staged into `/etc/skel`
+# and `/root` by every image, and herdr installs the release's
+# static binary with its license. herdr lands its own way per
+# image — under /usr/local from the Debian and Fedora overlay
+# trees, on the NixOS system profile — while the per-user trees
+# land in the two homes everywhere. Node is
 # the one pin each image owns separately: the Debian and Fedora
 # images stage the official standalone tarball (Debian's own
 # Node is older than pi's engines floor), while the NixOS image
@@ -96,13 +97,21 @@ let
     hash = "sha256-xx0jnfkXJvxRnG63LTGOxlggYnIysveWIZ6H3PNdCrQ=";
   };
 
-  # The Claude Code pin (#266): the npm wrapper package plus the
-  # native-binary package for the guest's architecture, both
-  # digest-pinned. The wrapper's own postinstall links the
-  # platform binary over its bin stub; the staged package below
-  # does that wiring at build time instead — a symlink standing in
-  # for the link — so the image build runs no Node and no npm
-  # scripts.
+  # The Claude Code pin's version (#1429): one name for the
+  # registry tarball and the file the per-user native install
+  # stages under `~/.local/share/claude/versions` — they move
+  # together, and the updater's own version comparison reads the
+  # file's name.
+  claudeVersion = "2.1.332";
+
+  # The Claude Code pin (#266, #1429): the platform package for
+  # the guest's architecture, digest-pinned. The package holds
+  # the whole tool — the native binary the per-user install below
+  # stages as the versioned file — and the build pins nothing
+  # else: the npm wrapper package (the bin stub and the
+  # postinstall that links the platform binary over it) is
+  # npm-install machinery the native binary never runs, and the
+  # pure derivation has no use for it.
   claudePins = {
     x86_64 = {
       package = "claude-code-linux-x64";
@@ -116,44 +125,12 @@ let
   claudePin =
     claudePins.${arch}
       or (throw "Claude Code carries no pin for guest arch '${arch}'");
-  agentClaudeWrapper = pkgs.fetchurl {
-    url =
-      "https://registry.npmjs.org/@anthropic-ai/claude-code/-/"
-      + "claude-code-2.1.332.tgz";
-    hash = "sha256-jYrIN50U996Gv/nDpofXDD80h/c0582mb1Y9of0XbTY=";
-  };
   agentClaudeBinary = pkgs.fetchurl {
     url =
       "https://registry.npmjs.org/@anthropic-ai/${claudePin.package}/-/"
-      + "${claudePin.package}-2.1.332.tgz";
+      + "${claudePin.package}-${claudeVersion}.tgz";
     hash = claudePin.hash;
   };
-
-  # Claude Code in npm's global layout (#266): the wrapper at
-  # lib/node_modules/@anthropic-ai/claude-code with the platform
-  # package nested as its optional dependency and the bin stub
-  # pointed at the platform binary — the exact tree
-  # `npm install -g` leaves behind. The global bin link stays
-  # absent: the Debian overlay links /usr/local/bin/claude itself,
-  # and the NixOS loader-patched variant below carries its own.
-  claudePackage =
-    pkgs.runCommand "agent-claude-code" { nativeBuildInputs = [ pkgs.gnutar ]; }
-      ''
-        set -eu
-        mods=$out/lib/node_modules/@anthropic-ai
-        mkdir -p $mods/claude-code/bin
-        mkdir -p \
-          $mods/claude-code/node_modules/@anthropic-ai/${claudePin.package}
-        tar -xzf ${agentClaudeWrapper} \
-          -C $mods/claude-code --strip-components=1
-        rm -f $mods/claude-code/bin/claude.exe
-        tar -xzf ${agentClaudeBinary} \
-          -C $mods/claude-code/node_modules/@anthropic-ai/${claudePin.package} \
-          --strip-components=1
-        ln -s \
-          ../node_modules/@anthropic-ai/${claudePin.package}/claude \
-          $mods/claude-code/bin/claude.exe
-      '';
 
   # The pi pin's source (#266, #616): the registry tarball plus
   # the install lock's package-lock.json, with the lock's
@@ -284,6 +261,71 @@ let
       $out/.pi/agent/install/releases/"$(cat $out/.pi/agent/install/current-version)"
   '';
 
+  # The per-user Claude Code install (#1429): the layout the
+  # tool's own native installer and updater leave behind for one
+  # user, assembled from the pinned platform binary. Every image
+  # stages this tree into `/etc/skel` (every identity-seeded
+  # login user copies the skeleton at useradd -m) and into
+  # `/root`, with `~/.local/bin` on every login PATH — the same
+  # delivery the per-user pi install rides (#1428). The versions
+  # directory is the one `claude update` writes a newer self into
+  # and prunes old versions from, and the launcher is the link it
+  # re-points at the new version, so the staged tree is exactly
+  # the install the updater manages: an update lands beside the
+  # pinned version, without root, the same `pi update` story. The
+  # launcher link is RELATIVE (the installer's own is absolute):
+  # a skeleton copy lands in any user's home, and the link must
+  # resolve there, not in the home the installer ran under.
+  claudeUserInstall =
+    pkgs.runCommand "agent-claude-user-install"
+      { nativeBuildInputs = [ pkgs.gnutar ]; }
+      ''
+        set -eu
+        mkdir -p $out/.local/share/claude/versions $out/.local/bin
+        tar -xzf ${agentClaudeBinary} -C . --strip-components=1
+        install -m 0755 claude \
+          $out/.local/share/claude/versions/${claudeVersion}
+        ln -s ../share/claude/versions/${claudeVersion} \
+          $out/.local/bin/claude
+        # The contract the launcher and the updater both walk: the
+        # launcher resolves through its link, and the versions
+        # directory holds the file named for the pin.
+        test -x $out/.local/share/claude/versions/${claudeVersion}
+        test -x $out/.local/bin/claude
+        test \
+          "$(readlink $out/.local/bin/claude)" \
+          = ../share/claude/versions/${claudeVersion}
+      '';
+
+  # The NixOS-side per-user Claude Code (#1429): the same staged
+  # tree with the platform binary's ELF interpreter pointed at
+  # nixpkgs' glibc. The binary as published wants
+  # /lib64/ld-linux-x86-64.so.2, and a stock NixOS answers that
+  # path with a refusal, not a loader: activation materializes
+  # /lib64 as nixpkgs' stub-ld, which exits 127 with a "NixOS
+  # cannot run dynamically linked executables" message (verified
+  # on the booted guest: a self Claude's own updater downloads —
+  # which carries the published interpreter — lands in the
+  # versions directory, re-points the launcher, and then fails to
+  # exec exactly so, while the staged pin beside it keeps
+  # running). That is the tool's own behavior on NixOS, not the
+  # staging's; the staged pin keeps the patch so what the image
+  # ships runs. The binary needs nothing beyond glibc, so once
+  # the loader resolves it runs.
+  claudeUserInstallLoaderPatched =
+    pkgs.runCommand "agent-claude-user-install-nixos"
+      {
+        loader = pkgs.stdenv.cc.bintools.dynamicLinker;
+        nativeBuildInputs = [ pkgs.patchelf ];
+      }
+      ''
+        set -eu
+        cp -a ${claudeUserInstall}/. $out/
+        chmod -R u+w $out
+        patchelf --set-interpreter "$loader" \
+          $out/.local/share/claude/versions/${claudeVersion}
+      '';
+
   # herdr installed (#266): the static binary, executable as-is,
   # with its license beside it, in the layout every image's staging
   # understands.
@@ -294,41 +336,14 @@ let
       $out/share/doc/herdr/LICENSE
   '';
 
-  # The NixOS-side Claude Code (#268): the staged tree with the
-  # platform binary's ELF interpreter pointed at nixpkgs' glibc,
-  # plus the bin link the profile needs (the pristine tree stays
-  # bin-less for the Debian overlay to link itself). The binary as
-  # published wants /lib64/ld-linux-x86-64.so.2 — a stock NixOS
-  # ships no such loader — and needs nothing else beyond glibc, so
-  # once the loader resolves the binary runs.
-  claudeLoaderPatched =
-    pkgs.runCommand "agent-claude-code-nixos"
-      {
-        loader = pkgs.stdenv.cc.bintools.dynamicLinker;
-        nativeBuildInputs = [ pkgs.patchelf ];
-      }
-      ''
-        set -eu
-        cp -a ${claudePackage}/. $out/
-        chmod -R u+w $out
-        patchelf --set-interpreter "$loader" \
-          $out/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${claudePin.package}/claude
-        mkdir -p $out/bin
-        ln -s \
-          ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe \
-          $out/bin/claude
-      '';
-
 in
 {
   inherit
-    claudePackage
-    claudeLoaderPatched
+    claudeUserInstall
+    claudeUserInstallLoaderPatched
+    claudeVersion
     herdrPackage
     piManagedUserInstall
     piVersion
     ;
-  # The platform package's name (#637): staging-side guards walk
-  # the nested native binary by this path segment.
-  claudePlatformName = claudePin.package;
 }

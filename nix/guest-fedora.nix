@@ -245,7 +245,6 @@ let
   # Code — in nix/agent-toolchain.nix, staged the same way the
   # Debian image stages them.
   toolchain = pkgs.callPackage ./agent-toolchain.nix { inherit arch; };
-
   # The minimal initramfs (#37's shape, the Fedora cut): busybox
   # and an init that mounts /dev/vda rw and switch_roots into
   # systemd — no modules, because Fedora's kernel builds in
@@ -895,15 +894,17 @@ let
     # Sanity: the baked agent toolchain (#266) — an upstream
     # tarball or layout change must fail the build here, not
     # boot a workspace with a broken agent (the #36 bug class).
-    # claude is a symlink chain down into its npm tree; test -x
-    # resolves it, proving the whole chain.
+    # claude and pi are symlink chains from ~/.local/bin; the
+    # homes loop below resolves each with test -x, proving the
+    # whole chain.
     test -x "$tree"/usr/local/bin/node
     test -x "$tree"/usr/local/bin/npm
     test -x "$tree"/usr/local/bin/npx
     test -x "$tree"/usr/local/bin/herdr
-    test -x "$tree"/usr/local/bin/claude
-    test -x \
-      "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude
+    # claude (#1429) moved out of /usr/local into the per-user
+    # native install: nothing claude-shaped stays under it.
+    test ! -e "$tree"/usr/local/bin/claude
+    test ! -e "$tree"/usr/local/lib/node_modules/@anthropic-ai
     # pi (#1428) moved out of /usr/local into the per-user
     # managed install: nothing pi-shaped stays under it.
     test ! -e "$tree"/usr/local/bin/pi
@@ -929,6 +930,17 @@ let
       test -f "$tree"/"$home"/.pi/agent/install/current-version
       test -x \
         "$tree"/"$home"/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/.bin/pi
+      # The Claude Code native install (#1429): the versioned
+      # binary at ~/.local/share/claude/versions, the launcher
+      # link at ~/.local/bin, and the contract the updater
+      # walks — the file named for the pin, the launcher
+      # resolving to it.
+      test -x \
+        "$tree"/"$home"/.local/share/claude/versions/${toolchain.claudeVersion}
+      test -x "$tree"/"$home"/.local/bin/claude
+      test \
+        "$(readlink "$tree"/"$home"/.local/bin/claude)" \
+        = ../share/claude/versions/${toolchain.claudeVersion}
     done
     # The PATH hook (#1428): /etc/profile's profile.d loop
     # sources it for every login shell, root included.
@@ -941,7 +953,7 @@ let
     # from the tree.
     elf_guard "$tree"/usr/local/bin/node
     elf_guard \
-      "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude
+      "$tree"/etc/skel/.local/share/claude/versions/${toolchain.claudeVersion}
     ! readelf -l "$tree"/usr/local/bin/herdr | grep -q interpreter \
       || { echo "herdr is not static; the pin changed shape" >&2; \
            exit 1; }
@@ -955,7 +967,9 @@ let
     # through the tree's own loader with the tree's libraries —
     # the same world the guest execs it in. (herdr is static and
     # runs as-is; pi runs under the staged node, the interpreter
-    # its shebang resolves to on a real guest.) A scratch HOME
+    # its shebang resolves to on a real guest; claude's launcher at
+    # ~/.local/bin/claude resolves to the versioned binary the
+    # same world execs.) A scratch HOME
     # keeps the JS tools from writing into the build user's home.
     # The version greps pin output shape, not version: the pins
     # live in this file and nix/agent-toolchain.nix.
@@ -982,7 +996,8 @@ let
       | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
     "$tree"/usr/local/bin/herdr --version \
       | grep -q '^herdr [0-9]'
-    HOME="$PWD"/pi-home run_tool "$tree"/usr/local/bin/claude \
+    HOME="$PWD"/pi-home run_tool \
+      "$tree"/etc/skel/.local/bin/claude \
       --version | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'
     run_tool "$tree"/usr/bin/fd --version | head -1 \
       | grep -q '^fd [0-9]'

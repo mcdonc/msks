@@ -419,13 +419,14 @@ def test_the_image_ships_the_screenshot_extension() -> None:
 
 
 def test_the_image_bakes_the_agent_toolchain() -> None:
-    """The toolchain pins and their staging (#266, #616): the shared
-    build fetches the pinned pi package by digest, builds it
-    offline against the install lock, and stages it with pinned
-    herdr and Claude Code into the shared overlay staging's
-    /usr/local beside each flavor's Node tarball pin, with the
-    extension and the default settings planted for root and in
-    the skeleton every seed-provisioned account copies."""
+    """The toolchain pins and their staging (#266, #616, #1428,
+    #1429): the shared build fetches the pinned pi package by
+    digest, builds it offline against the install lock, and
+    stages it — with pinned herdr under /usr/local and the
+    per-user pi and Claude Code installs through the homes loop —
+    beside each flavor's Node tarball pin, with the extension and
+    the default settings planted for root and in the skeleton
+    every seed-provisioned account copies."""
     build = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
     # The staging itself lives in the shared overlay module
     # (#1313); the pins and the sanity battery stay per flavor.
@@ -454,11 +455,22 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # the same tag.
     assert '"v0.9.5/LICENSE"' in pins
     assert "$out/usr/local/share/doc/herdr/LICENSE" in overlay
-    assert '"claude-code-2.1.332.tgz"' in pins
+    assert 'claudeVersion = "2.1.332"' in pins
     assert 'package = "claude-code-linux-x64"' in pins
     assert 'package = "claude-code-linux-arm64"' in pins
-    assert '"${claudePin.package}-2.1.332.tgz"' in pins
-    assert "$out/usr/local/bin/claude" in overlay
+    assert '"${claudePin.package}-${claudeVersion}.tgz"' in pins
+    # Claude Code is per-user (#1429): the homes loop stages the
+    # native install (the versioned binary the tool's own updater
+    # owns) and the launcher link, and /usr/local carries nothing
+    # claude-shaped.
+    assert '"${toolchain.claudeUserInstall}/.local/share/claude"' in overlay
+    assert '"$home"/.local/share/claude' in overlay
+    launcher_link = (
+        "ln -s \\\n"
+        "          ../share/claude/versions/${toolchain.claudeVersion} \\\n"
+    )
+    assert launcher_link in overlay
+    assert "test ! -e $out/usr/local/bin/claude" in overlay
     # The seeds land in both homes through the overlay's homes
     # loop: the skeleton every seed-provisioned account copies,
     # and root's own home.
@@ -520,6 +532,24 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     )
     assert 'run_tool "$root"/usr/bin/fdfind --version' in build
     assert 'run_tool "$root"/usr/bin/rg --version' in build
+    # The per-user claude staging gets the same battery (#1429):
+    # the versioned file and the launcher link in both homes, the
+    # linkage guard, and a build-time run of the staged binary.
+    assert (
+        '"$root"/"$home"/.local/share/claude/versions/'
+        "${toolchain.claudeVersion}" in build
+    )
+    assert 'test ! -e "$root"/usr/local/bin/claude' in build
+    claude_guard = (
+        "elf_guard \\\n"
+        '          "$root"/etc/skel/.local/share/claude/versions/'
+    )
+    assert claude_guard + "${toolchain.claudeVersion}" in build
+    claude_run = (
+        'HOME="$PWD"/pi-home run_tool \\\n'
+        '          "$root"/etc/skel/.local/bin/claude'
+    )
+    assert claude_run in build
     # The NEEDED strip must be a bracket expression: the
     # two-character escape leaves the brackets, the word becomes a
     # glob, and stdenv's nullglob deletes it — a guard that
@@ -582,19 +612,20 @@ def test_the_guests_accept_the_forwarded_terminal_env() -> None:
 
 
 def test_the_nixos_image_ships_the_agent_toolchain() -> None:
-    """The NixOS flavor's toolchain parity (#268, #1428): nixpkgs'
-    own Node (the platform's packaging, floor-checked against
-    pi's engines) plus the global pins ride the system profile —
-    every login PATH, no /usr/local staging — with Claude Code as
-    the loader-patched variant and the extension planted by
-    tmpfiles copy-once rules. pi rides the per-user managed
-    install instead: a store copy is read-only even for root,
-    which is the posture `pi update` refuses, so the launcher,
-    the release tree, and the PATH link land in `/etc/skel` and
-    `/root` through an activation script (copy-once, write bits
+    """The NixOS flavor's toolchain parity (#268, #1428, #1429):
+    nixpkgs' own Node (the platform's packaging, floor-checked
+    against pi's engines) and herdr ride the system profile —
+    every login PATH, no /usr/local staging — with the extension
+    planted by tmpfiles copy-once rules. pi and Claude Code ride
+    the per-user installs instead: a store copy is read-only even
+    for root, which is the posture their updaters refuse, so the
+    launchers and version trees land in `/etc/skel` and `/root`
+    through an activation script (copy-once, write bits
     restored), and `~/.local/bin` reaches every login PATH
-    through shellInit. The build's sanity battery pins the
-    profile bins and the planting."""
+    through shellInit. Claude's tree is the loader-patched
+    variant — a stock NixOS answers the published interpreter
+    with nixpkgs' stub-ld refusal. The build's sanity battery
+    pins the profile bins and the planting."""
     build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
     configuration = (
         REPO_ROOT / "nix" / "guest-nixos-configuration.nix"
@@ -608,16 +639,18 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
         'lib.versionAtLeast pkgs.nodejs_22.version "22.19.0"' in configuration
     )
     assert "pkgs.nodejs_22" in configuration
-    # The shared derivations: the global pins staged through the
-    # system profile (the loader-patched Claude Code — a stock
-    # NixOS ships no /lib64 loader shim — and herdr's static
-    # binary), and the per-user managed pi install (#1428).
+    # The shared derivations: herdr on the system profile, and
+    # the per-user installs (#1428, #1429) — pi's managed install
+    # and Claude Code's loader-patched native install (a stock
+    # NixOS answers the published interpreter with its stub-ld
+    # refusal) — through the activation script.
     assert "pkgs.callPackage ./agent-toolchain.nix" in configuration
     assert "toolchain.piManagedUserInstall" in configuration
-    assert "toolchain.claudeLoaderPatched" in configuration
+    assert "toolchain.claudeUserInstallLoaderPatched" in configuration
     assert "toolchain.herdrPackage" in configuration
-    # pi stays off the profile (#1428): the store is read-only
-    # even for root, which is the posture `pi update` refuses.
+    # pi and claude stay off the profile (#1428, #1429): the store
+    # is read-only even for root, which is the posture their
+    # updaters refuse.
     assert "toolchain.piPackage" not in configuration
     assert "patchelf --set-interpreter" in pins
     # The extension: tmpfiles copy-once rules for the skeleton and
@@ -632,12 +665,13 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert "C /etc/skel/.pi/agent/settings.json" in configuration
     assert "C /root/.pi/agent/settings.json" in configuration
     assert "0644 root root - ${piSettings}" in configuration
-    # The per-user managed pi install (#1428): the activation
-    # script plants the tree copy-once in both homes and restores
-    # the write bits the store copy propagated away — tmpfiles C
-    # rules preserve the store's read-only modes, and `pi update`
-    # writes releases into the user's copy.
-    assert "msksPiUserInstall" in configuration
+    # The per-user toolchain installs (#1428, #1429): the
+    # activation script plants both trees copy-once in both homes
+    # and restores the write bits the store copy propagated
+    # away — tmpfiles C rules preserve the store's read-only
+    # modes, and `pi update` and `claude update` write into the
+    # user's copies.
+    assert "msksToolchainUserInstall" in configuration
     assert "chmod -R u+w" in configuration
     # Each piece lands by rename, never as a half tree: a copy
     # that dies midway leaves only a .staging dir the next
@@ -645,11 +679,24 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     # would otherwise honor the partial tree forever.
     assert "bin.staging" in configuration
     assert 'mv "$home"/.pi/agent/bin.staging' in configuration
-    # The root grow (#1428): the staging needs ~250 MiB the packed
-    # base filesystem cannot hold, and activation runs inside the
-    # initrd (the real root at /sysroot), where no unit or
-    # cloud-init resize can help — the snippet resolves the root
-    # device from /proc/self/mounts with shell builtins (the
+    # The claude launcher (#1429): a relative link the updater
+    # re-points, created only when absent so the updater's own
+    # launcher edits survive re-activation — and re-healed to the
+    # staged pin when it dangles (the version it named is gone).
+    assert (
+        "ln -s ../share/claude/versions/${toolchain.claudeVersion}"
+        in configuration
+    )
+    assert '[ ! -L "$home"/.local/bin/claude ]' in configuration
+    assert (
+        'rm -f "$home"/.local/bin/claude\n        fi\n'
+        '        if [ ! -e "$home"/.local/bin/claude ]' in configuration
+    )
+    # The root grow (#1428, #1429): the staging needs ~1.0 GiB the
+    # packed base filesystem cannot hold, and activation runs
+    # inside the initrd (the real root at /sysroot), where no unit
+    # or cloud-init resize can help — the snippet resolves the
+    # root device from /proc/self/mounts with shell builtins (the
     # activation environment carries no awk) and grows the fs
     # with e2fsprogs from the store.
     assert "msksGrowRoot" in configuration
@@ -661,19 +708,22 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     # and /etc/bashrc both source.
     assert "environment.shellInit" in configuration
     assert '"$HOME/.local/bin:$PATH"' in configuration
-    # The sanity battery: the profile bins resolve (claude's chain
-    # runs through the loader patch), and the planting rules plus
-    # the extension itself ride the closure. Every launcher also
+    # The sanity battery: the profile bins resolve (pi and
+    # claude are pinned off it), and the planting rules plus the
+    # extension itself ride the closure. Every launcher also
     # executes (#272): node, the staged pi release under the
-    # profile node, claude, herdr, fd, and rg run at build time,
-    # so a staging change that breaks one fails the build, not a
-    # workspace's first start.
-    assert "for bin in node npm npx herdr claude fd rg; do" in build
+    # profile node, the staged claude version file, herdr, fd,
+    # and rg run at build time, so a staging change that breaks
+    # one fails the build, not a workspace's first start.
+    assert "for bin in node npm npx herdr fd rg; do" in build
+    assert "claude must not ride the system profile" in build
     assert "grep -Rq 'llm-models.ts' \"$toplevel\"/etc/tmpfiles.d/" in build
     assert "grep -q 'guest-pi-extension'" in build
     assert "grep -q 'agent-pi-user-install'" in build
+    assert "grep -q 'agent-claude-user-install-nixos'" in build
     assert "\"$nodeBin\" --version | grep -q '^v[0-9][0-9.]*$'" in build
     assert "agent-pi-user-install" in build
+    assert '"$claudeInstall"/.local/bin/claude --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/herdr)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/fd)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/rg)" --version' in build

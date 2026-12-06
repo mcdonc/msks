@@ -42,7 +42,7 @@ from .rows import (
     rechecked_row,
     workspace_or_404,
 )
-from .schemas import WorkspaceResize
+from .schemas import HOME_MIB_FLOOR, WorkspaceResize
 
 
 async def home_volume_lock(app, workspace_id: str) -> asyncio.Lock:
@@ -214,13 +214,17 @@ async def installed_volume(
 ) -> int:
     """The upload's installed byte count, or its named HTTP failure.
 
-    A body that is not ext4 and a body the client cut off are
-    client errors; a disk-side failure is the daemon's — and all
-    three leave the workspace's existing volume in place.
+    A body that is not ext4, a body the client cut off, and a
+    body smaller than the home floor are client errors; a
+    disk-side failure is the daemon's — and all four leave the
+    workspace's existing volume in place.
     """
     try:
         return await import_home_volume_from_stream(
-            state_dir, workspace_id, request.stream()
+            state_dir,
+            workspace_id,
+            request.stream(),
+            floor_b=HOME_MIB_FLOOR * 1024 * 1024,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
@@ -465,9 +469,11 @@ def router(app, hub) -> APIRouter:
         statuses, the placement check, the move-lock against a
         concurrent boot, and the live seam re-check. Their refusal
         says "resizing it" — the request may hold no home-volume
-        fact at all (#1319). The floor never speaks here — a resize
-        writes MiBs of filesystem metadata, and a shrink gives
-        bytes back.
+        fact at all (#1319). The storage floor never speaks here —
+        a resize writes MiBs of filesystem metadata, and a shrink
+        gives bytes back. The home floor does speak, through the
+        request model's bounds (#1429): a home below the skeleton
+        floor cannot hold what its first boot copies.
         """
         row = await workspace_or_404(app, workspace_id, caller)
         # The ref (name or id) resolved: everything keyed below uses
@@ -500,7 +506,8 @@ def router(app, hub) -> APIRouter:
             if body.root_mib is not None:
                 # The files are the truth, not the row: create clamps
                 # the overlay to the base image's size, and a home
-                # import can swap the volume in at any size. Root
+                # import can swap the volume in at any size above
+                # the home floor (#1429). Root
                 # grows only — its partition table and filesystem
                 # belong to the guest. (#187.)
                 if overlay.is_file():
@@ -670,7 +677,14 @@ def router(app, hub) -> APIRouter:
     ) -> Response:
         """Replace the workspace's /home volume with the request body
         (#80): the uploaded ext4 image lands atomically — a failed or
-        refused upload leaves the old volume in place."""
+        refused upload leaves the old volume in place. A body whose
+        size lands under the home floor is one of the refusals
+        (#1429): an imported volume below the floor cannot hold the
+        skeleton copies a first boot makes, the exact failure the
+        create and resize gates prevent. An export from a workspace
+        with a smaller volume grows it before the export, or the
+        import refuses it.
+        """
         row = await workspace_or_404(app, workspace_id, caller)
         workspace_id = row["id"]
         guard = home_volume_guard(app, row)
