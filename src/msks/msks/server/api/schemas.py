@@ -104,7 +104,9 @@ class WorkspaceResize(BaseModel):
     """
 
     root_mib: int | None = Field(default=None, ge=256, le=65536)
-    home_mib: int | None = Field(default=None, ge=64, le=65536)
+    # The create floor holds here too (the comment above): the
+    # home must keep holding the skeleton the login user copied.
+    home_mib: int | None = Field(default=None, ge=512, le=65536)
     cpus: int | None = Field(default=None, ge=1, le=64)
     mem_mib: int | None = Field(default=None, ge=64, le=1 << 15)
 
@@ -227,7 +229,13 @@ class WorkspaceCreate(BaseModel):
     # Persistent-artifact sizes (#14), fixed at create; unset takes
     # the MSKSD_ROOT_MIB / MSKSD_HOME_MIB defaults.
     root_mib: int | None = Field(default=None, ge=256, le=65536)
-    home_mib: int | None = Field(default=None, ge=64, le=65536)
+    # 512 MiB is the skeleton floor: a workspace home carries the
+    # placeholder msks user's copy and the login user's copy of
+    # /etc/skel, which since #1428 includes the per-user managed
+    # pi install (~120 MiB each) — a smaller home fills at first
+    # boot, the login user's key write fails, and the workspace
+    # cannot be reached.
+    home_mib: int | None = Field(default=None, ge=512, le=65536)
     # Egress networking (#52): boots with a virtio-net NIC onto a
     # per-VM host tap — the default. "egress": false opts
     # into the no-NIC posture.

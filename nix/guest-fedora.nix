@@ -900,11 +900,14 @@ let
     test -x "$tree"/usr/local/bin/node
     test -x "$tree"/usr/local/bin/npm
     test -x "$tree"/usr/local/bin/npx
-    test -x "$tree"/usr/local/bin/pi
     test -x "$tree"/usr/local/bin/herdr
     test -x "$tree"/usr/local/bin/claude
     test -x \
       "$tree"/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/@anthropic-ai/${toolchain.claudePlatformName}/claude
+    # pi (#1428) moved out of /usr/local into the per-user
+    # managed install: nothing pi-shaped stays under it.
+    test ! -e "$tree"/usr/local/bin/pi
+    test ! -e "$tree"/usr/local/lib/node_modules/pi-coding-agent
     # Sanity: the pi seeds landed in both homes (the overlay
     # loops the same pair).
     for home in etc/skel root; do
@@ -916,7 +919,20 @@ let
       test -f \
         "$tree"/"$home"/.pi/agent/extensions/msks-screenshot/package.json
       test -f "$tree"/"$home"/.pi/agent/settings.json
+      # The managed install (#1428): the launcher on the PATH
+      # hook's dir, the release tree it execs, the version
+      # file naming it, and the marker pi's updater keys on.
+      # test -x resolves the ~/.local/bin/pi symlink chain.
+      test -x "$tree"/"$home"/.local/bin/pi
+      test -x "$tree"/"$home"/.pi/agent/bin/pi
+      test -f "$tree"/"$home"/.pi/agent/install/managed-install.json
+      test -f "$tree"/"$home"/.pi/agent/install/current-version
+      test -x \
+        "$tree"/"$home"/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/.bin/pi
     done
+    # The PATH hook (#1428): /etc/profile's profile.d loop
+    # sources it for every login shell, root included.
+    test -f "$tree"/etc/profile.d/msks-pi-local-bin.sh
     # The toolchain linkage guard (#267 review): the same
     # elf_guard the staged rpms get, for the two dynamically
     # linked tools. A future pin bump onto a newer libc or a
@@ -943,9 +959,12 @@ let
     # keeps the JS tools from writing into the build user's home.
     # The version greps pin output shape, not version: the pins
     # live in this file and nix/agent-toolchain.nix.
-    cli="$tree"/usr/local/lib/node_modules/pi-coding-agent/dist/bundle/cli.js
+    cli="$tree"/etc/skel/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js
     [ "$(head -n 1 "$cli")" = '#!/usr/bin/env node' ] \
       || { echo "pi cli.js lost its env-node shebang" >&2; exit 1; }
+    launcher="$tree"/etc/skel/.pi/agent/bin/pi
+    [ "$(head -n 1 "$launcher")" = '#!/bin/sh' ] \
+      || { echo "pi launcher lost its sh shebang" >&2; exit 1; }
     npmcli="$tree"/usr/local/lib/node_modules/npm/bin/npm-cli.js
     [ "$(head -n 1 "$npmcli")" = '#!/usr/bin/env node' ] \
       || { echo "npm-cli.js lost its env-node shebang" >&2; exit 1; }
@@ -959,7 +978,7 @@ let
       | grep -q '^v[0-9][0-9.]*$'
     mkdir pi-home
     HOME="$PWD"/pi-home run_tool "$tree"/usr/local/bin/node \
-      "$tree"/usr/local/bin/pi --version \
+      "$tree"/etc/skel/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/.bin/pi --version \
       | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
     "$tree"/usr/local/bin/herdr --version \
       | grep -q '^herdr [0-9]'

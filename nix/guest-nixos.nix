@@ -235,6 +235,11 @@ let
         # and the package.json that marks them ES modules.
         piScreenshotDir = ./guest-pi-screenshot;
         piSettingsFile = ./guest-pi-settings.json;
+        # The per-user managed install's pieces (#1428): the
+        # launcher script and the managed-install marker, both
+        # inputs agent-toolchain.nix interpolates.
+        piLauncherFile = ./guest-pi-launcher.sh;
+        piManagedMarkerFile = ./guest-pi-managed-install.json;
         shrinkwrapPatchFile = ./pi-shrinkwrap-patch.py;
         shrinkwrapTableFile = ./pi-shrinkwrap-integrity.json;
         # binutils: readelf for the claude linkage guard below;
@@ -322,6 +327,10 @@ let
           "$root"/etc/nixos/nix/guest-pi-screenshot
         cp "$piSettingsFile" \
           "$root"/etc/nixos/nix/guest-pi-settings.json
+        cp "$piLauncherFile" \
+          "$root"/etc/nixos/nix/guest-pi-launcher.sh
+        cp "$piManagedMarkerFile" \
+          "$root"/etc/nixos/nix/guest-pi-managed-install.json
         cp "$shrinkwrapPatchFile" \
           "$root"/etc/nixos/nix/pi-shrinkwrap-patch.py
         cp "$shrinkwrapTableFile" \
@@ -349,10 +358,15 @@ let
         # platform binary — and the tmpfiles conf plus the
         # extension's own store path prove the planting rules
         # ride the closure.
-        for bin in node npm npx pi herdr claude fd rg; do
+        # pi (#1428) rides the per-user managed install, not the
+        # profile: the store is read-only even for root, which is
+        # the posture `pi update` refuses.
+        for bin in node npm npx herdr claude fd rg; do
           test -x "$toplevel"/sw/bin/$bin \
             || { echo "sw/bin/$bin missing from the system profile" >&2; exit 1; }
         done
+        ! test -e "$toplevel"/sw/bin/pi \
+          || { echo "pi must not ride the system profile (#1428)" >&2; exit 1; }
         # The rebuild posture (#274): nix answers, the rebuild
         # driver rides the profile, the store db registers the
         # shipped closure exactly, the profiles resolve, and
@@ -515,20 +529,40 @@ let
         esac
         grep -q 'guest-pi-extension' "$closureInfo"/store-paths
         grep -q 'guest-pi-screenshot' "$closureInfo"/store-paths
+        grep -q 'agent-pi-user-install' "$closureInfo"/store-paths
+        # The activation grow's tool must exist and execute in the
+        # shipped closure (#1428, the #36 bug class): the snippet
+        # soft-fails at boot, so a nixpkgs layout drift (a moved
+        # resize2fs) would silently disable the mechanism the
+        # per-user staging depends on. The grow itself is pinned
+        # at runtime by the toolchain smoke's root-size probe.
+        growTool=$(grep -o '/nix/store/[^ ]*resize2fs' \
+          "$toplevel"/activate | head -n 1)
+        test -n "$growTool" \
+          || { echo "the activation grow names no resize2fs" >&2; exit 1; }
+        test -x "$growTool" \
+          || { echo "the activation grow's resize2fs is not executable" >&2; exit 1; }
         # The launchers must execute (#272): a profile link proves
         # presence, not a working interpreter — the bug this closes
         # shipped a cli.js whose shebang named a store node no guest
         # carries, and every launcher passed test -x. The store
         # binaries resolve against their own closure, so each runs
-        # directly; pi runs under the profile's node with a scratch
-        # HOME — cli.js is what sw/bin/pi execs through its env
-        # shebang on a real guest. The version greps pin output
+        # directly; pi (#1428) moved off the profile into the
+        # per-user managed install, so the build runs the staged
+        # release tree's bin under the profile's node with a
+        # scratch HOME — the sh launcher execs exactly that bin on
+        # a real guest, after reading current-version and exporting
+        # PI_MANAGED_INSTALL_ROOT. The profile carries no pi: the
+        # store is read-only even for root, which is the posture
+        # `pi update` refuses. The version greps pin output
         # shape, not version: the pins live in nix/agent-toolchain.nix.
+        ! test -e "$toplevel"/sw/bin/pi
         nodeBin=$(readlink -f "$toplevel"/sw/bin/node)
         "$nodeBin" --version | grep -q '^v[0-9][0-9.]*$'
         mkdir pi-home
+        piInstall=$(grep -m1 'agent-pi-user-install' "$closureInfo"/store-paths)
         HOME="$PWD"/pi-home "$nodeBin" \
-          "$(readlink -f "$toplevel"/sw/bin/pi)" --version \
+          "$piInstall"/.pi/agent/install/releases/*/node_modules/.bin/pi --version \
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
         HOME="$PWD"/pi-home \
           "$(readlink -f "$toplevel"/sw/bin/claude)" --version \

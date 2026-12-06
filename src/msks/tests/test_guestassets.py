@@ -439,7 +439,7 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert '"node-v22.23.3-linux-${facts.nodeTar}.tar.gz"' in build
     assert 'nodeTar = "x64"' in build
     assert 'nodeTar = "arm64"' in build
-    assert "pi-coding-agent-1.7.0.tgz" in pins
+    assert "pi-coding-agent-${piVersion}.tgz" in pins
     # The install lock (#616): the tarball ships no shrinkwrap, so
     # the offline build's lock is the pi.dev installer's,
     # digest-pinned to the same tag as the tarball.
@@ -479,12 +479,21 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # from the terminal. Regular mode keeps the transcript in
     # the scrollback, where the operator's terminal selects it.
     assert settings["tuiMode"] == "regular"
-    # pi links at its published bin (dist/bundle/cli.js), and the
-    # package builds the tree bin-less — each image links it
-    # itself (the shared overlay's /usr/local symlink, the NixOS
-    # profile's $out/bin in the shared module).
-    assert "pi-coding-agent/dist/bundle/cli.js" in overlay
-    assert "$out/usr/local/bin/pi" in overlay
+    # pi links at its published bin (dist/bundle/cli.js) inside
+    # the per-user managed install (#1428): the launcher the
+    # overlay stages into both homes execs the release tree's
+    # .bin link, and the package builds the tree bin-less.
+    assert "pi-coding-agent/dist/bundle/cli.js" in pins
+    # The managed install rides the same homes loop as the seeds,
+    # with the write bits restored: a store copy is read-only by
+    # mode, and `pi update` stages releases into the user's copy.
+    assert '"${toolchain.piManagedUserInstall}/.pi/agent/bin"' in overlay
+    assert '"${toolchain.piManagedUserInstall}/.pi/agent/install"' in overlay
+    assert '"${toolchain.piManagedUserInstall}/.local/bin"' in overlay
+    assert "chmod -R u+w" in overlay
+    # Nothing pi-shaped stays system-wide (#1428): the global
+    # staging refused the update for the workspace user.
+    assert "$out/usr/local/bin/pi" not in overlay
     assert "$out/usr/local/bin/herdr" in overlay
     # The flavor stages the shared derivations, not its own
     # pins: one file owns every pin, so a bump moves all images.
@@ -505,7 +514,10 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # cannot resolve the env shebang, so it is asserted byte-exact
     # and the dynamic tools run through the tree's own loader.
     assert "'#!/usr/bin/env node'" in build
-    assert '"$root"/usr/local/bin/pi --version' in build
+    assert (
+        '"$root"/etc/skel/.pi/agent/install/releases/'
+        "${toolchain.piVersion}/node_modules/.bin/pi --version" in build
+    )
     assert 'run_tool "$root"/usr/bin/fdfind --version' in build
     assert 'run_tool "$root"/usr/bin/rg --version' in build
     # The NEEDED strip must be a bracket expression: the
@@ -570,13 +582,19 @@ def test_the_guests_accept_the_forwarded_terminal_env() -> None:
 
 
 def test_the_nixos_image_ships_the_agent_toolchain() -> None:
-    """The NixOS flavor's toolchain parity (#268): nixpkgs' own
-    Node (the platform's packaging, floor-checked against pi's
-    engines) plus the shared pins ride the system profile — every
-    login PATH, no /usr/local staging — with Claude Code as the
-    loader-patched variant and the extension planted by tmpfiles
-    copy-once rules. The build's sanity battery pins the profile
-    bins and the planting rules."""
+    """The NixOS flavor's toolchain parity (#268, #1428): nixpkgs'
+    own Node (the platform's packaging, floor-checked against
+    pi's engines) plus the global pins ride the system profile —
+    every login PATH, no /usr/local staging — with Claude Code as
+    the loader-patched variant and the extension planted by
+    tmpfiles copy-once rules. pi rides the per-user managed
+    install instead: a store copy is read-only even for root,
+    which is the posture `pi update` refuses, so the launcher,
+    the release tree, and the PATH link land in `/etc/skel` and
+    `/root` through an activation script (copy-once, write bits
+    restored), and `~/.local/bin` reaches every login PATH
+    through shellInit. The build's sanity battery pins the
+    profile bins and the planting."""
     build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
     configuration = (
         REPO_ROOT / "nix" / "guest-nixos-configuration.nix"
@@ -590,13 +608,17 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
         'lib.versionAtLeast pkgs.nodejs_22.version "22.19.0"' in configuration
     )
     assert "pkgs.nodejs_22" in configuration
-    # The shared derivations, staged through the system profile:
-    # pi, the loader-patched Claude Code (a stock NixOS ships no
-    # /lib64 loader shim), and herdr's static binary.
+    # The shared derivations: the global pins staged through the
+    # system profile (the loader-patched Claude Code — a stock
+    # NixOS ships no /lib64 loader shim — and herdr's static
+    # binary), and the per-user managed pi install (#1428).
     assert "pkgs.callPackage ./agent-toolchain.nix" in configuration
-    assert "toolchain.piPackage" in configuration
+    assert "toolchain.piManagedUserInstall" in configuration
     assert "toolchain.claudeLoaderPatched" in configuration
     assert "toolchain.herdrPackage" in configuration
+    # pi stays off the profile (#1428): the store is read-only
+    # even for root, which is the posture `pi update` refuses.
+    assert "toolchain.piPackage" not in configuration
     assert "patchelf --set-interpreter" in pins
     # The extension: tmpfiles copy-once rules for the skeleton and
     # root's home — real-file copies, not store symlinks, so a
@@ -610,16 +632,48 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert "C /etc/skel/.pi/agent/settings.json" in configuration
     assert "C /root/.pi/agent/settings.json" in configuration
     assert "0644 root root - ${piSettings}" in configuration
+    # The per-user managed pi install (#1428): the activation
+    # script plants the tree copy-once in both homes and restores
+    # the write bits the store copy propagated away — tmpfiles C
+    # rules preserve the store's read-only modes, and `pi update`
+    # writes releases into the user's copy.
+    assert "msksPiUserInstall" in configuration
+    assert "chmod -R u+w" in configuration
+    # Each piece lands by rename, never as a half tree: a copy
+    # that dies midway leaves only a .staging dir the next
+    # activation removes and retries — the copy-once guards
+    # would otherwise honor the partial tree forever.
+    assert "bin.staging" in configuration
+    assert 'mv "$home"/.pi/agent/bin.staging' in configuration
+    # The root grow (#1428): the staging needs ~250 MiB the packed
+    # base filesystem cannot hold, and activation runs inside the
+    # initrd (the real root at /sysroot), where no unit or
+    # cloud-init resize can help — the snippet resolves the root
+    # device from /proc/self/mounts with shell builtins (the
+    # activation environment carries no awk) and grows the fs
+    # with e2fsprogs from the store.
+    assert "msksGrowRoot" in configuration
+    assert '"/sysroot"' in configuration
+    assert "read -r dev mount _rest" in configuration
+    assert "resize2fs" in configuration
+    # `~/.local/bin` on every login PATH (#1428), root included:
+    # shellInit rides /etc/set-environment, which /etc/profile
+    # and /etc/bashrc both source.
+    assert "environment.shellInit" in configuration
+    assert '"$HOME/.local/bin:$PATH"' in configuration
     # The sanity battery: the profile bins resolve (claude's chain
     # runs through the loader patch), and the planting rules plus
     # the extension itself ride the closure. Every launcher also
-    # executes (#272): node, pi under the profile node, claude,
-    # herdr, fd, and rg run at build time, so a staging change that
-    # breaks one fails the build, not a workspace's first start.
-    assert "for bin in node npm npx pi herdr claude fd rg; do" in build
+    # executes (#272): node, the staged pi release under the
+    # profile node, claude, herdr, fd, and rg run at build time,
+    # so a staging change that breaks one fails the build, not a
+    # workspace's first start.
+    assert "for bin in node npm npx herdr claude fd rg; do" in build
     assert "grep -Rq 'llm-models.ts' \"$toplevel\"/etc/tmpfiles.d/" in build
     assert "grep -q 'guest-pi-extension'" in build
+    assert "grep -q 'agent-pi-user-install'" in build
     assert "\"$nodeBin\" --version | grep -q '^v[0-9][0-9.]*$'" in build
+    assert "agent-pi-user-install" in build
     assert '"$(readlink -f "$toplevel"/sw/bin/herdr)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/fd)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/rg)" --version' in build

@@ -1,16 +1,20 @@
-"""The baked agent toolchain (#266, #268): every tool runs, in
-the booted image.
+"""The baked agent toolchain (#266, #268, #1428): every tool
+runs, in the booted image.
 
-Both images ship the toolchain and the pin covers both: Debian
-stages the official Node tarball plus the shared pins' npm trees
-under /usr/local; NixOS rides nixpkgs' Node plus the same pins
-through the system profile, with Claude Code's native binary
+The global half differs per image: Debian and Fedora stage the
+official Node tarball and the npm trees that stay global under
+/usr/local; NixOS rides nixpkgs' Node plus the same pins through
+the system profile, with Claude Code's native binary
 loader-patched (a stock NixOS ships no usable loader where the
-published interpreter points — see nix/agent-toolchain.nix). The
-observable outcome is the same either way: every tool answers on
-a login PATH, pi's `env node` shebang resolves, the claude
-symlink chain reaches a binary that runs, and the
-model-discovery extension is planted where accounts copy it.
+published interpreter points — see nix/agent-toolchain.nix). pi
+is per-user everywhere (#1428): the managed install the pi.dev
+installer's layout defines rides /etc/skel and /root, with
+~/.local/bin on every login PATH, so `pi update` rewrites the
+user's own copy without root. The observable outcome: every
+tool answers on a login PATH, pi's `env node` shebang resolves
+through the launcher, the claude symlink chain reaches a binary
+that runs, and the model-discovery extension is planted where
+accounts copy it.
 """
 
 import contextlib
@@ -67,8 +71,17 @@ async def test_local_agent_toolchain() -> None:
         rootfs=Path(ROOTFS),
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
-        root_mib=2048,
-        home_mib=256,
+        # 4 GiB root / 1 GiB home: the per-user pi install (#1428)
+        # costs ~120 MiB per account. The root holds two copies
+        # (the skeleton and root's own), which the NixOS base
+        # root's ~400 MiB of free space cannot hold together with
+        # first-boot writes. The out-of-space boots could not
+        # log anyone in. The home carries two copies too (the seed-made msks
+        # home plus the probe account the skel delivery check
+        # creates). The sizing story lives in docs/images.md's
+        # toolchain section.
+        root_mib=4096,
+        home_mib=1024,
         egress=False,
     )
     try:
@@ -95,15 +108,19 @@ async def test_local_agent_toolchain() -> None:
             "&& echo NPX-$((6*7))",
             "NPX-42",
         )
-        # pi: the `env node` shebang plus the installed tree —
-        # pi --version exits before any extension or model work,
-        # so this pins the toolchain, not the proxy posture. The
-        # settings plant rides along: both homes carry the file
-        # (#616).
+        # pi: the per-user managed install (#1428) — root's own
+        # copy first, through the login PATH the profile hook
+        # (Debian/Fedora: /etc/profile.d) or shellInit (NixOS:
+        # /etc/set-environment) puts ~/.local/bin on. The version
+        # check pins the toolchain; command -v pins the layout: the
+        # launcher must resolve through the ~/.local/bin link, not
+        # through any system-global staging.
         await run_in_console(
             microvm,
             wid,
-            'test "$(pi --version)" = "1.7.0" && echo PI-$((6*7))',
+            'test "$(pi --version)" = "1.8.0" '
+            '&& test "$(command -v pi)" = "/root/.local/bin/pi" '
+            "&& echo PI-$((6*7))",
             "PI-42",
         )
         for home in ("/etc/skel", "/root"):
@@ -129,6 +146,20 @@ async def test_local_agent_toolchain() -> None:
             "&& echo CLAUDE-$((6*7))",
             "CLAUDE-42",
         )
+        # The root filesystem actually grew to the requested
+        # budget (#1428): NixOS grows it at activation
+        # (msksGrowRoot) because cloud-init runs too late, and
+        # Debian and Fedora grow it through cloud-init's init
+        # stage. This boot asked for 4096 MiB, so anything near
+        # the base image's size means the grow never ran — the
+        # exact failure the per-user staging then dies on.
+        await run_in_console(
+            microvm,
+            wid,
+            "size=$(df -B1M --output=size / | tail -1); "
+            'test "$size" -gt 3500 && echo ROOTFS-$((6*7))',
+            "ROOTFS-42",
+        )
         # The extension: planted for the skeleton (every account
         # the identity seed provisions copies it) and for root —
         # and the delivery link itself: useradd -m copies the
@@ -151,18 +182,40 @@ async def test_local_agent_toolchain() -> None:
             # session must not fail on "user probe already in use" —
             # a pre-existing probe home is itself useradd -m's
             # product from this same boot, so the probe still
-            # proves the skel delivery.
+            # proves the skel delivery. The managed install rides
+            # the same delivery (#1428): the launcher, the release
+            # tree, and the PATH link all come from the skeleton.
             "id -u probe >/dev/null 2>&1 || useradd -m probe; "
             "test -f /home/probe/.pi/agent/extensions/llm-models.ts "
+            "&& test -x /home/probe/.local/bin/pi "
+            "&& test -f /home/probe/.pi/agent/install/managed-install.json "
+            "&& test -x /home/probe/.pi/agent/install/releases/1.8.0"
+            "/node_modules/.bin/pi "
             "&& echo SKEL-$((6*7))",
             "SKEL-42",
         )
+        # The login user's copy runs (#1428): through a real login
+        # shell, so the PATH hook is the road pi takes — the same
+        # road a seed-provisioned user's `pi update` takes.
+        await run_in_console(
+            microvm,
+            wid,
+            "id -u probe >/dev/null 2>&1 || useradd -m probe; "
+            "su -l probe -c "
+            '\'test "$(pi --version)" = "1.8.0" '
+            '&& test "$(command -v pi)" '
+            '= "/home/probe/.local/bin/pi"\' '
+            "&& echo LOGINPI-$((6*7))",
+            "LOGINPI-42",
+        )
         # The workspace user's PATH carries the toolchain too —
-        # the same bins a seed-provisioned login user gets.
+        # the same bins a seed-provisioned login user gets, with
+        # pi from the user's own ~/.local/bin (#1428).
         await run_in_console(
             microvm,
             wid,
             "command -v node pi herdr claude >/dev/null "
+            '&& test "$(command -v pi)" = "/root/.local/bin/pi" '
             "&& echo UPATH-$((6*7))",
             "UPATH-42",
         )
