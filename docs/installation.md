@@ -1,24 +1,19 @@
 # Installation
 
 msks ships as a Python distribution with everything inside: the client
-(`msks`), the daemon (`msksd`), the consent-decider terminal
-(`msks-term-popup`), and the host setup tools this chapter describes
-(`msks-setup-debian-host`, `msks-setup-fedora-host`, and
-`msks-setup-macos-host`).
+(`msks`), the daemon (`msksd`), and the host setup tools this chapter
+describes.
 
-The wheel needs Python 3.14 or newer. A stock Debian or Fedora host
-holds no 3.14, so the installer provisions its own interpreter (see
-below). The script needs `curl` and `tar` on the host. Beyond that,
-nothing needs installing first.
+The wheel needs Python 3.14 or newer. A stock Debian, Fedora, or MacOs host
+does not supply 3.14, so the installer provisions its own interpreter (see
+below). The script needs `curl` and `tar` on the host. On MacOS, `brew` should
+be installed. Beyond that, nothing needs installing first.
 
-## The one-command install
+## Installation script on Debian or Fedora
 
 Every release carries two bootstrap scripts, one per platform family.
 The script is the whole installer: it fetches the release's artifacts,
 verifies them, and runs the platform setup tool.
-
-A NixOS host installs from the flake instead. The [NixOS
-module](nixos.md) chapter documents that install.
 
 Debian-derived hosts (Debian, Ubuntu 24.04 or newer, Linux Mint 22
 or newer):
@@ -90,18 +85,17 @@ section walks a fresh host to its first `msks create`: one image,
 seeded from the flake, imported from the published channel, or picked
 in the TUI.
 
-The module runs on `x86_64-linux` and `aarch64-linux` hosts. The flake
-builds every package for both systems, and the module's default
-package is that pinned build for the host's system
-([the package the module runs](nixos.md#the-package-the-module-runs)).
-The guest images come
-in both architectures ([Workspace images](images.md)).
+The module runs on `x86_64-linux` and `aarch64-linux` hosts. The flake builds
+every package for both systems, and the module's default package is that pinned
+build for the host's system ([the package the module
+runs](nixos.md#the-package-the-module-runs)). The guest images come in both
+architectures ([Workspace images](images.md)).
 
 The flake's checks key by system too. CI runs the module's evaluation
 check on both architectures. The VM checks (`host` and `host-tcp`)
 exist for both systems, and CI runs them on x86_64 runners. The `host`
 check boots its workspace microvm over nested KVM, and the hosted
-arm64 runners expose no `/dev/kvm` (#1287).
+arm64 runners expose no `/dev/kvm`.
 
 ## What the setup lands
 
@@ -255,37 +249,6 @@ owner-exec helper, the account line, the sysctl, the modules file,
 the tools' paths, `/dev/kvm`, the login PATH block, the client links,
 the consent verdict, the detected uplink, and the service line.
 
-## Setup on a Debian host
-
-The platform gate accepts the `debian`, `ubuntu`, and `linuxmint`
-os-release IDs with those release floors. Older Ubuntu and Mint
-archives lack `virtiofsd`, which the setup requires.
-
-One version caveat: host mounts need virtiofsd 1.13.0 or newer, and
-Linux Mint 22's archive ships 1.10.0. `msksd doctor` gives the gap,
-and the workaround is a self-built virtiofsd pointed at with
-`MSKSD_VIRTIOFSD` (see [mounts](mounts.md)).
-
-## Setup on a Fedora host
-
-The Fedora tool runs the same phases over its own package map and
-verbs. The run installs through dnf the packages a stock Fedora
-answers without: `conntrack-tools`, `qemu-img`, `tmux`, `virtiofsd`,
-and the consent stack's `libnetfilter_queue` when the linker cache
-lacks the soname. A stock install already carries the rest of the
-probed set (`setpriv`, `setcap`, `ip`, `nft`, `modprobe`, `sysctl`,
-the e2fsprogs trio, `mkisofs`, `ssh`, and `rsync`), so those probes
-read present and the run moves on. The CA probe runs Fedora's own
-command, `update-ca-trust` (the ca-certificates package), where the
-Debian map probes `update-ca-certificates`.
-
-The group commands run through `usermod -aG` and `gpasswd -d`, and
-the uninstall summary's removal line is dnf's.
-
-The same pieces land at the same paths for the same reasons the
-inventory above documents. `--uninstall` reverses the run the same
-way.
-
 ## The same install by hand
 
 The bootstrap script is a release asset, and running it means running
@@ -412,13 +375,6 @@ same shared install. `--wheel <path>` (a wheel in hand) and
 removes the tree's contents as the installing user, then the
 emptied `/opt/msks` root through one sudo step.
 
-The tool runs as the installing user and refuses a root run up
-front, printing the remedy. `limactl` rejects root, so a root
-run dies at the first `limactl` call. An `--uninstall` under
-sudo dies after the agent phase, which leaves the half-removed
-state behind. The one sudo step above is the only escalation a
-run needs.
-
 The run also writes the client config, `~/.config/msks/msks.yaml`,
 with a daemon alias that points a bare `msks` at the VM. The
 run's last line names that file. An existing file stays as it is.
@@ -430,26 +386,6 @@ exports only into a shell that needs them. When the shell already
 carries `MSKSC_URL`, `MSKSC_TOKEN`, `MSKSC_CAFILE`, or
 `MSKSC_SOCKET`, the last line lists the variables, because each
 one overrides the file in that shell.
-
-The dictation prerequisites land with the run (#1216). The GUI's
-dictate pill calls `pw-record`, `pw-cat`, and `notify-send`. A stock
-Mac carries none of the three. The tool brews the two engines the Mac
-can hold: `whisper.cpp` provides `whisper-cli`, and `ffmpeg` captures.
-It then lands three shims at the brew prefix's bin, beside the client
-links. `pw-record` captures through ffmpeg's avfoundation,
-`pw-cat` plays through `afplay`, and `notify-send` shows the
-notification through `osascript`. Each shim carries the tool's
-sentinel. A foreign file at a shim path refuses by name, and the
-uninstall arm removes only the tool's own shims. The brew packages
-stay on uninstall, the Linux tools' rule for shared packages.
-
-The first recording asks macOS for the microphone. The prompt shows
-the name of the terminal that launched the GUI, and the grant lands
-in Privacy & Security. The capture device is the desktop's default
-input. The Device setting in the GUI selects another one by its
-avfoundation index, and `ffmpeg -f avfoundation -list_devices true -i
-""` lists the indexes. `PW_RECORD_AUDIO_INDEX` overrides the setting
-for one launch.
 
 The msksd VM that `msks-setup-macos-host` creates from the shipped
 Lima template is the host that shares Mac folders into workspaces.

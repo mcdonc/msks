@@ -1,7 +1,7 @@
 # msks: microvm workspaces
 
-_msks_ is a tool that easily allows you to create microvm workspaces. It can be
-used to run AI harnesses securely.
+_msks_ is a tool that allows you to create microvm workspaces quickly. It can
+be used to run AI harnesses securely.
 
 Each microvm is a cloud-hypervisor VM with its own kernel. It also provides
 services which allow you to avoid keeping secrets and keys within the VM, a
