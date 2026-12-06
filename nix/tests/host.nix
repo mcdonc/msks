@@ -137,10 +137,14 @@ pkgs.testers.runNixOSTest {
       # The workspace's microvm: 2 GiB of the 6 GiB the daemon,
       # the daemon's tools, and the share's virtiofsd share with
       # it; the disk holds the store, the imported image, and the
-      # workspace's volumes.
+      # workspace's volumes. The image grew with the per-user
+      # Claude Code staging (#1429, ~1 GiB baked into the
+      # archive): the import's admission counts the archive twice
+      # (the retained copy plus its unpacked cache), and 12 GiB
+      # no longer cleared the floor plus the bytes.
       virtualisation.memorySize = 6144;
       virtualisation.cores = 4;
-      virtualisation.diskSize = 12288;
+      virtualisation.diskSize = 16384;
     };
 
   nodes.egressoff =
@@ -185,10 +189,11 @@ pkgs.testers.runNixOSTest {
       # The workspace's microvm without a share: 2 GiB of 4 for the
       # guest, the daemon, and the imported image; no virtiofsd to
       # share memory with. The disk mirrors the machine's for the same
-      # reasons: the store, the imported image, and the volumes.
+      # reasons: the store, the imported image, and the volumes —
+      # and the same #1429 image growth.
       virtualisation.memorySize = 4096;
       virtualisation.cores = 2;
-      virtualisation.diskSize = 12288;
+      virtualisation.diskSize = 16384;
     };
 
   # The resolver's success path (#1270): the bare enable — egress
