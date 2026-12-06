@@ -1,20 +1,24 @@
-"""The baked agent toolchain (#266, #268, #1428, #1429): every
-tool runs, in the booted image.
+"""The baked agent toolchain (#266, #268, #1428, #1429, #1430):
+every tool runs, in the booted image.
 
 The global half differs per image: Debian and Fedora stage the
-official Node tarball under /usr/local with herdr beside it;
-NixOS rides nixpkgs' Node and herdr through the system profile.
-pi and Claude Code are per-user everywhere: pi's managed install
-(the pi.dev installer's layout, #1428) and Claude Code's native
-install (the layout its own updater owns, #1429) ride /etc/skel
-and /root, with ~/.local/bin on every login PATH, so `pi update`
-and `claude update` rewrite the user's own copy without root. On
-NixOS the staged Claude binary is loader-patched (a stock NixOS
-answers the published interpreter with nixpkgs' stub-ld refusal —
-see nix/agent-toolchain.nix). The observable outcome: every tool
-answers on a login PATH, pi's `env node` shebang resolves through
-the launcher, claude's launcher resolves to the versioned binary
-that runs, and the model-discovery extension is planted where
+official Node tarball under /usr/local; NixOS rides nixpkgs'
+Node through the system profile. pi, Claude Code, and herdr
+are per-user everywhere: pi's managed install (the pi.dev
+installer's layout, #1428), Claude Code's native install (the
+layout its own updater owns, #1429), and herdr's static binary
+(the file its own updater renames its newer self over, #1430)
+ride /etc/skel and /root, with ~/.local/bin on every login
+PATH, so `pi update`, `claude update`, and `herdr update`
+rewrite the user's own copy without root. On NixOS the staged
+Claude binary is loader-patched (a stock NixOS answers the
+published interpreter with nixpkgs' stub-ld refusal — see
+nix/agent-toolchain.nix); herdr is static, so it needs nothing
+of the sort. The observable outcome: every tool answers on a
+login PATH, pi's `env node` shebang resolves through the
+launcher, claude's launcher resolves to the versioned binary
+that runs, herdr's binary answers from the user's own
+dir, and the model-discovery extension is planted where
 accounts copy it.
 """
 
@@ -73,8 +77,9 @@ async def test_local_agent_toolchain() -> None:
         initrd=Path(INITRD) if INITRD else None,
         cmdline=CMDLINE or DEFAULT_CMDLINE,
         # 4 GiB root / 2 GiB home: the per-user toolchain
-        # (#1428, #1429) costs ~500 MiB per account (pi ~120 MiB,
-        # Claude Code ~384 MiB). The root holds two copies (the
+        # (#1428, #1429, #1430) costs ~530 MiB per account (pi
+        # ~120 MiB, Claude Code ~384 MiB, herdr ~29 MiB). The
+        # root holds two copies (the
         # skeleton and root's own) beside the base image's own
         # tree — an out-of-space boot cannot log anyone in. The
         # home holds two copies too: the create seeds an identity,
@@ -136,9 +141,21 @@ async def test_local_agent_toolchain() -> None:
         await run_in_console(
             microvm,
             wid,
-            'test "$(herdr --version)" = "herdr 0.9.5" && echo HERDR-$((6*7))',
+            'test "$(herdr --version)" = "herdr 0.9.5" '
+            '&& test "$(command -v herdr)" = "/root/.local/bin/herdr" '
+            "&& test ! -e /usr/local/bin/herdr "
+            "&& echo HERDR-$((6*7))",
             "HERDR-42",
         )
+        for home in ("/etc/skel", "/root"):
+            await run_in_console(
+                microvm,
+                wid,
+                f'test -x "{home}/.local/bin/herdr" '
+                f'&& test -f "{home}/.local/share/doc/herdr/LICENSE" '
+                "&& echo HERDRHOME-$((6*7))",
+                "HERDRHOME-42",
+            )
         # claude: the per-user native install (#1429) — root's own
         # copy first, through the login PATH the profile hook
         # (Debian/Fedora: /etc/profile.d) or shellInit (NixOS:
@@ -218,13 +235,18 @@ async def test_local_agent_toolchain() -> None:
             "&& test -x "
             "/home/probe/.local/share/claude/versions/2.1.332 "
             "&& test -x /home/probe/.local/bin/claude "
+            # The herdr binary rides the same delivery (#1430).
+            "&& test -x /home/probe/.local/bin/herdr "
+            "&& test -f "
+            "/home/probe/.local/share/doc/herdr/LICENSE "
             "&& echo SKEL-$((6*7))",
             "SKEL-42",
         )
-        # The login user's copies run (#1428, #1429): through a
-        # real login shell, so the PATH hook is the road pi and
-        # claude take — the same road a seed-provisioned user's
-        # `pi update` and `claude update` take.
+        # The login user's copies run (#1428, #1429, #1430): through
+        # a real login shell, so the PATH hook is the road pi,
+        # claude, and herdr take — the same road a seed-provisioned
+        # user's `pi update`, `claude update`, and `herdr update`
+        # take.
         await run_in_console(
             microvm,
             wid,
@@ -237,13 +259,17 @@ async def test_local_agent_toolchain() -> None:
             '\'test "$(claude --version)" = "2.1.332 (Claude Code)" '
             '&& test "$(command -v claude)" '
             '= "/home/probe/.local/bin/claude"\' '
+            "&& su -l probe -c "
+            '\'test "$(herdr --version)" = "herdr 0.9.5" '
+            '&& test "$(command -v herdr)" '
+            '= "/home/probe/.local/bin/herdr"\' '
             "&& echo LOGINPI-$((6*7))",
             "LOGINPI-42",
         )
         # The workspace user's PATH carries the toolchain too —
         # the same bins a seed-provisioned login user gets, with
-        # pi and claude from the user's own ~/.local/bin (#1428,
-        # #1429).
+        # pi, claude, and herdr from the user's own ~/.local/bin
+        # (#1428, #1429, #1430).
         await run_in_console(
             microvm,
             wid,
@@ -251,6 +277,8 @@ async def test_local_agent_toolchain() -> None:
             '&& test "$(command -v pi)" = "/root/.local/bin/pi" '
             '&& test "$(command -v claude)" '
             '= "/root/.local/bin/claude" '
+            '&& test "$(command -v herdr)" '
+            '= "/root/.local/bin/herdr" '
             "&& echo UPATH-$((6*7))",
             "UPATH-42",
         )
