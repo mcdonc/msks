@@ -538,7 +538,7 @@ async def test_resize_publishes_the_event(tmp_path: Path) -> None:
                     "id": "ws-evt",
                     "kernel": "/k",
                     "rootfs": "/r",
-                    "home_mib": 64,
+                    "home_mib": 512,
                 },
                 headers=auth(),
             )
@@ -547,7 +547,7 @@ async def test_resize_publishes_the_event(tmp_path: Path) -> None:
             try:
                 resized = await http.post(
                     "/api/v1/workspaces/ws-evt/resize",
-                    json={"home_mib": 128, "cpus": 4},
+                    json={"home_mib": 1024, "cpus": 4},
                     headers=auth(),
                 )
                 assert resized.status_code == 200
@@ -560,7 +560,7 @@ async def test_resize_publishes_the_event(tmp_path: Path) -> None:
             finally:
                 api.state.hub.unsubscribe(queue)
     assert published is not None
-    assert published["data"]["home_mib"] == 128
+    assert published["data"]["home_mib"] == 1024
     assert published["data"]["cpus"] == 4
     assert published["data"]["changes"]
 

@@ -387,7 +387,12 @@ def vm_spec(
         cmdline=record.cmdline,
         cpus=2,
         mem_mib=1024,
-        root_mib=2048,
+        # 4 GiB: room for the per-user pi staging (#1428) — the
+        # NixOS base root ships only ~400 MiB free, and the
+        # out-of-space probe boots there could not log anyone in.
+        # The sizing story lives in docs/images.md's toolchain
+        # section.
+        root_mib=4096,
         home_mib=256,
         egress=egress,
         user_data=user_data,

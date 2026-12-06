@@ -58,7 +58,13 @@ pkgs.testers.runNixOSTest {
 
   meta = {
     maintainers = [ ];
-    timeout = 1800;
+    # 2700s: the first boot's skeleton copies (the per-user pi
+    # install, #1428) write ~250 MiB and ~35,000 inodes through
+    # two levels of virtual disks on the pool's slower runner
+    # class, past the 900s the first ssh read's wait once
+    # allowed — the budget holds that plus the restart and
+    # egress legs.
+    timeout = 2700;
   };
   nodes.machine =
     { ... }:
@@ -481,12 +487,15 @@ pkgs.testers.runNixOSTest {
 
     with subtest("the workspace boots with a share"):
         # Small for a lane VM: 2 vCPU, 2 GiB, a 1 GiB root
-        # overlay and a 128 MiB home. The share is alice's tree,
+        # overlay and a 512 MiB home (the create floor since
+        # #1428 — the home carries two skeleton copies, the
+        # placeholder msks user's and the login user's, each with
+        # the per-user pi install). The share is alice's tree,
         # mounted at /mnt/share in the guest.
         machine.succeed(
             "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
             "msks create --start --cpus 2 --mem-mib 2048 "
-            "--root-mib 1024 --home-mib 128 "
+            "--root-mib 1024 --home-mib 512 "
             "--share ~/share:/mnt/share module-ws'"
         )
         try:
@@ -514,11 +523,42 @@ pkgs.testers.runNixOSTest {
         # The whole path: the guest mounted the share's virtiofs
         # device, and the bytes the host wrote read back through
         # the workspace's ssh (the forward over the tap, the
-        # identity the create planted).
-        out = machine.wait_until_succeeds(
-            "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
-            "msks ssh module-ws cat /mnt/share/who.txt'"
-        )
+        # identity the create planted). The bound is the default
+        # wait's 900s grown past: this read waits out the first
+        # boot's skeleton copies (the per-user pi install, #1428,
+        # ~250 MiB), which a fast host finishes in under a minute
+        # and the pool's nested disks take many more — the pre-
+        # #1426 pool read already ran 9x a hosted one. A timeout
+        # dumps the guest's own serial log and the daemon's tail
+        # before failing: the wait's verdict alone cannot say
+        # whether the guest was still copying or wedged.
+        try:
+            out = machine.wait_until_succeeds(
+                "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
+                "msks ssh module-ws cat /mnt/share/who.txt'",
+                timeout=dt.timedelta(seconds=1800),
+            )
+        except Exception:
+            # The guest's own console is the only window into its
+            # boot state (the serial log does not exist here):
+            # drive the autologin root shell through the client
+            # and print what the guest says about itself.
+            _status, out = machine.execute(
+                "printf '\\ncloud-init status --long; "
+                "tail -n 20 /var/log/cloud-init.log; "
+                "df -h / /home; ls -la /home; "
+                "ps -eo comm= | sort | uniq -c | sort -rn | head -6"
+                "\\n' "
+                "| timeout 90 script -qec "
+                "\"su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
+                "msks console module-ws'\" /dev/null 2>&1 | tail -n 260"
+            )
+            print(f"=== guest console evidence:\n{out}")
+            _status, out = machine.execute(
+                "journalctl -u msksd --no-pager | tail -n 40"
+            )
+            print(f"=== msksd tail:\n{out}")
+            raise
         assert "module-host-share" in out, f"guest read {out!r}"
 
     with subtest("a unit restart stops the running workspace"):
@@ -672,7 +712,7 @@ pkgs.testers.runNixOSTest {
         egressoff.succeed(
             "su - alice -c 'MSKSC_IDENTITY_FILE=~/.ssh/id_msks "
             "msks create --start --no-egress --cpus 2 --mem-mib 2048 "
-            "--root-mib 1024 --home-mib 128 module-ws-off'"
+            "--root-mib 1024 --home-mib 512 module-ws-off'"
         )
         try:
             egressoff.wait_until_succeeds(

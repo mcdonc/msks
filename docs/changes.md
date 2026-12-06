@@ -6,6 +6,32 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Breaking
+
+- **The home volume floor (#1428).** `home_mib` now refuses
+  values under 512 on create and resize; a request that asked
+  for less must ask for 512 or more. The floor exists because a
+  workspace home carries two skeleton copies at first boot, the
+  placeholder msks user's and the login user's, each with the
+  per-user managed pi install (~120 MiB and ~17,000 files
+  each). A smaller home filled before the login user's key
+  write, and the workspace could not be reached. New home
+  volumes also format with one ext4 inode per 8 KiB instead of
+  the default 16: the two copies sit past the default inode
+  ceiling on a 512 MiB volume. Existing volumes keep their
+  format.
+
+### Changed
+
+- **The guest images' pi is per-user (#1428).** Every image
+  stages pi in the pi.dev installer's managed layout under
+  `~/.local`, for the workspace login user and root, with
+  `~/.local/bin` on every login PATH. The pi pin moves to 1.8.0
+  in the same change. `pi update` in a workspace now updates the
+  user's own copy and exits 0; the previous system-wide staging
+  made the command refuse for the workspace user and fail under
+  sudo. See [docs/images.md](images.md).
+
 ## \[v0.14.4] - 2026-12-05
 
 ### Changed

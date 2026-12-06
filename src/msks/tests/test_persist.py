@@ -194,7 +194,10 @@ async def test_ensure_creates_overlay_and_volume(tools) -> None:
     argv = record.read_text()
     assert f"qemu-img create -f qcow2 -F raw -b {base} " in argv
     assert recorded_sizes(record, base) == [str(10240 * 1024 * 1024)]
-    assert "mkfs -q -F -L msks-home" in argv
+    # -i 8192 (#1428): the home volume doubles ext4's inode
+    # density — two skeleton copies (~17,000 files each) sit past
+    # the default one-per-16-KiB ceiling on a 512 MiB volume.
+    assert "mkfs -q -F -i 8192 -L msks-home" in argv
     assert not tmp_debris(settings)
 
 
@@ -224,7 +227,7 @@ async def test_failed_mkfs_leaves_no_volume_and_retry_succeeds(tools) -> None:
     write_mkfs_stub(Path(settings.mkfs_ext4).parent, record)
     await persist.ensure_artifacts(spec(base), settings)
     assert home.is_file()
-    assert "mkfs -q -F -L msks-home" in record.read_text()
+    assert "mkfs -q -F -i 8192 -L msks-home" in record.read_text()
 
 
 async def test_failed_overlay_create_leaves_no_artifact(tools) -> None:

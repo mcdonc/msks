@@ -41,6 +41,7 @@ from test_smoke import (
     VMLINUX,
     await_guest_trail,
     await_guest_up,
+    close_console_stream,
     collect_failure_evidence,
     default_route_iface,
     free_port,
@@ -48,6 +49,8 @@ from test_smoke import (
     needs_git_tools,
     needs_local,
     needs_ssh_tools,
+    read_until,
+    root_prompt_needle,
     run_in_console,
     uplink_address,
 )
@@ -166,6 +169,158 @@ async def test_local_egress_boot() -> None:
         final = await microvm.info(wid)
         assert final.status.value in ("stopped", "absent")
     except BaseException:
+        with contextlib.suppress(Exception):
+            await microvm.kill(wid)
+        raise
+    finally:
+        with contextlib.suppress(Exception):
+            await microvm.cleanup(wid)
+        with contextlib.suppress(OSError):
+            forwarding.write_text(forwarding_was)
+        shutil.rmtree(state_dir, ignore_errors=True)
+
+
+@needs_egress
+@needs_local
+async def test_local_egress_pi_update() -> None:
+    """`pi update` runs, as the login user, without root (#1428).
+
+    The per-user managed install is the layout pi's own updater
+    owns: the version check reaches pi.dev over the NAT'd uplink,
+    and the command exits 0 — "already up to date" while the image
+    pins the latest release, a real release install once upstream
+    moves ahead. The system-wide staging this replaces refused
+    the update for the workspace user, and `sudo pi update` died
+    at npm's EEXIST on the hand-made bin link.
+    """
+    nft_tool = os.environ.get("TEST_NFT") or shutil.which("nft") or "nft"
+    ip_tool = os.environ.get("TEST_IP") or shutil.which("ip") or "ip"
+    state_dir = Path(f"/tmp/msks-smoke-{uuid.uuid4().hex[:8]}")
+    settings = Settings(
+        vmm=VmmSettings(state_dir=state_dir),
+        net=NetSettings(
+            enabled=True,
+            uplink=default_route_iface(),
+            ip_tool=ip_tool,
+            nft_tool=nft_tool,
+        ),
+        server=ServerSettings(db_path=state_dir / "smoke.db"),
+    )
+    app = build_app(settings)
+    microvm = app.state.microvm
+    model = app.state.model
+    net = app.state.net
+    assert microvm is not None
+    assert model is not None
+    assert net is not None
+    assert VMLINUX is not None and ROOTFS is not None
+    model.migrate()
+    wid = f"smoke-{uuid.uuid4().hex[:8]}"
+    serial_log = state_dir / "vms" / wid / "serial.log"
+    spec = VmSpec(
+        workspace_id=wid,
+        kernel=Path(VMLINUX),
+        rootfs=Path(ROOTFS),
+        initrd=Path(INITRD) if INITRD else None,
+        cmdline=CMDLINE or DEFAULT_CMDLINE,
+        egress=True,
+    )
+    forwarding = Path("/proc/sys/net/ipv4/ip_forward")
+    forwarding_was = forwarding.read_text()
+    forwarding.write_text("1")
+
+    class UpdateFailed(Exception):
+        """The guest's own `pi update` exited nonzero."""
+
+    async def poll_update(timeout_s: float = 600.0) -> bytes:
+        """The detached update's trail, polled in short sessions.
+
+        npm ci can run minutes on the NAT'd uplink, past one
+        console session's budget, so the probe reads the trail
+        file the way the dev bootstrap does (#77): each poll is a
+        fresh session, and the loop raises on the deadline —
+        which is also the test's assertion signal.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
+        while True:
+            if loop.time() > deadline:
+                raise AssertionError(
+                    "pi update never finished in the guest "
+                    "(no rc file within the budget)"
+                )
+            reader = writer = None
+            try:
+                reader, writer = await microvm.console(wid)
+                writer.write(b"\n")
+                await writer.drain()
+                await read_until(reader, root_prompt_needle(wid))
+                writer.write(
+                    b"test -f /tmp/piupd.rc "
+                    b"&& cat /tmp/piupd.out /tmp/piupd.rc; "
+                    b"echo POLL-$((6*7))\n"
+                )
+                await writer.drain()
+                data = await read_until(reader, b"POLL-42")
+                if b"rc-0" in data:
+                    return data
+                if b"rc-" in data:
+                    raise UpdateFailed(
+                        "pi update failed in the guest:\n"
+                        + data.decode("utf-8", "replace")[-800:]
+                    )
+            except UpdateFailed:
+                raise
+            except AssertionError, OSError:
+                # A stalled or wedged session, not a verdict: the
+                # rc file is absent (the run continues) or the
+                # session itself stalled. Poll again in a fresh
+                # one — the same retry contract run_in_console
+                # carries.
+                pass
+            finally:
+                if reader is not None and writer is not None:
+                    with contextlib.suppress(Exception):
+                        await close_console_stream(reader, writer)
+            await asyncio.sleep(2.0)
+
+    try:
+        await net.start()
+        await model.create_workspace(spec)
+        await microvm.launch(spec)
+        await await_guest_up(microvm, wid)
+        # The login user's own copy: useradd -m makes the home from
+        # the skeleton the managed install rides, and the login
+        # shell puts ~/.local/bin on PATH — the road pi takes. The
+        # update itself runs detached so one session's budget never
+        # bounds it.
+        await run_in_console(
+            microvm,
+            wid,
+            "id -u probe >/dev/null 2>&1 || useradd -m probe; "
+            "rm -f /tmp/piupd.out /tmp/piupd.rc; "
+            "nohup sh -c "
+            '\'su -l probe -c "pi --version && pi update" '
+            "> /tmp/piupd.out 2>&1; "
+            "echo rc-$? > /tmp/piupd.rc' "
+            ">/dev/null 2>&1 & "
+            "echo DETACH-$((6*7))",
+            "DETACH-42",
+        )
+        outcome = await poll_update()
+        # rc-0 proves the chain ran: pi --version (the login
+        # user's launcher on PATH) and then the update itself.
+        # While the image pins the latest release this exercises
+        # the already-current path; once upstream moves ahead the
+        # same command performs the real release install, and
+        # the exit code stays the assertion (pi's own wording is
+        # upstream's to change).
+        assert b"rc-0" in outcome
+        await microvm.shutdown(wid, timeout_s=SHUTDOWN_TIMEOUT_S)
+        final = await microvm.info(wid)
+        assert final.status.value in ("stopped", "absent")
+    except BaseException:
+        collect_failure_evidence(state_dir, wid, serial_log)
         with contextlib.suppress(Exception):
             await microvm.kill(wid)
         raise
