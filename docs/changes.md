@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.15.0] - 2026-12-07
+
 ### Breaking
 
 - **The home volume floor (#1428, #1429).** `home_mib` now
