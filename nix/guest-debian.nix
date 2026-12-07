@@ -418,11 +418,11 @@ let
   # workspace running msksd itself needs (#82), a stable hostname,
   # the sshd posture the TCP service plane rides (#110), the
   # sudoers grant behind the workspace user's sudo (#169), and the
-  # agent toolchain (#266, #1428, #1429): pinned Node and herdr
-  # under /usr/local, with the per-user pi and Claude Code installs
-  # and the pi extensions planted for root and in /etc/skel for
-  # every account the identity seed provisions from it. The
-  # Debian-owned leg below adds the
+  # agent toolchain (#266, #1428, #1429, #1430): pinned Node
+  # under /usr/local, with the per-user pi, Claude Code, and
+  # herdr installs and the pi extensions planted for root and in
+  # /etc/skel for every account the identity seed provisions from
+  # it. The Debian-owned leg below adds the
   # network half — systemd-networkd, the DHCP client an egress
   # workspace (#52) brings up, plus the boot-diet masks for the
   # image's own units. rsync (#110), the sync half of the TCP
@@ -1236,11 +1236,19 @@ let
         # boot a workspace with a broken agent (the #36 bug class).
         # claude and pi are symlink chains from ~/.local/bin; the
         # homes loop below resolves each with test -x, proving the
-        # whole chain.
+        # whole chain. herdr is a plain file on the same dir.
         test -x "$root"/usr/local/bin/node
         test -x "$root"/usr/local/bin/npm
         test -x "$root"/usr/local/bin/npx
-        test -x "$root"/usr/local/bin/herdr
+        # curl (#1430): herdr's updater shells out to it for the
+        # manifest and the binary download — the base image
+        # ships it, and a slimmer base would break `herdr
+        # update` silently without this pin.
+        test -x "$root"/usr/bin/curl
+        # herdr (#1430) moved out of /usr/local into the per-user
+        # install: nothing herdr-shaped stays under it.
+        test ! -e "$root"/usr/local/bin/herdr
+        test ! -e "$root"/usr/local/share/doc/herdr
         # claude (#1429) moved out of /usr/local into the per-user
         # native install: nothing claude-shaped stays under it.
         test ! -e "$root"/usr/local/bin/claude
@@ -1281,6 +1289,10 @@ let
           test \
             "$(readlink "$root"/"$home"/.local/bin/claude)" \
             = ../share/claude/versions/${toolchain.claudeVersion}
+          # The per-user herdr install (#1430): the static binary
+          # on the PATH hook's dir, with its license beside it.
+          test -x "$root"/"$home"/.local/bin/herdr
+          test -f "$root"/"$home"/.local/share/doc/herdr/LICENSE
         done
         # The PATH hook (#1428): /etc/profile's profile.d loop
         # sources it for every login shell, root included.
@@ -1294,10 +1306,11 @@ let
         elf_guard "$root"/usr/local/bin/node
         elf_guard \
           "$root"/etc/skel/.local/share/claude/versions/${toolchain.claudeVersion}
-        ! readelf -l "$root"/usr/local/bin/herdr | grep -q interpreter \
+        ! readelf -l "$root"/etc/skel/.local/bin/herdr \
+          | grep -q interpreter \
           || { echo "herdr is not static; the pin changed shape" >&2; \
                exit 1; }
-        test -f "$root"/usr/local/share/doc/herdr/LICENSE
+        test -f "$root"/etc/skel/.local/share/doc/herdr/LICENSE
         # The launchers must execute (#272): test -x proves a
         # symlink chain, not a working interpreter — the bug this
         # closes shipped a cli.js whose shebang named a store node
@@ -1306,7 +1319,8 @@ let
         # so the env shebang is asserted byte-exact and each
         # dynamic tool runs through the tree's own loader with the
         # tree's libraries — the same world the guest execs it in.
-        # (herdr is static and runs as-is; pi runs under the staged
+        # (herdr is static and runs as-is, from the per-user
+        # install's own path; pi runs under the staged
         # node, the interpreter its shebang resolves to on a real
         # guest; claude's launcher at ~/.local/bin/claude resolves
         # to the versioned binary the same world execs.) A scratch
@@ -1335,7 +1349,7 @@ let
         HOME="$PWD"/pi-home run_tool "$root"/usr/local/bin/node \
           "$root"/etc/skel/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/.bin/pi --version \
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
-        "$root"/usr/local/bin/herdr --version \
+        "$root"/etc/skel/.local/bin/herdr --version \
           | grep -q '^herdr [0-9]'
         HOME="$PWD"/pi-home run_tool \
           "$root"/etc/skel/.local/bin/claude \

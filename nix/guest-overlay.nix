@@ -90,26 +90,23 @@
       printf 'msks-guest\n' > $out/etc/hostname
 
       # The agent toolchain's system-wide half (#266, #1428,
-      # #1429): pinned Node from the official tarball under
+      # #1429, #1430): pinned Node from the official tarball under
       # /usr/local — root-owned, on every account's default PATH.
       # Node is the interpreter the per-user pi's `env node`
       # shebang resolves; npm rides beside it for `pi update`'s own
-      # child. herdr stays beside it (#266); the per-user tools —
-      # pi (#1428) and Claude Code (#1429) — stage through the
-      # homes loop below. The pins move with an image rebuild; a
-      # workspace that already booted keeps what it has.
+      # child. The per-user tools — pi (#1428), Claude Code
+      # (#1429), and herdr (#1430) — stage through the homes loop
+      # below. The pins move with an image rebuild; a workspace
+      # that already booted keeps what it has.
       mkdir -p $out/usr/local/lib/node_modules
       tar -xzf ${agentNodeTarball} \
         -C $out/usr/local --strip-components=1
 
-      # herdr (#266): the pinned static binary, executable as-is,
-      # with its license beside it (Apache-2.0's notice travels
-      # with redistribution).
-      install -D -m 0755 ${toolchain.herdrPackage}/bin/herdr \
-        $out/usr/local/bin/herdr
-      install -D -m 0644 \
-        ${toolchain.herdrPackage}/share/doc/herdr/LICENSE \
-        $out/usr/local/share/doc/herdr/LICENSE
+      # herdr (#1430) moved out of /usr/local into the per-user
+      # install the homes loop stages: nothing herdr-shaped stays
+      # under it.
+      test ! -e $out/usr/local/bin/herdr
+      test ! -e $out/usr/local/share/doc/herdr
 
       # Claude Code (#1429) moved out of /usr/local into the
       # per-user native install the homes loop stages: nothing
@@ -140,7 +137,10 @@
       # `~/.local/share/claude/versions/<version>` and the
       # `~/.local/bin/claude` launcher — the layout `claude
       # update` writes its newer selves into and re-points, the
-      # user's own to run and to update.
+      # user's own to run and to update. The herdr install rides
+      # it too (#1430): the static binary at `~/.local/bin/herdr`
+      # with its license beside it — the file `herdr update`
+      # renames its newer self over, the user's own to replace.
       for home in $out/etc/skel $out/root; do
         install -D -m 0644 ${./guest-pi-extension.ts} \
           "$home"/.pi/agent/extensions/llm-models.ts
@@ -165,11 +165,20 @@
         # Store copies carry the store's read-only mode bits, and
         # these trees must be the user's to write (`pi update`
         # stages releases into its tree, `claude update` versions
-        # into its own): put the write bits back the copy
+        # into its own, `herdr update` renames its newer self over
+        # the binary): put the write bits back the copy
         # propagated away — before the claude launcher lands, so
         # the link writes into a writable dir.
         chmod -R u+w "$home"/.pi/agent/bin \
           "$home"/.pi/agent/install "$home"/.local
+        # herdr (#1430): the binary lands writable by its own
+        # install mode — the file `herdr update` renames over.
+        install -D -m 0755 \
+          "${toolchain.herdrUserInstall}/.local/bin/herdr" \
+          "$home"/.local/bin/herdr
+        install -D -m 0644 \
+          "${toolchain.herdrUserInstall}/.local/share/doc/herdr/LICENSE" \
+          "$home"/.local/share/doc/herdr/LICENSE
         ln -s \
           ../share/claude/versions/${toolchain.claudeVersion} \
           "$home"/.local/bin/claude

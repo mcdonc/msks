@@ -27,6 +27,17 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
+- **The guest images' herdr is per-user (#1430).** Every image
+  stages the pinned herdr binary at `~/.local/bin/herdr`, with
+  its license beside it, for the workspace login user and root
+  on every login PATH, and drops the `/usr/local` and
+  NixOS-profile staging. `herdr update` in a workspace now
+  replaces the user's own binary, without root; the previous
+  root-owned staging made the command fail at the directory
+  write test on Debian and Fedora, and herdr refuses to
+  self-update a Nix-managed install outright on NixOS. See
+  [docs/images.md](images.md).
+
 - **The guest images' Claude Code is per-user (#1429).** Every
   image stages Claude Code in its own native layout, the
   versioned binary at `~/.local/share/claude/versions` with the

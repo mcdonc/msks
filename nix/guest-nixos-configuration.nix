@@ -30,15 +30,14 @@
 
 let
   # The agent toolchain (#266, #268): the shared pins and offline
-  # builds — pi, herdr, Claude Code — staged the NixOS way: herdr
-  # through the system profile, pi and Claude Code per-user through
+  # builds — pi, herdr, Claude Code — all staged per-user through
   # the activation script below. One file (nix/agent-toolchain.nix)
   # owns every pin; the Debian and Fedora images stage the same
-  # derivations under /usr/local and through the homes loop of the
-  # shared overlay. Node itself comes from nixpkgs below — the
-  # platform's own packaging where it exists is the rule, and on
-  # NixOS it exists (the Debian image stages the official tarball
-  # because Debian's own Node is older than pi's engines floor).
+  # derivations through the homes loop of the shared overlay. Node
+  # itself comes from nixpkgs below — the platform's own packaging
+  # where it exists is the rule, and on NixOS it exists (the
+  # Debian image stages the official tarball because Debian's own
+  # Node is older than pi's engines floor).
   toolchain = pkgs.callPackage ./agent-toolchain.nix { };
 
   # The model-discovery extension (#266, #268): the shared source
@@ -625,22 +624,21 @@ in
       # ssh-keygen for the workspace's own key handling (the
       # Debian image's openssh carries it in /usr/bin).
       pkgs.openssh
-      # The agent toolchain's system-wide half (#266, #1429):
-      # nixpkgs' Node — the platform's own packaging, current
-      # enough for pi's engines floor (asserted below) — plus the
-      # pins that stay global (herdr alone, now that Claude Code
-      # rides the per-user native install: its own updater
-      # rewrites `~/.local/share/claude` in place, which a store
-      # copy forbids). pi and Claude Code ride the per-user
-      # installs below instead of this profile: a store copy is
-      # read-only even for root, which is exactly the posture
-      # `pi update` and `claude update` both refuse. Node stays
-      # here because the per-user pi's `env node` shebang resolves
-      # it, and `pi update`'s own npm child with it. The pins
-      # move with an image rebuild; a workspace that already
-      # booted keeps what it booted with.
+      # The agent toolchain's system-wide half (#266, #1429,
+      # #1430): nixpkgs' Node — the platform's own packaging,
+      # current enough for pi's engines floor (asserted below).
+      # Node stays here because the per-user pi's `env node`
+      # shebang resolves it, and `pi update`'s own npm child with
+      # it. pi (#1428), Claude Code (#1429), and herdr (#1430)
+      # ride the per-user installs below instead of this profile:
+      # a store copy is read-only even for root, which is exactly
+      # the posture `pi update` and `claude update` refuse — and
+      # herdr's updater refuses a nix-store install outright (it
+      # detects the store path and answers "self-update is
+      # disabled for Nix installs"). The pins move with an image
+      # rebuild; a workspace that already booted keeps what it
+      # booted with.
       pkgs.nodejs_22
-      toolchain.herdrPackage
       # fd and rg (#272): pi resolves its fd and rg tools from
       # PATH (fd, fdfind, or rg) and downloads them from GitHub
       # releases when it finds none — a download a fresh
@@ -650,11 +648,12 @@ in
       # (nixpkgs' fd ships the `fd` name pi accepts).
       pkgs.fd
       pkgs.ripgrep
-      # curl (#424): the workspace's ordinary HTTPS client — the
-      # probe e2e drives it against the daemon's own endpoint, and a
-      # workspace without it reaches for the same download-on-first-
-      # use path fd and rg stay off. The platform's own packaging,
-      # like every tool on this profile.
+      # curl (#424, #1430): the workspace's ordinary HTTPS client
+      # — the probe e2e drives it against the daemon's own
+      # endpoint — and the child herdr's own updater shells out
+      # to for its manifest and binary downloads, so `herdr
+      # update` needs no download-on-first-use. The platform's own
+      # packaging, like every tool on this profile.
       pkgs.curl
     ];
 
@@ -692,8 +691,9 @@ in
     # exceed the base image's filesystem (root_mib sizes the
     # device, the packed fs keeps the base size), and the staging
     # below writes ~1.0 GiB the base fs cannot hold — a copy of
-    # the per-user pi install (~120 MiB) plus a copy of the
-    # per-user Claude Code native install (~384 MiB), for each of
+    # the per-user pi install (~120 MiB), a copy of the
+    # per-user Claude Code native install (~384 MiB), and a copy
+    # of the herdr binary (~29 MiB), for each of
     # the two homes it seeds — and NixOS runs cloud-init too late
     # to rely on its resizefs, and activation runs inside the
     # initrd, where the real root sits at /sysroot before
@@ -729,20 +729,22 @@ in
       esac
     '';
 
-    # The per-user toolchain installs (#1428, #1429): the same
-    # trees the overlay stages for Debian and Fedora, planted the
-    # NixOS way — copy-once into the skeleton every
+    # The per-user toolchain installs (#1428, #1429, #1430): the
+    # same trees the overlay stages for Debian and Fedora,
+    # planted the NixOS way — copy-once into the skeleton every
     # seed-provisioned account copies at useradd -m, and into
-    # root's home, which seeds no skeleton. pi's managed install
-    # and Claude Code's native install ride together: the version
-    # trees `pi update` and `claude update` write into, and the
-    # launchers they re-point. It rides an activation script, not
+    # root's home, which seeds no skeleton. pi's managed
+    # install, Claude Code's native install, and herdr's binary
+    # ride together: the trees `pi update` and `claude update`
+    # write into, and the file `herdr update` renames its newer
+    # self over. It rides an activation script, not
     # the tmpfiles C rules above: those preserve the store's
     # read-only mode bits, and these trees must be the user's to
     # write — the updaters stage new versions into them. Claude's
     # tree is the loader-patched variant (a stock NixOS answers
     # the published interpreter with nixpkgs' stub-ld refusal,
-    # and the pinned tree must run). Each piece lands by rename with
+    # and the pinned tree must run); herdr is static, so its
+    # tree needs no variant. Each piece lands by rename with
     # its write bits already restored, a copy that exists is never
     # re-overwritten (a user's later edits are theirs), and
     # activation runs ahead of the cloud-init that runs the seed's
@@ -807,11 +809,35 @@ in
           ln -s ../share/claude/versions/${toolchain.claudeVersion} \
             "$home"/.local/bin/claude
         fi
+        # herdr (#1430): the binary lands only when absent, so
+        # the newer self `herdr update` renamed over it survives
+        # re-activation — the same copy-once guard every piece
+        # here carries. The file-level staging keeps the rename
+        # discipline: a copy that dies midway leaves only a
+        # .staging file the next activation removes and retries.
+        if [ ! -e "$home"/.local/bin/herdr ]; then
+          rm -f "$home"/.local/bin/herdr.staging
+          install -m 0755 \
+            ${toolchain.herdrUserInstall}/.local/bin/herdr \
+            "$home"/.local/bin/herdr.staging
+          mv "$home"/.local/bin/herdr.staging \
+            "$home"/.local/bin/herdr
+        fi
+        if [ ! -e "$home"/.local/share/doc/herdr ]; then
+          rm -rf "$home"/.local/share/doc/herdr.staging
+          mkdir -p "$home"/.local/share/doc
+          cp -r ${toolchain.herdrUserInstall}/.local/share/doc/herdr \
+            "$home"/.local/share/doc/herdr.staging
+          chmod -R u+w "$home"/.local/share/doc/herdr.staging
+          mv "$home"/.local/share/doc/herdr.staging \
+            "$home"/.local/share/doc/herdr
+        fi
       done
     '';
 
     # `~/.local/bin` on every login PATH (#1428), root included —
-    # where the per-user pi and Claude Code launchers ride. shellInit lands in
+    # where the per-user pi, Claude Code, and herdr launchers
+    # ride. shellInit lands in
     # /etc/set-environment, which both /etc/profile and
     # /etc/bashrc source, so login and interactive shells reach
     # it alike. The seed's own /etc/profile.local append stays
