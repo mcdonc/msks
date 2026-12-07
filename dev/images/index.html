@@ -1627,26 +1627,84 @@ the reference for what an image build does. Each flavor file
 keeps its own pins, its network leg, and its build-time sanity
 battery.</p>
 <p>Both images bake the agent toolchain: pinned Node, the pinned pi
-coding agent, and the pinned herdr terminal workspace manager
-(herdr.dev, the release's static binary, with its license). They
-also bake pinned Claude Code (the npm wrapper plus its
-linux-x64 native binary, staged in npm's global layout with the
-wrapper's own post-install linking done at build time) and the
-pi model-discovery extension in <code>/etc/skel</code> and root's home. The
-internal <code>docs/llm.md</code> describes what the extension does at pi
-startup.</p>
-<p>The staging differs per image. Debian puts the official Node
-tarball and the pinned packages under <code>/usr/local</code>. NixOS uses
-nixpkgs' own Node and the same pinned packages through the
-system profile. Claude Code's native binary is loader-patched to
-the closure's glibc, because a stock NixOS ships no usable
-loader where the published interpreter points. The extension is
-planted by tmpfiles copy-once rules.</p>
+coding agent, the pinned herdr terminal workspace manager
+(herdr.dev, the release's static binary, with its license), and
+pinned Claude Code, plus the pi model-discovery extension in
+<code>/etc/skel</code> and root's home. The internal <code>docs/llm.md</code>
+describes what the extension does at pi startup.</p>
+<p>pi itself is per-user (#1428): every image stages the managed
+install the pi.dev installer's own layout defines. The sh
+launcher sits at <code>~/.local/bin/pi</code>. The release tree, the
+current-version file, and the managed-install marker sit under
+<code>~/.pi/agent/install</code>. The staging lands in <code>/etc/skel</code> and
+<code>/root</code>, and every login PATH carries <code>~/.local/bin</code>. <code>pi</code>
+answers from a login or interactive shell. The previous
+<code>/usr/local/bin/pi</code> answered from any exec shape, so a script
+that ran <code>pi</code> through a non-login ssh channel needs an explicit
+login shell now. <code>pi update</code> rewrites the user's own copy in
+place, without root. The system-wide staging it replaces put
+the tree where the workspace user could not write it, and the
+update refused. A store copy would be read-only even for root.</p>
+<p>Claude Code is per-user the same way (#1429): every image stages
+the native install the tool's own installer and updater leave
+behind. The versioned binary sits at
+<code>~/.local/share/claude/versions/&lt;version&gt;</code> and the launcher at
+<code>~/.local/bin/claude</code>. The staging lands in <code>/etc/skel</code> and
+<code>/root</code>, and every login PATH already carries <code>~/.local/bin</code>.
+<code>claude</code> answers from a login or interactive shell, and <code>claude
+update</code> writes its newer selves into the versions directory and
+re-points the launcher, without root. The system-wide staging
+it replaces put the tree under <code>/usr/local</code> and the NixOS
+profile, where the workspace user could not write it.</p>
+<p>herdr is per-user the same way (#1430): every image stages the
+static binary at <code>~/.local/bin/herdr</code>, with its Apache-2.0
+license beside it at <code>~/.local/share/doc/herdr/LICENSE</code>. The
+staging lands in <code>/etc/skel</code> and <code>/root</code> the same way the pi
+and Claude Code stagings do, and every login PATH already
+carries <code>~/.local/bin</code>. <code>herdr update</code> replaces the binary the
+PATH resolves: it downloads the new release into the binary's
+own directory and renames it over the old file, so the command
+writes the user's own copy and needs no root. The system-wide
+staging it replaces put a root-owned binary under <code>/usr/local</code>
+on Debian and Fedora, where the update fails at the directory
+write test for the workspace user, and a nix-store path on
+NixOS, where herdr refuses to self-update a Nix-managed install
+outright. The binary is static, so the downloaded self runs on
+every guest unchanged — the same shape on NixOS as anywhere,
+with no loader or interpreter question at all.</p>
+<p>The staging differs per image. Debian and Fedora put the
+official Node tarball under <code>/usr/local</code>. NixOS uses nixpkgs'
+own Node through the system profile. The extension is planted
+by tmpfiles copy-once rules. The per-user pi, Claude Code, and
+herdr installs use the same skeleton delivery: baked at build
+on Debian and Fedora, activation-scripted on NixOS. All three
+restore the write bits a store copy propagates away, because
+the updaters write into the user's copies.</p>
+<p>The NixOS leg keeps a loader patch on the staged Claude Code
+binary. The published binary's interpreter is
+<code>/lib64/ld-linux-x86-64.so.2</code>, and a stock NixOS answers that
+path with a refusal, not a loader: activation materializes
+<code>/lib64</code> as nixpkgs' stub-ld, which exits 127 with a "NixOS
+cannot run dynamically linked executables" message. The staged
+binary is patched against the closure's glibc, so it runs.</p>
+<p>The same question reaches Claude's own updater there, and the
+verified answer: <code>claude update</code> on a NixOS workspace installs
+the newer self into the user's versions directory beside the
+staged pin, re-points the launcher at it, and exits 0. The
+downloaded binary then fails to exec through the stub loader
+(rc-127), and <code>claude</code> stays broken until the launcher is
+re-pointed at a version that runs. The staged, patched pin
+remains in the versions directory at that moment. Claude's own
+version pruning can remove it later, exactly as it prunes any
+old version. That is the tool's own behavior on NixOS, not the
+staging's. A <code>programs.nix-ld</code> shim added through the
+workspace's own rebuild would let the downloaded selves run too.</p>
 <p>The pins move with an image rebuild: <code>agentNodeTarball</code> in
-<code>nix/guest-debian.nix</code>; <code>piTarball</code>, <code>npmDepsHash</code> (and, on a pi
+<code>nix/guest-debian.nix</code>; <code>piVersion</code>, <code>npmDepsHash</code> (and, on a pi
 bump, the table in <code>nix/pi-shrinkwrap-integrity.json</code>),
-<code>agentHerdrBinary</code> and its license pin, and the two
-<code>agentClaude*</code> tarballs in <code>nix/agent-toolchain.nix</code>. The build
+<code>agentHerdrBinary</code> and its license pin, <code>claudeVersion</code>, and the
+per-arch <code>agentClaudeBinary</code> tarballs in
+<code>nix/agent-toolchain.nix</code>. The build
 stays pure derivations: pi's dependency closure is prefetched
 against its shrinkwrap, with the seven integrity gaps the
 published lock leaves closed by hash, and installed offline.
@@ -1677,7 +1735,12 @@ present, a first <code>pi</code> start needs no downloads.</p>
 Code checks for updates on startup and installs a newer self
 into the user's home when it finds one; its <code>autoUpdates</code>
 setting and the <code>DISABLE_AUTOUPDATER</code> environment variable are
-the switches. herdr's <code>herdr update</code> does the same on demand. A
+the switches. The self it installs lands in the same
+<code>~/.local/share/claude/versions</code> directory the image's staging
+owns (see the loader note above for the NixOS guest).
+herdr's <code>herdr update</code> does the same on demand: it renames the
+downloaded binary over <code>~/.local/bin/herdr</code>, the user's own
+copy. A
 workspace user can therefore run a newer tool than the image
 pin: the pin governs what a fresh workspace starts with, not
 what a user's home accumulates. A no-egress workspace sees these
@@ -1697,10 +1760,27 @@ daemon serves it with nothing keyed off the image's name. The
 output is written under <code>.devenv/state/guest-nixos/</code>
 (<code>GUEST_NIXOS_DIR</code> relocates it); <code>nix/guest-nixos.nix</code>
 documents every step. The image ships the same agent toolchain
-as the Debian one: nixpkgs' own Node and the shared pins
-(<code>nix/agent-toolchain.nix</code>) are on the system profile, with the
-loader-patched Claude Code and the tmpfiles-planted extension
-staging described above.</p>
+as the Debian one: nixpkgs' own Node (<code>nix/agent-toolchain.nix</code>)
+is on the system profile, and the per-user pi, Claude Code, and
+herdr installs and the tmpfiles-planted
+extension use the staging described above, planted by an
+activation script instead of the overlay. The NixOS leg also
+grows its own root filesystem at
+activation. <code>root_mib</code> sizes the overlay's device while the
+packed filesystem keeps the base image's size, and the base
+root ships only ~400 MiB free. The staging adds ~1.0 GiB, a
+copy of the per-user pi install, one of the per-user Claude
+Code install, and one of the herdr binary for each of the two
+homes it seeds, and first
+boot writes more. A boot that ran out of space could not
+log anyone in. NixOS runs cloud-init too late for its
+<code>resizefs</code> to help, so the <code>msksGrowRoot</code> activation snippet
+calls <code>resize2fs</code> on the root device first. The snippet finds
+the device at <code>/sysroot</code>, where activation runs, or at <code>/</code>
+after a rebuild. A workspace whose root budget matches the base
+filesystem size sees the grow no-op. The staging itself lands
+piece by piece through a rename. A copy that dies midway never
+leaves a half tree behind.</p>
 <h4 id="rebuilding-the-system-inside-a-nixos-workspace">Rebuilding the system inside a NixOS workspace<a class="headerlink" href="#rebuilding-the-system-inside-a-nixos-workspace" title="Permanent link">&para;</a></h4>
 <p>A NixOS workspace is <code>nixos-rebuild</code>-ready. <code>nix</code> runs as on any
 NixOS host: the daemon, the build users, and the CLI ship
@@ -1784,10 +1864,16 @@ on one that does not run. The Debian build runs <code>node</code>, <code>pi</cod
 <code>claude</code>, <code>fdfind</code>, and <code>rg</code> through the tree's own dynamic
 loader and libraries, the same world the guest execs them in,
 because the build sandbox carries no <code>/usr/bin/env</code> or
-<code>/lib64</code>. <code>herdr</code>, a static binary, runs as-is. pi's and npm's
+<code>/lib64</code>. <code>herdr</code>, a static binary, runs as-is. <code>pi</code> runs here
+against its staged release tree, the tree the launcher execs on
+a real guest. <code>claude</code> runs from its staged launcher, the link
+that resolves to the versioned binary. pi's and npm's
 published <code>#!/usr/bin/env node</code> shebangs, which that sandbox
 cannot resolve, are asserted byte-exact instead. The NixOS build
-runs the profile binaries directly.</p>
+runs the profile binaries directly. It also runs the staged
+per-user trees: pi's release under the profile's node,
+claude's loader-patched version file, and herdr's staged
+binary, which is static and needs no loader at all.</p>
 <p>The first image that shipped the toolchain passed every presence
 check while <code>pi</code> could not start: the npm build had rewritten
 cli.js's shebang to a build-time Nix store node no guest
@@ -1847,8 +1933,9 @@ with Fedora's own divergences adapted at each step:</p>
 <p>The output is written under <code>.devenv/state/guest-fedora/</code>
 (<code>GUEST_FEDORA_DIR</code> relocates it); <code>nix/guest-fedora.nix</code>
 documents every step. The image stages the same agent toolchain
-as the Debian one (the official Node tarball and the shared pins
-under <code>/usr/local</code>) and the same fd/rg staging described above,
+as the Debian one (the official Node tarball under <code>/usr/local</code>,
+and the per-user pi, Claude Code, and herdr installs in
+the two homes) and the same fd/rg staging described above,
 from the distro's own rpm. The shared additions both flavors
 stage come from <code>nix/guest-overlay.nix</code>; this file owns the
 Fedora-specific legs (btrfs extraction, the in-image kernel, the

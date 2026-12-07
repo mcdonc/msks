@@ -924,17 +924,6 @@
   
 </li>
       
-        <li class="md-nav__item">
-  <a href="#the-modules-own-checks" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The module's own checks
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
     </ul>
   
 </nav>
@@ -1251,17 +1240,6 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         Upgrading
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#the-modules-own-checks" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The module's own checks
       </span>
     </span>
   </a>
@@ -1809,84 +1787,6 @@ store. Point the option at a plain path on the host:</p>
 restarts the daemon on the new version. Workspaces stop on the way down and
 stay stopped, as for any restart. The <code>msks</code> on the host's PATH is the same
 derivation as the daemon, so the client upgrades in the same switch.</p>
-<h2 id="the-modules-own-checks">The module's own checks<a class="headerlink" href="#the-modules-own-checks" title="Permanent link">&para;</a></h2>
-<p>The flake carries three checks. <code>checks.module</code> evaluates the module
-under a minimal NixOS configuration and asserts the unit, the
-generated files, and the groups per branch. It pins the default:
-<code>services.msksd.enable = true</code> alone evaluates to a daemon file with
-the socket path and <code>socket_group: msks</code>, an empty <code>host</code>, and a unit
-with <code>/run/msks</code> and the <code>msks</code> group beside <code>kvm</code>. On every branch it
-reads <code>virtiofsd</code> and <code>virtiofsd_as</code> from the generated <code>msksd.yaml</code> and
-compares both with the module's own values. One branch sets
-<code>services.msksd.virtiofsd</code> to a stand-in package. The helper derivation
-the module builds against the pin carries the stand-in's binary in
-its <code>passthru</code>, and the generated file's <code>virtiofsd</code> takes it. The
-check reads both keys from the file, so a pin that misses either
-side fails.
-One branch seeds through <code>services.msksd.seedImages</code> beside the
-settings layer's own <code>seed_images</code>. The check reads the composed
-list and the option's <code>default_image</code> from the generated file. It
-also pins both refusals: a <code>settings.default_image</code> beside the
-option, and a non-list <code>seed_images</code> beside it. Every key the
-module generates for <code>msksd.yaml</code> has a frame matching the
-message its refusal spells. The remedy names the first-class
-option to use, or the tool path the module pins. One more frame
-holds the count at eighteen, so a key that stops being refused
-fails. The five module-level refusals each have
-their own frame: a <code>stateDir</code> away from <code>/var/lib/msksd</code>, a
-config with neither listener on, <code>openFirewall</code> without
-<code>tcp.enable</code>, a <code>socket.group</code> of <code>msksd</code>, and the socket without
-<code>security.enableWrappers</code>.
-<code>checks.host</code> boots four NixOS VMs. The first starts the module's
-unit with the Debian guest archive seeded through
-<code>services.msksd.seedImages</code>, asserts the seeded catalog at the
-unit's first start, keeps a manual <code>msks image import</code> as its own
-subtest for the client path, and boots a workspace with a host share
-over the shared socket. The unit must be active, the
-socket shared with the <code>msks</code> group, a member connecting with no
-token, a non-member refused, the share's <code>virtiofsd</code> running as the
-workspace's owner,
-and the share readable from the guest. A restart of the unit while
-the workspace runs stops the workspace. Every <code>nixos-rebuild switch</code>
-takes this path. <code>msks start</code> afterwards brings the workspace back
-to running, and its share reads again through the forward. A second
-VM runs the module with <code>egress.enable = false</code>: the socket on, no
-egress machinery. The unit holds no ambient egress
-capability, the host loads no egress kernel module and arms no tap
-rule, and a workspace created with <code>--no-egress</code> boots without a
-NIC. Two more VMs run the bare enable with no <code>egress.uplink</code>, the
-branch the resolver serves. One boots with a default route: the
-unit reaches active, and the host's nftables ruleset carries the
-masquerade rule behind the device the resolver read off the route.
-The other boots with no default route: the unit fails with the
-resolver's journal sentence, keeps restarting, and comes up when
-the route arrives. <code>checks.host-tcp</code> boots two
-VMs: the module's daemon on one, serving the TCP listener alone,
-and a client host on the other, running <code>programs.msks</code> with no
-daemon. The unit waits for its secrets file before it starts, the
-client connects with the token from that file, a wrong token is
-refused, and a client that does not trust the daemon's CA is
-refused at the TLS handshake. Run them on a pinned checkout
-before a switch:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.module</span>
-</span><span id="__span-20-2"><a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host</span>
-</span><span id="__span-20-3"><a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a><span class="go">nix build github:mcdonc/msks#checks.x86_64-linux.host-tcp</span>
-</span></code></pre></div>
-<p>The three checks exist for <code>aarch64-linux</code> too. CI runs the module's
-evaluation check there, on an arm64 runner. The VM lanes stay on
-x86_64. The hosted arm64 runners expose no <code>/dev/kvm</code> (#1287), and
-the <code>host</code> check's workspace microvm needs nested KVM.</p>
-<p>The host check needs <code>/dev/kvm</code> on the machine that builds it: the
-workspace's microvm runs first-level inside the test VM, over nested
-KVM. The check is verified on Intel hosts. It is not verified on
-AMD. On the hosted AMD runners the CI pool draws, whose <code>/dev/kvm</code>
-nests through a cloud hypervisor, the microvm ran at a small
-fraction of its Intel speed and the check did not finish (#1266).
-The TCP check boots no workspace. It needs no nested KVM, and it
-runs on every CI runner class. CI runs both VM checks in
-the <code>NixOS host module</code> workflow on every change
-that touches the module, the wheel's sources, the guest archive, or
-the tests.</p>
 
 
 
