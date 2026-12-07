@@ -896,11 +896,19 @@ let
     # boot a workspace with a broken agent (the #36 bug class).
     # claude and pi are symlink chains from ~/.local/bin; the
     # homes loop below resolves each with test -x, proving the
-    # whole chain.
+    # whole chain. herdr is a plain file on the same dir.
     test -x "$tree"/usr/local/bin/node
     test -x "$tree"/usr/local/bin/npm
     test -x "$tree"/usr/local/bin/npx
-    test -x "$tree"/usr/local/bin/herdr
+    # curl (#1430): herdr's updater shells out to it for the
+    # manifest and the binary download — the base image ships
+    # it, and a slimmer base would break `herdr update`
+    # silently without this pin.
+    test -x "$tree"/usr/bin/curl
+    # herdr (#1430) moved out of /usr/local into the per-user
+    # install: nothing herdr-shaped stays under it.
+    test ! -e "$tree"/usr/local/bin/herdr
+    test ! -e "$tree"/usr/local/share/doc/herdr
     # claude (#1429) moved out of /usr/local into the per-user
     # native install: nothing claude-shaped stays under it.
     test ! -e "$tree"/usr/local/bin/claude
@@ -941,6 +949,10 @@ let
       test \
         "$(readlink "$tree"/"$home"/.local/bin/claude)" \
         = ../share/claude/versions/${toolchain.claudeVersion}
+      # The per-user herdr install (#1430): the static binary
+      # on the PATH hook's dir, with its license beside it.
+      test -x "$tree"/"$home"/.local/bin/herdr
+      test -f "$tree"/"$home"/.local/share/doc/herdr/LICENSE
     done
     # The PATH hook (#1428): /etc/profile's profile.d loop
     # sources it for every login shell, root included.
@@ -954,10 +966,11 @@ let
     elf_guard "$tree"/usr/local/bin/node
     elf_guard \
       "$tree"/etc/skel/.local/share/claude/versions/${toolchain.claudeVersion}
-    ! readelf -l "$tree"/usr/local/bin/herdr | grep -q interpreter \
+    ! readelf -l "$tree"/etc/skel/.local/bin/herdr \
+      | grep -q interpreter \
       || { echo "herdr is not static; the pin changed shape" >&2; \
            exit 1; }
-    test -f "$tree"/usr/local/share/doc/herdr/LICENSE
+    test -f "$tree"/etc/skel/.local/share/doc/herdr/LICENSE
     # The launchers must execute (#272): test -x proves a symlink
     # chain, not a working interpreter — the bug this closes
     # shipped a cli.js whose shebang named a store node no guest
@@ -966,10 +979,11 @@ let
     # shebang is asserted byte-exact and each dynamic tool runs
     # through the tree's own loader with the tree's libraries —
     # the same world the guest execs it in. (herdr is static and
-    # runs as-is; pi runs under the staged node, the interpreter
-    # its shebang resolves to on a real guest; claude's launcher at
-    # ~/.local/bin/claude resolves to the versioned binary the
-    # same world execs.) A scratch HOME
+    # runs as-is, from the per-user install's own path; pi runs
+    # under the staged node, the interpreter its shebang resolves
+    # to on a real guest; claude's launcher at ~/.local/bin/claude
+    # resolves to the versioned binary the same world execs.) A
+    # scratch HOME
     # keeps the JS tools from writing into the build user's home.
     # The version greps pin output shape, not version: the pins
     # live in this file and nix/agent-toolchain.nix.
@@ -994,7 +1008,7 @@ let
     HOME="$PWD"/pi-home run_tool "$tree"/usr/local/bin/node \
       "$tree"/etc/skel/.pi/agent/install/releases/${toolchain.piVersion}/node_modules/.bin/pi --version \
       | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'
-    "$tree"/usr/local/bin/herdr --version \
+    "$tree"/etc/skel/.local/bin/herdr --version \
       | grep -q '^herdr [0-9]'
     HOME="$PWD"/pi-home run_tool \
       "$tree"/etc/skel/.local/bin/claude \

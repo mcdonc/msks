@@ -6,15 +6,13 @@
 #
 # The derivations are pin-agnostic about staging: pi builds
 # into the per-user managed install the pi.dev installer's own
-# layout defines (#1428) and Claude Code into the per-user
+# layout defines (#1428), Claude Code into the per-user
 # native install its own updater owns (#1429) — the versioned
 # binary under `~/.local/share/claude/versions` with the
-# `~/.local/bin/claude` launcher — both staged into `/etc/skel`
-# and `/root` by every image, and herdr installs the release's
-# static binary with its license. herdr lands its own way per
-# image — under /usr/local from the Debian and Fedora overlay
-# trees, on the NixOS system profile — while the per-user trees
-# land in the two homes everywhere. Node is
+# `~/.local/bin/claude` launcher — and herdr into the per-user
+# install its own updater owns (#1430) — the static binary at
+# `~/.local/bin/herdr` with its license beside it — all staged
+# into `/etc/skel` and `/root` by every image. Node is
 # the one pin each image owns separately: the Debian and Fedora
 # images stage the official standalone tarball (Debian's own
 # Node is older than pi's engines floor), while the NixOS image
@@ -326,14 +324,26 @@ let
           $out/.local/share/claude/versions/${claudeVersion}
       '';
 
-  # herdr installed (#266): the static binary, executable as-is,
-  # with its license beside it, in the layout every image's staging
-  # understands.
-  herdrPackage = pkgs.runCommand "agent-herdr" { } ''
+  # The per-user herdr install (#1430): the pinned release's
+  # static binary at `~/.local/bin/herdr`, with its license
+  # beside it — the layout `herdr update` owns. herdr's updater
+  # keeps no version directory and no launcher: it downloads the
+  # new binary into the running executable's own directory and
+  # renames it over the old file, so the staged binary IS the
+  # install, the user's to replace. The image's staging lands
+  # it writable: the store's read-only mode never reaches a
+  # home. The binary is static — each flavor's battery asserts
+  # no interpreter — so one tree serves every guest, the NixOS
+  # leg included, with no loader or interpreter question at all.
+  herdrUserInstall = pkgs.runCommand "agent-herdr-user-install" { } ''
     set -eu
-    install -D -m 0755 ${agentHerdrBinary} $out/bin/herdr
+    install -D -m 0755 ${agentHerdrBinary} $out/.local/bin/herdr
     install -D -m 0644 ${agentHerdrLicense} \
-      $out/share/doc/herdr/LICENSE
+      $out/.local/share/doc/herdr/LICENSE
+    # The contract the updater walks: the binary on the PATH
+    # dir, executable as-is, with its license beside it.
+    test -x $out/.local/bin/herdr
+    test -f $out/.local/share/doc/herdr/LICENSE
   '';
 
 in
@@ -342,7 +352,7 @@ in
     claudeUserInstall
     claudeUserInstallLoaderPatched
     claudeVersion
-    herdrPackage
+    herdrUserInstall
     piManagedUserInstall
     piVersion
     ;

@@ -420,13 +420,13 @@ def test_the_image_ships_the_screenshot_extension() -> None:
 
 def test_the_image_bakes_the_agent_toolchain() -> None:
     """The toolchain pins and their staging (#266, #616, #1428,
-    #1429): the shared build fetches the pinned pi package by
-    digest, builds it offline against the install lock, and
-    stages it — with pinned herdr under /usr/local and the
-    per-user pi and Claude Code installs through the homes loop —
-    beside each flavor's Node tarball pin, with the extension and
-    the default settings planted for root and in the skeleton
-    every seed-provisioned account copies."""
+    #1429, #1430): the shared build fetches the pinned pi package
+    by digest, builds it offline against the install lock, and
+    stages it — with the per-user pi, Claude Code, and herdr
+    installs through the homes loop — beside each flavor's Node
+    tarball pin, with the extension and the default settings
+    planted for root and in the skeleton every seed-provisioned
+    account copies."""
     build = (REPO_ROOT / "nix" / "guest-debian.nix").read_text()
     # The staging itself lives in the shared overlay module
     # (#1313); the pins and the sanity battery stay per flavor.
@@ -451,10 +451,24 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert 'asset = "herdr-linux-x86_64"' in pins
     assert 'asset = "herdr-linux-aarch64"' in pins
     assert '"v0.9.5/${herdrPin.asset}"' in pins
-    # herdr's Apache-2.0 notice travels with the binary, pinned to
-    # the same tag.
+    # herdr's Apache-2.0 notice travels with the binary, pinned
+    # to the same tag, per-user (#1430): the binary on the PATH
+    # hook's dir, the license beside it.
     assert '"v0.9.5/LICENSE"' in pins
-    assert "$out/usr/local/share/doc/herdr/LICENSE" in overlay
+    herdr_binary_staging = (
+        "install -D -m 0755 \\\n"
+        '          "${toolchain.herdrUserInstall}/.local/bin/herdr" \\\n'
+        '          "$home"/.local/bin/herdr'
+    )
+    assert herdr_binary_staging in overlay
+    herdr_license_staging = (
+        "install -D -m 0644 \\\n"
+        '          "${toolchain.herdrUserInstall}'
+        '/.local/share/doc/herdr/LICENSE"'
+    )
+    assert herdr_license_staging in overlay
+    assert '"$home"/.local/bin/herdr' in overlay
+    assert '"$home"/.local/share/doc/herdr/LICENSE' in overlay
     assert 'claudeVersion = "2.1.332"' in pins
     assert 'package = "claude-code-linux-x64"' in pins
     assert 'package = "claude-code-linux-arm64"' in pins
@@ -504,9 +518,11 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert '"${toolchain.piManagedUserInstall}/.local/bin"' in overlay
     assert "chmod -R u+w" in overlay
     # Nothing pi-shaped stays system-wide (#1428): the global
-    # staging refused the update for the workspace user.
+    # staging refused the update for the workspace user. herdr
+    # joins it (#1430): its updater renames its newer self over
+    # the binary, which a root-owned copy forbids.
     assert "$out/usr/local/bin/pi" not in overlay
-    assert "$out/usr/local/bin/herdr" in overlay
+    assert "test ! -e $out/usr/local/bin/herdr" in overlay
     # The flavor stages the shared derivations, not its own
     # pins: one file owns every pin, so a bump moves all images.
     assert "pkgs.callPackage ./agent-toolchain.nix" in build
@@ -535,11 +551,30 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # The per-user claude staging gets the same battery (#1429):
     # the versioned file and the launcher link in both homes, the
     # linkage guard, and a build-time run of the staged binary.
+    # The per-user herdr staging (#1430) gets the same: the file
+    # probes in both homes, the static assertion, the /usr/local
+    # emptiness, and a build-time run of the staged binary. The
+    # curl guard pins herdr's updater child (a slimmer base would
+    # break `herdr update` silently without it).
+    fedora_build = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
     assert (
         '"$root"/"$home"/.local/share/claude/versions/'
         "${toolchain.claudeVersion}" in build
     )
     assert 'test ! -e "$root"/usr/local/bin/claude' in build
+    assert 'test ! -e "$root"/usr/local/bin/herdr' in build
+    assert '"$root"/"$home"/.local/bin/herdr' in build
+    assert '"$root"/"$home"/.local/share/doc/herdr/LICENSE' in build
+    assert 'readelf -l "$root"/etc/skel/.local/bin/herdr' in build
+    assert '"$root"/etc/skel/.local/bin/herdr --version' in build
+    assert 'test -x "$root"/usr/bin/curl' in build
+    # The Fedora battery pins the same layout (the $tree prefix
+    # is its own).
+    assert 'test ! -e "$tree"/usr/local/bin/herdr' in fedora_build
+    assert '"$tree"/"$home"/.local/bin/herdr' in fedora_build
+    assert 'readelf -l "$tree"/etc/skel/.local/bin/herdr' in fedora_build
+    assert '"$tree"/etc/skel/.local/bin/herdr --version' in fedora_build
+    assert 'test -x "$tree"/usr/bin/curl' in fedora_build
     claude_guard = (
         "elf_guard \\\n"
         '          "$root"/etc/skel/.local/share/claude/versions/'
@@ -612,20 +647,22 @@ def test_the_guests_accept_the_forwarded_terminal_env() -> None:
 
 
 def test_the_nixos_image_ships_the_agent_toolchain() -> None:
-    """The NixOS flavor's toolchain parity (#268, #1428, #1429):
-    nixpkgs' own Node (the platform's packaging, floor-checked
-    against pi's engines) and herdr ride the system profile —
-    every login PATH, no /usr/local staging — with the extension
-    planted by tmpfiles copy-once rules. pi and Claude Code ride
-    the per-user installs instead: a store copy is read-only even
-    for root, which is the posture their updaters refuse, so the
-    launchers and version trees land in `/etc/skel` and `/root`
-    through an activation script (copy-once, write bits
-    restored), and `~/.local/bin` reaches every login PATH
-    through shellInit. Claude's tree is the loader-patched
-    variant — a stock NixOS answers the published interpreter
-    with nixpkgs' stub-ld refusal. The build's sanity battery
-    pins the profile bins and the planting."""
+    """The NixOS flavor's toolchain parity (#268, #1428, #1429,
+    #1430): nixpkgs' own Node (the platform's packaging,
+    floor-checked against pi's engines) rides the system profile
+    — every login PATH, no /usr/local staging — with the
+    extension planted by tmpfiles copy-once rules. pi, Claude
+    Code, and herdr ride the per-user installs instead: a store
+    copy is read-only even for root, which is the posture pi's
+    and claude's updaters refuse, and herdr's updater refuses a
+    nix-store install outright, so the launchers and version
+    trees land in `/etc/skel` and `/root` through an activation
+    script (copy-once, write bits restored), and `~/.local/bin`
+    reaches every login PATH through shellInit. Claude's tree is
+    the loader-patched variant — a stock NixOS answers the
+    published interpreter with nixpkgs' stub-ld refusal — while
+    herdr is static and needs no variant. The build's sanity
+    battery pins the profile bins and the planting."""
     build = (REPO_ROOT / "nix" / "guest-nixos.nix").read_text()
     configuration = (
         REPO_ROOT / "nix" / "guest-nixos-configuration.nix"
@@ -639,18 +676,20 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
         'lib.versionAtLeast pkgs.nodejs_22.version "22.19.0"' in configuration
     )
     assert "pkgs.nodejs_22" in configuration
-    # The shared derivations: herdr on the system profile, and
-    # the per-user installs (#1428, #1429) — pi's managed install
-    # and Claude Code's loader-patched native install (a stock
-    # NixOS answers the published interpreter with its stub-ld
-    # refusal) — through the activation script.
+    # The shared derivations: the per-user installs (#1428,
+    # #1429, #1430) — pi's managed install, Claude Code's
+    # loader-patched native install (a stock NixOS answers the
+    # published interpreter with its stub-ld refusal), and
+    # herdr's static binary — through the activation script.
     assert "pkgs.callPackage ./agent-toolchain.nix" in configuration
     assert "toolchain.piManagedUserInstall" in configuration
     assert "toolchain.claudeUserInstallLoaderPatched" in configuration
-    assert "toolchain.herdrPackage" in configuration
-    # pi and claude stay off the profile (#1428, #1429): the store
-    # is read-only even for root, which is the posture their
-    # updaters refuse.
+    assert "toolchain.herdrUserInstall" in configuration
+    assert "toolchain.herdrPackage" not in configuration
+    # pi, claude, and herdr stay off the profile (#1428, #1429,
+    # #1430): the store is read-only even for root, which is the
+    # posture pi's and claude's updaters refuse, and herdr's
+    # updater refuses a nix-store install outright.
     assert "toolchain.piPackage" not in configuration
     assert "patchelf --set-interpreter" in pins
     # The extension: tmpfiles copy-once rules for the skeleton and
@@ -665,12 +704,13 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert "C /etc/skel/.pi/agent/settings.json" in configuration
     assert "C /root/.pi/agent/settings.json" in configuration
     assert "0644 root root - ${piSettings}" in configuration
-    # The per-user toolchain installs (#1428, #1429): the
-    # activation script plants both trees copy-once in both homes
+    # The per-user toolchain installs (#1428, #1429, #1430): the
+    # activation script plants the trees copy-once in both homes
     # and restores the write bits the store copy propagated
     # away — tmpfiles C rules preserve the store's read-only
     # modes, and `pi update` and `claude update` write into the
-    # user's copies.
+    # user's copies while `herdr update` renames over the user's
+    # binary.
     assert "msksToolchainUserInstall" in configuration
     assert "chmod -R u+w" in configuration
     # Each piece lands by rename, never as a half tree: a copy
@@ -692,6 +732,13 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
         'rm -f "$home"/.local/bin/claude\n        fi\n'
         '        if [ ! -e "$home"/.local/bin/claude ]' in configuration
     )
+    # herdr's piece (#1430): the binary lands only when absent
+    # (the updater's replacement survives re-activation), by the
+    # same file-level rename discipline, with the license beside
+    # it.
+    assert '"$home"/.local/bin/herdr' in configuration
+    assert 'mv "$home"/.local/bin/herdr.staging' in configuration
+    assert '"$home"/.local/share/doc/herdr' in configuration
     # The root grow (#1428, #1429): the staging needs ~1.0 GiB the
     # packed base filesystem cannot hold, and activation runs
     # inside the initrd (the real root at /sysroot), where no unit
@@ -708,23 +755,28 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     # and /etc/bashrc both source.
     assert "environment.shellInit" in configuration
     assert '"$HOME/.local/bin:$PATH"' in configuration
-    # The sanity battery: the profile bins resolve (pi and
-    # claude are pinned off it), and the planting rules plus the
-    # extension itself ride the closure. Every launcher also
+    # The sanity battery: the profile bins resolve (pi, claude,
+    # and herdr are pinned off it), and the planting rules plus
+    # the extension itself ride the closure. Every launcher also
     # executes (#272): node, the staged pi release under the
-    # profile node, the staged claude version file, herdr, fd,
-    # and rg run at build time, so a staging change that breaks
-    # one fails the build, not a workspace's first start.
-    assert "for bin in node npm npx herdr fd rg; do" in build
+    # profile node, the staged claude version file, the staged
+    # herdr binary, fd, and rg run at build time, so a staging
+    # change that breaks one fails the build, not a workspace's
+    # first start.
+    assert "for bin in node npm npx curl fd rg; do" in build
     assert "claude must not ride the system profile" in build
+    assert "herdr must not ride the system profile" in build
     assert "grep -Rq 'llm-models.ts' \"$toplevel\"/etc/tmpfiles.d/" in build
     assert "grep -q 'guest-pi-extension'" in build
     assert "grep -q 'agent-pi-user-install'" in build
     assert "grep -q 'agent-claude-user-install-nixos'" in build
+    assert "grep -q 'agent-herdr-user-install'" in build
     assert "\"$nodeBin\" --version | grep -q '^v[0-9][0-9.]*$'" in build
     assert "agent-pi-user-install" in build
     assert '"$claudeInstall"/.local/bin/claude --version' in build
-    assert '"$(readlink -f "$toplevel"/sw/bin/herdr)" --version' in build
+    assert '"$herdrInstall"/.local/bin/herdr --version' in build
+    assert 'readelf -l "$herdrInstall"/.local/bin/herdr' in build
+    assert '"$(readlink -f "$toplevel"/sw/bin/herdr)" --version' not in build
     assert '"$(readlink -f "$toplevel"/sw/bin/fd)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/rg)" --version' in build
     # pi's fd/rg tool dependencies (#272): a first pi start would

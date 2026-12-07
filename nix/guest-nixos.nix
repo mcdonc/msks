@@ -350,17 +350,21 @@ let
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/msks-seed-hostname.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/cloud-init.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/sshd.service
-        # Sanity: the baked agent toolchain (#266, #268) — an
-        # upstream package or profile change must fail the build
-        # here, not boot a workspace with a broken agent (the #36
-        # bug class). Each sw/bin link resolves its whole symlink
-        # chain, and the tmpfiles conf plus the extension's own
-        # store path prove the planting rules ride the closure.
-        # pi (#1428) and Claude Code (#1429) ride the per-user
-        # installs, not the profile: the store is read-only even
-        # for root, which is the posture their updaters refuse —
-        # the staged trees are pinned below instead.
-        for bin in node npm npx herdr fd rg; do
+        # Sanity: the baked agent toolchain (#266, #268, #1430) —
+        # an upstream package or profile change must fail the
+        # build here, not boot a workspace with a broken agent
+        # (the #36 bug class). Each sw/bin link resolves its
+        # whole symlink chain, and the tmpfiles conf plus the
+        # extension's own store path prove the planting rules
+        # ride the closure. curl sits in the set for herdr's
+        # updater (#1430): it shells out to curl for its manifest
+        # and binary downloads. pi (#1428), Claude Code (#1429),
+        # and herdr (#1430) ride the per-user installs, not the profile: the store is
+        # read-only even for root, which is the posture pi's and
+        # claude's updaters refuse — and herdr's updater refuses
+        # a nix-store install outright — so the staged trees are
+        # pinned below instead.
+        for bin in node npm npx curl fd rg; do
           test -x "$toplevel"/sw/bin/$bin \
             || { echo "sw/bin/$bin missing from the system profile" >&2; exit 1; }
         done
@@ -368,6 +372,8 @@ let
           || { echo "pi must not ride the system profile (#1428)" >&2; exit 1; }
         ! test -e "$toplevel"/sw/bin/claude \
           || { echo "claude must not ride the system profile (#1429)" >&2; exit 1; }
+        ! test -e "$toplevel"/sw/bin/herdr \
+          || { echo "herdr must not ride the system profile (#1430)" >&2; exit 1; }
         # The rebuild posture (#274): nix answers, the rebuild
         # driver rides the profile, the store db registers the
         # shipped closure exactly, the profiles resolve, and
@@ -542,6 +548,7 @@ let
         grep -q 'guest-pi-screenshot' "$closureInfo"/store-paths
         grep -q 'agent-pi-user-install' "$closureInfo"/store-paths
         grep -q 'agent-claude-user-install-nixos' "$closureInfo"/store-paths
+        grep -q 'agent-herdr-user-install' "$closureInfo"/store-paths
         # The activation grow's tool must exist and execute in the
         # shipped closure (#1428, the #36 bug class): the snippet
         # soft-fails at boot, so a nixpkgs layout drift (a moved
@@ -559,17 +566,20 @@ let
         # shipped a cli.js whose shebang named a store node no guest
         # carries, and every launcher passed test -x. The store
         # binaries resolve against their own closure, so each runs
-        # directly; pi (#1428) and Claude Code (#1429) moved off the
-        # profile into the per-user installs, so the build runs the
-        # staged release tree's bin under the profile's node and the
-        # staged claude version file with a scratch HOME — the sh
-        # launcher execs exactly that bin on a real guest, after
-        # reading current-version and exporting
-        # PI_MANAGED_INSTALL_ROOT, and the claude launcher resolves
-        # through its link to the version file. The profile carries
-        # neither: the store is read-only even for root, which is
-        # the posture `pi update` and `claude update` both refuse.
-        # The version greps pin output
+        # directly; pi (#1428), Claude Code (#1429), and herdr
+        # (#1430) moved off the profile into the per-user installs,
+        # so the build runs the staged release tree's bin under the
+        # profile's node, the staged claude version file with a
+        # scratch HOME, and the staged herdr binary as-is (it is
+        # static) — the sh launcher execs exactly that bin on a real
+        # guest, after reading current-version and exporting
+        # PI_MANAGED_INSTALL_ROOT, the claude launcher resolves
+        # through its link to the version file, and the herdr
+        # binary is the file the PATH hook puts there. The profile
+        # carries none of the three: the store is read-only even
+        # for root, which is the posture `pi update` and `claude
+        # update` both refuse, and herdr's updater refuses a
+        # nix-store install outright. The version greps pin output
         # shape, not version: the pins live in nix/agent-toolchain.nix.
         ! test -e "$toplevel"/sw/bin/pi
         nodeBin=$(readlink -f "$toplevel"/sw/bin/node)
@@ -582,7 +592,18 @@ let
         HOME="$PWD"/pi-home \
           "$claudeInstall"/.local/bin/claude --version \
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'
-        "$(readlink -f "$toplevel"/sw/bin/herdr)" --version \
+        herdrInstall=$(grep -m1 'agent-herdr-user-install' \
+          "$closureInfo"/store-paths)
+        # herdr is static (#1430): a dynamic binary would hit the
+        # stub-ld refusal this guest answers /lib64 with (the
+        # claude loader story above), and the --version run
+        # catches it only on a build host whose own loader
+        # resolves — the readelf guard fails the build everywhere.
+        ! readelf -l "$herdrInstall"/.local/bin/herdr \
+          | grep -q interpreter \
+          || { echo "herdr is not static; the pin changed shape" >&2; \
+               exit 1; }
+        "$herdrInstall"/.local/bin/herdr --version \
           | grep -q '^herdr [0-9]'
         "$(readlink -f "$toplevel"/sw/bin/fd)" --version | head -1 \
           | grep -q '^fd [0-9]'
