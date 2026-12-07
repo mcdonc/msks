@@ -335,7 +335,6 @@ import <file>` creates the workspace on another install from
   rule behind the device the resolver read off the route. The other
   boots without one: the unit fails with the resolver's journal
   sentence, keeps restarting, and comes up when a route appears.
-  See [docs/nixos.md](nixos.md#the-modules-own-checks).
 
 - **The host check's egress-off node (#1272).**
   `nix build .#checks.x86_64-linux.host` now boots a second VM beside
@@ -344,8 +343,7 @@ import <file>` creates the workspace on another install from
   serves the socket with an empty ambient capability set, no egress
   kernel module, `ip_forward` at 0, and no `msks-` rule in the host
   firewall. A workspace created with `--no-egress` boots without a
-  NIC and reads `running`, with no `msks-` tap on the host. See
-  [docs/nixos.md](nixos.md#the-modules-own-checks).
+  NIC and reads `running`, with no `msks-` tap on the host.
 
 - **The host check's daemon-restart subtest (#1271).**
   `nix build .#checks.x86_64-linux.host` now restarts the `msksd`
@@ -355,8 +353,7 @@ import <file>` creates the workspace on another install from
   stop timeout, so a stop path that hangs fails the lane instead of
   outliving it. The share reads again after the restart: #1278's
   fix keeps the unit's stop signal off the VMMs while the daemon's
-  exit stop runs, and the lane asserts the read. See
-  [docs/nixos.md](nixos.md#the-modules-own-checks).
+  exit stop runs, and the lane asserts the read.
 
 - **The NixOS module's TCP host check (#1269).**
   `nix build .#checks.x86_64-linux.host-tcp` boots two NixOS VMs:
@@ -368,8 +365,7 @@ import <file>` creates the workspace on another install from
   client, a wrong token refused with the daemon's own message, and
   a client that does not trust the daemon's CA refused at the
   handshake. The check boots no workspace, so it runs without
-  nested KVM. See
-  [docs/nixos.md](nixos.md#the-modules-own-checks).
+  nested KVM.
 
 - **The NixOS module's host check (#1256).**
   `nix build .#checks.x86_64-linux.host` boots a NixOS VM, starts
@@ -379,8 +375,7 @@ import <file>` creates the workspace on another install from
   a non-member refused, and the share's `virtiofsd` running as the
   workspace's owner. The `NixOS host module` workflow runs it on
   every change that touches the module, the wheel's sources, the
-  guest archive, or the test. See
-  [docs/nixos.md](nixos.md#the-modules-own-checks).
+  guest archive, or the test.
 
 - **The NixOS module's `services.msksd.virtiofsd` option (#1260).**
   The option pins the virtiofsd package behind both mount keys:
