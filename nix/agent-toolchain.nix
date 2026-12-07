@@ -330,12 +330,11 @@ let
   # keeps no version directory and no launcher: it downloads the
   # new binary into the running executable's own directory and
   # renames it over the old file, so the staged binary IS the
-  # install, the user's to replace, and a write bit on the file
-  # is part of the contract (the image's staging restores it:
-  # the store copy read-only mode never reaches a home). The
-  # binary is static — each flavor's battery asserts no
-  # interpreter — so one tree serves every guest, the NixOS leg
-  # included, with no loader or interpreter question at all.
+  # install, the user's to replace. The image's staging lands
+  # it writable: the store's read-only mode never reaches a
+  # home. The binary is static — each flavor's battery asserts
+  # no interpreter — so one tree serves every guest, the NixOS
+  # leg included, with no loader or interpreter question at all.
   herdrUserInstall = pkgs.runCommand "agent-herdr-user-install" { } ''
     set -eu
     install -D -m 0755 ${agentHerdrBinary} $out/.local/bin/herdr

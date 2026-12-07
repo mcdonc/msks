@@ -138,12 +138,22 @@ async def test_local_agent_toolchain() -> None:
                 "&& echo SETTINGS-$((6*7))",
                 "SETTINGS-42",
             )
+        # herdr: the per-user install (#1430) — root's own copy,
+        # on the login PATH like pi and claude. The version check
+        # pins the toolchain; command -v pins the layout: the
+        # binary must answer from the user's own dir, not through
+        # any system-global staging — and the old stagings are
+        # pinned gone too, /usr/local on the cloud flavors and
+        # the NixOS system profile (the /usr/local probe passes
+        # trivially on NixOS and vice versa; together they pin
+        # both legs).
         await run_in_console(
             microvm,
             wid,
             'test "$(herdr --version)" = "herdr 0.9.5" '
             '&& test "$(command -v herdr)" = "/root/.local/bin/herdr" '
             "&& test ! -e /usr/local/bin/herdr "
+            "&& test ! -e /run/current-system/sw/bin/herdr "
             "&& echo HERDR-$((6*7))",
             "HERDR-42",
         )
@@ -262,7 +272,11 @@ async def test_local_agent_toolchain() -> None:
             "&& su -l probe -c "
             '\'test "$(herdr --version)" = "herdr 0.9.5" '
             '&& test "$(command -v herdr)" '
-            '= "/home/probe/.local/bin/herdr"\' '
+            '= "/home/probe/.local/bin/herdr" '
+            # The write test the updater itself performs before
+            # any download: the login user's own dir (#1430 — the
+            # old root-owned staging failed exactly here).
+            '&& test -w "$HOME/.local/bin"\' '
             "&& echo LOGINPI-$((6*7))",
             "LOGINPI-42",
         )

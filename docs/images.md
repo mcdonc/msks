@@ -309,8 +309,8 @@ profile, where the workspace user could not write it.
 herdr is per-user the same way (#1430): every image stages the
 static binary at `~/.local/bin/herdr`, with its Apache-2.0
 license beside it at `~/.local/share/doc/herdr/LICENSE`. The
-staging lands in `/etc/skel` and `/root` on the delivery the
-pi and Claude Code installs ride, and every login PATH already
+staging lands in `/etc/skel` and `/root` the same way the pi
+and Claude Code stagings do, and every login PATH already
 carries `~/.local/bin`. `herdr update` replaces the binary the
 PATH resolves: it downloads the new release into the binary's
 own directory and renames it over the old file, so the command
@@ -428,7 +428,7 @@ activation script instead of the overlay. The NixOS leg also
 grows its own root filesystem at
 activation. `root_mib` sizes the overlay's device while the
 packed filesystem keeps the base image's size, and the base
-root ships only ~400 MiB free. The staging adds ~1.1 GiB, a
+root ships only ~400 MiB free. The staging adds ~1.0 GiB, a
 copy of the per-user pi install, one of the per-user Claude
 Code install, and one of the herdr binary for each of the two
 homes it seeds, and first

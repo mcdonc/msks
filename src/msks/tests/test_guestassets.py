@@ -554,6 +554,7 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # The per-user herdr staging (#1430) gets the same: the file
     # probes in both homes, the static assertion, the /usr/local
     # emptiness, and a build-time run of the staged binary.
+    fedora_build = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
     assert (
         '"$root"/"$home"/.local/share/claude/versions/'
         "${toolchain.claudeVersion}" in build
@@ -564,6 +565,12 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert '"$root"/"$home"/.local/share/doc/herdr/LICENSE' in build
     assert 'readelf -l "$root"/etc/skel/.local/bin/herdr' in build
     assert '"$root"/etc/skel/.local/bin/herdr --version' in build
+    # The Fedora battery pins the same layout (the $tree prefix
+    # is its own).
+    assert 'test ! -e "$tree"/usr/local/bin/herdr' in fedora_build
+    assert '"$tree"/"$home"/.local/bin/herdr' in fedora_build
+    assert 'readelf -l "$tree"/etc/skel/.local/bin/herdr' in fedora_build
+    assert '"$tree"/etc/skel/.local/bin/herdr --version' in fedora_build
     claude_guard = (
         "elf_guard \\\n"
         '          "$root"/etc/skel/.local/share/claude/versions/'
@@ -728,7 +735,7 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert '"$home"/.local/bin/herdr' in configuration
     assert 'mv "$home"/.local/bin/herdr.staging' in configuration
     assert '"$home"/.local/share/doc/herdr' in configuration
-    # The root grow (#1428, #1429): the staging needs ~1.1 GiB the
+    # The root grow (#1428, #1429): the staging needs ~1.0 GiB the
     # packed base filesystem cannot hold, and activation runs
     # inside the initrd (the real root at /sysroot), where no unit
     # or cloud-init resize can help — the snippet resolves the
@@ -764,6 +771,7 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     assert "agent-pi-user-install" in build
     assert '"$claudeInstall"/.local/bin/claude --version' in build
     assert '"$herdrInstall"/.local/bin/herdr --version' in build
+    assert 'readelf -l "$herdrInstall"/.local/bin/herdr' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/herdr)" --version' not in build
     assert '"$(readlink -f "$toplevel"/sw/bin/fd)" --version' in build
     assert '"$(readlink -f "$toplevel"/sw/bin/rg)" --version' in build

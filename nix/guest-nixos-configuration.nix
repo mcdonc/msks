@@ -689,7 +689,7 @@ in
     # The root fs grow (#1428): the workspace's root overlay can
     # exceed the base image's filesystem (root_mib sizes the
     # device, the packed fs keeps the base size), and the staging
-    # below writes ~1.1 GiB the base fs cannot hold — a copy of
+    # below writes ~1.0 GiB the base fs cannot hold — a copy of
     # the per-user pi install (~120 MiB), a copy of the
     # per-user Claude Code native install (~384 MiB), and a copy
     # of the herdr binary (~29 MiB), for each of
@@ -824,7 +824,7 @@ in
         fi
         if [ ! -e "$home"/.local/share/doc/herdr ]; then
           rm -rf "$home"/.local/share/doc/herdr.staging
-          install -d -m 0755 "$home"/.local/share/doc
+          mkdir -p "$home"/.local/share/doc
           cp -r ${toolchain.herdrUserInstall}/.local/share/doc/herdr \
             "$home"/.local/share/doc/herdr.staging
           chmod -R u+w "$home"/.local/share/doc/herdr.staging

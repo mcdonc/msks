@@ -592,6 +592,15 @@ let
           | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+'
         herdrInstall=$(grep -m1 'agent-herdr-user-install' \
           "$closureInfo"/store-paths)
+        # herdr is static (#1430): a dynamic binary would hit the
+        # stub-ld refusal this guest answers /lib64 with (the
+        # claude loader story above), and the --version run
+        # catches it only on a build host whose own loader
+        # resolves — the readelf guard fails the build everywhere.
+        ! readelf -l "$herdrInstall"/.local/bin/herdr \
+          | grep -q interpreter \
+          || { echo "herdr is not static; the pin changed shape" >&2; \
+               exit 1; }
         "$herdrInstall"/.local/bin/herdr --version \
           | grep -q '^herdr [0-9]'
         "$(readlink -f "$toplevel"/sw/bin/fd)" --version | head -1 \
