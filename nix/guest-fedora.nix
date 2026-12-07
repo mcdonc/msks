@@ -900,6 +900,11 @@ let
     test -x "$tree"/usr/local/bin/node
     test -x "$tree"/usr/local/bin/npm
     test -x "$tree"/usr/local/bin/npx
+    # curl (#1430): herdr's updater shells out to it for the
+    # manifest and the binary download — the base image ships
+    # it, and a slimmer base would break `herdr update`
+    # silently without this pin.
+    test -x "$tree"/usr/bin/curl
     # herdr (#1430) moved out of /usr/local into the per-user
     # install: nothing herdr-shaped stays under it.
     test ! -e "$tree"/usr/local/bin/herdr

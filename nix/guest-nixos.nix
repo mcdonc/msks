@@ -350,19 +350,21 @@ let
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/msks-seed-hostname.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/cloud-init.service
         test -e "$toplevel"/etc/systemd/system/multi-user.target.wants/sshd.service
-        # Sanity: the baked agent toolchain (#266, #268) — an
-        # upstream package or profile change must fail the build
-        # here, not boot a workspace with a broken agent (the #36
-        # bug class). Each sw/bin link resolves its whole symlink
-        # chain, and the tmpfiles conf plus the extension's own
-        # store path prove the planting rules ride the closure.
-        # pi (#1428), Claude Code (#1429), and herdr (#1430) ride
-        # the per-user installs, not the profile: the store is
+        # Sanity: the baked agent toolchain (#266, #268, #1430) —
+        # an upstream package or profile change must fail the
+        # build here, not boot a workspace with a broken agent
+        # (the #36 bug class). Each sw/bin link resolves its
+        # whole symlink chain, and the tmpfiles conf plus the
+        # extension's own store path prove the planting rules
+        # ride the closure. curl sits in the set for herdr's
+        # updater (#1430): it shells out to curl for its manifest
+        # and binary downloads. pi (#1428), Claude Code (#1429),
+        # and herdr (#1430) ride the per-user installs, not the profile: the store is
         # read-only even for root, which is the posture pi's and
         # claude's updaters refuse — and herdr's updater refuses
         # a nix-store install outright — so the staged trees are
         # pinned below instead.
-        for bin in node npm npx fd rg; do
+        for bin in node npm npx curl fd rg; do
           test -x "$toplevel"/sw/bin/$bin \
             || { echo "sw/bin/$bin missing from the system profile" >&2; exit 1; }
         done

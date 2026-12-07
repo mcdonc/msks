@@ -648,11 +648,12 @@ in
       # (nixpkgs' fd ships the `fd` name pi accepts).
       pkgs.fd
       pkgs.ripgrep
-      # curl (#424): the workspace's ordinary HTTPS client — the
-      # probe e2e drives it against the daemon's own endpoint, and a
-      # workspace without it reaches for the same download-on-first-
-      # use path fd and rg stay off. The platform's own packaging,
-      # like every tool on this profile.
+      # curl (#424, #1430): the workspace's ordinary HTTPS client
+      # — the probe e2e drives it against the daemon's own
+      # endpoint — and the child herdr's own updater shells out
+      # to for its manifest and binary downloads, so `herdr
+      # update` needs no download-on-first-use. The platform's own
+      # packaging, like every tool on this profile.
       pkgs.curl
     ];
 

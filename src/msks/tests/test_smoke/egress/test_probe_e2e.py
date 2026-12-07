@@ -118,11 +118,11 @@ async def test_probe_e2e_curl_from_the_workspace(
         response = await client.post(f"/api/v1/workspaces/{wid}/start")
         assert response.status_code == 200, response.text
 
-        # curl first (plain NAT path; nothing intercepts yet): the
-        # image may or may not ship it, and the probe needs it. The
-        # Debian image installs it on demand; an image with no
-        # package manager must already carry it (the NixOS image
-        # ships it).
+        # curl first (plain NAT path; nothing intercepts yet).
+        # Every pinned base ships it, and each flavor's build
+        # asserts it (#1430: herdr's updater shells out to curl);
+        # the install-on-demand below stays as the belt-and-braces
+        # for a future base that drops it.
         await console_exec(
             url,
             token,

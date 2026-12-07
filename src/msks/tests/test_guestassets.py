@@ -553,7 +553,9 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     # linkage guard, and a build-time run of the staged binary.
     # The per-user herdr staging (#1430) gets the same: the file
     # probes in both homes, the static assertion, the /usr/local
-    # emptiness, and a build-time run of the staged binary.
+    # emptiness, and a build-time run of the staged binary. The
+    # curl guard pins herdr's updater child (a slimmer base would
+    # break `herdr update` silently without it).
     fedora_build = (REPO_ROOT / "nix" / "guest-fedora.nix").read_text()
     assert (
         '"$root"/"$home"/.local/share/claude/versions/'
@@ -565,12 +567,14 @@ def test_the_image_bakes_the_agent_toolchain() -> None:
     assert '"$root"/"$home"/.local/share/doc/herdr/LICENSE' in build
     assert 'readelf -l "$root"/etc/skel/.local/bin/herdr' in build
     assert '"$root"/etc/skel/.local/bin/herdr --version' in build
+    assert 'test -x "$root"/usr/bin/curl' in build
     # The Fedora battery pins the same layout (the $tree prefix
     # is its own).
     assert 'test ! -e "$tree"/usr/local/bin/herdr' in fedora_build
     assert '"$tree"/"$home"/.local/bin/herdr' in fedora_build
     assert 'readelf -l "$tree"/etc/skel/.local/bin/herdr' in fedora_build
     assert '"$tree"/etc/skel/.local/bin/herdr --version' in fedora_build
+    assert 'test -x "$tree"/usr/bin/curl' in fedora_build
     claude_guard = (
         "elf_guard \\\n"
         '          "$root"/etc/skel/.local/share/claude/versions/'
@@ -759,7 +763,7 @@ def test_the_nixos_image_ships_the_agent_toolchain() -> None:
     # herdr binary, fd, and rg run at build time, so a staging
     # change that breaks one fails the build, not a workspace's
     # first start.
-    assert "for bin in node npm npx fd rg; do" in build
+    assert "for bin in node npm npx curl fd rg; do" in build
     assert "claude must not ride the system profile" in build
     assert "herdr must not ride the system profile" in build
     assert "grep -Rq 'llm-models.ts' \"$toplevel\"/etc/tmpfiles.d/" in build
