@@ -367,22 +367,27 @@ error printed for a dead owner.
 
 ## `msks ls`
 
-Prints one line per workspace the daemon knows, aligned in seven columns:
+Prints one line per workspace the daemon knows, aligned in eight columns:
 name, id, status, egress mode, created date, image (catalog reference, or
-the digest when the catalog cannot resolve one),
+the digest when the catalog cannot resolve one), image_hash, and host:
 
 ```text
 $ msks ls
-name          id          status                    egress       created     image             host
-my-workspace  1a2b3c4d5e  running                   interactive  2026-05-14  debian:13.6       hv-1
-scratch       77eedd0199  created                   allow        2026-06-01  -                 hv-1
-refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2c41a…de1234ab  hv-1
+name          id          status                    egress       created     image             image_hash    host
+my-workspace  1a2b3c4d5e  running                   interactive  2026-05-14  debian:13.6       1f0e3dad49b2  hv-1
+scratch       77eedd0199  created                   allow        2026-06-01  -                 -             hv-1
+refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2c41a…de1234ab  9f2c41a00000  hv-1
 ```
 
-A listing that spans owners gains an eighth column, `owner`, right
+The `image_hash` column carries the digest's first twelve characters.
+`msks image ls` prints the same prefix, so a workspace row matches a catalog
+row by eye. A row with a resolved reference carries its digest in both
+columns.
+
+A listing that spans owners gains a ninth column, `owner`, right
 after the name: the account name each row's `owner_uid` resolves to
 (the bare uid for an account the host no longer holds). A listing
-whose rows all share one owner keeps the seven columns, since every
+whose rows all share one owner keeps the eight columns, since every
 row is already that owner's; that is the shape every non-root
 caller sees, and `--json` rows carry `owner_uid` either way.
 
@@ -402,8 +407,9 @@ its reason.
 A digest the catalog cannot resolve to a reference reads as its middle-clipped
 form (the `image` column's own budget). A `-` in the name column is a workspace
 without a label (created nameless through the API, or before the id/name
-split), addressed by its id alone. A `-` in the image column means the
-workspace boots explicit kernel/rootfs paths instead of a catalog image.
+split), addressed by its id alone. A `-` in the `image` and `image_hash`
+columns means the workspace boots explicit kernel/rootfs paths instead of a
+catalog image.
 
 `--json` replaces the table with one JSON document, the API's
 workspace rows verbatim: id, name, kernel, initrd, rootfs,

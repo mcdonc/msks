@@ -438,6 +438,11 @@ def test_cmd_ls_aligns_columns(
     # The image cell falls back to the digest, clipped at its
     # middle (#523) — the version half of a reference survives.
     assert "aaaaaaa…aaaaaaaa" in lines[1]
+    # The image-hash column (#1436) carries the digest's head —
+    # the prefix the image list prints — whatever the catalog
+    # made of the row, and a row without one reads ``-``.
+    assert "aaaaaaaaaaaa" in lines[1]
+    assert lines[2].count("-") >= 2  # no image, no digest
 
 
 def test_cmd_ls_rows_fit_the_values(
@@ -454,7 +459,8 @@ def test_cmd_ls_rows_fit_the_values(
     # The #246 columns: the label beside the immutable id, which
     # addresses the workspace as surely as the name does; the
     # image cell falls back to the digest (#523) — ROWS[0] carries
-    # no reference.
+    # no reference — and the digest column (#1436) carries its
+    # own prefix beside it.
     assert cli.workspace_cells(ROWS[0]) == [
         "alpha",
         ROWS[0]["id"],
@@ -462,9 +468,45 @@ def test_cmd_ls_rows_fit_the_values(
         "interactive",
         "2026-05-14",
         cli.image_column(ROWS[0]),
+        cli.image_hash_column(ROWS[0]),
         "hv1",
     ]
     assert cli.image_column(ROWS[0]).startswith("aaaaaaa")
+
+
+def test_cmd_ls_image_hash_shows_the_digest_prefix(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1436: the image-hash column reads the digest's first
+    twelve characters — the same prefix ``msks image ls``
+    prints, so a workspace row matches a catalog row by eye —
+    whatever the catalog made of the row, and a row that
+    carries no digest (a workspace that boots explicit
+    kernel/rootfs paths) reads ``-``."""
+    client_env(monkeypatch)
+    rows = [
+        {**ROWS[0], "image_ref": "debian:13"},
+        {**ROWS[1], "image_hash": "b" * 11},
+    ]
+    rc = cli.cmd_ls(transport=mock(lambda req: httpx.Response(200, json=rows)))
+    assert rc == 0
+    out = capsys.readouterr().out
+    lines = out.splitlines()
+    assert lines[0].split().index("image_hash") == 6
+    # A resolved reference still carries its digest here.
+    assert "a" * 12 in lines[1]
+    # A digest shorter than the prefix reads whole.
+    assert "b" * 11 in lines[2]
+    assert lines[2].count("-") >= 1  # ROWS[1] has no host
+
+
+def test_image_hash_column_conventions() -> None:
+    """#1436: the cell is the digest's head at the prefix width
+    — twelve, the image list's own — and ``-`` stands in for a
+    row without a digest."""
+    assert cli.image_hash_column(ROWS[0]) == "a" * 12
+    assert cli.image_hash_column(ROWS[1]) == "-"
+    assert cli.image_hash_column({"image_hash": "abcd"}) == "abcd"
 
 
 def test_cmd_ls_image_prefers_the_catalog_reference(

@@ -1,12 +1,13 @@
 """The workspace list's presenter (phase 3 of #924, #938):
 daemon rows in, row models out — plain data the list screen's
 widget (the phase after this one) renders. The model carries the
-TUI listing's five fields — label, state with its lifecycle
-rank, the unresolved-mounts marker, id, image, and the created
-label (:mod:`msks.client.ages`) — with the relative-label
-arithmetic shared, not duplicated (#939). The module holds no
-PySide6 import, so the suite drives it as plain Python and the
-coverage gate lands on it whole: no widgets, no daemon imports.
+TUI listing's six fields — label, state with its lifecycle
+rank, the unresolved-mounts marker, id, image, the image's
+digest, and the created label
+(:mod:`msks.client.ages`) — with the relative-label arithmetic
+shared, not duplicated (#939). The module holds no PySide6
+import, so the suite drives it as plain Python and the coverage
+gate lands on it whole: no widgets, no daemon imports.
 """
 
 from dataclasses import dataclass
@@ -49,10 +50,10 @@ STARTABLE_STATES = ("stopped", "created")
 class WorkspaceRow:
     """One workspace as the list screen renders it (#938, #939):
     the label, the state word beside its rank in the lifecycle
-    order, the unresolved-mounts marker, and the id, image, and
-    created cells the TUI's listing shows of the same row — the
-    whole row the widget needs to sort and render, as plain data
-    with nothing Qt-bound in it."""
+    order, the unresolved-mounts marker, and the id, image,
+    digest, and created cells the TUI's listing shows of the same
+    row — the whole row the widget needs to sort and render, as
+    plain data with nothing Qt-bound in it."""
 
     label: str
     state: str
@@ -60,6 +61,7 @@ class WorkspaceRow:
     issue_marker: str | None
     id: str
     image: str
+    image_hash: str
     created: str
     created_rank: float
     cpus: int | None
@@ -158,6 +160,23 @@ def image_text(row: dict) -> str:
     return row.get("image_ref") or row.get("image_hash") or "-"
 
 
+#: The IMAGE_HASH cell's prefix width (#1436): the same
+#: twelve-character prefix the images tab and ``msks image ls``
+#: print, so the workspace row and the catalog row answer one
+#: spelling of a build.
+HASH_PREFIX = 12
+
+
+def image_hash_text(row: dict) -> str:
+    """The IMAGE_HASH cell's value (#1436): the digest's head at
+    the prefix every image surface prints — the words an
+    operator matches against the catalog's own rows — with
+    ``-`` for a row that carries no digest (a workspace that
+    boots explicit kernel/rootfs paths)."""
+    text = row.get("image_hash") or ""
+    return text[:HASH_PREFIX] if text else "-"
+
+
 def created_sort_key(created_at: str | None) -> float:
     """The CREATED column's sort key (#854's rule, the GUI's
     read): the parsed creation timestamp — never the relative
@@ -171,9 +190,9 @@ def created_sort_key(created_at: str | None) -> float:
 
 def workspace_row(row: dict) -> WorkspaceRow:
     """One daemon row as its row model (#938): the label, the
-    state word with its rank, the marker, and the id, image, and
-    created cells — plain data whatever the daemon's vocabulary
-    grows."""
+    state word with its rank, the marker, and the id, image,
+    digest, and created cells — plain data whatever the daemon's
+    vocabulary grows."""
     return WorkspaceRow(
         label=workspace_label(row),
         state=row["status"],
@@ -181,6 +200,7 @@ def workspace_row(row: dict) -> WorkspaceRow:
         issue_marker=issue_marker(row),
         id=row["id"],
         image=image_text(row),
+        image_hash=image_hash_text(row),
         created=created_label(row.get("created_at")),
         created_rank=created_sort_key(row.get("created_at")),
         cpus=row.get("cpus"),

@@ -43,8 +43,12 @@ shows.
 ![The workspaces list: three rows, the action buttons at each row's end, the connection picker at the bottom bar's right end](screens/gui-list.png)
 
 The **Workspaces** tab opens on the list: one row per workspace,
-newest first, in five columns. NAME, STATUS, ID, IMAGE, and
-CREATED. A start/stop toggle and a shell button close each row.
+newest first, in six columns. NAME, STATUS, ID, IMAGE, IMAGE_HASH,
+and CREATED. The IMAGE_HASH cell shows the image digest's first
+twelve characters, the same prefix the Images tab and `msks image
+ls` print; a `-` means the workspace boots explicit kernel/rootfs
+paths instead of a catalog image. A start/stop toggle and a shell
+button close each row.
 The list sits under a **Workspaces** heading, the shape the Images
 and Secrets pages use, so the first table of every tab starts at
 the same height.

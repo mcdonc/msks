@@ -225,11 +225,12 @@ def test_the_window_opens_on_the_standing_sort(qt) -> None:
 
 
 def test_the_list_renders_the_row_models(qt) -> None:
-    """The TUI listing's five fields (#939): one row per model,
-    the label, the status word with the unresolved-mounts marker
-    ahead of it, and the id, image, and created cells — the
-    image falling back to the hash, the created reading the
-    shared ladder, ``-`` where the row carries nothing."""
+    """The TUI listing's six fields (#939, #1436): one row per
+    model, the label, the status word with the unresolved-mounts
+    marker ahead of it, and the id, image, digest, and created
+    cells — the image falling back to the hash, the digest
+    reading its own prefix, the created reading the shared
+    ladder, ``-`` where the row carries nothing."""
     screen, window, _bridge = make_screen(qt)
     # A pane wide enough under any style's margins: every whole
     # value fits, no ellipsis.
@@ -249,10 +250,15 @@ def test_the_list_renders_the_row_models(qt) -> None:
     assert screen.table.item(1, 3).text() == "debian:13.6"
     assert screen.table.item(0, 3).text() == "b" * 64
     assert screen.table.item(2, 3).text() == "-"
-    # The CREATED cell: the shared relative ladder (#350).
-    assert screen.table.item(0, 4).text() == "today"
-    assert screen.table.item(1, 4).text() == "2d ago"
+    # The IMAGE_HASH cell (#1436): the digest's own prefix,
+    # whatever the reference did, ``-`` where none came.
+    assert screen.table.item(0, 4).text() == "b" * 12
+    assert screen.table.item(1, 4).text() == "a" * 12
     assert screen.table.item(2, 4).text() == "-"
+    # The CREATED cell: the shared relative ladder (#350).
+    assert screen.table.item(0, 5).text() == "today"
+    assert screen.table.item(1, 5).text() == "2d ago"
+    assert screen.table.item(2, 5).text() == "-"
     rank = qt.cells_mod.RANK_ROLE
     assert (
         screen.table.item(0, 1).data(rank) == 2  # running's lifecycle rank
@@ -608,10 +614,16 @@ def test_the_created_sorts_by_date_not_by_label(qt) -> None:
             },
         ],
     )
-    screen.table.sortItems(4, qt.QtCore.Qt.SortOrder.DescendingOrder)
+    screen.table.sortItems(
+        qt.cells_mod.CREATED_COLUMN,
+        qt.QtCore.Qt.SortOrder.DescendingOrder,
+    )
     labels = [screen.table.item(row, 0).text() for row in range(4)]
     assert labels == ["today", "amonth", "ayear", "nostamp"]
-    screen.table.sortItems(4, qt.QtCore.Qt.SortOrder.AscendingOrder)
+    screen.table.sortItems(
+        qt.cells_mod.CREATED_COLUMN,
+        qt.QtCore.Qt.SortOrder.AscendingOrder,
+    )
     labels = [screen.table.item(row, 0).text() for row in range(4)]
     assert labels == ["nostamp", "ayear", "amonth", "today"]
     window.close()
@@ -642,16 +654,18 @@ def test_a_narrow_pane_ellipsizes_the_image_alone(qt) -> None:
     while every other column keeps its whole values; a pane
     with the room reads the image whole again."""
     screen, window, _bridge = make_screen(qt)
-    window.resize(680, 700)  # the hash row alone overflows this
+    window.resize(800, 700)  # the hash row alone overflows this
     qt.app.processEvents()
     image = screen.table.item(0, 3).text()  # the 64-char hash row
     assert image != "b" * 64
     assert "…" in image
     assert image.startswith("b") and image.endswith("b")
-    # Every other cell reads whole.
+    # Every other cell reads whole — the digest column's 12-cell
+    # prefix included (#1436).
     assert screen.table.item(0, 0).text() == "beta"
     assert screen.table.item(1, 3).text() == "debian:13.6"
-    window.resize(1400, 700)
+    assert screen.table.item(0, 4).text() == "b" * 12
+    window.resize(1500, 700)
     qt.app.processEvents()
     assert screen.table.item(0, 3).text() == "b" * 64
     window.close()
