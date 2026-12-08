@@ -1,8 +1,8 @@
 """The workspace list screen (phase 3 of #924, #939): the thin
 widget that renders the presenter's row models in the main
-window — the TUI listing's five fields (NAME, STATUS with the
+window — the TUI listing's six fields (NAME, STATUS with the
 unresolved-mounts and pending-changes markers, ID, IMAGE,
-CREATED) and the row-actions column beside them. The screen
+IMAGE_HASH, CREATED) and the row-actions column. The screen
 holds no business logic: daemon rows arrive as row models
 (:mod:`msks.client.gui.rows`), the bridge
 (:mod:`msks.client.gui.bridge`) carries every call, and a
@@ -38,6 +38,7 @@ from .listcells import (
     CREATED_COLUMN,
     ID_COLUMN,
     IMAGE_COLUMN,
+    IMAGE_HASH_COLUMN,
     IMAGE_ROLE,
     NAME_COLUMN,
     ROW_ID_ROLE,
@@ -50,6 +51,7 @@ from .listcells import (
     clone_reply_text,
     read_only_item,
     state_text,
+    text_item,
 )
 from .listlayout import grouped, size_columns
 from .listtable import ListTable
@@ -338,7 +340,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         """The table as the row models read (#939): one row per
         model in the order the daemon served, the label its own
         column, the marker beside the state word in the status
-        one, and the id, image, and created cells beside them.
+        one, and the id, image, digest, and created cells beside them.
         An unchanged listing repaints nothing — the TUI
         listing's own rule (#470 L2) — because a rebuild under a
         sort moves the row slots while the selection holds its
@@ -351,7 +353,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         cannot re-order rows mid-swap."""
         # The model map and the strip refresh on every answer
         # (#940): the unchanged-listing skip spares the table's
-        # rebuild, not the strip's facts — a change the five
+        # rebuild, not the strip's facts — a change the six
         # displayed cells cannot show (a sizes edit's pending
         # count, a cpu change) still reads on the next line.
         self.rows_by_id = {model.id: model for model in models}
@@ -399,23 +401,21 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
             self.restore_rows(held)
 
     def fill_row(self, index: int, model: WorkspaceRow) -> None:
-        """One row's five cells (#939, #940): read-only items,
-        the workspace's id on the name cell for the hold, the
-        status and created cells carrying their sort data."""
-        name = read_only_item(QtWidgets.QTableWidgetItem(model.label))
+        """One row's six cells (#939, #940, #1436): read-only
+        items, the workspace's id on the name cell for the hold,
+        the status and created cells carrying their sort data."""
+        name = text_item(model.label)
         name.setData(ROW_ID_ROLE, model.id)
         self.table.setItem(index, NAME_COLUMN, name)
         self.table.setItem(
             index, STATUS_COLUMN, read_only_item(StateItem(model))
         )
-        self.table.setItem(
-            index,
-            ID_COLUMN,
-            read_only_item(QtWidgets.QTableWidgetItem(model.id)),
-        )
+        self.table.setItem(index, ID_COLUMN, text_item(model.id))
         self.table.setItem(
             index, IMAGE_COLUMN, read_only_item(ImageItem(model.image))
         )
+        digest = text_item(model.image_hash)
+        self.table.setItem(index, IMAGE_HASH_COLUMN, digest)
         self.table.setItem(
             index, CREATED_COLUMN, read_only_item(CreatedItem(model))
         )
@@ -484,6 +484,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
                     items[STATUS_COLUMN].text(),
                     items[ID_COLUMN].text(),
                     items[IMAGE_COLUMN].data(IMAGE_ROLE),
+                    items[IMAGE_HASH_COLUMN].text(),
                     items[CREATED_COLUMN].text(),
                 )
             )
@@ -498,6 +499,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
                 state_text(model),
                 model.id,
                 model.image,
+                model.image_hash,
                 model.created,
             )
             for model in models

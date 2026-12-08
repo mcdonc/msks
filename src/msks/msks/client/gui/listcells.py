@@ -1,5 +1,5 @@
 """The workspace listing's cell layer (phase 3 of #924,
-#939/#964): the column set the list screen renders — the five
+#939/#964): the column set the list screen renders — the six
 TUI fields and the row-actions column — with the sort-rank item
 classes and the cell text helpers that turn the presenter's row
 models into table cells. Plain widget glue, no screen state:
@@ -49,15 +49,17 @@ TOGGLE_ICONS = {
     "stop": QtWidgets.QStyle.StandardPixmap.SP_MediaStop,
 }
 
-#: The table's data columns (#939), in display order — the TUI
-#: listing's own five, the fields the row models carry.
-COLUMNS = ("NAME", "STATUS", "ID", "IMAGE", "CREATED")
+#: The table's data columns (#939, #1436), in display order —
+#: the TUI listing's own fields, plus the digest column both
+#: listings added, the fields the row models carry.
+COLUMNS = ("NAME", "STATUS", "ID", "IMAGE", "IMAGE_HASH", "CREATED")
 
 NAME_COLUMN = 0
 STATUS_COLUMN = 1
 ID_COLUMN = 2
 IMAGE_COLUMN = 3
-CREATED_COLUMN = 4
+IMAGE_HASH_COLUMN = 4
+CREATED_COLUMN = 5
 
 #: The row-actions column (#972): last, with no header label and
 #: a header that sorts nothing — one cell of buttons per row,
@@ -74,6 +76,13 @@ def read_only_item(
     throws it away. The cell stays selectable and enabled."""
     item.setFlags(item.flags() & ~QtCore.Qt.ItemFlag.ItemIsEditable)
     return item
+
+
+def text_item(text: str) -> QtWidgets.QTableWidgetItem:
+    """One read-only plain-text cell (#939, #1436): the label,
+    id, and digest cells — values that render and sort as their
+    own text, nothing behind them."""
+    return read_only_item(QtWidgets.QTableWidgetItem(text))
 
 
 def action_reply_text(label: str, reply: object) -> str:

@@ -68,7 +68,7 @@ def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_presenter_builds_one_model_per_row() -> None:
     """The listing's row models (#938): one per daemon row, in
-    the order the daemon served them, each carrying the five
+    the order the daemon served them, each carrying the six
     fields the screen renders."""
     models = gui_rows.workspace_rows(
         [daemon_row(), daemon_row(id="ws-b", name=None, status="running")]
@@ -81,8 +81,8 @@ def test_the_presenter_builds_one_model_per_row() -> None:
 def test_the_model_carries_what_the_widget_renders() -> None:
     """One row model's fields (#938, #939): the label, the state
     word, the rank the widget sorts by, the marker it shows
-    beside the state, and the id, image, and created cells —
-    the TUI listing's five over the same row."""
+    beside the state, and the id, image, digest, and created
+    cells — the TUI listing's six over the same row."""
     model = gui_rows.workspace_row(
         daemon_row(status="running", issues=[{"kind": "skipped"}])
     )
@@ -93,6 +93,7 @@ def test_the_model_carries_what_the_widget_renders() -> None:
         issue_marker="✗1",
         id=WS,
         image="debian:13.6",
+        image_hash="b" * 12,
         created="2d ago",
         created_rank=gui_rows.created_sort_key("2026-01-02T03:04:05"),
         cpus=2,
@@ -133,6 +134,17 @@ def test_the_image_prefers_the_reference() -> None:
     assert (
         gui_rows.image_text(daemon_row(image_ref=None, image_hash=None)) == "-"
     )
+
+
+def test_the_image_hash_reads_the_digest_prefix() -> None:
+    """The IMAGE_HASH cell's value (#1436): the digest's first
+    twelve characters — the same prefix the images tab and
+    ``msks image ls`` print, so a workspace row matches a catalog
+    row by eye — whatever the reference did, and ``-`` for a row
+    that carries no digest."""
+    assert gui_rows.image_hash_text(daemon_row()) == "b" * 12
+    assert gui_rows.image_hash_text(daemon_row(image_hash="abcd")) == "abcd"
+    assert gui_rows.image_hash_text(daemon_row(image_hash=None)) == "-"
 
 
 def test_the_created_reads_the_shared_ladder() -> None:

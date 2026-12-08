@@ -18,25 +18,33 @@ def workspace_label(row: dict) -> str:
     return row.get("name") or row["id"]
 
 
-#: The listing's columns (#347): the header's label and the
-#: column's width, in row order — every row pads each field to its
-#: column's width, so the columns line up down the list. The widths
-#: are the fixed minimums the 80-column frame budgets: at that width
-#: the border and the scrollbar together leave 74 cells for a row,
-#: two past the fixed span (#849's ID column sits ten wide where
-#: EGRESS sat twelve), and the widest label the created column
-#: reads (#350, ``yesterday``) must fit whole beside the columns
-#: before it. A wider terminal widens the growing columns past
-#: these minimums
-#: (:func:`expanded_columns`). The ID column (#849) carries a whole
-#: daemon id at ten cells; the egress posture it replaced moved to
-#: the detail strip.
+#: The listing's columns (#347, #1436): the header's label and
+#: the column's width, in row order — every row pads each field
+#: to its column's width, so the columns line up down the list.
+#: The widths are the fixed minimums the 80-column frame budgets:
+#: at that width the border and the scrollbar together leave 74
+#: cells for a row, and the fixed span now spends all 74 — a
+#: sixth column adds a fifth pair of gap cells to the same
+#: budget. The digest column (#1436) took its twelve cells (the
+#: prefix every image surface prints) from the name and the
+#: frame's two spare cells: the id keeps the ten cells a whole
+#: daemon id fills (#849), the created keeps its widest label
+#: (#350, ``yesterday``), the image keeps the reference's head
+#: and version tail around its middle clip (#523's own cut — the
+#: default image's ``debian:13.6`` reference reads whole again
+#: at the first widening step, 84 columns), and the name — the
+#: column the detail strip and the workspace page also name
+#: whole — is the one that narrowed, to fourteen. A wider
+#: terminal widens the name and image past these minimums
+#: (:func:`expanded_columns`); the digest holds its prefix
+#: whole, fixed, whatever the width.
 LIST_COLUMNS = (
-    ("NAME", 22),
+    ("NAME", 14),
     ("STATUS", 10),
     ("ID", 10),
-    ("IMAGE", 12),
-    ("CREATED", 10),
+    ("IMAGE", 9),
+    ("HASH", 12),
+    ("CREATED", 9),
 )
 
 #: The sort direction arrows the active column's header carries
@@ -81,16 +89,19 @@ COLUMN_GAP = "  "
 #: The cells a listing row's frame eats before its first column
 #: (#347, #349): the round border's two edges, the row's two-cell
 #: padding, and the scrollbar's two — the workspaces' fixed span
-#: (#849) sits two cells under the 74 an 80-column terminal leaves
-#: a row, so the growing columns take those two at that width, and
-#: both listings (the workspaces', the secrets') compute their
-#: widened budgets from the terminal's width less this.
+#: (#1436) spends exactly the 74 an 80-column terminal leaves a
+#: row (nothing widens at that width; the first spare cell
+#: arrives at 81), and both listings (the workspaces', the
+#: secrets') compute their widened budgets from the terminal's
+#: width less this.
 LIST_FRAME_CELLS = 6
 
 #: The columns the listing's spare width flows into when the
 #: terminal runs wider than the fixed columns' span (#347): the
 #: name and the image — the two columns whose content runs long
-#: (workspace names, image references) — while the status, id,
+#: (workspace names, image references) — while the digest holds
+#: its twelve-cell prefix fixed (the prefix is the whole point,
+#: the spelling every image surface shares), and the status, id,
 #: and created columns hold their fixed shape whatever the
 #: terminal's width.
 GROWING_LABELS = frozenset({"NAME", "IMAGE"})
@@ -301,19 +312,23 @@ def status_class(status: str) -> str:
 
 
 def row_cells(row: dict, columns=LIST_COLUMNS) -> tuple[str, ...]:
-    """The row's column cells (#347) at the given columns' widths,
-    each clipped to its column's width whatever the daemon's
-    vocabulary grows; the created cell reads as a relative label
-    (#350). The ID cell (#849) carries the immutable id — the
-    egress posture the column carried moved to the detail
-    strip."""
+    """The row's column cells (#347, #1436) at the given columns'
+    widths, each clipped to its column's width whatever the
+    daemon's vocabulary grows; the created cell reads as a
+    relative label (#350). The ID cell (#849) carries the
+    immutable id — the egress posture the column carried moved
+    to the detail strip. The HASH cell (#1436) carries the
+    digest's head — the same twelve-cell prefix the CLI and the
+    GUI print, never its middle: the head is the half an
+    operator matches against the catalog's own prefix."""
     widths = [width for _label, width in columns]
     return (
         clip(workspace_label(row), widths[0]),
         clip(status_with_issues(row), widths[1]),
         clip(row["id"], widths[2]),
         clip(row.get("image_ref") or row.get("image_hash") or "-", widths[3]),
-        clip(created_label(row.get("created_at")), widths[4]),
+        cell_prefix(row.get("image_hash") or "-", widths[4]),
+        clip(created_label(row.get("created_at")), widths[5]),
     )
 
 
@@ -481,6 +496,12 @@ def image_sort_key(row: dict) -> str:
     return row.get("image_ref") or row.get("image_hash") or ""
 
 
+def hash_sort_key(row: dict) -> str:
+    """The HASH column's value key (#1436): the digest the column
+    reads — ``""`` for a row without one, sorting first."""
+    return row.get("image_hash") or ""
+
+
 def stamp_sort_key(descending: bool):
     """The CREATED column's sort key (#854): the parsed creation
     timestamp, never the relative label (whose text order and
@@ -505,6 +526,7 @@ def sort_key(column: str, descending: bool):
         "STATUS": status_sort_key,
         "ID": id_sort_key,
         "IMAGE": image_sort_key,
+        "HASH": hash_sort_key,
     }
     return keys[column]
 

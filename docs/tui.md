@@ -16,12 +16,13 @@ tree, and `msks tui my-workspace` opens that workspace's page directly. A bare
 ![The workspaces list: two rows, the detail strip at the bottom of the box, and the status bar's count, state summary, and daemon URL](screens/workspaces-list.svg)
 
 The tree is rooted at the **workspaces list**: one row per workspace,
-newest first. Clicking a column header sorts the list by that column.
-The active column's header shows the direction with an arrow, and
-clicking it again flips the direction. The CREATED column sorts by
-creation date. The STATUS column sorts in the lifecycle order (created,
-starting, running, paused, stopping, stopped, absent, unknown). Every
-other column sorts by its text.
+newest first. Each row reads the workspace's name, status, id, image,
+image digest, and created date. Clicking a column header sorts the
+list by that column. The active column's header shows the direction
+with an arrow, and clicking it again flips the direction. The CREATED
+column sorts by creation date. The STATUS column sorts in the lifecycle
+order (created, starting, running, paused, stopping, stopped, absent,
+unknown). Every other column sorts by its text.
 
 The list's keys: `c` creates a workspace, `s` starts it, `S` stops it, `D`
 removes it (after a confirmation), `e` opens the secrets page, and `r`

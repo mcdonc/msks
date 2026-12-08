@@ -1,8 +1,8 @@
 """The workspace listing surface (#21): one row set as the aligned
-table or one JSON document — ``msks ls`` — with its image and
-owner columns, the derived status wording, and the best-effort
-notices (image drift, version skew) the listing prints beside
-itself. The lifecycle command bodies live in
+table or one JSON document — ``msks ls`` — with its image,
+image-hash, and owner columns, the derived status wording, and the
+best-effort notices (image drift, version skew) the listing prints
+beside itself. The lifecycle command bodies live in
 :mod:`msks.client.workspaces.lifecycle`.
 """
 
@@ -71,9 +71,28 @@ def image_column(row: dict) -> str:
     return clip(ref, IMAGE_COLUMN_W)
 
 
+#: The CLI listing's image-hash column width (#1436): the
+#: digest's first twelve characters — the same prefix
+#: ``msks image ls`` prints, so the workspace row and the
+#: catalog row answer one spelling of a build.
+IMAGE_HASH_COLUMN_W = 12
+
+
+def image_hash_column(row: dict) -> str:
+    """The listing's image-hash column (#1436): the digest's
+    first twelve characters, the prefix the image list prints,
+    whole whatever the catalog made of the row — a workspace
+    whose reference resolves still carries its digest here, the
+    pair an operator matches against ``msks images``. A row
+    without a digest (a workspace that boots explicit
+    kernel/rootfs paths) reads ``-``."""
+    return (row.get("image_hash") or "-")[:IMAGE_HASH_COLUMN_W]
+
+
 def workspace_cells(row: dict) -> list[str]:
     """One listing row's cells."""
     image = image_column(row)
+    image_hash = image_hash_column(row)
     host = row.get("host") or "-"
     name = row.get("name") or "-"
     egress_mode = row.get("egress_mode") or "-"
@@ -85,6 +104,7 @@ def workspace_cells(row: dict) -> list[str]:
         egress_mode,
         created,
         image,
+        image_hash,
         host,
     ]
 
@@ -114,7 +134,16 @@ def render_ls(rows: list[dict], as_json: bool) -> str:
     beside the name — the pair a bare name alone cannot address."""
     if as_json:
         return json.dumps(rows, indent=2)
-    headers = ["name", "id", "status", "egress", "created", "image", "host"]
+    headers = [
+        "name",
+        "id",
+        "status",
+        "egress",
+        "created",
+        "image",
+        "image_hash",
+        "host",
+    ]
     cells = [workspace_cells(row) for row in rows]
     if listing_owners(rows):
         headers.insert(1, "owner")
