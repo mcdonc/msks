@@ -21,6 +21,7 @@ import grp
 import json
 import os
 import pwd
+import shlex
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -29,6 +30,7 @@ from urllib.error import HTTPError
 
 import pytest
 from msks.server import hostsetup_macos as mac
+from msks.server.doctor.checks import NFQ_LOAD_SOURCE
 from msks.server.hostsetup import CONFIG_FILE
 from msks.server.hostsetup import venv as host_venv
 from msks.server.hostsetup_macos import dictation
@@ -187,6 +189,9 @@ def procs(monkeypatch: pytest.MonkeyPatch) -> FakeProcesses:
             "kvm [1]: nv: 554 coarse grained trap handlers\n"
         ),
         "dpkg -s virtiofsd": "present\n",
+        # #1440: the NFQUEUE soname-load probe answers ok — the
+        # script carries the soname the doctor's probe dlopens.
+        "libnetfilter_queue.so.1": "ok\n",
     }
     return fake
 
@@ -715,6 +720,10 @@ def test_the_bootstrap_writes_the_geometry_and_survives_reruns() -> None:
     # The daemon's tool set, its kernel routing setting, and the
     # pinned VMM — the pieces a workspace start execs or checks.
     assert "nftables iproute2 conntrack" in script
+    # #1440: the consent stack's queue library ships with the
+    # egress plumbing — interactive and static egress load it at
+    # arm time.
+    assert "libnetfilter-queue1" in script
     assert "net.ipv4.ip_forward=1" in script
     assert mac.CH_SHA256 in script
     assert mac.CH_URL in script
@@ -1191,6 +1200,8 @@ def test_the_check_rows_answer_the_doctor_questions(
     assert any("nested virtualization is on" in row for row in rows)
     assert any("nv: 554 coarse" in row for row in rows)
     assert any("virtiofsd present" in row for row in rows)
+    # #1440: the consent stack's binding row, green on a load.
+    assert any("NFQUEUE binding loads" in row for row in rows)
     assert any("chained to the VM's CA" in row for row in rows)
     # The skew row (#706): the pair side by side, green on a match.
     assert any(
@@ -1246,6 +1257,7 @@ def test_the_not_found_nested_row_reports_truthfully(
         "-----END CERTIFICATE-----\n",
         "bootstrap-token": "the-token\n",
         "dpkg -s virtiofsd": "present\n",
+        "libnetfilter_queue.so.1": "ok\n",
     }
     patch_phase(
         monkeypatch, "verify_daemon", lambda port, timeout_s=15.0: None
@@ -1265,6 +1277,76 @@ def test_a_missing_virtiofsd_refuses_the_check(
     procs.vm["dpkg -s virtiofsd"] = "missing\n"
     with pytest.raises(mac.MacSetupError, match="re-run the tool"):
         mac.check_rows(mac.PORT)
+
+
+def test_a_broken_nfq_binding_refuses_the_check(
+    procs: FakeProcesses,
+) -> None:
+    """#1440: a VM whose libnetfilter_queue did not load (the
+    bootstrap predating the package) is a refusal — the probe is
+    the doctor's own soname load under the VM's daemon
+    interpreter, and the refusal carries the re-run remedy that
+    lands the package beside the pasteable hand fix."""
+    procs.vm["libnetfilter_queue.so.1"] = "miss\n"
+    with pytest.raises(
+        mac.MacSetupError,
+        match="re-run the tool to install the package.*"
+        "limactl shell msksd -- sudo apt install libnetfilter-queue1",
+    ):
+        mac.check_rows(mac.PORT)
+
+
+def test_the_nfq_probe_runs_the_doctors_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1440: the in-VM probe is the doctor's own probe source
+    (NFQ_LOAD_SOURCE) under the VM's daemon interpreter, carried
+    shell-quoted onto the wrapper's -c — one contract, the same
+    sonames, the same load, and a payload bash cannot
+    reinterpret."""
+    seen: list[str] = []
+
+    def fake_vm_shell(script: str) -> str:
+        seen.append(script)
+        return "ok\n"
+
+    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
+    assert mac.nfq_binding_state() == "ok"
+    assert any(
+        shlex.quote(NFQ_LOAD_SOURCE) in script
+        and f"{mac.VM_PREFIX}/bin/python" in script
+        for script in seen
+    )
+
+
+def test_the_nfq_probe_survives_the_bash_wrapper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1440: the probe source is shell-quoted onto the wrapper's
+    -c, so the VM's python receives it byte for byte. The stub
+    interpreter echoes the payload real bash handed it; a probe
+    edit that grows a quote, a dollar, or a backtick fails here,
+    at the quoting seam, instead of mangling the source inside
+    the VM."""
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+    stub.chmod(0o755)
+    seen: list[str] = []
+
+    def fake_vm_shell(script: str) -> str:
+        seen.append(script)
+        return "ok\n"
+
+    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
+    mac.nfq_binding_state()
+    real = f"{mac.VM_PREFIX}/bin/python"
+    wrapped = [s.replace(real, str(stub)) for s in seen if real in s]
+    assert wrapped
+    done = subprocess.run(
+        ["bash", "-c", wrapped[0]], capture_output=True, text=True
+    )
+    assert done.returncode == 0
+    assert done.stdout == NFQ_LOAD_SOURCE + "\nok\n"
 
 
 class HealthAnswer:

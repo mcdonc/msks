@@ -244,9 +244,10 @@ def check_tmux(manager: str | None) -> CheckResult:
 # vendored ctypes binding (#542) dlopens libnetfilter_queue by
 # soname — the same load msks.net.nfqbind performs at import — so
 # it exercises exactly what the consent path loads at runtime.
-NFQ_LOAD_PROBE = [
-    sys.executable,
-    "-c",
+# The macOS host check runs the same source inside the msksd VM,
+# under the VM's daemon interpreter (#1440), so the two probes
+# answer one contract.
+NFQ_LOAD_SOURCE = (
     "import ctypes\n"
     "for soname in ('libnetfilter_queue.so.1', "
     "'libnetfilter_queue.so'):\n"
@@ -255,8 +256,10 @@ NFQ_LOAD_PROBE = [
     " except OSError:\n"
     "  pass\n"
     "else:\n"
-    " raise SystemExit(1)",
-]
+    " raise SystemExit(1)"
+)
+
+NFQ_LOAD_PROBE = [sys.executable, "-c", NFQ_LOAD_SOURCE]
 
 
 def run_nfq_load(
