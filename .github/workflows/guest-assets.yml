@@ -207,7 +207,8 @@ jobs:
 
       # The real-artifact pinning test: the ''-escape RepoTag bug
       # shipped precisely because this test skipped everywhere CI
-      # ran. The import costs ~8s against the built archive; this
+      # ran. The import of the built zstd archive lands in seconds
+      # (#1438); this
       # leg's flavor is the one present, and the other two flavors'
       # real_built tests skip. The closing grep is the guard
       # pattern the smoke lanes hold — the import test skips, not
