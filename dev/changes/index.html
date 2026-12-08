@@ -3583,13 +3583,24 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>The image import's client budget (#1437).</strong> The import call
+<li>
+<p><strong>Compressed image archive imports (#1438).</strong> A channel-form
+  Debian import that took ten minutes on an NVMe host now lands
+  in about ten seconds; plain tar imports speed up as well. The
+  <code>MSKSD_SEED_IMAGES</code> start-time import and the smoke lanes stop
+  paying the compressed penalty. A compressed source whose decode
+  fails the codec's own check now refuses at import instead of
+  importing unvalidated bytes.</p>
+</li>
+<li>
+<p><strong>The image import's client budget (#1437).</strong> The import call
   now waits fifteen minutes instead of two. The daemon answers
   only after the whole download and unpack, and the 120s read
   budget flashed a timeout two minutes into an import the daemon
   went on and finished. The CLI, the TUI importer, and the GUI
   images tab all wait on the new budget. A timeout flash still
-  leaves the import running on the daemon.</li>
+  leaves the import running on the daemon.</p>
+</li>
 </ul>
 <h2 id="v0150-2026-12-07">[v0.15.0] - 2026-12-07<a class="headerlink" href="#v0150-2026-12-07" title="Permanent link">&para;</a></h2>
 <h3 id="breaking">Breaking<a class="headerlink" href="#breaking" title="Permanent link">&para;</a></h3>
