@@ -2447,6 +2447,34 @@ def test_image_import_posts_source_and_prints_ref(
     assert "imported debian:13" in out and "a" * 12 in out
 
 
+def test_image_import_rides_the_import_budget(monkeypatch) -> None:
+    """#1437: the import POST waits the daemon's own deadline out
+    — the daemon answers only after the whole download-and-unpack,
+    minutes on a channel image, and the default 120s read budget
+    flashed a timeout the daemon went on and finished behind."""
+    seen = {}
+
+    async def fake_api_call(
+        method: str, url: str, token: str, path: str, **kwargs
+    ):
+        seen["timeout"] = kwargs.get("timeout")
+        return {
+            "hash": "a" * 64,
+            "name": "debian",
+            "version": "13",
+            "ref": "debian:13",
+        }
+
+    monkeypatch.setattr(images, "api_call", fake_api_call)
+    record = asyncio.run(
+        images.import_image(
+            "https://daemon", "tok", "https://ch/debian.tar", None
+        )
+    )
+    assert record["ref"] == "debian:13"
+    assert seen["timeout"] is images.IMPORT_TIMEOUT
+
+
 def test_image_import_help_states_the_daemon_reads_the_path(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

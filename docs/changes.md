@@ -16,6 +16,16 @@ tagged `vX.Y.Z`.
   row by eye; a `-` means the workspace boots explicit
   kernel/rootfs paths.
 
+### Fixed
+
+- **The image import's client budget (#1437).** The import call
+  now waits fifteen minutes instead of two: the daemon answers
+  only after the whole download and unpack, and the 120s read
+  budget flashed a timeout two minutes into an import the daemon
+  went on and finished. The CLI, the TUI importer, and the GUI
+  images tab all ride the new budget; a timeout flash still
+  leaves the import running on the daemon.
+
 ## \[v0.15.0] - 2026-12-07
 
 ### Breaking

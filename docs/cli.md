@@ -923,6 +923,14 @@ an empty catalog also becomes the daemon's default. An archive
 the daemon cannot read, parse, or fetch answers 400 with the
 reason on one line.
 
+The import POST answers only when the whole import finishes, so
+the client waits it out on its own import budget of fifteen
+minutes: the daemon's 600s download deadline plus the unpack
+that follows (a channel image unpacks a multi-GiB rootfs in one
+streaming pass). A `msks: timed out talking to …` line past that
+budget still leaves the import running on the daemon — the line
+itself says the daemon may finish the request.
+
 ### `msks image rename`
 
 Changes a cataloged image's registered name/version; the bytes,

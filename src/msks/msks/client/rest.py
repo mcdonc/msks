@@ -27,6 +27,18 @@ from .jsonio import ApiExit
 # default 5s would cut a healthy launch off mid-flight.
 TIMEOUT = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
 
+# The import POST's own budget (#1437): the daemon answers only
+# after the whole import — a download bounded by its own 600s
+# deadline (``MSKSD_IMAGE_IMPORT_TIMEOUT_S``), then an unpack
+# whose one streaming pass (#1363) runs minutes on a channel
+# image (the 504 MiB debian archive unpacks a 2.9 GiB rootfs at
+# roughly 6 MiB/s on one core). The 120s read budget above
+# flashed a timeout two minutes into an import the daemon went
+# on and finished; the import alone rides this longer budget,
+# and a flash past it still names a daemon that may finish the
+# request.
+IMPORT_TIMEOUT = httpx.Timeout(connect=10.0, read=900.0, write=10.0, pool=10.0)
+
 # The byte window streamed bodies move in (#80): matches the
 # daemon's import window, and a megabyte is small enough that flow
 # control stays responsive on slow links.
@@ -206,9 +218,13 @@ async def api_call(
     transport: httpx.AsyncBaseTransport | None = None,
     ssl_ctx: ssl.SSLContext | None = None,
     params: dict | None = None,
+    timeout: httpx.Timeout = TIMEOUT,
 ):
-    """One authenticated REST call on a fresh client."""
-    async with api_client(url, token, transport, ssl_ctx) as client:
+    """One authenticated REST call on a fresh client, on the
+    caller's budget (the import's own, #1437)."""
+    async with api_client(
+        url, token, transport, ssl_ctx, timeout=timeout
+    ) as client:
         return await request(client, method, path, json_body, params)
 
 
