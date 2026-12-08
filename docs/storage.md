@@ -39,6 +39,15 @@ changes what _new_ workspaces boot, never existing ones.
 operation and may become an explicit "upgrade workspace image"
 action later; it never happens implicitly.)
 
+The overlay's size is the requested `root_mib` or the base
+image's size, whichever is larger. The root disk never truncates
+the base filesystem that way. Cloud-init grows the guest's
+filesystem to the disk's full size on first boot, so a request
+at or above the image's size boots with all of it available. A
+request below the image's size runs at the image's size, with
+the few hundred MiB of free space the image itself ships
+(#1434 sized that margin).
+
 The home volume is a sparse ext4 file. An idle volume costs
 its metadata, not its nominal size, and it grows as the guest
 writes.

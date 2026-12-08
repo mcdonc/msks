@@ -75,7 +75,7 @@ NIX_PROBE_TIMEOUT_S = float(os.environ.get("TEST_NIX_PROBE_TIMEOUT_S", "480"))
 #: silent past this is a wedge, not a slow shell.
 LIVENESS_WINDOW_S = float(os.environ.get("TEST_LIVENESS_WINDOW_S", "90"))
 
-NIXOS_ARCHIVES = sorted(GUEST_DIR.glob("workspace-nixos-*.tar"))
+NIXOS_ARCHIVES = sorted(GUEST_DIR.glob("workspace-nixos-*.tar*"))
 
 
 async def console_exec_as(

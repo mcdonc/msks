@@ -46,7 +46,7 @@
 #                             workspace's overlay copies on write
 #                             from (#14); guests mount it rw.
 #   $out/guest-manifest.json - artifact names + the boot cmdline.
-#   $out/workspace-nixos-<version>.tar - the catalog archive.
+#   $out/workspace-nixos-<version>.tar.zst - the catalog archive.
 #
 # Evaluate through the msks-build-guest script (`msks-build-guest
 # nixos`); it pins nixpkgs to the devenv.lock revision.
@@ -609,8 +609,6 @@ let
           | grep -q '^fd [0-9]'
         "$(readlink -f "$toplevel"/sw/bin/rg)" --version | head -1 \
           | grep -q '^ripgrep [0-9]'
-        mkdir -p "$out"
-        du -s --apparent-size --block-size=4096 "$root" | cut -f1 > "$out"/tree-blocks
         # The opaque-tar hop (the same discipline as the Debian
         # build): the tree rides the store as one blob, never as a
         # tree — the store's auto-optimise hardlinks identical
@@ -619,6 +617,7 @@ let
         # would collide in. --hard-dereference flattens any
         # hardlink a builder left inside a store path for the same
         # reason; sorted member order keeps the hop deterministic.
+        mkdir -p "$out"
         tar --sort=name --hard-dereference --owner=0 --group=0 \
           --numeric-owner -C "$root" -cf "$out"/root.tar .
       '';

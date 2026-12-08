@@ -384,6 +384,51 @@ def test_gzip_layer_supported(tmp_path: Path) -> None:
     assert record.kernel.read_bytes() == b"k"
 
 
+def test_import_of_the_shipped_zstd_outer_archive(tmp_path: Path) -> None:
+    """#1434: the build's own artifact form — a zstd-compressed
+    outer archive around an UNcompressed containerDisk layer —
+    imports through the same stream (tarfile auto-detects zst on
+    the project's Python), and the retained copy holds the exact
+    compressed bytes: the digest, the retained file, and the
+    published artifact stay one identity."""
+
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for member, content in {
+            "boot/vmlinuz": b"k",
+            "boot/initrd.img": b"i",
+            "disk/rootfs.ext4": b"r",
+            "disk/image.json": json.dumps(
+                {
+                    "schema": 2,
+                    "name": "zst",
+                    "version": "1",
+                    "cmdline": "c",
+                }
+            ).encode(),
+        }.items():
+            info = tarfile.TarInfo(f"./{member}")
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    archive = tmp_path / "workspace-zst-1.tar.zst"
+    layer.seek(0)
+    with tarfile.open(archive, "w:zst") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        outer.addfile(info, layer)
+        blob = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(blob)
+        outer.addfile(info, BytesIO(blob))
+    record = import_archive(archive, tmp_path)
+    assert record.name == "zst"
+    assert record.kernel.read_bytes() == b"k"
+    assert record.rootfs.read_bytes() == b"r"
+    retained = tmp_path / "images" / f"archive-{record.hash}.tar"
+    assert retained.read_bytes() == archive.read_bytes()
+    assert record.hash == hashlib.sha256(archive.read_bytes()).hexdigest()
+
+
 def test_import_of_the_producer_shape_manifest_first(tmp_path: Path) -> None:
     """The packers' own layout (#1360's target shape): manifest.json
     first, the layer under an image-id directory with its config and
@@ -569,7 +614,9 @@ def test_import_of_the_real_built_image(tmp_path: Path) -> None:
     assets = guestassets.load_guest_assets()
     if assets is None:
         pytest.skip("guest assets not built")
-    archives = sorted(assets.vmlinux.parent.glob("workspace-debian-*.tar"))
+    # .tar* matches both the shipped .tar.zst (#1434) and a
+    # plain .tar an older build left in the dir.
+    archives = sorted(assets.vmlinux.parent.glob("workspace-debian-*.tar*"))
     if not archives:
         pytest.skip("built image archive not present")
     record = import_archive(archives[-1], tmp_path)
@@ -621,7 +668,7 @@ def test_import_of_the_real_built_nixos_image(tmp_path: Path) -> None:
     twin's: the toolchain bake (#268) grew the archive past the
     suite's 30 s copy budget on CI runners' disks."""
 
-    archives = sorted(nixos_guest_dir().glob("workspace-nixos-*.tar"))
+    archives = sorted(nixos_guest_dir().glob("workspace-nixos-*.tar*"))
     if not archives:
         pytest.skip("nixos guest assets not built")
     record = import_archive(archives[-1], tmp_path)
@@ -646,7 +693,7 @@ def test_import_of_the_real_built_fedora_image(tmp_path: Path) -> None:
     archive's toolchain bake outweighs the suite's 30 s copy
     budget on CI runners' disks."""
 
-    archives = sorted(fedora_guest_dir().glob("workspace-fedora-*.tar"))
+    archives = sorted(fedora_guest_dir().glob("workspace-fedora-*.tar*"))
     if not archives:
         pytest.skip("fedora guest assets not built")
     record = import_archive(archives[-1], tmp_path)

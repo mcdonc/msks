@@ -1213,6 +1213,60 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         assert "'nix/guest-common.nix'" in workflow, lane
 
 
+def test_the_pack_margin_and_the_compressed_archive() -> None:
+    """#1434: the shipped image's two size verdicts live in the
+    shared tail, so all three flavors take them together. The
+    ext4 pack sizes the filesystem by walking unique inodes of
+    the tree it packs — per-file block rounding with hardlink
+    dedup — plus itemized mke2fs metadata, a first-boot margin,
+    and the 5% root reserve (the base never takes a durable
+    write: the per-workspace overlay carries writes, and
+    cloud-init's resizefs grows the filesystem on first boot).
+    The archive packer compresses the outer tar single-threaded
+    while the layer inside stays a plain tar — both halves of
+    the determinism contract the channel's hash-keyed slots
+    rest on."""
+    common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
+    packer = (REPO_ROOT / "nix" / "image-archive.nix").read_text()
+    builds = {
+        flavor: (REPO_ROOT / "nix" / flavor).read_text()
+        for flavor in (
+            "guest-debian.nix",
+            "guest-fedora.nix",
+            "guest-nixos.nix",
+        )
+    }
+    # The size is measured on the tree the pack stage packs,
+    # counting what mke2fs allocates: per-file block rounding
+    # with hardlink dedup (du --apparent-size rounds the total,
+    # not each file, and counts a hardlink group's bytes per path
+    # — the NixOS pack ran out of blocks mid-file and the Debian
+    # one over-allocated ~1 GiB before the unique-inode walk),
+    # plus a first-boot margin and mke2fs metadata — never the
+    # 1 GiB of unused slack the old pack carried.
+    assert "find \"$tree\" -printf '%i %y %s\\n'" in common
+    assert "!seen[$1]++" in common
+    assert (
+        "blocks=$(( content + (inodes + 16384) / 16 + 32768 + 4096 + 32768 ))"
+        in common
+    )
+    assert "-N $(( inodes + 16384 ))" in common
+    assert "262144" not in common
+    # No flavor sizes the image itself: the record carries the
+    # tarball, and tree-blocks is gone from every extraction.
+    for flavor, build in builds.items():
+        assert "tree-blocks" not in build, flavor
+    # The final output names the compressed form, and the marker
+    # beside it carries the same name.
+    assert "workspace-''${imageName}-''${imageVersion}.tar.zst" in common
+    # The layer stays uncompressed; the outer tar is compressed
+    # single-threaded at a fixed level (a -T0 leg would key the
+    # bytes on the building host's core count).
+    assert '-C "${bootTree}" -cf work/layer.tar .' in packer
+    assert "zstd -q -12 -T1" in packer
+    assert "-T0" not in packer
+
+
 def test_the_egress_lane_runs_every_egress_file() -> None:
     """#1358: the egress lane's three jobs enumerate their test
     files by path (the smoke-nixos pattern), so a new file in the

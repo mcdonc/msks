@@ -197,9 +197,9 @@ async def test_daemon_e2e_full_path(prime_image_store) -> None:
     SIGTERM: the process lifecycle the NixOS module and the dev
     daemon both depend on.
     """
-    archives = sorted(GUEST_DIR.glob("workspace-*.tar"))
+    archives = sorted(GUEST_DIR.glob("workspace-*.tar*"))
     assert archives, (
-        f"no workspace-*.tar under {GUEST_DIR} — run msks-build-guest "
+        f"no workspace-*.tar* under {GUEST_DIR} — run msks-build-guest "
         "before this smoke"
     )
     archive = archives[-1]

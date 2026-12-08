@@ -732,10 +732,10 @@ def guest_archive() -> Path:
     guest_dir = Path(
         os.environ.get("GUEST_DIR", ".devenv/state/guest")
     ).resolve()
-    archives = sorted(guest_dir.glob("workspace-*.tar"))
+    archives = sorted(guest_dir.glob("workspace-*.tar*"))
     if not archives:
         raise SystemExit(
-            f"no workspace-*.tar under {guest_dir} -- run msks-build-guest "
+            f"no workspace-*.tar* under {guest_dir} -- run msks-build-guest "
             "first"
         )
     return archives[-1]

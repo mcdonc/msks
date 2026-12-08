@@ -220,7 +220,7 @@ case "$nixos_dir" in
 *) nixos_dir="$root/$nixos_dir" ;;
 esac
 seeds=""
-for archive in "$nixos_dir"/workspace-*.tar; do
+for archive in "$nixos_dir"/workspace-*.tar*; do
   [ -e "$archive" ] || continue
   seeds="${seeds:+$seeds,}$archive"
 done

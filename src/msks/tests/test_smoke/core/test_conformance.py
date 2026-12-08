@@ -29,7 +29,7 @@ def guest_archive() -> Path:
     assets = load_guest_assets()
     if assets is None or assets.vmlinux is None:
         pytest.skip("guest assets not built")
-    archives = sorted(assets.vmlinux.parent.glob("workspace-*.tar"))
+    archives = sorted(assets.vmlinux.parent.glob("workspace-*.tar*"))
     if not archives:
         pytest.skip("built image archive not present")
     return archives[-1]
