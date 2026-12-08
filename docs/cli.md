@@ -382,8 +382,8 @@ refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2
 The `image_hash` column carries the digest's first twelve characters.
 `msks image ls` prints the same prefix, so a workspace row matches a catalog
 row by eye. A row with a resolved reference reads the reference in `image`
-and its digest in `image_hash`; a row the catalog cannot resolve reads the
-digest in both.
+and its digest in `image_hash`. A row the catalog cannot resolve reads
+the digest in both.
 
 A listing that spans owners gains a ninth column, `owner`, right
 after the name: the account name each row's `owner_uid` resolves to
@@ -924,13 +924,13 @@ an empty catalog also becomes the daemon's default. An archive
 the daemon cannot read, parse, or fetch answers 400 with the
 reason on one line.
 
-The import POST answers only when the whole import finishes, so
-the client waits it out on its own import budget of fifteen
-minutes: the daemon's 600s download deadline plus the unpack
-that follows (a channel image unpacks a multi-GiB rootfs in one
-streaming pass). A `msks: timed out talking to …` line past that
-budget still leaves the import running on the daemon — the line
-itself says the daemon may finish the request.
+The import POST answers only when the whole import finishes. The
+client waits it out on its own import budget of fifteen minutes:
+the daemon's 600s download deadline plus the unpack that follows
+(a channel image unpacks a multi-GiB rootfs in one streaming
+pass). A `msks: timed out talking to …` line past that budget
+still leaves the import running on the daemon. The line itself
+says the daemon may finish the request.
 
 ### `msks image rename`
 

@@ -49,6 +49,7 @@ twelve characters, the same prefix the Images tab and `msks image
 ls` print. A `-` there means the workspace boots explicit
 kernel/rootfs paths instead of a catalog image. A start/stop toggle
 and a shell button close each row.
+
 The list sits under a **Workspaces** heading, the shape the Images
 and Secrets pages use, so the first table of every tab starts at
 the same height.

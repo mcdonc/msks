@@ -28,14 +28,16 @@ def workspace_label(row: dict) -> str:
 #: budget. The digest column (#1436) took its twelve cells (the
 #: prefix every image surface prints) from the name and the
 #: frame's two spare cells: the id keeps the ten cells a whole
-#: daemon id fills (#849), the image keeps the default image's
-#: whole reference (#523), the created keeps its widest label
-#: (#350, ``yesterday``), and the name — the column the detail
-#: strip and the workspace page also name whole — is the one
-#: that narrowed, to fourteen. A wider terminal widens the name
-#: and image past these minimums (:func:`expanded_columns`);
-#: the digest holds its prefix whole, fixed, whatever the
-#: width.
+#: daemon id fills (#849), the created keeps its widest label
+#: (#350, ``yesterday``), the image keeps the reference's head
+#: and version tail around its middle clip (#523's own cut — the
+#: default image's ``debian:13.6`` reference reads whole again
+#: at the first widening step, 84 columns), and the name — the
+#: column the detail strip and the workspace page also name
+#: whole — is the one that narrowed, to fourteen. A wider
+#: terminal widens the name and image past these minimums
+#: (:func:`expanded_columns`); the digest holds its prefix
+#: whole, fixed, whatever the width.
 LIST_COLUMNS = (
     ("NAME", 14),
     ("STATUS", 10),
@@ -87,10 +89,11 @@ COLUMN_GAP = "  "
 #: The cells a listing row's frame eats before its first column
 #: (#347, #349): the round border's two edges, the row's two-cell
 #: padding, and the scrollbar's two — the workspaces' fixed span
-#: (#849) sits two cells under the 74 an 80-column terminal leaves
-#: a row, so the growing columns take those two at that width, and
-#: both listings (the workspaces', the secrets') compute their
-#: widened budgets from the terminal's width less this.
+#: (#1436) spends exactly the 74 an 80-column terminal leaves a
+#: row (nothing widens at that width; the first spare cell
+#: arrives at 81), and both listings (the workspaces', the
+#: secrets') compute their widened budgets from the terminal's
+#: width less this.
 LIST_FRAME_CELLS = 6
 
 #: The columns the listing's spare width flows into when the

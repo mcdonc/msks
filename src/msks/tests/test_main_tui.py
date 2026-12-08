@@ -4188,7 +4188,7 @@ def test_widened_rows_keep_the_columns_and_fit_long_content(
     widths clipped (a long name, a long image reference) reads
     whole."""
     pinned_clock(monkeypatch)
-    columns = rows_mod.expanded_columns(152)  # 78 spare: 40/35
+    columns = rows_mod.expanded_columns(152)  # 78 spare: NAME 53, IMAGE 48
     wide = rows_mod.row_content(
         {**row(name="n" * 40), "image_ref": "ghcr.internal.example/debian:13"},
         columns=columns,

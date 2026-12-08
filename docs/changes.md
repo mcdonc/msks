@@ -22,7 +22,7 @@ tagged `vX.Y.Z`.
   only after the whole download and unpack, and the 120s read
   budget flashed a timeout two minutes into an import the daemon
   went on and finished. The CLI, the TUI importer, and the GUI
-  images tab all ride the new budget. A timeout flash still
+  images tab all wait on the new budget. A timeout flash still
   leaves the import running on the daemon.
 
 ## \[v0.15.0] - 2026-12-07
