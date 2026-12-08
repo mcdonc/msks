@@ -28,13 +28,13 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
-- **Compressed image archive imports (#1438).** The import now
-  decodes a compressed outer archive through the standard
-  library's codec readers and walks the layer member in one
-  forward pass. A channel-form Debian import that took ten minutes
-  on an NVMe host lands in about ten seconds; plain tar imports
-  speed up as well. The `MSKSD_SEED_IMAGES` start-time import and
-  the smoke lanes stop paying the compressed penalty.
+- **Compressed image archive imports (#1438).** A channel-form
+  Debian import that took ten minutes on an NVMe host now lands
+  in about ten seconds; plain tar imports speed up as well. The
+  `MSKSD_SEED_IMAGES` start-time import and the smoke lanes stop
+  paying the compressed penalty. A compressed source whose codec
+  integrity check fails now refuses at import instead of
+  importing unvalidated bytes.
 
 - **The image import's client budget (#1437).** The import call
   now waits fifteen minutes instead of two. The daemon answers

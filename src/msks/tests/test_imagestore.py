@@ -10,6 +10,7 @@ import tarfile
 import threading
 import time
 import uuid
+from compression import zstd as zstd
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -2830,6 +2831,117 @@ def test_a_gzipped_layer_member_imports(tmp_path: Path) -> None:
     assert (record.name, record.version) == ("gzlayer", "1.0")
     assert record.kernel.read_bytes() == b"kernel"
     assert record.rootfs.read_bytes() == b"rootfs"
+
+
+def test_a_tailed_zst_archive_imports(tmp_path: Path) -> None:
+    """Trailing bytes past a completed zstd frame import (#1438
+    review): a frame that declares its content size bounds the
+    decode, the codec never reads past the frame, and the tail
+    itself still flows through the tee — the digest keys the whole
+    file, exactly as the plain form's trailing-bytes test pins."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        manifest = {
+            "schema": 2,
+            "name": "tailed",
+            "version": "1.0",
+            "cmdline": "console=ttyS0",
+        }
+        for name, content in (
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+            ("./disk/image.json", json.dumps(manifest).encode()),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    outer = BytesIO()
+    layer.seek(0)
+    with tarfile.open(fileobj=outer, mode="w") as tar:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        tar.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        tar.addfile(info, BytesIO(man))
+    # One-shot compression declares the frame's content size, the
+    # form a zstd CLI or the build pipeline writes.
+    archive = tmp_path / "workspace-tailed.tar.zst"
+    archive.write_bytes(zstd.compress(outer.getvalue()))
+    with archive.open("ab") as handle:
+        handle.write(b"\0 trailing garbage \0")
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("tailed", "1.0")
+    assert record.hash == imagestore.hash_file(archive)
+    retained = tmp_path / "images" / f"archive-{record.hash}.tar"
+    assert retained.read_bytes() == archive.read_bytes()
+
+
+def test_an_undeclared_zst_frame_tail_refuses(tmp_path: Path) -> None:
+    """A streaming compressor's zstd frame declares no content
+    size, so the decode runs unbounded and a trailing-garbage tail
+    refuses the import (#1438): the codec's next-frame parse
+    raises mid-read and takes the frame's undelivered output with
+    it — a named refusal, not a silent truncation."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "undeclared",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    archive = tmp_path / "workspace-undeclared.tar.zst"
+    layer.seek(0)
+    with tarfile.open(archive, "w:zst") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        outer.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    with archive.open("ab") as handle:
+        handle.write(b"\0 trailing garbage \0")
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_disk_failure_on_the_walk_surfaces_raw(tmp_path: Path) -> None:
+    """A full state disk under the retained copy is not a decode
+    failure (#1438 review): the OSError propagates unnamed — the
+    callers catch it beside ImageError and report the real cause —
+    instead of wearing "not a tar archive"."""
+    archive = tmp_path / "full-disk.tar"
+    build_containerdisk(archive, name="full", version="1")
+    staging = tmp_path / "staging"
+    staging.mkdir()
+
+    class FullDisk:
+        """The retained copy's sink once the state disk fills."""
+
+        def write(self, chunk: bytes) -> int:
+            raise OSError(28, "No space left on device")
+
+    with archive.open("rb") as source:
+        with pytest.raises(OSError, match="No space left"):
+            imagestore.walk_archive(archive, source, FullDisk(), staging)
 
 
 @pytest.mark.timeout(30)

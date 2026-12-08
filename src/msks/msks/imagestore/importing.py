@@ -228,11 +228,14 @@ class HashingTee(RawIOBase):
 #: What a failed decode raises anywhere on the walk: tarfile's
 #: stream decoder surfaced codec failures as ReadErrors; the
 #: stdlib file objects raise their own, and the walk names the
-#: archive (or the layer) either way.
+#: archive (or the layer) either way. A raw ``OSError`` — a full
+#: disk under the retained copy, an unreadable source — is not a
+#: decode failure and propagates unnamed: every caller catches it
+#: beside ImageError already.
 DECODE_ERRORS = (
     tarfile.TarError,
     EOFError,
-    OSError,
+    gzip.BadGzipFile,
     lzma.LZMAError,
     zstd.ZstdError,
 )
@@ -324,8 +327,26 @@ def decoded_source(source):
         # any raw reader, the same object the other codecs accept.
         return lzma.LZMAFile(replay)  # ty: ignore[invalid-argument-type]
     if codec == "zst":
-        return zstd.ZstdFile(replay)
+        return zstd_source(replay, head)
     return replay
+
+
+def zstd_source(replay, head: bytes):
+    """The zstd decode of one frame, bounded by the frame's own
+    declared content (#1438 review): the codec's next-frame parse
+    refuses trailing bytes mid-read — losing the frame's
+    undelivered output with the error — so a frame that declares
+    its content size never feeds the parse, and the walk stops at
+    the bound. Whatever follows the frame, a second frame or
+    transfer garbage, is tail the walk never reads; it still
+    flows through the tee and keys the identity, the same
+    contract the plain form's trailing bytes hold. A frame with
+    no declared size (a streaming compressor's) decodes
+    unbounded, and its tail refuses the import instead."""
+    declared = zstd.get_frame_info(head).decompressed_size
+    if declared is None:
+        return zstd.ZstdFile(replay)
+    return BoundedReader(zstd.ZstdFile(replay), declared)
 
 
 #: The layer members the cache keeps, by the cache file each stages.
@@ -363,7 +384,9 @@ class BoundedReader(RawIOBase):
     the outer stream and copied through its own buffers on every
     read. The stream sits at the member's start when the reader is
     made; whatever the walk leaves unread, the outer archive's next
-    skip consumes forward."""
+    skip consumes forward. The view serves the member's stored
+    bytes — a GNU-sparse layer (stored length under the declared
+    size) is outside the containerDisk contract."""
 
     def __init__(self, stream, size: int) -> None:
         super().__init__()
