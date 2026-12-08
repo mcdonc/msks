@@ -23,22 +23,25 @@ def workspace_label(row: dict) -> str:
 #: to its column's width, so the columns line up down the list.
 #: The widths are the fixed minimums the 80-column frame budgets:
 #: at that width the border and the scrollbar together leave 74
-#: cells for a row, two past the fixed span, and the widest label
-#: the created column reads (#350, ``yesterday``) must fit whole
-#: beside the columns before it. The digest column (#1436) took
-#: its ten cells from the row around it, and a sixth column adds
-#: a fifth pair of gap cells to the same 74: the name sits at
-#: sixteen (the growing columns widen it past the frame on a
-#: wider terminal), the id at the eight cells the page's own meta
-#: line always budgeted, and the image at nine, the default
-#: image's whole reference. A wider terminal widens the growing
-#: columns past these minimums (:func:`expanded_columns`).
+#: cells for a row, and the fixed span now spends all 74 — a
+#: sixth column adds a fifth pair of gap cells to the same
+#: budget. The digest column (#1436) took its twelve cells (the
+#: prefix every image surface prints) from the name and the
+#: frame's two spare cells: the id keeps the ten cells a whole
+#: daemon id fills (#849), the image keeps the default image's
+#: whole reference (#523), the created keeps its widest label
+#: (#350, ``yesterday``), and the name — the column the detail
+#: strip and the workspace page also name whole — is the one
+#: that narrowed, to fourteen. A wider terminal widens the name
+#: and image past these minimums (:func:`expanded_columns`);
+#: the digest holds its prefix whole, fixed, whatever the
+#: width.
 LIST_COLUMNS = (
-    ("NAME", 16),
+    ("NAME", 14),
     ("STATUS", 10),
-    ("ID", 8),
+    ("ID", 10),
     ("IMAGE", 9),
-    ("HASH", 10),
+    ("HASH", 12),
     ("CREATED", 9),
 )
 
@@ -92,11 +95,13 @@ LIST_FRAME_CELLS = 6
 
 #: The columns the listing's spare width flows into when the
 #: terminal runs wider than the fixed columns' span (#347): the
-#: name, the image, and the digest — the three columns whose
-#: content runs long (workspace names, image references, a
-#: 64-cell digest) — while the status, id, and created columns
-#: hold their fixed shape whatever the terminal's width.
-GROWING_LABELS = frozenset({"NAME", "IMAGE", "HASH"})
+#: name and the image — the two columns whose content runs long
+#: (workspace names, image references) — while the digest holds
+#: its twelve-cell prefix fixed (the prefix is the whole point,
+#: the spelling every image surface shares), and the status, id,
+#: and created columns hold their fixed shape whatever the
+#: terminal's width.
+GROWING_LABELS = frozenset({"NAME", "IMAGE"})
 
 
 def fixed_span(columns) -> int:
@@ -310,10 +315,9 @@ def row_cells(row: dict, columns=LIST_COLUMNS) -> tuple[str, ...]:
     relative label (#350). The ID cell (#849) carries the
     immutable id — the egress posture the column carried moved
     to the detail strip. The HASH cell (#1436) carries the
-    digest's head — the same end the CLI and the GUI cut, as
-    many cells as its column affords — never its middle: the
-    head is the half an operator matches against the catalog's
-    own prefix."""
+    digest's head — the same twelve-cell prefix the CLI and the
+    GUI print, never its middle: the head is the half an
+    operator matches against the catalog's own prefix."""
     widths = [width for _label, width in columns]
     return (
         clip(workspace_label(row), widths[0]),

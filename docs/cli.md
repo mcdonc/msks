@@ -381,8 +381,9 @@ refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2
 
 The `image_hash` column carries the digest's first twelve characters.
 `msks image ls` prints the same prefix, so a workspace row matches a catalog
-row by eye. A row with a resolved reference carries its digest in both
-columns.
+row by eye. A row with a resolved reference reads the reference in `image`
+and its digest in `image_hash`; a row the catalog cannot resolve reads the
+digest in both.
 
 A listing that spans owners gains a ninth column, `owner`, right
 after the name: the account name each row's `owner_uid` resolves to

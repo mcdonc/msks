@@ -68,7 +68,7 @@ def pinned_clock(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_the_presenter_builds_one_model_per_row() -> None:
     """The listing's row models (#938): one per daemon row, in
-    the order the daemon served them, each carrying the five
+    the order the daemon served them, each carrying the six
     fields the screen renders."""
     models = gui_rows.workspace_rows(
         [daemon_row(), daemon_row(id="ws-b", name=None, status="running")]

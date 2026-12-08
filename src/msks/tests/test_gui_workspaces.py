@@ -1,7 +1,8 @@
 """The workspace list screen (#939, #972): the thin widget over
-the presenter's row models — the TUI listing's five fields,
+the presenter's row models — the TUI listing's six fields,
 NAME, STATUS with the unresolved-mounts marker, ID, IMAGE,
-CREATED, and the row-actions column beside them — refreshed
+IMAGE_HASH, CREATED, and the row-actions column beside them —
+refreshed
 through the bridge on the screen's own open and on the
 listing-affecting frames the events feed pushes (#1019), with
 a failed refresh flashing the status line while the rows

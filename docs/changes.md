@@ -11,19 +11,18 @@ tagged `vX.Y.Z`.
 - **The workspace list's image-hash column (#1436).** `msks ls`,
   the TUI's workspaces list, and the GUI's workspace list each
   carry an `image_hash` column beside the image column. It shows
-  the digest's first twelve characters, the same prefix
-  `msks image ls` prints, so a workspace row matches a catalog
-  row by eye; a `-` means the workspace boots explicit
-  kernel/rootfs paths.
+  the digest's first twelve characters, the prefix the image
+  listing prints. A workspace row matches a catalog row by eye.
+  A `-` means the workspace boots explicit kernel/rootfs paths.
 
 ### Fixed
 
 - **The image import's client budget (#1437).** The import call
-  now waits fifteen minutes instead of two: the daemon answers
+  now waits fifteen minutes instead of two. The daemon answers
   only after the whole download and unpack, and the 120s read
   budget flashed a timeout two minutes into an import the daemon
   went on and finished. The CLI, the TUI importer, and the GUI
-  images tab all ride the new budget; a timeout flash still
+  images tab all ride the new budget. A timeout flash still
   leaves the import running on the daemon.
 
 ## \[v0.15.0] - 2026-12-07
