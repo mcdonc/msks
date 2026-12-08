@@ -1501,10 +1501,6 @@ let
         done < <(find "$root"/etc/systemd/system -maxdepth 1 -type d \
             -name '*.d')
 
-        # Size the final image from the tree (content-derived, no
-        # magic constant): Debian unpacks to ~600M plus headroom.
-        mkdir -p "$out"
-        du -s --apparent-size --block-size=4096 "$root" | cut -f1 > "$out"/tree-blocks
         # The intermediate rides the store as ONE opaque blob, never
         # as a tree: the store's auto-optimise hardlinks identical
         # files inside tree-shaped paths (the empty files form one

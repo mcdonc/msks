@@ -1170,10 +1170,6 @@ let
     cp "$tree"/boot/config-* config-out
     printf '%s' "$kver" > kver-out
 
-    # Size the final image from the tree (content-derived, no
-    # magic constant).
-    du -s --apparent-size --block-size=4096 "$tree" | cut -f1 \
-      > tree-blocks
     # The session's faked view, written out for the pack stage
     # (see treeMeta): every inode's mode/uid/gid, read through
     # fakeroot's stat so the distro's own metadata — restore -m's
@@ -1242,7 +1238,6 @@ let
         fakeroot -- ${pkgs.bash}/bin/bash -e ${rootInner}
 
         mv root.tar "$out"/root.tar
-        mv tree-blocks "$out"/tree-blocks
         mv inode-meta "$out"/inode-meta
         cp vmlinuz-out "$out"/vmlinuz
         cp config-out "$out"/kernel-config

@@ -5,7 +5,6 @@
 # a distro artifact into the fixed record this module consumes:
 #
 #   root.tar     - the tree as one opaque tarball
-#   tree-blocks  - the tree's 4K block count
 #   the manifest - the metadata the fakeroot pack re-applies
 #                  (optional), plus its applier
 #   the kernel   - vmlinuz, initrd, and the kernel-version file
@@ -134,9 +133,8 @@
   #                      "$kernel_version" inside it expands at
   #                      build time from the version file.
   #   imageProvisioner - the declared seed-disk consumer.
-  #   root             - the extraction output: root.tar,
-  #                      tree-blocks, and whatever kernel bits it
-  #                      ships.
+  #   root             - the extraction output: root.tar and
+  #                      whatever kernel bits it ships.
   #   vmlinuz, initrd, kernelVersionFile - the kernel record; the
   #                      version file is each flavor's own carrier
   #                      (Debian resolves its deb's glob once,
@@ -193,7 +191,6 @@
         set -eu
         tree="''${PACK_TREE:?}"
         img="''${PACK_IMG:?}"
-        blocks="''${PACK_BLOCKS:?}"
         fake_epoch="''${PACK_FAKE_EPOCH:?}"
         ${lib.optionalString hasMeta ''
           meta="''${PACK_META:?}"
@@ -218,6 +215,21 @@
           chmod 0640 "$tree"/etc/shadow "$tree"/etc/gshadow
           chmod 0440 "$tree"/etc/sudoers.d/msks
         ''}
+        # Size the image from THIS tree (#1434): an extraction-
+        # side du ran on a different tree — hardlink groups,
+        # sparseness, and the opaque-tar hop move blocks between
+        # the two — and a size too small for the tree fails the
+        # pack mid-file. The count carries content, a 128 MiB
+        # first-boot margin (the journal and cloud-init's state,
+        # written before cloud-init's resizefs grows the
+        # filesystem to the overlay's size), mke2fs's own
+        # metadata (inode tables, directories, journal — ~76 MiB
+        # measured on the 1.25 GiB Debian tree, 128 MiB covers it
+        # with room), and the default 5% root reserve (the pack
+        # writes as the build user and cannot spend it).
+        content=$(du -s --apparent-size --block-size=4096 "$tree" | cut -f1)
+        blocks=$(( content + 32768 + 32768 ))
+        blocks=$(( (blocks * 21 + 19) / 20 ))
         E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
           -L msks-rootfs \
           -E hash_seed=00000000-0000-0000-0000-000000000000 \
@@ -227,13 +239,12 @@
 
       # The environment the pack script runs in, handed to the
       # fakeroot session as one assignment line: the tree, the
-      # image, the size, the fake epoch — and, when a manifest
-      # rides the record, the manifest and its applier.
+      # image, the fake epoch — and, when a manifest rides the
+      # record, the manifest and its applier.
       packEnv = lib.concatStringsSep " " (
         [
           ''PACK_TREE="$PWD"/work''
           ''PACK_IMG="$out/rootfs.ext4"''
-          ''PACK_BLOCKS=$(( $(cat "$root"/tree-blocks) + 262144 ))''
           ''PACK_FAKE_EPOCH="$fakeEpoch"''
         ]
         ++ lib.optionals hasMeta [
@@ -287,10 +298,12 @@
             # come from the faked stat, never from these real
             # modes.
             chmod -R u+rw work
-            # Content plus 1G of slack: the base keeps room for
-            # image updates and activation writes, and the
-            # per-workspace overlay (#14) carries whatever the
-            # guest writes beyond it.
+            # The pack script sizes the image from this tree and
+            # carries the first-boot margin and the root reserve
+            # itself (#1434; its own comment holds the sizing
+            # verdicts — the base never takes a write, the
+            # per-workspace overlay carries them, and cloud-init's
+            # resizefs grows the filesystem on first boot).
             ${packEnv} fakeroot -- /bin/sh -e "$packScript"
           '';
 
@@ -384,9 +397,10 @@
         cp "$initrd" "$out"/initrd
         cp "${rootfs}/rootfs.ext4" "$out"/rootfs.ext4
         # The canonical artifact: named by name-version, OCI
-        # layout inside.
-        cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar"
-        printf '%s' "workspace-''${imageName}-''${imageVersion}.tar" > "$out"/image-archive-name
+        # layout inside, zstd-compressed as a whole (the layer
+        # tar inside stays plain — nix/image-archive.nix).
+        cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar.zst"
+        printf '%s' "workspace-''${imageName}-''${imageVersion}.tar.zst" > "$out"/image-archive-name
         printf '%s' "$kernel_version" > "$out"/kernel-version
         # An unquoted heredoc: $kernel_version expands in the
         # shell; the cmdline was interpolated by nix at eval time.

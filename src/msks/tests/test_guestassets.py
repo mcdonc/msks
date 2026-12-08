@@ -1213,6 +1213,49 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
         assert "'nix/guest-common.nix'" in workflow, lane
 
 
+def test_the_pack_margin_and_the_compressed_archive() -> None:
+    """#1434: the shipped image's two size verdicts live in the
+    shared tail, so all three flavors take them together. The
+    ext4 pack keeps a 128 MiB margin over the tree's blocks (the
+    base never takes a write: the per-workspace overlay carries
+    them, and cloud-init's resizefs grows the filesystem on first
+    boot), and the archive packer compresses the outer tar
+    single-threaded while the layer inside stays a plain tar —
+    both halves of the byte-stability contract the channel's
+    hash-keyed slots rest on."""
+    common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
+    packer = (REPO_ROOT / "nix" / "image-archive.nix").read_text()
+    builds = {
+        flavor: (REPO_ROOT / "nix" / flavor).read_text()
+        for flavor in (
+            "guest-debian.nix",
+            "guest-fedora.nix",
+            "guest-nixos.nix",
+        )
+    }
+    # The margin is measured on the tree the pack stage packs (an
+    # extraction-side du counts a different tree: hardlinks and
+    # the opaque-tar hop move blocks between the two), and 32768
+    # blocks (128 MiB) covers first-boot writes before resizefs —
+    # never the 1 GiB of unused slack the old pack carried.
+    assert 'du -s --apparent-size --block-size=4096 "$tree"' in common
+    assert "blocks=$(( content + 32768 + 32768 ))" in common
+    assert "262144" not in common
+    # No flavor sizes the image itself: the record carries the
+    # tarball, and tree-blocks is gone from every extraction.
+    for flavor, build in builds.items():
+        assert "tree-blocks" not in build, flavor
+    # The final output names the compressed form, and the marker
+    # beside it carries the same name.
+    assert "workspace-''${imageName}-''${imageVersion}.tar.zst" in common
+    # The layer stays uncompressed; the outer tar is compressed
+    # single-threaded at a fixed level (a -T0 leg would key the
+    # bytes on the building host's core count).
+    assert '-C "${bootTree}" -cf work/layer.tar .' in packer
+    assert "zstd -q -12 -T1" in packer
+    assert "-T0" not in packer
+
+
 def test_the_egress_lane_runs_every_egress_file() -> None:
     """#1358: the egress lane's three jobs enumerate their test
     files by path (the smoke-nixos pattern), so a new file in the

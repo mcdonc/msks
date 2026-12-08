@@ -15,6 +15,19 @@ tagged `vX.Y.Z`.
   listing prints. A workspace row matches a catalog row by eye.
   A `-` means the workspace boots explicit kernel/rootfs paths.
 
+### Changed
+
+- **Guest images: a 128 MiB pack margin and zstd-compressed
+  archives (#1434).** The built root filesystem no longer carries
+  a fixed 1 GiB of unused space (every workspace boots a
+  copy-on-write overlay over it, and cloud-init grows the
+  filesystem on first boot); the Debian root filesystem drops
+  from 2.14 GiB to 1.46 GiB. The image archive ships as
+  `workspace-<name>-<version>.tar.zst` (381 MiB for Debian, down
+  from 2.31 GiB); the release channel, the daemon import, and
+  `podman load` read the new form, and a plain uncompressed
+  archive still imports unchanged.
+
 ### Fixed
 
 - **The image import's client budget (#1437).** The import call

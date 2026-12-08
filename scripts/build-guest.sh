@@ -93,9 +93,11 @@ for name in vmlinux initrd rootfs.ext4 guest-manifest.json; do
   chmod 0644 "$guest_dir/$name"
 done
 # The canonical containerDisk archive (#40); the build emits its
-# exact filename so name/version changes cannot drift.
+# exact filename so name/version changes cannot drift. The
+# archive ships zstd-compressed (#1434); a stale plain-.tar copy
+# an older build left behind is removed with it.
 tar_name=$(cat "$out/image-archive-name")
-rm -f "$guest_dir"/workspace-*.tar
+rm -f "$guest_dir"/workspace-*.tar "$guest_dir"/workspace-*.tar.zst
 cp -L "$out/$tar_name" "$guest_dir/$tar_name"
 chmod 0644 "$guest_dir/$tar_name"
 # The name marker lands beside the archive it names: the release

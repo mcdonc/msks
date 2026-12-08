@@ -1,28 +1,36 @@
 # Workspace images
 
-A workspace image is one file, a **container-image tar**: the
-layout `podman load` and `skopeo` already understand. It carries
-a kernel, an initrd, a rootfs disk, and a manifest that
-describes all three. This chapter covers the image contract, how
-to build one, how to check one, how to register it with a running
-daemon, and how workspaces select an image.
+A workspace image is one file, a **container-image archive**:
+the layout `podman load` and `skopeo` already understand, with a
+zstd-compressed wrapper around it. It carries a kernel, an
+initrd, a rootfs disk, and a manifest that describes all three.
+This chapter covers the image contract, how to build one, how to
+check one, how to register it with a running daemon, and how
+workspaces select an image.
 
 msksd boots the kernel directly and attaches the rootfs as a
 virtio disk. Nothing ever runs the image as a container. The
 container-image packaging exists so the file is inspectable and
 loadable by stock tooling (`tar tf`, `podman load`, `skopeo
 copy`), and so it can travel through container registries
-unchanged.
+unchanged. The shipped builders compress the whole archive with
+zstd (#1434): the root filesystem inside is mostly zeros, and
+the compressed form cuts the file to roughly a sixth of its
+uncompressed size. `tar` reads the compressed form by itself,
+and msksd accepts both a compressed and a plain uncompressed
+archive.
 
 ## The image contract
 
-The tar follows the containerDisk convention: standard container
-bookkeeping (`manifest.json`, an image config, `repositories`)
-wrapped around a single **uncompressed layer** whose root carries
-the workspace boot files:
+The archive follows the containerDisk convention: standard
+container bookkeeping (`manifest.json`, an image config,
+`repositories`) wrapped around a single **uncompressed layer**
+whose root carries the workspace boot files. The shipped
+builders zstd-compress the outer archive; the layer inside stays
+plain:
 
 ```text
-workspace-<name>-<version>.tar
+workspace-<name>-<version>.tar.zst
 ├── manifest.json                     # container bookkeeping
 ├── repositories
 └── <image-id>/
@@ -249,7 +257,7 @@ so the archive stays self-describing.
 msks-build-guest
 ```
 
-builds the default image (`workspace-debian-13.6.tar`) from a
+builds the default image (`workspace-debian-13.6.tar.zst`) from a
 date-pinned, sha512-verified Debian trixie **genericcloud**
 qcow2, the cloud-init-bearing variant of Debian's cloud image
 family: cloud-init and its python3 runtime arrive with the
@@ -407,7 +415,7 @@ checks fail quietly.
 msks-build-guest nixos
 ```
 
-builds the second catalog image (`workspace-nixos-<version>.tar`)
+builds the second catalog image (`workspace-nixos-<version>.tar.zst`)
 from a NixOS system evaluated against the same pinned nixpkgs
 the development shell uses: the guest's cloud-init, sshd, and
 rsync are built by nixpkgs instead of fetched as Debian
@@ -553,7 +561,7 @@ of breakage into a build failure.
 msks-build-guest fedora
 ```
 
-builds the third catalog image (`workspace-fedora-44.tar`, #651)
+builds the third catalog image (`workspace-fedora-44.tar.zst`, #651)
 from Fedora's date-pinned, sha256-verified **Generic** cloud
 qcow2. It is the same fetch-and-pack shape as the Debian build,
 with Fedora's own divergences adapted at each step:
@@ -677,7 +685,11 @@ podman save -o workspace-mine-1.0.tar workspace-mine:1.0
 
 `podman import`/`save` produce a valid outer layout; msksd
 accepts both compressed and uncompressed layers (uncompressed
-layers keep import and in-place inspection cheaper).
+layers keep import and in-place inspection cheaper). The outer
+archive itself may also be plain or zstd-compressed: the recipe
+above leaves it plain, and zstd makes it smaller
+(`zstd -19 -T1 workspace-mine-1.0.tar`), which is what the
+shipped builders ship (#1434).
 
 ## Checking an image
 
