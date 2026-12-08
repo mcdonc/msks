@@ -1,6 +1,7 @@
 """The workspace image catalog (#40): import, list, resolve, default."""
 
 import asyncio
+import bz2
 import gzip
 import hashlib
 import json
@@ -630,6 +631,13 @@ def test_the_readers_serve_the_raw_io_protocol() -> None:
     rest = bytearray(8)
     assert bounded.readinto(rest) == 2  # the member's remainder
     assert bytes(rest) == b"r-\0\0\0\0\0\0"
+    decoded = imagestore.importing.Bz2Reader(
+        bz2.BZ2File(BytesIO(bz2.compress(b"bz2-bytes")))
+    )
+    served = bytearray(4)
+    assert decoded.readinto(served) == 4
+    assert bytes(served) == b"bz2-"
+    decoded.close()
 
 
 def test_bounded_reader_delivers_only_the_member() -> None:
@@ -2879,6 +2887,117 @@ def test_a_tailed_zst_archive_imports(tmp_path: Path) -> None:
     assert retained.read_bytes() == archive.read_bytes()
 
 
+def test_a_tar_split_across_declared_zst_frames_refuses(
+    tmp_path: Path,
+) -> None:
+    """The frame's declared content bounds the decode (#1438
+    review): one tar split across two declared frames — a stream
+    the codec itself would decode whole — stops at the first
+    frame's bound, and the walk refuses the truncated tar it then
+    sees. The unsplit forms pin the other side: a complete tar in
+    one declared frame imports, tail and all."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "split",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    outer = BytesIO()
+    layer.seek(0)
+    with tarfile.open(fileobj=outer, mode="w") as tar:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        tar.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        tar.addfile(info, BytesIO(man))
+    whole = outer.getvalue()
+    split = len(whole) // 2
+    archive = tmp_path / "workspace-split.tar.zst"
+    archive.write_bytes(
+        zstd.compress(whole[:split]) + zstd.compress(whole[split:])
+    )
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_corrupt_bz2_archive_refuses_by_name(tmp_path: Path) -> None:
+    """bz2's corruption error arrives as a plain OSError — the
+    class a failed disk read raises — so the decode translates it
+    (#1438 delta review): the refusal stays named as a broken
+    archive, and a disk failure under the same walk keeps its raw
+    OSError (the disk-failure test pins that side)."""
+    blob = bz2.compress(b"x" * 4096)
+    damaged = bytearray(blob)
+    damaged[len(damaged) // 2] ^= 0xFF
+    damaged[len(damaged) // 2 + 1] ^= 0xFF
+    junk = tmp_path / "corrupt.tar.bz2"
+    junk.write_bytes(bytes(damaged))
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(junk, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_corrupt_bz2_layer_refuses_by_name(tmp_path: Path) -> None:
+    """The same translation on the nested side (#1438 delta
+    review): a corrupt bz2 layer member refuses as a malformed
+    container image, not a raw OSError out of the catalog."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "bzlayer",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    blob = bz2.compress(layer.getvalue())
+    damaged = bytearray(blob)
+    damaged[len(damaged) // 2] ^= 0xFF
+    damaged[len(damaged) // 2 + 1] ^= 0xFF
+    archive = tmp_path / "bz2-layer.tar"
+    with tarfile.open(archive, "w") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = len(damaged)
+        outer.addfile(info, BytesIO(bytes(damaged)))
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    with pytest.raises(ImageError, match="malformed container image"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
 def test_an_undeclared_zst_frame_tail_refuses(tmp_path: Path) -> None:
     """A streaming compressor's zstd frame declares no content
     size, so the decode runs unbounded and a trailing-garbage tail
@@ -2927,21 +3046,41 @@ def test_a_disk_failure_on_the_walk_surfaces_raw(tmp_path: Path) -> None:
     """A full state disk under the retained copy is not a decode
     failure (#1438 review): the OSError propagates unnamed — the
     callers catch it beside ImageError and report the real cause —
-    instead of wearing "not a tar archive"."""
-    archive = tmp_path / "full-disk.tar"
-    build_containerdisk(archive, name="full", version="1")
-    staging = tmp_path / "staging"
-    staging.mkdir()
+    instead of wearing "not a tar archive", on the plain form and
+    through the bz2 decode alike (whose corruption translation
+    must not swallow it)."""
+    plain = tmp_path / "full-disk.tar"
+    build_containerdisk(plain, name="full", version="1")
+    compressed = tmp_path / "full-disk.tar.bz2"
+    with tarfile.open(compressed, "w:bz2") as dst, tarfile.open(plain) as src:
+        for info in src:
+            dst.addfile(info, src.extractfile(info))
+        # Incompressible padding: the compressed form stays past
+        # the sink's ceiling, so the failure lands mid-decode.
+        pad = tarfile.TarInfo("padding")
+        pad.size = 64 * 1024
+        dst.addfile(pad, BytesIO(os.urandom(pad.size)))
 
     class FullDisk:
-        """The retained copy's sink once the state disk fills."""
+        """The retained copy's sink once the state disk fills: the
+        first writes land, the one past the ceiling does not — the
+        failure reaches the walk mid-decode, not at the sniff."""
+
+        def __init__(self) -> None:
+            self.written = 0
 
         def write(self, chunk: bytes) -> int:
-            raise OSError(28, "No space left on device")
+            self.written += len(chunk)
+            if self.written > 4096:
+                raise OSError(28, "No space left on device")
+            return len(chunk)
 
-    with archive.open("rb") as source:
-        with pytest.raises(OSError, match="No space left"):
-            imagestore.walk_archive(archive, source, FullDisk(), staging)
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    for archive in (plain, compressed):
+        with archive.open("rb") as source:
+            with pytest.raises(OSError, match="No space left"):
+                imagestore.walk_archive(archive, source, FullDisk(), staging)
 
 
 @pytest.mark.timeout(30)

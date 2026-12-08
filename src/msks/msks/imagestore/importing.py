@@ -303,6 +303,45 @@ class PrefixedReader(RawIOBase):
         super().close()
 
 
+#: bz2's decompressor surfaces corrupt input as a plain
+#: ``OSError`` — the same class a failed disk read raises — with
+#: this stable text; every other ``OSError`` out of the decode
+#: stack is a source failure that must propagate unnamed.
+BZ2_CORRUPT_DATA = "Invalid data stream"
+
+
+class Bz2Reader(RawIOBase):
+    """A bz2 decode that keeps its corrupt-data refusals named
+    (#1438 delta review): the codec's corruption error arrives as
+    a bare ``OSError``, so the reader re-raises that one message
+    as a tar-level read error — the walk names the archive (or the
+    layer) for it the way it does for the other codecs — while a
+    disk failure under the source stays a raw ``OSError``."""
+
+    def __init__(self, decoded) -> None:
+        super().__init__()
+        self.decoded = decoded
+
+    def read(self, size: int = -1) -> bytes:
+        try:
+            return self.decoded.read(size)
+        except OSError as exc:
+            if str(exc) != BZ2_CORRUPT_DATA:
+                raise
+            raise tarfile.ReadError(f"invalid bz2 data: {exc}") from exc
+
+    def readinto(self, buffer) -> int:
+        """Serve the raw-IO protocol from ``read``."""
+        chunk = self.read(len(buffer))
+        buffer[: len(chunk)] = chunk
+        return len(chunk)
+
+    def close(self) -> None:
+        """Closing the view releases the codec it fronts."""
+        super().close()
+        self.decoded.close()
+
+
 def decoded_source(source):
     """A forward-only reader of the source's plain tar bytes (#1438).
 
@@ -321,7 +360,7 @@ def decoded_source(source):
     if codec == "gz":
         return gzip.GzipFile(fileobj=replay)
     if codec == "bz2":
-        return bz2.BZ2File(replay)
+        return Bz2Reader(bz2.BZ2File(replay))
     if codec == "xz":
         # lzma's stub wants a BinaryIO; at runtime the reader takes
         # any raw reader, the same object the other codecs accept.
@@ -337,12 +376,14 @@ def zstd_source(replay, head: bytes):
     refuses trailing bytes mid-read — losing the frame's
     undelivered output with the error — so a frame that declares
     its content size never feeds the parse, and the walk stops at
-    the bound. Whatever follows the frame, a second frame or
-    transfer garbage, is tail the walk never reads; it still
-    flows through the tee and keys the identity, the same
-    contract the plain form's trailing bytes hold. A frame with
-    no declared size (a streaming compressor's) decodes
-    unbounded, and its tail refuses the import instead."""
+    the bound. An archive whose tar ends inside that one frame
+    imports with the rest of the file — a later frame, transfer
+    garbage — as tail that still flows through the tee and keys
+    the identity, the same contract the plain form's trailing
+    bytes hold; an archive whose tar spans into a second declared
+    frame refuses at the bound instead, and a frame with no
+    declared size (a streaming compressor's) decodes unbounded
+    and its tail refuses the import."""
     declared = zstd.get_frame_info(head).decompressed_size
     if declared is None:
         return zstd.ZstdFile(replay)

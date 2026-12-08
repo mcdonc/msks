@@ -32,8 +32,8 @@ tagged `vX.Y.Z`.
   Debian import that took ten minutes on an NVMe host now lands
   in about ten seconds; plain tar imports speed up as well. The
   `MSKSD_SEED_IMAGES` start-time import and the smoke lanes stop
-  paying the compressed penalty. A compressed source whose codec
-  integrity check fails now refuses at import instead of
+  paying the compressed penalty. A compressed source whose decode
+  fails the codec's own check now refuses at import instead of
   importing unvalidated bytes.
 
 - **The image import's client budget (#1437).** The import call
