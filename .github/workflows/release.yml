@@ -49,11 +49,11 @@
 #              that arch's flavors in order. Per flavor the nix
 #              evaluation of the archive derivation — building
 #              nothing — is compared against the last manifest; a
-#              changed flavor builds once, compresses with
-#              zstd -19 (the debian archive lands ~266 MiB, the
-#              nixos one ~578 MiB — both under GitHub's 2 GiB asset
-#              ceiling, which the plain nixos tar exceeds), and
-#              uploads to an immutable release tagged
+#              changed flavor builds once and uploads the build's
+#              own zstd-compressed archive (#1434; the debian one
+#              lands ~381 MiB, the nixos one ~690 MiB — both under
+#              GitHub's 2 GiB asset ceiling, which an uncompressed
+#              nixos tar exceeds) to an immutable release tagged
 #              images/<hash> whose title names the flavor and arch
 #              and body links what changed.
 # 7. images-merge — the single manifest writer: reads both legs'
@@ -532,8 +532,10 @@ jobs:
               tail -n 80 "$log"
               exit 1
             fi
-            zstd -19 -T0 -q "$dir/$(cat "$dir/image-archive-name")" \
-              -o "$flavor.tar.zst"
+            # The build compresses the archive itself (#1434);
+            # this leg uploads the artifact as built under the
+            # channel's flat name.
+            cp "$dir/$(cat "$dir/image-archive-name")" "$flavor.tar.zst"
             hash=$(sha256sum "$flavor.tar.zst" | cut -d' ' -f1)
             short=${hash:0:12}
             tag="images/$short"

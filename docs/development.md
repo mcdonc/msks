@@ -542,7 +542,7 @@ forms:
 ```bash
 curl -sk -H "authorization: Bearer $MSKSC_TOKEN" \
   -H 'content-type: application/json' \
-  -d '{"source": "/nix/store/...-msks-guest/workspace-debian-13.6.tar"}' \
+  -d '{"source": "/nix/store/...-msks-guest/workspace-debian-13.6.tar.zst"}' \
   https://127.0.0.1:8660/api/v1/images        # import
 curl -sk -H "authorization: Bearer $MSKSC_TOKEN" \
   https://127.0.0.1:8660/api/v1/images        # list (name/version/hash/default)

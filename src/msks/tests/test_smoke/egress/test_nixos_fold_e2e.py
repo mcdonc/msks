@@ -56,7 +56,7 @@ FOLD_TIMEOUT_S = float(os.environ.get("TEST_FOLD_TIMEOUT_S", "480"))
 #: Poll cadence for the fold-wait loop below.
 FOLD_POLL_S = 5.0
 
-NIXOS_ARCHIVES = sorted(GUEST_DIR.glob("workspace-nixos-*.tar"))
+NIXOS_ARCHIVES = sorted(GUEST_DIR.glob("workspace-nixos-*.tar*"))
 
 
 async def dump_fold_journal(

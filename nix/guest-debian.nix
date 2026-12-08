@@ -1501,10 +1501,6 @@ let
         done < <(find "$root"/etc/systemd/system -maxdepth 1 -type d \
             -name '*.d')
 
-        # Size the final image from the tree (content-derived, no
-        # magic constant): Debian unpacks to ~600M plus headroom.
-        mkdir -p "$out"
-        du -s --apparent-size --block-size=4096 "$root" | cut -f1 > "$out"/tree-blocks
         # The intermediate rides the store as ONE opaque blob, never
         # as a tree: the store's auto-optimise hardlinks identical
         # files inside tree-shaped paths (the empty files form one
@@ -1512,8 +1508,13 @@ let
         # readable bytes, not inode identity — and mke2fs -d packs
         # hardlink groups as one inode, which once made the guest's
         # utmp writes surface in cloud-init's empty __init__.py. A
-        # tarball cannot be deduped from inside; rdump flattens all
-        # hardlinks anyway, so none are recorded. Sorted member order
+        # tarball cannot be deduped from inside, so no file OUTSIDE
+        # this tree can join a group; rdump flattened the distro
+        # tree's own hardlinks, but the overlay's cp -a preserves
+        # the groups the store's auto-optimise made inside it (the
+        # /root and /etc/skel toolchain copies share inodes), and
+        # the pack stage's sizing walk counts each group once for
+        # that reason. Sorted member order
         # keeps the tarball itself deterministic; the mtimes inside it
         # are NOT (depmod's outputs are build-time), and need not be —
         # byte-stability of the final image comes from

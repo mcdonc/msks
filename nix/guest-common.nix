@@ -5,7 +5,6 @@
 # a distro artifact into the fixed record this module consumes:
 #
 #   root.tar     - the tree as one opaque tarball
-#   tree-blocks  - the tree's 4K block count
 #   the manifest - the metadata the fakeroot pack re-applies
 #                  (optional), plus its applier
 #   the kernel   - vmlinuz, initrd, and the kernel-version file
@@ -134,9 +133,8 @@
   #                      "$kernel_version" inside it expands at
   #                      build time from the version file.
   #   imageProvisioner - the declared seed-disk consumer.
-  #   root             - the extraction output: root.tar,
-  #                      tree-blocks, and whatever kernel bits it
-  #                      ships.
+  #   root             - the extraction output: root.tar and
+  #                      whatever kernel bits it ships.
   #   vmlinuz, initrd, kernelVersionFile - the kernel record; the
   #                      version file is each flavor's own carrier
   #                      (Debian resolves its deb's glob once,
@@ -193,7 +191,6 @@
         set -eu
         tree="''${PACK_TREE:?}"
         img="''${PACK_IMG:?}"
-        blocks="''${PACK_BLOCKS:?}"
         fake_epoch="''${PACK_FAKE_EPOCH:?}"
         ${lib.optionalString hasMeta ''
           meta="''${PACK_META:?}"
@@ -218,7 +215,56 @@
           chmod 0640 "$tree"/etc/shadow "$tree"/etc/gshadow
           chmod 0440 "$tree"/etc/sudoers.d/msks
         ''}
+        # Size the image from THIS tree (#1434), counting what
+        # mke2fs allocates. Three effects sit between a naive du
+        # and the filesystem: du --apparent-size rounds the total,
+        # not each file (the NixOS store tree's 105K small files
+        # hide ~260 MiB of tail waste — the first cut of this
+        # change sized from du and failed the pack mid-file);
+        # mke2fs rounds every file up to whole blocks; and mke2fs
+        # packs hardlink groups as ONE inode with one allocation
+        # (the opaque-tar hop preserves the groups, and the
+        # tree's /root and /etc/skel share most of the toolchain
+        # through them). The count below walks unique inodes —
+        # blocks per file, one per directory or symlink — so it
+        # tracks the allocator on both flavors (a directory can
+        # take more than one block, an inline symlink target
+        # none; the margin absorbs the difference). Everything it
+        # reads comes from the tarball's own bytes (sizes) and
+        # hardlink members (the grouping), so the size follows
+        # the tarball exactly. The tarball itself can vary with
+        # the building host's store auto-optimise — a pre-existing
+        # property of the extraction stage (a store without it
+        # emits plain copies instead of hardlink members, and the
+        # image grows with them).
+        set -- $(find "$tree" -printf '%i %y %s\n' | awk '
+          !seen[$1]++ {
+            inodes++
+            if ($2 == "f") { blocks += int(($3 + 4095) / 4096) }
+            else { blocks++ }
+          }
+          END { print blocks, inodes }
+        ')
+        content=$1
+        inodes=$2
+        # Over content: the inode tables (256 B each; the +16384
+        # matches -N below), the ext4 journal (mke2fs caps it at
+        # 128 MiB), block bitmaps and group descriptors, and a
+        # first-boot margin (the journal and cloud-init's state,
+        # written before cloud-init's resizefs grows the
+        # filesystem to the overlay's size — the base never takes
+        # a durable write, the per-workspace overlay carries
+        # them; 327 MiB of free blocks lands on the Debian tree,
+        # 353 MiB on the NixOS one, the 5% reserve included in
+        # the count).
+        blocks=$(( content + (inodes + 16384) / 16 + 32768 + 4096 + 32768 ))
+        # The default 5% root reserve rides the count too: the
+        # guest's df reports it as reserved rather than free, so
+        # the margin the comment claims is the space a non-root
+        # writer can actually spend.
+        blocks=$(( (blocks * 21 + 19) / 20 ))
         E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
+          -N $(( inodes + 16384 )) \
           -L msks-rootfs \
           -E hash_seed=00000000-0000-0000-0000-000000000000 \
           -d "$tree" "$img" "$blocks"
@@ -227,13 +273,12 @@
 
       # The environment the pack script runs in, handed to the
       # fakeroot session as one assignment line: the tree, the
-      # image, the size, the fake epoch — and, when a manifest
-      # rides the record, the manifest and its applier.
+      # image, the fake epoch — and, when a manifest rides the
+      # record, the manifest and its applier.
       packEnv = lib.concatStringsSep " " (
         [
           ''PACK_TREE="$PWD"/work''
           ''PACK_IMG="$out/rootfs.ext4"''
-          ''PACK_BLOCKS=$(( $(cat "$root"/tree-blocks) + 262144 ))''
           ''PACK_FAKE_EPOCH="$fakeEpoch"''
         ]
         ++ lib.optionals hasMeta [
@@ -269,11 +314,21 @@
             set -eu
             mkdir -p "$out"
             # The tree arrives as one opaque tarball (see the
-            # extraction stages): every path untars to its own
-            # inode — the extraction flattened all hardlinks, and
-            # the store cannot dedup inside a blob — so mke2fs -d
-            # can never pack a fabricated shared inode for the
-            # guest's runtime writes to collide in.
+            # extraction stages). The blob stops the store's
+            # auto-optimise from deduping it from OUTSIDE: files
+            # identical across store paths cannot become shared
+            # inodes in the image, the class the #14-era utmp bug
+            # came from. Groups INSIDE the tree survive the hop —
+            # cp -a and tar both preserve them, and the Debian
+            # tree's /root and /etc/skel share most of the
+            # toolchain that way — so mke2fs -d packs each group
+            # as one inode (the sizing walk above counts them
+            # once for exactly that reason). The shipped images
+            # carry only read-only members in groups (the
+            # toolchain copies, licenses, empty unit aliases): no
+            # guest-writable path shares an inode, and a guest
+            # write lands in the per-workspace overlay (#14),
+            # never in the pristine base.
             mkdir work
             tar -C work -xf "$root"/root.tar
             # The untar runs as the build user (no --same-owner:
@@ -287,10 +342,12 @@
             # come from the faked stat, never from these real
             # modes.
             chmod -R u+rw work
-            # Content plus 1G of slack: the base keeps room for
-            # image updates and activation writes, and the
-            # per-workspace overlay (#14) carries whatever the
-            # guest writes beyond it.
+            # The pack script sizes the image from this tree and
+            # carries the first-boot margin and the root reserve
+            # itself (#1434; its own comment holds the sizing
+            # verdicts — the base never takes a write, the
+            # per-workspace overlay carries them, and cloud-init's
+            # resizefs grows the filesystem on first boot).
             ${packEnv} fakeroot -- /bin/sh -e "$packScript"
           '';
 
@@ -384,9 +441,10 @@
         cp "$initrd" "$out"/initrd
         cp "${rootfs}/rootfs.ext4" "$out"/rootfs.ext4
         # The canonical artifact: named by name-version, OCI
-        # layout inside.
-        cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar"
-        printf '%s' "workspace-''${imageName}-''${imageVersion}.tar" > "$out"/image-archive-name
+        # layout inside, zstd-compressed as a whole (the layer
+        # tar inside stays plain — nix/image-archive.nix).
+        cp "${imageArchive}" "$out/workspace-''${imageName}-''${imageVersion}.tar.zst"
+        printf '%s' "workspace-''${imageName}-''${imageVersion}.tar.zst" > "$out"/image-archive-name
         printf '%s' "$kernel_version" > "$out"/kernel-version
         # An unquoted heredoc: $kernel_version expands in the
         # shell; the cmdline was interpolated by nix at eval time.

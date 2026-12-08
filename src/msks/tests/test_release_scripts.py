@@ -95,10 +95,11 @@ def build_guest_dir(
     """A guest dir shaped like msks-build-guest's output: the
     archive-name marker and a containerDisk archive whose layer
     carries a description-bearing image.json (an arch-bearing one
-    when *arch* names the guest's)."""
+    when *arch* names the guest's). The outer archive is written
+    zstd-compressed (#1434), the shipped build's own form."""
     guest = root / "guest"
     guest.mkdir()
-    archive_name = f"workspace-{name}-{version}.tar"
+    archive_name = f"workspace-{name}-{version}.tar.zst"
     (guest / "image-archive-name").write_text(archive_name)
     layer = BytesIO()
     with tarfile.open(fileobj=layer, mode="w") as tar:
@@ -117,7 +118,7 @@ def build_guest_dir(
         info.size = len(blob)
         tar.addfile(info, BytesIO(blob))
     layer.seek(0)
-    with tarfile.open(guest / archive_name, "w") as outer:
+    with tarfile.open(guest / archive_name, "w:zst") as outer:
         info = tarfile.TarInfo("layer.tar")
         info.size = layer.getbuffer().nbytes
         outer.addfile(info, layer)
@@ -137,7 +138,7 @@ def test_image_meta_reads_the_archive(tmp_path: Path) -> None:
         "description": "Debian 13.6, kernel 6.12.107",
         "kernel_version": "6.12.107",
         "arch": "",
-        "archive": "workspace-debian-13.6.tar",
+        "archive": "workspace-debian-13.6.tar.zst",
     }
 
 
