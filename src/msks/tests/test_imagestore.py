@@ -1,6 +1,7 @@
 """The workspace image catalog (#40): import, list, resolve, default."""
 
 import asyncio
+import bz2
 import gzip
 import hashlib
 import json
@@ -10,10 +11,12 @@ import tarfile
 import threading
 import time
 import uuid
+from compression import zstd as zstd
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 
 import certifi
 import guestassets
@@ -492,7 +495,7 @@ def test_import_reads_a_large_layer_before_the_manifest(
     """A layer that streams by before the manifest (the dockerTools
     shape) is read as the layer itself once it passes the presume
     bound, and the manifest's own Layers[0] must agree (#1360)."""
-    monkeypatch.setattr(imagestore, "LAYER_PRESUME_BYTES", 512)
+    monkeypatch.setattr(imagestore.importing, "LAYER_PRESUME_BYTES", 512)
     archive = tmp_path / "early-layer.tar"
     build_containerdisk(archive, name="early", version="1")
     record = import_archive(archive, tmp_path)
@@ -506,7 +509,7 @@ def test_import_skips_a_large_junk_member_before_the_manifest(
     """An unnamed large member that is no tar at all was never the
     layer: the presumption misses quietly, and the layer the
     manifest names (still ahead of it) wins (#1360 review)."""
-    monkeypatch.setattr(imagestore, "LAYER_PRESUME_BYTES", 512)
+    monkeypatch.setattr(imagestore.importing, "LAYER_PRESUME_BYTES", 512)
     archive = tmp_path / "junk-first.tar"
     layer = BytesIO()
     with tarfile.open(fileobj=layer, mode="w") as tar:
@@ -596,6 +599,58 @@ def test_walk_archive_reads_the_source_once(tmp_path: Path) -> None:
     assert (manifest["name"], manifest["version"]) == ("once", "1")
     assert (staging / "kernel").read_bytes() == b"kernel-bytes"
     assert (staging / "rootfs.ext4").read_bytes() == b"rootfs-bytes"
+
+
+def test_prefixed_reader_replays_then_reads_on() -> None:
+    """The sniff's head replays ahead of the source (#1438): short
+    reads may hand back head bytes alone, a sizeless read drains
+    head and source together, and closing the replay leaves the
+    source it fronts alone."""
+    replay = imagestore.PrefixedReader(b"sniffed!", BytesIO(b"0123456789"))
+    assert replay.read(4) == b"snif"
+    assert replay.read(4) == b"fed!"
+    assert replay.read() == b"0123456789"
+    assert replay.read() == b""
+    replay.close()
+    whole = imagestore.PrefixedReader(b"head-", BytesIO(b"tail"))
+    assert whole.read() == b"head-tail"
+
+
+def test_the_readers_serve_the_raw_io_protocol() -> None:
+    """Both readers answer ``readinto`` from ``read`` (#1438): the
+    codec file objects hand their pulls to whichever method the
+    reader below them exposes."""
+    replay = imagestore.PrefixedReader(b"sniffed!", BytesIO(b"0123456789"))
+    served = bytearray(6)
+    assert replay.readinto(served) == 6
+    assert bytes(served) == b"sniffe"
+    bounded = imagestore.BoundedReader(BytesIO(b"layer-bytes"), 6)
+    served = bytearray(4)
+    assert bounded.readinto(served) == 4
+    assert bytes(served) == b"laye"
+    rest = bytearray(8)
+    assert bounded.readinto(rest) == 2  # the member's remainder
+    assert bytes(rest) == b"r-\0\0\0\0\0\0"
+    decoded = imagestore.importing.Bz2Reader(
+        bz2.BZ2File(BytesIO(bz2.compress(b"bz2-bytes")))
+    )
+    served = bytearray(4)
+    assert decoded.readinto(served) == 4
+    assert bytes(served) == b"bz2-"
+    decoded.close()
+
+
+def test_bounded_reader_delivers_only_the_member() -> None:
+    """The member view (#1438) hands out the member's bytes and
+    nothing past them: reads clamp at the size, a sizeless read
+    drains the rest, and the stream underneath keeps whatever
+    follows the member for the archive's next skip."""
+    stream = BytesIO(b"layer-bytes-trailing")
+    bounded = imagestore.BoundedReader(stream, 11)
+    assert bounded.read(4) == b"laye"
+    assert bounded.read() == b"r-bytes"
+    assert bounded.read(4) == b""
+    assert stream.read() == b"-trailing"
 
 
 @pytest.mark.timeout(300)
@@ -1503,7 +1558,9 @@ async def test_concurrent_import_swap_paths(tmp_path, monkeypatch) -> None:
             synced = True
         return override
 
-    monkeypatch.setattr(imagestore, "read_override", slow_read_override)
+    monkeypatch.setattr(
+        imagestore.importing, "read_override", slow_read_override
+    )
 
     async def run():
         return await asyncio.to_thread(
@@ -1707,9 +1764,7 @@ def test_unknown_provisioner_is_a_named_import_error(tmp_path: Path) -> None:
 def fake_host(monkeypatch, machine: str) -> None:
     """Pin the host the import checks against (#638): uname's
     machine name, as a struct with the one field the check reads."""
-    monkeypatch.setattr(
-        imagestore.os, "uname", lambda: SimpleNamespace(machine=machine)
-    )
+    monkeypatch.setattr(os, "uname", lambda: SimpleNamespace(machine=machine))
 
 
 def test_foreign_arch_image_is_a_named_import_error(
@@ -2458,7 +2513,7 @@ async def test_rename_serializes_against_a_reimport(
                 return real_stage_member(handle, dest)
 
             monkeypatch.setattr(
-                imagestore, "stage_member", racing_stage_member
+                imagestore.importing, "stage_member", racing_stage_member
             )
 
             # The re-import goes through the route, so it holds the
@@ -2706,6 +2761,393 @@ def test_a_zstd_archive_imports(tmp_path) -> None:
     )
 
 
+@pytest.mark.parametrize("mode", ["w:bz2", "w:xz", "w:gz"])
+def test_every_compressed_outer_archive_imports(
+    tmp_path: Path, mode: Literal["w:bz2", "w:xz", "w:gz"]
+) -> None:
+    """#1438: the walk sniffs the outer codec itself and routes it
+    to the stdlib's file object — every compression the channel
+    could publish imports through the same bounded-read path, and
+    the sniff's dispatch (not tarfile's stream detection) is what
+    picks the decoder."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        manifest = {
+            "schema": 2,
+            "name": "codec",
+            "version": "1.0",
+            "cmdline": "console=ttyS0",
+        }
+        for name, content in (
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+            ("./disk/image.json", json.dumps(manifest).encode()),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    archive = tmp_path / "workspace-codec.tar"
+    layer.seek(0)
+    with tarfile.open(archive, mode) as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        outer.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("codec", "1.0")
+    assert record.kernel.read_bytes() == b"kernel"
+    assert record.rootfs.read_bytes() == b"rootfs"
+
+
+def test_a_gzipped_layer_member_imports(tmp_path: Path) -> None:
+    """A docker-save layer blob can carry its own compression: the
+    nested walk sniffs and decodes the layer the same way the
+    outer archive is decoded (#1438), instead of meeting
+    tarfile's stream decoder head-on."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        manifest = {
+            "schema": 2,
+            "name": "gzlayer",
+            "version": "1.0",
+            "cmdline": "console=ttyS0",
+        }
+        for name, content in (
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+            ("./disk/image.json", json.dumps(manifest).encode()),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    blob = gzip.compress(layer.getvalue())
+    archive = tmp_path / "gz-layer.tar"
+    with tarfile.open(archive, "w") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = len(blob)
+        outer.addfile(info, BytesIO(blob))
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("gzlayer", "1.0")
+    assert record.kernel.read_bytes() == b"kernel"
+    assert record.rootfs.read_bytes() == b"rootfs"
+
+
+def test_a_tailed_zst_archive_imports(tmp_path: Path) -> None:
+    """Trailing bytes past a completed zstd frame import (#1438
+    review): a frame that declares its content size bounds the
+    decode, the codec never reads past the frame, and the tail
+    itself still flows through the tee — the digest keys the whole
+    file, exactly as the plain form's trailing-bytes test pins."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        manifest = {
+            "schema": 2,
+            "name": "tailed",
+            "version": "1.0",
+            "cmdline": "console=ttyS0",
+        }
+        for name, content in (
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+            ("./disk/image.json", json.dumps(manifest).encode()),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    outer = BytesIO()
+    layer.seek(0)
+    with tarfile.open(fileobj=outer, mode="w") as tar:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        tar.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        tar.addfile(info, BytesIO(man))
+    # One-shot compression declares the frame's content size, the
+    # form a zstd CLI or the build pipeline writes.
+    archive = tmp_path / "workspace-tailed.tar.zst"
+    archive.write_bytes(zstd.compress(outer.getvalue()))
+    with archive.open("ab") as handle:
+        handle.write(b"\0 trailing garbage \0")
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("tailed", "1.0")
+    assert record.hash == imagestore.hash_file(archive)
+    retained = tmp_path / "images" / f"archive-{record.hash}.tar"
+    assert retained.read_bytes() == archive.read_bytes()
+
+
+def test_a_tar_split_across_declared_zst_frames_refuses(
+    tmp_path: Path,
+) -> None:
+    """The frame's declared content bounds the decode (#1438
+    review): one tar split across two declared frames — a stream
+    the codec itself would decode whole — stops at the first
+    frame's bound, and the walk refuses the truncated tar it then
+    sees. The unsplit forms pin the other side: a complete tar in
+    one declared frame imports, tail and all."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "split",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    outer = BytesIO()
+    layer.seek(0)
+    with tarfile.open(fileobj=outer, mode="w") as tar:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        tar.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        tar.addfile(info, BytesIO(man))
+    whole = outer.getvalue()
+    split = len(whole) // 2
+    archive = tmp_path / "workspace-split.tar.zst"
+    archive.write_bytes(
+        zstd.compress(whole[:split]) + zstd.compress(whole[split:])
+    )
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_corrupt_bz2_archive_refuses_by_name(tmp_path: Path) -> None:
+    """bz2's corruption error arrives as a plain OSError — the
+    class a failed disk read raises — so the decode translates it
+    (#1438 delta review): the refusal stays named as a broken
+    archive, and a disk failure under the same walk keeps its raw
+    OSError (the disk-failure test pins that side)."""
+    blob = bz2.compress(b"x" * 4096)
+    damaged = bytearray(blob)
+    damaged[len(damaged) // 2] ^= 0xFF
+    damaged[len(damaged) // 2 + 1] ^= 0xFF
+    junk = tmp_path / "corrupt.tar.bz2"
+    junk.write_bytes(bytes(damaged))
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(junk, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_corrupt_bz2_layer_refuses_by_name(tmp_path: Path) -> None:
+    """The same translation on the nested side (#1438 delta
+    review): a corrupt bz2 layer member refuses as a malformed
+    container image, not a raw OSError out of the catalog."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "bzlayer",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    blob = bz2.compress(layer.getvalue())
+    damaged = bytearray(blob)
+    damaged[len(damaged) // 2] ^= 0xFF
+    damaged[len(damaged) // 2 + 1] ^= 0xFF
+    archive = tmp_path / "bz2-layer.tar"
+    with tarfile.open(archive, "w") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = len(damaged)
+        outer.addfile(info, BytesIO(bytes(damaged)))
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    with pytest.raises(ImageError, match="malformed container image"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_an_undeclared_zst_frame_tail_refuses(tmp_path: Path) -> None:
+    """A streaming compressor's zstd frame declares no content
+    size, so the decode runs unbounded and a trailing-garbage tail
+    refuses the import (#1438): the codec's next-frame parse
+    raises mid-read and takes the frame's undelivered output with
+    it — a named refusal, not a silent truncation."""
+    layer = BytesIO()
+    with tarfile.open(fileobj=layer, mode="w") as tar:
+        for name, content in (
+            (
+                "./disk/image.json",
+                json.dumps(
+                    {
+                        "schema": 2,
+                        "name": "undeclared",
+                        "version": "1.0",
+                        "cmdline": "console=ttyS0",
+                    }
+                ).encode(),
+            ),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+            ("./disk/rootfs.ext4", b"rootfs"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+    archive = tmp_path / "workspace-undeclared.tar.zst"
+    layer.seek(0)
+    with tarfile.open(archive, "w:zst") as outer:
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.getbuffer().nbytes
+        outer.addfile(info, layer)
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+    with archive.open("ab") as handle:
+        handle.write(b"\0 trailing garbage \0")
+    with pytest.raises(ImageError, match="not a tar archive"):
+        import_archive(archive, tmp_path)
+    assert list_images(tmp_path) == []
+
+
+def test_a_disk_failure_on_the_walk_surfaces_raw(tmp_path: Path) -> None:
+    """A full state disk under the retained copy is not a decode
+    failure (#1438 review): the OSError propagates unnamed — the
+    callers catch it beside ImageError and report the real cause —
+    instead of wearing "not a tar archive", on the plain form and
+    through the bz2 decode alike (whose corruption translation
+    must not swallow it)."""
+    plain = tmp_path / "full-disk.tar"
+    build_containerdisk(plain, name="full", version="1")
+    compressed = tmp_path / "full-disk.tar.bz2"
+    with tarfile.open(compressed, "w:bz2") as dst, tarfile.open(plain) as src:
+        for info in src:
+            dst.addfile(info, src.extractfile(info))
+        # Incompressible padding: the compressed form stays past
+        # the sink's ceiling, so the failure lands mid-decode.
+        pad = tarfile.TarInfo("padding")
+        pad.size = 64 * 1024
+        dst.addfile(pad, BytesIO(os.urandom(pad.size)))
+
+    class FullDisk:
+        """The retained copy's sink once the state disk fills: the
+        first writes land, the one past the ceiling does not — the
+        failure reaches the walk mid-decode, not at the sniff."""
+
+        def __init__(self) -> None:
+            self.written = 0
+
+        def write(self, chunk: bytes) -> int:
+            self.written += len(chunk)
+            if self.written > 4096:
+                raise OSError(28, "No space left on device")
+            return len(chunk)
+
+    staging = tmp_path / "staging"
+    staging.mkdir()
+    for archive in (plain, compressed):
+        with archive.open("rb") as source:
+            with pytest.raises(OSError, match="No space left"):
+                imagestore.walk_archive(archive, source, FullDisk(), staging)
+
+
+@pytest.mark.timeout(30)
+def test_a_compressible_zst_import_completes_promptly(
+    tmp_path: Path,
+) -> None:
+    """#1438's regression pin: a zero-heavy rootfs makes one zstd
+    chunk expand to the whole member, and the import must read the
+    expansion in bounded pieces. The walk decoded through
+    tarfile's stream decoder, which buffered the whole expansion
+    and re-copied the undelivered remainder on every member read —
+    a member this size spent the whole ceiling copying — so the
+    timeout carries the assertion: the prompt import lands far
+    inside it. The outer layout mirrors the published channel
+    form (manifest first, layer last)."""
+
+    class Zeros:
+        """A read-only stream of zero bytes: compressible member
+        content without a resident copy."""
+
+        def __init__(self, size: int) -> None:
+            self.remaining = size
+
+        def read(self, size: int = -1) -> bytes:
+            if size is None or size < 0:
+                size = self.remaining
+            size = min(size, self.remaining)
+            self.remaining -= size
+            return b"\0" * size
+
+    rootfs = 1 << 30
+    layer = tmp_path / "layer.tar"
+    with tarfile.open(layer, "w") as tar:
+        manifest = json.dumps(
+            {
+                "schema": 2,
+                "name": "zeros",
+                "version": "1.0",
+                "cmdline": "console=ttyS0",
+            }
+        ).encode()
+        for name, content in (
+            ("./disk/image.json", manifest),
+            ("./boot/vmlinuz", b"kernel"),
+            ("./boot/initrd.img", b"initrd"),
+        ):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, BytesIO(content))
+        info = tarfile.TarInfo("./disk/rootfs.ext4")
+        info.size = rootfs
+        tar.addfile(info, Zeros(rootfs))
+    archive = tmp_path / "workspace-zeros.tar.zst"
+    with layer.open("rb") as blob, tarfile.open(archive, "w:zst") as outer:
+        man = json.dumps([{"Layers": ["layer.tar"]}]).encode()
+        info = tarfile.TarInfo("manifest.json")
+        info.size = len(man)
+        outer.addfile(info, BytesIO(man))
+        info = tarfile.TarInfo("layer.tar")
+        info.size = layer.stat().st_size
+        outer.addfile(info, blob)
+    record = import_archive(archive, tmp_path)
+    assert (record.name, record.version) == ("zeros", "1.0")
+    assert record.rootfs.stat().st_size == rootfs
+    assert record.hash == imagestore.hash_file(archive)
+
+
 def test_the_download_trusts_the_system_store_beside_certifi(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -2737,12 +3179,8 @@ def test_the_download_trusts_the_system_store_beside_certifi(
         context.load_verify_locations = recording_load
         return context
 
-    monkeypatch.setattr(
-        imagestore.ssl, "create_default_context", recording_context
-    )
-    monkeypatch.setattr(
-        imagestore.certifi, "where", lambda where=None: str(bundle)
-    )
+    monkeypatch.setattr(ssl, "create_default_context", recording_context)
+    monkeypatch.setattr(certifi, "where", lambda where=None: str(bundle))
     context = imagestore.fetch_verify_context()
     assert built == [context]  # the system's default context, not a bare one
     assert loaded == [((), {"cafile": str(bundle)})]
