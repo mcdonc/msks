@@ -17,16 +17,14 @@ tagged `vX.Y.Z`.
 
 ### Changed
 
-- **Guest images: a 128 MiB pack margin and zstd-compressed
+- **Guest images: a measured pack margin and zstd-compressed
   archives (#1434).** The built root filesystem no longer carries
-  a fixed 1 GiB of unused space (every workspace boots a
-  copy-on-write overlay over it, and cloud-init grows the
-  filesystem on first boot); the Debian root filesystem drops
-  from 2.14 GiB to 1.46 GiB. The image archive ships as
-  `workspace-<name>-<version>.tar.zst` (381 MiB for Debian, down
-  from 2.31 GiB); the release channel, the daemon import, and
-  `podman load` read the new form, and a plain uncompressed
-  archive still imports unchanged.
+  a fixed 1 GiB of unused space. The Debian root filesystem drops
+  from 2.14 GiB to 1.62 GiB. The image archive ships as
+  `workspace-<name>-<version>.tar.zst`: the Debian archive drops
+  from 2.31 GiB to 381 MiB. The release channel, the daemon
+  import, and `podman load` read the new form, and a plain
+  uncompressed archive still imports unchanged.
 
 ### Fixed
 

@@ -8,11 +8,12 @@
 # <id>/{layer.tar,json,VERSION} + repositories; the format
 # originates with `docker save`, which is the last time docker is
 # mentioned here). The OUTER archive is zstd-compressed (#1434):
-# the ext4 it carries is mostly zeros, and the compressed form
-# cuts the state-dir copy, the CI guest-dir cache, and every
-# download by roughly 4x. The layer tar inside stays uncompressed
-# (members readable in place with `tar tf`, the containerDisk
-# convention every reader keys on). Byte-stability holds on both
+# the ext4's free space and its compressible contents both
+# collapse under zstd, and the compressed form cuts the state-dir
+# copy, the CI guest-dir cache, and every download by roughly 6x
+# (the Debian archive: 2.31 GiB to 381 MiB). The layer tar inside
+# stays uncompressed (members readable in place with `tar tf`,
+# the containerDisk convention every reader keys on). Byte-stability holds on both
 # halves: the tars sort names and zero timestamps and ownership,
 # and the zstd leg runs single-threaded (`-T1`) at a fixed level,
 # so identical rebuilds hash identically and the per-hash cache

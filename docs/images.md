@@ -14,11 +14,10 @@ container-image packaging exists so the file is inspectable and
 loadable by stock tooling (`tar tf`, `podman load`, `skopeo
 copy`), and so it can travel through container registries
 unchanged. The shipped builders compress the whole archive with
-zstd (#1434): the root filesystem inside is mostly zeros, and
-the compressed form cuts the file to roughly a sixth of its
-uncompressed size. `tar` reads the compressed form by itself,
-and msksd accepts both a compressed and a plain uncompressed
-archive.
+zstd (#1434): the archive shrinks to roughly a sixth of its
+uncompressed size (the Debian image: 2.31 GiB to 381 MiB).
+`tar` reads the compressed form by itself, and msksd accepts
+both a compressed and a plain uncompressed archive.
 
 ## The image contract
 
@@ -688,7 +687,7 @@ accepts both compressed and uncompressed layers (uncompressed
 layers keep import and in-place inspection cheaper). The outer
 archive itself may also be plain or zstd-compressed: the recipe
 above leaves it plain, and zstd makes it smaller
-(`zstd -19 -T1 workspace-mine-1.0.tar`), which is what the
+(`zstd -12 -T1 workspace-mine-1.0.tar`), which is what the
 shipped builders ship (#1434).
 
 ## Checking an image

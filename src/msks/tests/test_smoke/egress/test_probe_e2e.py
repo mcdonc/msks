@@ -50,9 +50,9 @@ async def test_probe_e2e_curl_from_the_workspace(
     prime_image_store,
 ) -> None:
     """One workspace, one placeholder, one curl: ``ok`` (#424)."""
-    archives = sorted(GUEST_DIR.glob("workspace-*.tar"))
+    archives = sorted(GUEST_DIR.glob("workspace-*.tar*"))
     assert archives, (
-        f"no workspace-*.tar under {GUEST_DIR} — run msks-build-guest "
+        f"no workspace-*.tar* under {GUEST_DIR} — run msks-build-guest "
         "before this smoke"
     )
 

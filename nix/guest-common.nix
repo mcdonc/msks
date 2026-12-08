@@ -215,22 +215,49 @@
           chmod 0640 "$tree"/etc/shadow "$tree"/etc/gshadow
           chmod 0440 "$tree"/etc/sudoers.d/msks
         ''}
-        # Size the image from THIS tree (#1434): an extraction-
-        # side du ran on a different tree — hardlink groups,
-        # sparseness, and the opaque-tar hop move blocks between
-        # the two — and a size too small for the tree fails the
-        # pack mid-file. The count carries content, a 128 MiB
+        # Size the image from THIS tree (#1434), counting what
+        # mke2fs allocates. Three effects sit between a naive du
+        # and the filesystem: du --apparent-size rounds the total,
+        # not each file (the NixOS store tree's 105K small files
+        # hide ~260 MiB of tail waste — the first cut of this
+        # change sized from du and failed the pack mid-file);
+        # mke2fs rounds every file up to whole blocks; and mke2fs
+        # packs hardlink groups as ONE inode with one allocation
+        # (the opaque-tar hop preserves the groups, and the
+        # tree's /root and /etc/skel share most of the toolchain
+        # through them). The count below walks unique inodes —
+        # blocks per file, one per directory or symlink — so it
+        # matches the allocator on both flavors. Everything it
+        # reads comes from the tarball's own bytes (sizes) and
+        # hardlink members (the grouping), so the size is
+        # byte-stable.
+        set -- $(find "$tree" -printf '%i %y %s\n' | awk '
+          !seen[$1]++ {
+            inodes++
+            if ($2 == "f") { blocks += int(($3 + 4095) / 4096) }
+            else { blocks++ }
+          }
+          END { print blocks, inodes }
+        ')
+        content=$1
+        inodes=$2
+        # Over content: the inode tables (256 B each; the +16384
+        # matches -N below), the ext4 journal (mke2fs caps it at
+        # 128 MiB), block bitmaps and group descriptors, and a
         # first-boot margin (the journal and cloud-init's state,
         # written before cloud-init's resizefs grows the
-        # filesystem to the overlay's size), mke2fs's own
-        # metadata (inode tables, directories, journal — ~76 MiB
-        # measured on the 1.25 GiB Debian tree, 128 MiB covers it
-        # with room), and the default 5% root reserve (the pack
-        # writes as the build user and cannot spend it).
-        content=$(du -s --apparent-size --block-size=4096 "$tree" | cut -f1)
-        blocks=$(( content + 32768 + 32768 ))
+        # filesystem to the overlay's size — the base never takes
+        # a durable write, the per-workspace overlay carries
+        # them; 353 MiB free lands on the NixOS tree, 327 MiB on
+        # the Debian one).
+        blocks=$(( content + (inodes + 16384) / 16 + 32768 + 4096 + 32768 ))
+        # The default 5% root reserve rides the count too: the
+        # guest's df reports it as reserved rather than free, so
+        # the margin the comment claims is the space a non-root
+        # writer can actually spend.
         blocks=$(( (blocks * 21 + 19) / 20 ))
         E2FSPROGS_FAKE_TIME="$fake_epoch" mke2fs -q -t ext4 -b 4096 -I 256 \
+          -N $(( inodes + 16384 )) \
           -L msks-rootfs \
           -E hash_seed=00000000-0000-0000-0000-000000000000 \
           -d "$tree" "$img" "$blocks"

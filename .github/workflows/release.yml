@@ -51,7 +51,7 @@
 #              nothing — is compared against the last manifest; a
 #              changed flavor builds once and uploads the build's
 #              own zstd-compressed archive (#1434; the debian one
-#              lands ~266 MiB, the nixos one ~578 MiB — both under
+#              lands ~381 MiB, the nixos one ~690 MiB — both under
 #              GitHub's 2 GiB asset ceiling, which an uncompressed
 #              nixos tar exceeds) to an immutable release tagged
 #              images/<hash> whose title names the flavor and arch

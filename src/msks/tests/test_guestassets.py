@@ -1233,13 +1233,21 @@ def test_the_pack_margin_and_the_compressed_archive() -> None:
             "guest-nixos.nix",
         )
     }
-    # The margin is measured on the tree the pack stage packs (an
-    # extraction-side du counts a different tree: hardlinks and
-    # the opaque-tar hop move blocks between the two), and 32768
-    # blocks (128 MiB) covers first-boot writes before resizefs —
-    # never the 1 GiB of unused slack the old pack carried.
-    assert 'du -s --apparent-size --block-size=4096 "$tree"' in common
-    assert "blocks=$(( content + 32768 + 32768 ))" in common
+    # The size is measured on the tree the pack stage packs,
+    # counting what mke2fs allocates: per-file block rounding
+    # with hardlink dedup (du --apparent-size rounds the total,
+    # not each file, and counts a hardlink group's bytes per path
+    # — the NixOS pack ran out of blocks mid-file and the Debian
+    # one over-allocated ~1 GiB before the unique-inode walk),
+    # plus a first-boot margin and mke2fs metadata — never the
+    # 1 GiB of unused slack the old pack carried.
+    assert "find \"$tree\" -printf '%i %y %s\\n'" in common
+    assert "!seen[$1]++" in common
+    assert (
+        "blocks=$(( content + (inodes + 16384) / 16 + 32768 + 4096 + 32768 ))"
+        in common
+    )
+    assert "-N $(( inodes + 16384 ))" in common
     assert "262144" not in common
     # No flavor sizes the image itself: the record carries the
     # tarball, and tree-blocks is gone from every extraction.
