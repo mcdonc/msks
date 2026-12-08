@@ -251,6 +251,7 @@ from .skew import (
     client_side_rows,
     daemon_version,
     nested_marker,
+    nfq_binding_state,
     skew_row,
     virtiofsd_state,
 )
@@ -377,6 +378,7 @@ __all__ = [
     "daemon_version",
     "fetch_vm_file",
     "nested_marker",
+    "nfq_binding_state",
     "skew_row",
     "virtiofsd_state",
     "CLIENT_COMMANDS",

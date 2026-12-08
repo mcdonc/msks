@@ -55,13 +55,16 @@ VM_PREFIX = "/opt/msks"
 
 #: The daemon's own tool set — the packages a Debian deployment
 #: host installs (hostsetup's map): the egress plumbing (nft,
-#: ip, conntrack), the volume trio, the seed's iso tooling, the
+#: ip, conntrack), the consent stack's queue library (the NFQUEUE
+#: soname's package, #1440 — interactive and static egress load
+#: it at arm time), the volume trio, the seed's iso tooling, the
 #: client workflows' pair, and the console's multiplexer. The
 #: daemon execs them by name; a missing one is a workspace-start
 #: refusal naming it.
 VM_PACKAGES = (
     "python3-venv virtiofsd nftables iproute2 conntrack "
-    "e2fsprogs qemu-utils genisoimage openssh-client rsync tmux"
+    "libnetfilter-queue1 e2fsprogs qemu-utils genisoimage "
+    "openssh-client rsync tmux"
 )
 
 #: The VMM the daemon boots workspaces with: upstream's static
