@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.15.1] - 2026-12-08
+
 ### Added
 
 - **The workspace list's image-hash column (#1436).** `msks ls`,
