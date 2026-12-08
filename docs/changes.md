@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **The macOS host setup's NFQUEUE package (#1440).** A fresh
+  `msks-setup-macos-host` install left the daemon VM without
+  `libnetfilter-queue1`, and switching a workspace's egress to
+  `interactive` or `static` was refused. The VM bootstrap now
+  installs the package (a re-run lands it on existing hosts),
+  and `--check` probes the binding inside the VM, refusing with
+  the doctor's `sudo apt install libnetfilter-queue1` hint.
+
 ## \[v0.15.1] - 2026-12-08
 
 ### Added

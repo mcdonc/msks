@@ -1,8 +1,8 @@
 """The skew and state rows.
 
-The nested-virt and virtiofsd markers read out of the VM, the
-daemon's own version beside the client's, and the check rows a
-run's summary prints.
+The nested-virt, virtiofsd, and NFQUEUE-binding probes read out
+of the VM, the daemon's own version beside the client's, and the
+check rows a run's summary prints.
 """
 
 from __future__ import annotations
@@ -12,11 +12,14 @@ import ssl
 import urllib.request
 
 from ...spec.version import ordering
+from ..doctor.checks import NFQ_LOAD_SOURCE
+from ..doctor.hints import install_hint
 from ..tls import CA_CERT
 from .agent import AGENT_LABEL, agent_loaded
 from .base import (
     TOOL,
     VM_NAME,
+    VM_PREFIX,
     VM_STATE,
     MacSetupError,
     fetch_vm_file,
@@ -59,6 +62,21 @@ def virtiofsd_state() -> str:
     return vm_shell(
         "dpkg -s virtiofsd >/dev/null 2>&1 && echo present || echo missing"
     ).strip()
+
+
+def nfq_binding_state() -> str:
+    """The doctor's NFQUEUE soname-load probe (#1440), run inside
+    the VM under the daemon's own interpreter — the same source
+    the daemon's doctor executes (NFQ_LOAD_SOURCE), the load the
+    consent stack's vendored binding performs at import.
+    ``ok`` when a soname loads, ``miss`` when none does; the
+    check rows raise the miss with the doctor's apt hint, the
+    same refusal ``msksd doctor`` names inside the VM."""
+    probe = (
+        f'if {VM_PREFIX}/bin/python -c "{NFQ_LOAD_SOURCE}"; '
+        "then echo ok; else echo miss; fi"
+    )
+    return vm_shell(probe).strip()
 
 
 def daemon_version(port: int) -> str:
@@ -125,21 +143,47 @@ def skew_row(port: int) -> str:
     return f"the VM's daemon and this tool both run {vm_version()}"
 
 
+def vm_package_rows() -> list[str]:
+    """The in-VM package rows: virtiofsd (the shares feature's
+    daemon) and the consent stack's NFQUEUE binding (#1440). Both
+    are refusals on a miss — shares and interactive/static egress
+    are this VM's headline features — and both land on a tool
+    re-run: the bootstrap's apt set installs them idempotently."""
+    rows: list[str] = []
+    if virtiofsd_state() != "present":
+        raise MacSetupError(
+            "virtiofsd is not installed inside the VM; re-run the "
+            "tool to install it (shares spawn it per attach)"
+        )
+    rows.append("virtiofsd present inside the VM")
+    if nfq_binding_state() != "ok":
+        raise MacSetupError(
+            "the consent stack's libnetfilter_queue did not load "
+            "inside the VM (msksd doctor names the same miss); "
+            "re-run the tool to install the package, or inside "
+            f"the VM: {install_hint('libnetfilter_queue', 'apt')}"
+        )
+    rows.append(
+        "the consent stack's NFQUEUE binding loads inside the VM "
+        "(libnetfilter_queue)"
+    )
+    return rows
+
+
 def check_rows(port: int, install: bool = True) -> list[str]:
     """The macOS doctor rows: Lima at the floor, the VM running,
-    the nested-virtualization marker inside it, virtiofsd
-    installed there, and the daemon's listener answering through
-    the forward — chained to THIS daemon's CA, so a port
-    collision (another VM's forward, a local daemon) refuses
-    instead of reporting another daemon green — and the VM's
-    daemon at this tool's own version (the skew row, #706: the
-    pair ships from one wheel, and the row stays red until a
-    rerun lands the tool's version in the VM).
-    virtiofsd's
-    absence is a refusal, not a degraded pass: shares are this
-    VM's headline feature. The Lima row installs through brew on
-    the mutating default; the check pass passes install=False —
-    it refuses on a missing Lima instead of installing it."""
+    the nested-virtualization marker inside it, the in-VM
+    package rows (virtiofsd and the consent stack's NFQUEUE
+    binding, #1440), and the daemon's listener answering
+    through the forward — chained to THIS daemon's CA, so a
+    port collision (another VM's forward, a local daemon)
+    refuses instead of reporting another daemon green — and
+    the VM's daemon at this tool's own version (the skew row,
+    #706: the pair ships from one wheel, and the row stays red
+    until a rerun lands the tool's version in the VM). The
+    Lima row installs through brew on the mutating default;
+    the check pass passes install=False — it refuses on a
+    missing Lima instead of installing it."""
     lima = require_lima(install)
     rows = [f"lima {lima} at the template's floor"]
     entry = vm_entry(VM_NAME)
@@ -158,12 +202,7 @@ def check_rows(port: int, install: bool = True) -> list[str]:
             "nested virtualization marker not found (the kvm module "
             "loads on demand; start a workspace and re-check)"
         )
-    if virtiofsd_state() != "present":
-        raise MacSetupError(
-            "virtiofsd is not installed inside the VM; re-run the "
-            "tool to install it (shares spawn it per attach)"
-        )
-    rows.append("virtiofsd present inside the VM")
+    rows.extend(vm_package_rows())
     verify_daemon(port, timeout_s=15.0)
     ca = fetch_vm_file(f"{VM_STATE}/{CA_CERT}").strip()
     verify_chain(port, ca)
