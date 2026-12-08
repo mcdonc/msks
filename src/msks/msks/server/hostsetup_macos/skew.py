@@ -8,6 +8,7 @@ check rows a run's summary prints.
 from __future__ import annotations
 
 import json
+import shlex
 import ssl
 import urllib.request
 
@@ -71,9 +72,12 @@ def nfq_binding_state() -> str:
     consent stack's vendored binding performs at import.
     ``ok`` when a soname loads, ``miss`` when none does; the
     check rows raise the miss with the doctor's apt hint, the
-    same refusal ``msksd doctor`` names inside the VM."""
+    same refusal ``msksd doctor`` names inside the VM. The
+    source rides the wrapper shell-quoted, so a probe edit that
+    grows a quote, a dollar, or a backtick cannot silently
+    change what the VM's python runs."""
     probe = (
-        f'if {VM_PREFIX}/bin/python -c "{NFQ_LOAD_SOURCE}"; '
+        f"if {VM_PREFIX}/bin/python -c {shlex.quote(NFQ_LOAD_SOURCE)}; "
         "then echo ok; else echo miss; fi"
     )
     return vm_shell(probe).strip()
@@ -160,8 +164,9 @@ def vm_package_rows() -> list[str]:
         raise MacSetupError(
             "the consent stack's libnetfilter_queue did not load "
             "inside the VM (msksd doctor names the same miss); "
-            "re-run the tool to install the package, or inside "
-            f"the VM: {install_hint('libnetfilter_queue', 'apt')}"
+            "re-run the tool to install the package, or by hand: "
+            f"limactl shell {VM_NAME} -- "
+            f"{install_hint('libnetfilter_queue', 'apt')}"
         )
     rows.append(
         "the consent stack's NFQUEUE binding loads inside the VM "

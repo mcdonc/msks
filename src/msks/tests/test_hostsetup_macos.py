@@ -21,6 +21,7 @@ import grp
 import json
 import os
 import pwd
+import shlex
 import subprocess
 import urllib.request
 from pathlib import Path
@@ -1284,11 +1285,13 @@ def test_a_broken_nfq_binding_refuses_the_check(
     """#1440: a VM whose libnetfilter_queue did not load (the
     bootstrap predating the package) is a refusal — the probe is
     the doctor's own soname load under the VM's daemon
-    interpreter, and the refusal carries the doctor's apt hint
-    beside the re-run remedy that lands the package."""
+    interpreter, and the refusal carries the re-run remedy that
+    lands the package beside the pasteable hand fix."""
     procs.vm["libnetfilter_queue.so.1"] = "miss\n"
     with pytest.raises(
-        mac.MacSetupError, match="sudo apt install libnetfilter-queue1"
+        mac.MacSetupError,
+        match="re-run the tool to install the package.*"
+        "limactl shell msksd -- sudo apt install libnetfilter-queue1",
     ):
         mac.check_rows(mac.PORT)
 
@@ -1297,8 +1300,10 @@ def test_the_nfq_probe_runs_the_doctors_source(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """#1440: the in-VM probe is the doctor's own probe source
-    (NFQ_LOAD_SOURCE) under the VM's daemon interpreter — one
-    contract, the same sonames, the same load."""
+    (NFQ_LOAD_SOURCE) under the VM's daemon interpreter, carried
+    shell-quoted onto the wrapper's -c — one contract, the same
+    sonames, the same load, and a payload bash cannot
+    reinterpret."""
     seen: list[str] = []
 
     def fake_vm_shell(script: str) -> str:
@@ -1308,9 +1313,40 @@ def test_the_nfq_probe_runs_the_doctors_source(
     patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
     assert mac.nfq_binding_state() == "ok"
     assert any(
-        NFQ_LOAD_SOURCE in script and f"{mac.VM_PREFIX}/bin/python" in script
+        shlex.quote(NFQ_LOAD_SOURCE) in script
+        and f"{mac.VM_PREFIX}/bin/python" in script
         for script in seen
     )
+
+
+def test_the_nfq_probe_survives_the_bash_wrapper(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1440: the probe source is shell-quoted onto the wrapper's
+    -c, so the VM's python receives it byte for byte. The stub
+    interpreter echoes the payload real bash handed it; a probe
+    edit that grows a quote, a dollar, or a backtick fails here,
+    at the quoting seam, instead of mangling the source inside
+    the VM."""
+    stub = tmp_path / "python"
+    stub.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\n')
+    stub.chmod(0o755)
+    seen: list[str] = []
+
+    def fake_vm_shell(script: str) -> str:
+        seen.append(script)
+        return "ok\n"
+
+    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
+    mac.nfq_binding_state()
+    real = f"{mac.VM_PREFIX}/bin/python"
+    wrapped = [s.replace(real, str(stub)) for s in seen if real in s]
+    assert wrapped
+    done = subprocess.run(
+        ["bash", "-c", wrapped[0]], capture_output=True, text=True
+    )
+    assert done.returncode == 0
+    assert done.stdout == NFQ_LOAD_SOURCE + "\nok\n"
 
 
 class HealthAnswer:
