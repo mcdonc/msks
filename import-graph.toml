@@ -120,6 +120,12 @@ facades = [
   # doctor and the Fedora sibling keep importing the names they
   # always did through the package root.
   "msks.server.hostsetup",
+  # #1438: the image catalog split into a package (catalog, the
+  # rows and their files; importing, the archive import pipeline)
+  # at the lines gate; the daemon's API routes, the conformance
+  # checker, and the suites keep importing the names through
+  # msks.imagestore the way they always did.
+  "msks.imagestore",
 ]
 
 # Package-level cycles the DAG gate exempts. The module-level graph
