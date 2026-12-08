@@ -1619,9 +1619,13 @@ shows.</p>
 <h2 id="the-workspace-list">The workspace list<a class="headerlink" href="#the-workspace-list" title="Permanent link">&para;</a></h2>
 <p><img alt="The workspaces list: three rows, the action buttons at each row's end, the connection picker at the bottom bar's right end" src="../screens/gui-list.png" /></p>
 <p>The <strong>Workspaces</strong> tab opens on the list: one row per workspace,
-newest first, in five columns. NAME, STATUS, ID, IMAGE, and
-CREATED. A start/stop toggle and a shell button close each row.
-The list sits under a <strong>Workspaces</strong> heading, the shape the Images
+newest first, in six columns. NAME, STATUS, ID, IMAGE, IMAGE_HASH,
+and CREATED. The IMAGE_HASH cell shows the image digest's first
+twelve characters, the same prefix the Images tab and <code>msks image
+ls</code> print. A <code>-</code> there means the workspace boots explicit
+kernel/rootfs paths instead of a catalog image. A start/stop toggle
+and a shell button close each row.</p>
+<p>The list sits under a <strong>Workspaces</strong> heading, the shape the Images
 and Secrets pages use, so the first table of every tab starts at
 the same height.</p>
 <p>The list re-reads the daemon when the daemon publishes a websocket

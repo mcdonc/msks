@@ -2262,19 +2262,24 @@ caller passing it is refused, because every non-root call already addresses
 the caller's own rows. <code>--user</code> takes the account name, or the bare uid the
 error printed for a dead owner.</p>
 <h2 id="msks-ls"><code>msks ls</code><a class="headerlink" href="#msks-ls" title="Permanent link">&para;</a></h2>
-<p>Prints one line per workspace the daemon knows, aligned in seven columns:
+<p>Prints one line per workspace the daemon knows, aligned in eight columns:
 name, id, status, egress mode, created date, image (catalog reference, or
-the digest when the catalog cannot resolve one),</p>
+the digest when the catalog cannot resolve one), image_hash, and host:</p>
 <div class="language-text highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>$ msks ls
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>name          id          status                    egress       created     image             host
-</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>my-workspace  1a2b3c4d5e  running                   interactive  2026-05-14  debian:13.6       hv-1
-</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>scratch       77eedd0199  created                   allow        2026-06-01  -                 hv-1
-</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2c41a…de1234ab  hv-1
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>name          id          status                    egress       created     image             image_hash    host
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>my-workspace  1a2b3c4d5e  running                   interactive  2026-05-14  debian:13.6       1f0e3dad49b2  hv-1
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>scratch       77eedd0199  created                   allow        2026-06-01  -                 -             hv-1
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a>refs-reader   9c1d2e3f4a  running, 1 mount skipped  allow        2026-06-18  9f2c41a…de1234ab  9f2c41a00000  hv-1
 </span></code></pre></div>
-<p>A listing that spans owners gains an eighth column, <code>owner</code>, right
+<p>The <code>image_hash</code> column carries the digest's first twelve characters.
+<code>msks image ls</code> prints the same prefix, so a workspace row matches a catalog
+row by eye. A row with a resolved reference reads the reference in <code>image</code>
+and its digest in <code>image_hash</code>. A row the catalog cannot resolve reads
+the digest in both.</p>
+<p>A listing that spans owners gains a ninth column, <code>owner</code>, right
 after the name: the account name each row's <code>owner_uid</code> resolves to
 (the bare uid for an account the host no longer holds). A listing
-whose rows all share one owner keeps the seven columns, since every
+whose rows all share one owner keeps the eight columns, since every
 row is already that owner's; that is the shape every non-root
 caller sees, and <code>--json</code> rows carry <code>owner_uid</code> either way.</p>
 <p>The status column speaks the daemon's lifecycle vocabulary:
@@ -2292,8 +2297,9 @@ its reason.</p>
 <p>A digest the catalog cannot resolve to a reference reads as its middle-clipped
 form (the <code>image</code> column's own budget). A <code>-</code> in the name column is a workspace
 without a label (created nameless through the API, or before the id/name
-split), addressed by its id alone. A <code>-</code> in the image column means the
-workspace boots explicit kernel/rootfs paths instead of a catalog image.</p>
+split), addressed by its id alone. A <code>-</code> in the <code>image</code> and <code>image_hash</code>
+columns means the workspace boots explicit kernel/rootfs paths instead of a
+catalog image.</p>
 <p><code>--json</code> replaces the table with one JSON document, the API's
 workspace rows verbatim: id, name, kernel, initrd, rootfs,
 cmdline, cpus, mem_mib, image_hash, image_ref, host, root_mib,
@@ -2771,6 +2777,13 @@ imports once regardless of source. The first image imported into
 an empty catalog also becomes the daemon's default. An archive
 the daemon cannot read, parse, or fetch answers 400 with the
 reason on one line.</p>
+<p>The import POST answers only when the whole import finishes. The
+client waits it out on its own import budget of fifteen minutes:
+the daemon's 600s download deadline plus the unpack that follows
+(a channel image unpacks a multi-GiB rootfs in one streaming
+pass). A <code>msks: timed out talking to …</code> line past that budget
+still leaves the import running on the daemon. The line itself
+says the daemon may finish the request.</p>
 <h3 id="msks-image-rename"><code>msks image rename</code><a class="headerlink" href="#msks-image-rename" title="Permanent link">&para;</a></h3>
 <p>Changes a cataloged image's registered name/version; the bytes,
 the hash, the manifest origin, and workspaces already booting the
