@@ -21,7 +21,7 @@ from ..spec.images import is_hash_shape, newest_rank
 from .context import env_token, env_url
 from .jsonio import json_line, outcome
 from .reinvoke import module_argv
-from .rest import api_call, api_client, request
+from .rest import IMPORT_TIMEOUT, api_call, api_client, request
 from .tabular import listing_text
 
 HEX_DIGITS = set("0123456789abcdef")
@@ -131,7 +131,9 @@ async def import_image(
     """POST the import; print the registered reference and hash.
 
     A ``name``/``version`` override (#340) rides the same request
-    — only the given keys are sent."""
+    — only the given keys are sent. The POST rides the import's
+    own budget (#1437): the daemon answers only after the whole
+    download-and-unpack, minutes on a channel image."""
     body = {"source": source}
     for key, value in (("name", name), ("version", version)):
         if value is not None:
@@ -143,6 +145,7 @@ async def import_image(
         "/api/v1/images",
         json_body=body,
         transport=transport,
+        timeout=IMPORT_TIMEOUT,
     )
     outcome(
         as_json,

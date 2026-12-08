@@ -121,7 +121,7 @@ PT_PER_INCH = 72.0
 NO_SCREEN_DPI = 96.0
 
 #: The window's opening size (#939), the shape no saved
-#: geometry answers: 1280 by 720 — a listing five columns wide
+#: geometry answers: 1280 by 720 — a listing six columns wide
 #: reads comfortably, and a 16:9 desktop shows it whole.
 DEFAULT_WIDTH = 1280
 DEFAULT_HEIGHT = 720

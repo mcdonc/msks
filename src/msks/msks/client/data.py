@@ -16,12 +16,14 @@ matching CLI subcommand makes.
 
 import sys
 
+import httpx
+
 from .bridge import ReHolder
 from .create import create_workspace_core, invoking_user
 from .env import env_token, env_url, shared_ssl
 from .hold import holder_due, pipe_due, spawn_holder
 from .jsonio import ApiExit
-from .rest import api_call, fetch_health
+from .rest import IMPORT_TIMEOUT, TIMEOUT, api_call, fetch_health
 
 
 class RestFailure(Exception):
@@ -77,10 +79,17 @@ class RestData:
         except SystemExit as exc:
             raise RestFailure(str(exc), reach=True) from exc
 
-    async def rest(self, method: str, path: str, body: dict | None = None):
+    async def rest(
+        self,
+        method: str,
+        path: str,
+        body: dict | None = None,
+        timeout: httpx.Timeout = TIMEOUT,
+    ):
         """One REST exchange through the invocation's own URL,
         token, and shared TLS context — the same call the matching
-        CLI subcommand makes, its failure carried (#904)."""
+        CLI subcommand makes, its failure carried (#904), on the
+        caller's budget (the import's own, #1437)."""
         return await self.carried(
             lambda: api_call(
                 method,
@@ -90,6 +99,7 @@ class RestData:
                 json_body=body,
                 transport=self.transport,
                 ssl_ctx=shared_ssl(),
+                timeout=timeout,
             )
         )
 
@@ -156,8 +166,14 @@ class RestData:
     async def import_image(self, source: str) -> dict:
         """POST one image import — the import action (#565): the
         source is a published channel URL; the daemon downloads,
-        verifies, and floor-checks the archive."""
-        return await self.rest("POST", "/api/v1/images", {"source": source})
+        verifies, and floor-checks the archive. The POST rides
+        the import's own budget (#1437): the daemon answers only
+        after the whole download-and-unpack, minutes on a channel
+        image, and the default read budget flashed a timeout the
+        daemon went on and finished behind."""
+        return await self.rest(
+            "POST", "/api/v1/images", {"source": source}, IMPORT_TIMEOUT
+        )
 
     async def set_default_image(self, ref: str) -> dict:
         """POST the default designation — the image screen's

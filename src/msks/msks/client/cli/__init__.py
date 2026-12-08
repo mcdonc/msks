@@ -118,6 +118,7 @@ from ..workspaces import (  # noqa: F401
     created_date,
     created_line,
     image_column,
+    image_hash_column,
     notice_daemon_version_skew,
     read_user_data,
     run_create,

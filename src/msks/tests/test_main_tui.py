@@ -3950,11 +3950,18 @@ def test_the_line_helpers() -> None:
     assert "alpha" in listing.plain
     assert "● stopped" in listing.plain
     assert WS in listing.plain  # the ID column's cell (#849)
+    # A whole daemon id fills the ID column (#849, #1436's
+    # budget): ten hex cells, no clip — the id stays the address
+    # of a nameless workspace.
+    hexed = rows_mod.row_content(row(id="1a2b3c4d5e")).plain
+    assert "1a2b3c4d5e" in hexed
     # The IMAGE cell prefers the catalog reference and keeps the
-    # digest as its fallback (#470 L3).
+    # digest as its fallback (#470 L3); the digest itself reads
+    # in its own column's head (#1436) whatever the cell made of
+    # the reference.
     with_ref = rows_mod.row_content({**row(), "image_ref": "deb13:1"})
     assert "deb13:1" in with_ref.plain
-    assert "a" * 6 not in with_ref.plain  # the digest stands down
+    assert "a" * 12 in with_ref.plain  # the HASH column's head (#1436)
     # The header's name line (#351, #470 S1): the name in the
     # default foreground, the status behind its cue dot beside it
     # carrying the status color.
@@ -4095,12 +4102,12 @@ def test_the_line_helpers() -> None:
 
 def test_the_listing_columns_line_up(monkeypatch) -> None:
     """#347: every field pads to its column's width, so the status,
-    id, image, and date start at the same offset in every row —
-    and the header's labels ride the same offsets. A name longer
-    than its column clips at its middle instead of pushing the rest
-    of the row sideways, and the offsets are display cells: a
-    wide-character name cannot shift the columns either. The
-    status cell clips to its column too, so a vocabulary the
+    id, image, digest, and date start at the same offset in every
+    row — and the header's labels ride the same offsets. A name
+    longer than its column clips at its middle instead of pushing
+    the rest of the row sideways, and the offsets are display
+    cells: a wide-character name cannot shift the columns either.
+    The status cell clips to its column too, so a vocabulary the
     daemon grows cannot misalign a row."""
     pinned_clock(monkeypatch)  # the created cell reads "2d ago"
     short = rows_mod.row_content(row(name="ab")).plain
@@ -4113,7 +4120,8 @@ def test_the_listing_columns_line_up(monkeypatch) -> None:
     for label, cell in (
         ("STATUS", "● stopped"),
         ("ID", WS),
-        ("IMAGE", "aaaaa…aaaaaa"),
+        ("IMAGE", "aaaa…aaaa"),
+        ("HASH", "a" * 12),
         ("CREATED", "2d ago"),
     ):
         offsets = {
@@ -4122,7 +4130,7 @@ def test_the_listing_columns_line_up(monkeypatch) -> None:
         assert len(offsets) == 1
         assert cell_len(header[: header.index(label)]) == offsets.pop()
     # A clipped name keeps the columns; a wide name pads to the
-    # same display width (32 cells of CJK land at 22 by clipping).
+    # same display width (32 cells of CJK land at 14 by clipping).
     assert "…" in long_name
     assert cell_len(wide[: wide.index("● stopped")]) == cell_len(
         short[: short.index("● stopped")]
@@ -4144,24 +4152,27 @@ def test_the_columns_widen_with_the_terminal() -> None:
     """#347: the fixed widths are the 80-column minimums, and a
     wider terminal's spare cells split evenly between the name
     and image columns — the two whose content runs long — an odd
-    cell to the earlier one; the status, id, and created columns
-    hold their fixed shape, and a budget at or under the fixed
-    span (a narrower terminal) keeps the fixed columns, the cells
-    beyond clipping as they always did."""
+    cell to the earlier one; the digest holds its twelve-cell
+    prefix fixed whatever the width, and the status, id, and
+    created columns hold their fixed shape, and a budget at or
+    under the fixed span (a narrower terminal) keeps the fixed
+    columns, the cells beyond clipping as they always did."""
     base = rows_mod.LIST_COLUMNS
-    assert rows_mod.expanded_columns(72) == base
+    assert rows_mod.expanded_columns(74) == base
     assert rows_mod.expanded_columns(0) == base
     assert rows_mod.expanded_columns(78) == (
-        ("NAME", 25),
+        ("NAME", 16),
         ("STATUS", 10),
         ("ID", 10),
-        ("IMAGE", 15),
-        ("CREATED", 10),
+        ("IMAGE", 11),
+        ("HASH", 12),
+        ("CREATED", 9),
     )
     # An odd spare cell goes to the earlier growing column.
     odd = rows_mod.expanded_columns(79)
-    assert odd[0] == ("NAME", 26)
-    assert odd[3] == ("IMAGE", 15)
+    assert odd[0] == ("NAME", 17)
+    assert odd[3] == ("IMAGE", 11)
+    assert odd[4] == ("HASH", 12)
     # Another listing's own columns grow through the same helper.
     assert rows_mod.expanded_columns(
         79, base=(("COVERAGE", 13),), grow={"COVERAGE"}
@@ -4177,7 +4188,7 @@ def test_widened_rows_keep_the_columns_and_fit_long_content(
     widths clipped (a long name, a long image reference) reads
     whole."""
     pinned_clock(monkeypatch)
-    columns = rows_mod.expanded_columns(134)  # 62 spare: NAME 53, IMAGE 43
+    columns = rows_mod.expanded_columns(152)  # 78 spare: NAME 53, IMAGE 48
     wide = rows_mod.row_content(
         {**row(name="n" * 40), "image_ref": "ghcr.internal.example/debian:13"},
         columns=columns,
@@ -4200,8 +4211,8 @@ def test_a_resize_before_the_listing_builds_keeps_its_widths() -> None:
     land."""
     screen = main_screen_mod.MainScreen()
     screen.on_resize(events.Resize(Size(200, 24), Size(200, 24)))
-    assert screen.columns[0] == ("NAME", 83)  # 122 spare, halved
-    assert screen.columns[3] == ("IMAGE", 73)
+    assert screen.columns[0] == ("NAME", 74)  # 120 spare, halved
+    assert screen.columns[3] == ("IMAGE", 69)
 
 
 def test_the_created_column_buckets_by_the_pinned_rule() -> None:
@@ -4282,7 +4293,7 @@ async def test_the_listing_widens_with_the_terminal(monkeypatch) -> None:
     app, _ = make_app(data)
     async with app.run_test(size=(80, 24)) as pilot:
         await wait_for(lambda: "…" in row_text(app, 0))  # clipped at 80
-        await pilot.resize_terminal(140, 24)
+        await pilot.resize_terminal(156, 24)
         await wait_for(lambda: "n" * 40 in row_text(app, 0))
         header = str(app.query_one("#columns", Static).content)
         plain = row_text(app, 0)
@@ -4291,7 +4302,7 @@ async def test_the_listing_widens_with_the_terminal(monkeypatch) -> None:
         )
         # A height-only move leaves the widths where they were —
         # the header stands as the widening pass painted it.
-        await pilot.resize_terminal(140, 40)
+        await pilot.resize_terminal(156, 40)
         await pilot.pause()
         assert str(app.query_one("#columns", Static).content) == header
 
@@ -6707,6 +6718,31 @@ def test_every_column_sorts() -> None:
         "c",
         "b",
     ]
+    # The HASH column's own key (#1436): the digest alone, never
+    # the reference the IMAGE column reads — a row with a ref
+    # still sorts by its digest here, and a row without one
+    # sorts first.
+    digests = [
+        {**r, "image_ref": "z" * 30, "image_hash": h}
+        for r, h in zip(base, ("b" * 64, "a" * 64, None), strict=True)
+    ]
+    assert order(rows_mod.sort_rows(digests, ("HASH", False))) == [
+        "b",
+        "a",
+        "c",
+    ]
+    assert order(rows_mod.sort_rows(digests, ("HASH", True))) == [
+        "c",
+        "a",
+        "b",
+    ]
+    # The IMAGE column over the same rows ties on the reference
+    # and breaks by id — the two columns read different keys.
+    assert order(rows_mod.sort_rows(digests, ("IMAGE", False))) == [
+        "a",
+        "b",
+        "c",
+    ]
     # A tie on the column's own value breaks by id; a broken stamp
     # sinks in either direction.
     tied = [
@@ -6775,6 +6811,7 @@ def test_the_header_carries_only_the_active_sorts_arrow() -> None:
     assert "NAME ↓" in rows_mod.list_header(sort=("NAME", True))
     wide = rows_mod.expanded_columns(120)
     assert "IMAGE ↑" in rows_mod.list_header(wide, ("IMAGE", False))
+    assert "HASH ↓" in rows_mod.list_header(sort=("HASH", True))
 
 
 def test_the_column_under_a_header_click() -> None:
@@ -6785,8 +6822,8 @@ def test_the_column_under_a_header_click() -> None:
     its own widths."""
     columns = rows_mod.LIST_COLUMNS
     assert rows_mod.column_at(columns, 0) == "NAME"
-    assert rows_mod.column_at(columns, 23) == "NAME"  # the gap behind NAME
-    assert rows_mod.column_at(columns, 24) == "STATUS"
+    assert rows_mod.column_at(columns, 15) == "NAME"  # the gap behind NAME
+    assert rows_mod.column_at(columns, 16) == "STATUS"
     assert rows_mod.column_at(columns, 10_000) == "CREATED"
     wide = rows_mod.expanded_columns(120)
     assert rows_mod.column_at(wide, wide[0][1] + len(rows_mod.COLUMN_GAP)) == (

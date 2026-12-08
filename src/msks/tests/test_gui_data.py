@@ -256,6 +256,53 @@ async def test_every_screen_action_makes_its_exchange(
     assert seen == [(verb, path, body)] + extra
 
 
+async def test_the_import_rides_the_import_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1437: the screens' import POST waits the daemon's own
+    deadline out — the same budget the CLI's import rides, not
+    the default 120s read budget, which flashed a timeout two
+    minutes into an import the daemon went on and finished
+    behind (the flash's own words)."""
+    seen = {}
+
+    async def fake_api_call(
+        method: str, url: str, token: str, path: str, **kwargs
+    ):
+        seen["timeout"] = kwargs.get("timeout")
+        return {"hash": "a" * 64, "ref": "debian:13"}
+
+    gui_env(monkeypatch)
+    monkeypatch.setattr(clientdata, "api_call", fake_api_call)
+    data = data_mod.GuiData()
+    assert await data.import_image("https://ch/msks.tar") == {
+        "hash": "a" * 64,
+        "ref": "debian:13",
+    }
+    assert seen["timeout"] is clientdata.IMPORT_TIMEOUT
+
+
+async def test_every_call_keeps_the_default_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """#1437's other half: only the import rides the longer
+    budget — every other exchange keeps the default read budget,
+    so a dead daemon still fails a listing in two minutes."""
+    seen = {}
+
+    async def fake_api_call(
+        method: str, url: str, token: str, path: str, **kwargs
+    ):
+        seen["timeout"] = kwargs.get("timeout")
+        return []
+
+    gui_env(monkeypatch)
+    monkeypatch.setattr(clientdata, "api_call", fake_api_call)
+    data = data_mod.GuiData()
+    assert await data.images() == []
+    assert seen["timeout"] is clientdata.TIMEOUT
+
+
 async def test_egress_confirm_empty_is_sent_only_when_set(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
