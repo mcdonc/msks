@@ -1180,8 +1180,11 @@ let
     # as a tree (the store's auto-optimise hardlinks identical
     # files inside tree-shaped paths, and mke2fs -d packs
     # hardlink groups as one inode — a tarball cannot be deduped
-    # from inside; btrfs restore flattens all hardlinks anyway,
-    # so none are recorded). Sorted member order keeps the
+    # from inside, so no file outside this tree can join a group;
+    # btrfs restore flattened the distro tree's own hardlinks,
+    # but the staging's cp -a preserves the groups the store made
+    # inside it, and the pack stage's sizing walk counts each
+    # group once for that reason). Sorted member order keeps the
     # tarball deterministic; the mtimes inside it are NOT
     # (depmod's outputs are build-time), and need not be —
     # byte-stability of the final image comes from

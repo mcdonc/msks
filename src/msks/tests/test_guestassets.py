@@ -1216,13 +1216,16 @@ def test_the_pack_tail_is_shared_across_the_flavors() -> None:
 def test_the_pack_margin_and_the_compressed_archive() -> None:
     """#1434: the shipped image's two size verdicts live in the
     shared tail, so all three flavors take them together. The
-    ext4 pack keeps a 128 MiB margin over the tree's blocks (the
-    base never takes a write: the per-workspace overlay carries
-    them, and cloud-init's resizefs grows the filesystem on first
-    boot), and the archive packer compresses the outer tar
-    single-threaded while the layer inside stays a plain tar —
-    both halves of the byte-stability contract the channel's
-    hash-keyed slots rest on."""
+    ext4 pack sizes the filesystem by walking unique inodes of
+    the tree it packs — per-file block rounding with hardlink
+    dedup — plus itemized mke2fs metadata, a first-boot margin,
+    and the 5% root reserve (the base never takes a durable
+    write: the per-workspace overlay carries writes, and
+    cloud-init's resizefs grows the filesystem on first boot).
+    The archive packer compresses the outer tar single-threaded
+    while the layer inside stays a plain tar — both halves of
+    the determinism contract the channel's hash-keyed slots
+    rest on."""
     common = (REPO_ROOT / "nix" / "guest-common.nix").read_text()
     packer = (REPO_ROOT / "nix" / "image-archive.nix").read_text()
     builds = {

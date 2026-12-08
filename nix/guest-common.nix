@@ -227,10 +227,16 @@
         # tree's /root and /etc/skel share most of the toolchain
         # through them). The count below walks unique inodes —
         # blocks per file, one per directory or symlink — so it
-        # matches the allocator on both flavors. Everything it
+        # tracks the allocator on both flavors (a directory can
+        # take more than one block, an inline symlink target
+        # none; the margin absorbs the difference). Everything it
         # reads comes from the tarball's own bytes (sizes) and
-        # hardlink members (the grouping), so the size is
-        # byte-stable.
+        # hardlink members (the grouping), so the size follows
+        # the tarball exactly. The tarball itself can vary with
+        # the building host's store auto-optimise — a pre-existing
+        # property of the extraction stage (a store without it
+        # emits plain copies instead of hardlink members, and the
+        # image grows with them).
         set -- $(find "$tree" -printf '%i %y %s\n' | awk '
           !seen[$1]++ {
             inodes++
@@ -248,8 +254,9 @@
         # written before cloud-init's resizefs grows the
         # filesystem to the overlay's size — the base never takes
         # a durable write, the per-workspace overlay carries
-        # them; 353 MiB free lands on the NixOS tree, 327 MiB on
-        # the Debian one).
+        # them; 327 MiB of free blocks lands on the Debian tree,
+        # 353 MiB on the NixOS one, the 5% reserve included in
+        # the count).
         blocks=$(( content + (inodes + 16384) / 16 + 32768 + 4096 + 32768 ))
         # The default 5% root reserve rides the count too: the
         # guest's df reports it as reserved rather than free, so
@@ -307,11 +314,21 @@
             set -eu
             mkdir -p "$out"
             # The tree arrives as one opaque tarball (see the
-            # extraction stages): every path untars to its own
-            # inode — the extraction flattened all hardlinks, and
-            # the store cannot dedup inside a blob — so mke2fs -d
-            # can never pack a fabricated shared inode for the
-            # guest's runtime writes to collide in.
+            # extraction stages). The blob stops the store's
+            # auto-optimise from deduping it from OUTSIDE: files
+            # identical across store paths cannot become shared
+            # inodes in the image, the class the #14-era utmp bug
+            # came from. Groups INSIDE the tree survive the hop —
+            # cp -a and tar both preserve them, and the Debian
+            # tree's /root and /etc/skel share most of the
+            # toolchain that way — so mke2fs -d packs each group
+            # as one inode (the sizing walk above counts them
+            # once for exactly that reason). The shipped images
+            # carry only read-only members in groups (the
+            # toolchain copies, licenses, empty unit aliases): no
+            # guest-writable path shares an inode, and a guest
+            # write lands in the per-workspace overlay (#14),
+            # never in the pristine base.
             mkdir work
             tar -C work -xf "$root"/root.tar
             # The untar runs as the build user (no --same-owner:

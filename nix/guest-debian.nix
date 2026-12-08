@@ -1508,8 +1508,13 @@ let
         # readable bytes, not inode identity — and mke2fs -d packs
         # hardlink groups as one inode, which once made the guest's
         # utmp writes surface in cloud-init's empty __init__.py. A
-        # tarball cannot be deduped from inside; rdump flattens all
-        # hardlinks anyway, so none are recorded. Sorted member order
+        # tarball cannot be deduped from inside, so no file OUTSIDE
+        # this tree can join a group; rdump flattened the distro
+        # tree's own hardlinks, but the overlay's cp -a preserves
+        # the groups the store's auto-optimise made inside it (the
+        # /root and /etc/skel toolchain copies share inodes), and
+        # the pack stage's sizing walk counts each group once for
+        # that reason. Sorted member order
         # keeps the tarball itself deterministic; the mtimes inside it
         # are NOT (depmod's outputs are build-time), and need not be —
         # byte-stability of the final image comes from
