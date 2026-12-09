@@ -443,7 +443,9 @@ jobs:
           # no workflow re-derives it.
           scripts/build-app.sh --release-name
           rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
-          ditto -x -k dist/msks-*-macos-arm64.app.zip "$RUNNER_TEMP/app-smoke"
+          set -- dist/msks-*-macos-arm64.app.zip
+          [ "$#" -eq 1 ] || { echo "expected one app zip, found: $*"; exit 1; }
+          ditto -x -k "$1" "$RUNNER_TEMP/app-smoke"
           scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
 
       - name: Stage the bundle for the release
@@ -464,7 +466,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # build-app rides this needs list beside the harness: the
+    # build-app is on this needs list beside the harness: the
     # .app is part of the release contract (#1453), and the
     # PyPI publish is the one publish a re-run cannot cleanly
     # undo — a bundle that fails holds every publish, not the

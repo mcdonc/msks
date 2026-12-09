@@ -232,7 +232,9 @@ jobs:
           python -m pip install --quiet uv
           scripts/build-app.sh --release-name
           rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
-          ditto -x -k dist/msks-*-macos-arm64.app.zip "$RUNNER_TEMP/app-smoke"
+          set -- dist/msks-*-macos-arm64.app.zip
+          [ "$#" -eq 1 ] || { echo "expected one app zip, found: $*"; exit 1; }
+          ditto -x -k "$1" "$RUNNER_TEMP/app-smoke"
           scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
 
       - name: Stage the bundle

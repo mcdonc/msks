@@ -13,7 +13,8 @@ tagged `vX.Y.Z`.
   from the tagged tree and publishes it as
   `msks-<version>-macos-arm64.app.zip` beside the wheels, with
   its line in `SHASUMS`. The zip roundtrip is verified on the
-  runner before the release publishes: the strict codesign
+  runner before anything publishes — the GitHub release and the
+  PyPI wheel both wait on it: the strict codesign
   verify, the Gatekeeper rejection, and every launcher. A
   `gh workflow run Release` dispatch builds the bundle for
   inspection without publishing anything.
