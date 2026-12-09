@@ -41,7 +41,7 @@ from .consent import (
     parse_rules,
 )
 from .dialogs import Centered
-from .egressaudit import BODY_ROW, FOOTER_ROW, HEADING_ROW, AuditTrail
+from .egressaudit import BODY_ROW, HEADING_ROW, AuditTrail
 from .forms import ModePicker, confirm, muted_note, save_cancel_row
 from .kinds import ERROR
 from .listtable import bold_heading
@@ -303,9 +303,12 @@ class EgressTab(QtWidgets.QWidget):
         self.revoke_button.clicked.connect(self.revoke)
         self.revoke_button.setEnabled(False)
         verdict_buttons = QtWidgets.QHBoxLayout()
-        verdict_buttons.addWidget(self.verdicts_empty)
-        verdict_buttons.addStretch(1)
+        # #1444: the action hugs its list's left edge — the row the
+        # column's own list and note start on — not the pane's
+        # right; the trail's Allowlist button takes the same
+        # line on the right.
         verdict_buttons.addWidget(self.revoke_button)
+        verdict_buttons.addStretch(1)
         # Two columns under the posture row (#1051): the posture
         # — the allowlist editor with the verdicts under it — on
         # the left, the audit trail on the right, the note line
@@ -315,7 +318,7 @@ class EgressTab(QtWidgets.QWidget):
         # window open under a page that cannot show whole.
         #
         # Both columns share one grid's rows (#1154): the heading
-        # row, the stretching row, the footer row. The left
+        # row and the stretching row. The left
         # column's lists stack in the stretching row with the
         # editor's buttons and the verdicts' heading between
         # them; the trail places its own bands in the same rows
@@ -327,6 +330,15 @@ class EgressTab(QtWidgets.QWidget):
         posture.addLayout(buttons)
         posture.addWidget(self.verdicts_heading)
         posture.addWidget(self.verdicts, stretch=1)
+        # #1444: the verdicts' stand-in seats under the list it
+        # stands for, the shape the allowlist's own takes, and
+        # Revoke under that — the trail's Allowlist row is its
+        # counterpart on the right, so the two action buttons end
+        # on one line. The footer row the two shared before sat
+        # the stand-in and the buttons at the pane's bottom,
+        # detached from the lists they act on.
+        posture.addWidget(self.verdicts_empty)
+        posture.addLayout(verdict_buttons)
         columns = QtWidgets.QGridLayout()
         columns.setColumnStretch(0, 1)
         columns.setColumnStretch(1, 1)
@@ -335,7 +347,6 @@ class EgressTab(QtWidgets.QWidget):
         columns.setHorizontalSpacing(12)
         columns.addWidget(self.heading, HEADING_ROW, 0)
         columns.addLayout(posture, BODY_ROW, 0)
-        columns.addLayout(verdict_buttons, FOOTER_ROW, 0)
         columns.setRowStretch(BODY_ROW, 1)
         self.audit = AuditTrail(bridge, columns, column=1)
         self.audit.allow_wanted.connect(self.allow_denied)

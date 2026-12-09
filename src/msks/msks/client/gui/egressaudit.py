@@ -63,13 +63,11 @@ AUDIT_COLUMNS = ("DESTINATION", "DECISION", "DURATION", "REQUESTED")
 AUDIT_CONTENT = ("DECISION", "DURATION", "REQUESTED")
 
 #: The tab grid's rows, shared by both columns (#1154): the
-#: heading row on top, the stretching row in the middle, the
-#: footer row under it. The tab places the left column's bands
-#: in them and the trail its own, so one row is one height for
-#: both columns.
+#: heading row on top, the stretching row under it. The tab
+#: places the left column's bands in them and the trail its own,
+#: so one row is one height for both columns.
 HEADING_ROW = 0
 BODY_ROW = 1
-FOOTER_ROW = 2
 
 #: The deny-to-allowlist action's label (#1051).
 ALLOW_BUTTON = "Allowlist"
@@ -112,15 +110,16 @@ class AuditTrail(QtCore.QObject):
     the standing read and reflying under the picked decision.
 
     The trail is no widget of its own (#1154): it places its
-    three bands — the heading row, the table, the footer — into
-    the tab's grid, in the column the tab names, beside the left
-    column's bands. One grid row is one height for both columns,
-    so the table's top edge is the allowlist list's and its
-    bottom edge the verdicts list's at every window height,
-    whatever height the style gives the filter's combo beside a
-    label. The footer is one row, the Revoke row's shape: the
-    empty state's stand-in, the refusal note, and the Allowlist
-    button beside one another."""
+    bands — the heading row, the table, the empty stand-in under
+    it, the action row — into the tab's grid, in the column the
+    tab names, beside the left column's bands. One grid row is
+    one height for both columns, so the table's top edge is the
+    allowlist list's and its bottom edge the verdicts list's at
+    every window height, whatever height the style gives the
+    filter's combo beside a label. The action row sits under the
+    table in the body (#1444), the Revoke row's own place on the
+    left: the refusal note and the Allowlist button beside one
+    another."""
 
     allow_wanted = QtCore.Signal(str)
 
@@ -172,12 +171,25 @@ class AuditTrail(QtCore.QObject):
         self.footer = QtWidgets.QWidget()
         foot = QtWidgets.QHBoxLayout(self.footer)
         foot.setContentsMargins(0, 0, 0, 0)
-        foot.addWidget(self.empty)
-        foot.addWidget(self.note)
+        # #1444: the action hugs the table's left edge, the Revoke
+        # row's own line on the left; the refusal note takes the
+        # stretch beside it and still elides at the pane's right.
         foot.addWidget(self.allow_button)
+        foot.addWidget(self.note, stretch=1)
+        # #1444: the empty stand-in seats under the table it stands
+        # for, the shape the posture column's two lists take, and
+        # the action row under that — the Revoke row's own place
+        # on the left. The body reads list, note, action on both
+        # sides, so the table's bottom is the verdicts list's own
+        # at every window height (the shared-row edges #1154
+        # read) and the two action buttons end on one line.
+        body = QtWidgets.QVBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.addWidget(self.table, stretch=1)
+        body.addWidget(self.empty)
+        body.addWidget(self.footer)
         grid.addWidget(self.heading_row, HEADING_ROW, column)
-        grid.addWidget(self.table, BODY_ROW, column)
-        grid.addWidget(self.footer, FOOTER_ROW, column)
+        grid.addLayout(body, BODY_ROW, column)
         bridge.succeeded.connect(self.on_succeeded)
         bridge.failed.connect(self.on_failed)
 
