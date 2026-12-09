@@ -1,0 +1,594 @@
+#!/usr/bin/env bash
+# Build msks.app (#1452, phase 1 of #1447): the existing GUI
+# client inside a drag-to-Applications bundle — the launcher
+# stubs, the Info.plist, the icns, the client dependency set
+# frozen out of uv.lock (#1451), and the ad-hoc hardened-
+# runtime signature. Hand-rolled over a relocatable
+# python-build-standalone prefix; the #1450 spike's README
+# (spikes/macos-app/) records why: Briefcase rejects the Qt
+# wheels we pin by default, owns the project shape, and gives
+# the prune no hook.
+#
+# Usage (from the repo root, inside the devenv shell):
+#   scripts/build-app.sh [--out DIR]
+#
+# The default output is dist/msks.app (and dist/msks.app.zip).
+# --out must be a plain relative path under the repo root: the
+# build removes dist/msks.app before staging it.
+#
+# Requires: bash 3.2-safe (the stock macOS /bin/bash and the
+# GitHub macOS runner images ship 3.2), uv (the lock's reader:
+# it exports the client set and builds the wheel), clang,
+# codesign, curl, tar, and iconutil. The bundled interpreter
+# is fetched once under vendor/ and pinned by sha256.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+ROOT="$(cd .. && pwd -P)"
+cd "$ROOT"
+APPDIR=scripts/app
+
+# --- pins ---------------------------------------------------------
+
+PBS_TAG=20261208
+PBS_PY=3.14.11
+PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-${PBS_PY}+${PBS_TAG}-aarch64-apple-darwin-install_only_stripped.tar.gz"
+PBS_SHA256=a69f847675d178c7569555ba9d5972eacbc35c537a9dae8cfe659aace7bff657
+
+# --- arguments ----------------------------------------------------
+
+OUT=dist
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --out)
+    if [ $# -lt 2 ]; then
+      echo "--out needs a value" >&2
+      exit 64
+    fi
+    OUT="$2"
+    shift 2
+    ;;
+  --out=*)
+    OUT="${1#--out=}"
+    shift
+    ;;
+  *)
+    echo "unknown argument: $1" >&2
+    exit 64
+    ;;
+  esac
+done
+
+# --out must be a plain relative path (the build removes
+# $OUT/msks.app, and an absolute path would be destroyed sight
+# unseen)...
+case "$OUT" in
+/*)
+  echo "--out refuses an absolute path" >&2
+  exit 64
+  ;;
+esac
+case "/${OUT%/}/" in
+"//" | *"../"* | *"/./"*)
+  echo "--out must be a plain relative path with no . or .. components" >&2
+  exit 64
+  ;;
+esac
+# ...and its resolved target must sit under the repo root: a
+# symlinked --out is followed by rm -rf, and the textual check
+# above cannot see it. (The spike's guard checked the path as
+# written; this is the resolved-path check its README asked
+# for.)
+mkdir -p "$OUT"
+RESOLVED_OUT="$(cd "$OUT" && pwd -P)"
+if [ "$RESOLVED_OUT" = "$ROOT" ] || [ "${RESOLVED_OUT#"$ROOT"/}" = "$RESOLVED_OUT" ]; then
+  echo "--out must resolve under $ROOT (got $RESOLVED_OUT)" >&2
+  exit 64
+fi
+
+command -v uv >/dev/null || {
+  echo "uv is required (the lock's reader): install it, or run" >&2
+  echo "this inside the devenv shell" >&2
+  exit 69
+}
+
+APP="$OUT/msks.app"
+CONT="$APP/Contents"
+PREFIX="$CONT/Resources/Python"
+PY="$PREFIX/bin/python3.14"
+T_START=$(date +%s)
+# A failing build leaves no scratch behind: the requirements
+# temp file is the one artifact the build creates outside
+# dist/ and vendor/.
+REQ="$(mktemp "${TMPDIR:-/tmp}/msks-client-requirements.XXXXXX")"
+trap 'rm -f "$REQ"' EXIT
+
+step() { printf '\n== %s\n' "$*"; }
+note() { printf '   %s\n' "$*"; }
+
+# arm64 only, refused up front: the interpreter, the Qt
+# wheels' arm64 slices, and the launcher are all arm64, and on
+# an Intel Mac the failure would otherwise arrive late (the
+# aarch64 interpreter dies at the first pip call, after the
+# 23 MB download).
+if [ "$(uname -m)" != "arm64" ]; then
+  echo "msks.app is Apple-Silicon-only (arm64); this host is $(uname -m)" >&2
+  exit 65
+fi
+
+# The bundled interpreter must not see the session's Python
+# environment — on a dev host the devenv shell exports
+# PYTHONPATH (nix's sitecustomize) and VIRTUAL_ENV, and the
+# nix profile's site-packages land on the interpreter's
+# sys.path: pip's "already satisfied" check scans sys.path, so
+# any requirement the profile provides is silently skipped
+# and never installed into the bundle (measured: pyyaml
+# skipped under the devenv shell, installed from a bare
+# shell). The launcher (scripts/app/launcher.c) scrubs the
+# same variables at runtime for the same reason.
+PBS_ENV=(env -u PYTHONHOME -u PYTHONPATH -u VIRTUAL_ENV
+  PYTHONNOUSERSITE=1)
+
+# --- 1. the wheel and the client set ------------------------------
+
+step "the wheel and the client dependency set (uv.lock)"
+# The client set comes from the lock, not the resolver: the
+# client group (#1451) is exported frozen — its pins are what
+# scripts/check_client_deps.py already proved resolve pure or
+# macOS arm64 wheels, so pip never compiles. The export
+# carries every pin's sha256, and pip verifies each artifact
+# it downloads against it — a redirected index (PIP_INDEX_URL,
+# pip.conf) serves different bits and fails the hash check,
+# so the install is the lock's, not the network's.
+# --no-emit-project: the msks wheel itself is installed
+# separately (--no-deps, the group's sibling), so the export
+# names exactly the frozen set.
+uv export --frozen --only-group client --no-emit-project \
+  --no-emit-workspace >"$REQ"
+note "$(grep -c '==' "$REQ") pinned requirements from the client group"
+
+# The wheel: the tree's own, built fresh unless one is handed
+# over (MSKS_WHEEL=/path/to/msks-*.whl). Building here keeps a
+# clean checkout a one-command build. And the pick is
+# single-match, not newest-wins: `sort -r | head -1` orders
+# wheel names lexically (0.15.9 beats 0.15.10), so a stale
+# wheel in dist/ would silently win after a version bump and
+# the bundle would ship old code with a green build — exactly
+# the failure the find was supposed to prevent. Two wheels in
+# dist/ is a refuse, not a choice.
+if [ -z "${MSKS_WHEEL:-}" ]; then
+  uv build --wheel
+fi
+if [ -z "${MSKS_WHEEL:-}" ]; then
+  WHEEL_COUNT=$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$WHEEL_COUNT" -ne 1 ]; then
+    echo "dist/ holds $WHEEL_COUNT msks wheels — exactly one (the fresh build) is unambiguous;" >&2
+    echo "delete the stale ones or set MSKS_WHEEL=/path/to/msks-*.whl" >&2
+    exit 64
+  fi
+  WHEEL="$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | head -1)"
+else
+  WHEEL="$MSKS_WHEEL"
+fi
+if [ -z "$WHEEL" ]; then
+  echo "no msks wheel found in dist/ and uv build produced none" >&2
+  exit 64
+fi
+# The wheel name's version segment (the wheel spec normalizes
+# a version with underscores, never a hyphen). A name the
+# pattern cannot read is a failure, not a silent pass-through:
+# a dev build's tag would otherwise land whole in
+# CFBundleVersion (CI runs on untagged commits).
+VERSION="$(basename "$WHEEL" | sed -nE 's/^msks-([^-]+)-.+\.whl$/\1/p')"
+if [ -z "$VERSION" ]; then
+  echo "cannot read a version from $(basename "$WHEEL")" >&2
+  exit 64
+fi
+note "wheel: $(basename "$WHEEL")"
+
+# --- 2. the bundled interpreter -----------------------------------
+
+step "python-build-standalone ${PBS_PY} (${PBS_TAG})"
+mkdir -p "$ROOT/vendor"
+# The cache check keys on the pin, not on the tree's mere
+# presence: a bumped PBS_TAG with a warm vendor/ must refetch
+# (and re-verify the sha of) the new tar ball — a presence-only
+# check would fail open exactly when the pin changes, running
+# green while shipping the old interpreter under the new
+# tag's name. The stamp sits beside the unpacked tree, never
+# inside it (the bundle would carry it otherwise).
+if [ "$(cat "$ROOT/vendor/pbs.tag" 2>/dev/null || true)" != "$PBS_TAG" ] ||
+  [ ! -x "$ROOT/vendor/python-standalone/bin/python3.14" ]; then
+  # Download to a .part and move into place: a killed curl
+  # leaves no half tar ball for the sha check to puzzle over.
+  if [ ! -f "$ROOT/vendor/pbs.tar.gz" ]; then
+    curl -sL -o "$ROOT/vendor/pbs.tar.gz.part" "$PBS_URL"
+    mv "$ROOT/vendor/pbs.tar.gz.part" "$ROOT/vendor/pbs.tar.gz"
+  fi
+  echo "$PBS_SHA256  $ROOT/vendor/pbs.tar.gz" | shasum -a 256 -c - >/dev/null ||
+    {
+      echo "sha256 mismatch on vendor/pbs.tar.gz" >&2
+      exit 65
+    }
+  rm -rf "$ROOT/vendor/python-standalone"
+  tar xzf "$ROOT/vendor/pbs.tar.gz" -C "$ROOT/vendor"
+  mv "$ROOT/vendor/python" "$ROOT/vendor/python-standalone"
+  echo "$PBS_TAG" >"$ROOT/vendor/pbs.tag"
+fi
+note "vendor/python-standalone ($(du -sh "$ROOT/vendor/python-standalone" | cut -f1) unpacked, pinned $PBS_TAG)"
+
+# --- 3. the bundle skeleton ---------------------------------------
+
+step "staging $APP"
+rm -rf "$APP" "$OUT/msks.app.zip"
+mkdir -p "$CONT/MacOS" "$CONT/Resources/bin"
+ditto "$ROOT/vendor/python-standalone" "$PREFIX"
+note "Contents/Resources/Python: the relocatable prefix (bin, lib, include, share)"
+
+# --- 4. the client tree -------------------------------------------
+
+step "pip install (prefix $PREFIX)"
+# The prefix sits under Resources/, not Frameworks/:
+# Contents/Frameworks is a conventional directory whose entries
+# codesign's walk expects to be frameworks — a plain unix
+# prefix there makes signing fail with `bundle format
+# unrecognized, invalid, or unsuitable` (measured on the
+# spike; Briefcase puts its Python there too, as a real
+# Python.framework). The Qt frameworks stay where the wheel
+# put them, PySide6/Qt/lib: their @loader_path rpaths are
+# self-relative, so the whole site-packages tree moves with
+# the bundle and nothing relinks — the relocation the issue
+# asked for, measured on the spike.
+"${PBS_ENV[@]}" "$PY" -m pip install --quiet --no-warn-script-location \
+  --prefix "$PREFIX" -r "$REQ"
+"${PBS_ENV[@]}" "$PY" -m pip install --quiet --no-warn-script-location \
+  --prefix "$PREFIX" --no-deps "$WHEEL"
+SITE="$PREFIX/lib/python3.14/site-packages"
+note "site-packages: $(du -sh "$SITE" | cut -f1)"
+
+# pip's --prefix install drops console-script wrappers into
+# PREFIX/bin: text files whose shebangs name the staging path,
+# and codesign refuses an unsigned text file it meets as
+# executable. The interpreter binary and its python/python3
+# symlinks stay; every other entry (pip, idle, pydoc, the
+# msks* wrappers, the *-config scripts) goes. The entry
+# points' real shape is the compiled stubs in step 5.
+for f in "$PREFIX"/bin/*; do
+  base="$(basename "$f")"
+  case "$base" in python3.14 | python3 | python) continue ;; esac
+  rm -rf "$f"
+done
+
+# --- 5. prune the wheel's unused Qt -------------------------------
+
+step "pruning PySide6 to the GUI's Qt closure"
+# The keep set is COMPUTED, not listed: a BFS over
+# @rpath/Qt*.framework references, seeded from the GUI's
+# binding modules, the pyside/shiboken libraries, and the
+# plugins the bundle keeps (cocoa + svgicon + the minimal and
+# offscreen platforms the smoke uses). A hardcoded list
+# drifted once already: no .so lists QtDBus, but the QtGui
+# framework itself links it, and the GUI died at import.
+#
+# The walk is bash-3.2-safe on purpose: newline-joined strings
+# for the queue, a space-delimited KEEP with case-membership,
+# no associative arrays. Every queue entry carries its
+# ABSOLUTE path (the pyside and shiboken libraries live under
+# different roots); prefixing $SITE again would double the
+# path and silently skip them.
+QUEUE=""
+for seed in QtWidgets QtGui QtCore QtSvg; do
+  QUEUE="$QUEUE$SITE/PySide6/$seed.abi3.so"$'\n'
+done
+QUEUE="$QUEUE$(find "$SITE/PySide6" -maxdepth 1 -name 'libpyside6.abi3.*.dylib' -print)"$'\n'
+QUEUE="$QUEUE$(find "$SITE/shiboken6" -maxdepth 1 -name 'libshiboken6.abi3.*.dylib' -print)"$'\n'
+for plug in libqcocoa libqminimal libqoffscreen; do
+  QUEUE="$QUEUE$SITE/PySide6/Qt/plugins/platforms/$plug.dylib"$'\n'
+done
+QUEUE="$QUEUE$SITE/PySide6/Qt/plugins/iconengines/libqsvgicon.dylib"$'\n'
+KEEP=" "
+while [ -n "$QUEUE" ]; do
+  # First line of the queue: %% with the pattern "$'\n'*"
+  # strips the longest suffix that starts with a newline —
+  # everything from the FIRST newline on — leaving the head.
+  # A bare %%"$'\n'" would strip only the trailing newline
+  # and hand the whole blob to [ -f ].
+  path="${QUEUE%%$'\n'*}"
+  QUEUE="${QUEUE#*$'\n'}"
+  [ -f "$path" ] || continue
+  # A library that links no Qt framework (shiboken) yields an
+  # empty match list: the normal leaf case, not a failure —
+  # under set -o pipefail the bare grep would abort the build.
+  # The `|| true` sits on the whole assignment (not between
+  # grep and sed: `a || b | c` binds as `a || (b | c)`, and a
+  # succeeding grep would bypass the sed entirely).
+  refs=$(otool -L "$path" 2>/dev/null |
+    grep -oE '@rpath/Qt[A-Za-z0-9]+\.framework' |
+    sed -E 's|@rpath/(Qt[A-Za-z0-9]+)\.framework|\1|' |
+    sort -u) || true
+  for name in $refs; do
+    case "$KEEP" in *" $name "*) continue ;; esac
+    KEEP="$KEEP$name "
+    QUEUE="$QUEUE$SITE/PySide6/Qt/lib/$name.framework/Versions/A/$name"$'\n'
+  done
+done
+note "Qt closure:${KEEP% }"
+for fw in "$SITE"/PySide6/Qt/lib/Qt*.framework; do
+  name="$(basename "$fw" .framework)"
+  case "$KEEP" in *" $name "*) continue ;; esac
+  rm -rf "$fw"
+  rm -f "$SITE/PySide6/${name}.abi3.so"
+done
+# The plugin categories the GUI reaches: platforms (cocoa at
+# runtime, minimal/offscreen for the smoke) and iconengines
+# (the svgicon). Every other category ships dylibs that link
+# the frameworks the prune just deleted (measured: tls and
+# networkinformation need QtNetwork, imageformats needs
+# QtPdf, designer needs a dozen) — dangling dlopens or dead
+# weight in every build.
+for plugdir in "$SITE"/PySide6/Qt/plugins/*/; do
+  name="$(basename "$plugdir")"
+  case "$name" in platforms | iconengines) continue ;; esac
+  rm -rf "$plugdir"
+done
+rm -rf "$SITE/PySide6/Qt/qml" "$SITE/PySide6/Qt/translations" \
+  "$SITE/PySide6/Qt/bin"
+rm -rf "$SITE/PySide6/Assistant.app" "$SITE/PySide6/Designer.app" \
+  "$SITE/PySide6/Linguist.app" "$SITE/PySide6/doc" \
+  "$SITE/PySide6/include" "$SITE/PySide6/typesystems" \
+  "$SITE/PySide6/glue" "$SITE/PySide6/scripts"
+rm -f "$SITE"/PySide6/{lrelease,lupdate,qmlformat,qmllint,qmlls,svgtoqml} \
+  "$SITE"/PySide6/libpyside6qml.abi3.*.dylib
+note "PySide6 now: $(du -sh "$SITE/PySide6" | cut -f1)"
+
+# --- 5b. thin the universal2 Mach-Os to arm64 ---------------------
+
+# The bundle is arm64-only: the launcher, LSArchitecturePriority,
+# and the pbs interpreter — the x86_64 slices the Qt and
+# cryptography wheels ship (universal2) are ~46 MB of code that
+# can never execute (measured; the spike's README left the
+# lipo pass to this builder). Thinning rewrites each Mach-O,
+# which invalidates its linker signature, so every thinned
+# file re-signs ad-hoc before the bundle seal — a signature a
+# later `codesign --verify --deep --strict` still accepts
+# (plain libraries carry no entitlements and no runtime
+# flag; the bundle sign seals them as nested code).
+step "thinning universal2 Mach-Os to arm64"
+# `file` answers for a whole batch in one pass (one fork per
+# ~2000 files), so the universal-binary probe stays seconds;
+# only the files it names reach the lipo/re-sign work.
+THIN_LIST="$(find "$SITE" -type f -print0 |
+  xargs -0 file 2>/dev/null |
+  sed -nE 's/^(.*):[[:space:]]*Mach-O universal binary.*$/\1/p')"
+thinned=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if lipo -thin arm64 "$f" -o "$f.thin" &&
+    mv "$f.thin" "$f" &&
+    codesign --force --sign - --timestamp=none "$f" 2>/dev/null; then
+    thinned=$((thinned + 1))
+  else
+    echo "cannot thin $f" >&2
+    exit 65
+  fi
+done <<EOF
+$THIN_LIST
+EOF
+note "thinned $thinned Mach-Os; site-packages: $(du -sh "$SITE" | cut -f1)"
+
+# --- 6. the launchers ---------------------------------------------
+
+step "compiling the launchers"
+# One source, three builds (see scripts/app/launcher.c): the
+# main executable defaults to the GUI, and the two
+# Resources/bin stubs are the CLI entry points the wheel's
+# console scripts name — compiled, because an executable
+# script in the tree is text codesign refuses as code, and
+# because a Mach-O carries the same env scrub the main
+# executable does. Phase 2's optional terminal link points at
+# Contents/Resources/bin/msks; the app binary itself also
+# takes `--cli <args>` (launcher.c).
+LAUNCH_FLAGS=(-O2 -arch arm64 -mmacosx-version-min=15.0)
+clang "${LAUNCH_FLAGS[@]}" -DMSKS_MODE_GUI \
+  -o "$CONT/MacOS/msks" "$ROOT/$APPDIR/launcher.c"
+clang "${LAUNCH_FLAGS[@]}" -DMSKS_MODE_CLI \
+  -o "$CONT/Resources/bin/msks" "$ROOT/$APPDIR/launcher.c"
+clang "${LAUNCH_FLAGS[@]}" -DMSKS_MODE_TERMPOPUP \
+  -o "$CONT/Resources/bin/msks-term-popup" "$ROOT/$APPDIR/launcher.c"
+note "Contents/MacOS/msks (gui), Contents/Resources/bin/{msks,msks-term-popup}"
+
+# --- 7. the icon ---------------------------------------------------
+
+step "building the icns from the repo's hicolor PNGs"
+ICON_SRC="$ROOT/src/msks/msks/client/gui/icons/hicolor"
+ICONSET="$CONT/Resources/msks.iconset"
+mkdir -p "$ICONSET"
+cp "$ICON_SRC/16x16/apps/msks.png" "$ICONSET/icon_16x16.png"
+cp "$ICON_SRC/32x32/apps/msks.png" "$ICONSET/icon_16x16@2x.png"
+cp "$ICON_SRC/32x32/apps/msks.png" "$ICONSET/icon_32x32.png"
+cp "$ICON_SRC/64x64/apps/msks.png" "$ICONSET/icon_32x32@2x.png"
+cp "$ICON_SRC/128x128/apps/msks.png" "$ICONSET/icon_128x128.png"
+cp "$ICON_SRC/256x256/apps/msks.png" "$ICONSET/icon_128x128@2x.png"
+cp "$ICON_SRC/256x256/apps/msks.png" "$ICONSET/icon_256x256.png"
+cp "$ICON_SRC/512x512/apps/msks.png" "$ICONSET/icon_256x256@2x.png"
+cp "$ICON_SRC/512x512/apps/msks.png" "$ICONSET/icon_512x512.png"
+iconutil -c icns "$ICONSET" -o "$CONT/Resources/msks.icns"
+rm -rf "$ICONSET"
+
+# --- 8. Info.plist -------------------------------------------------
+
+step "writing Info.plist (version $VERSION)"
+cat >"$CONT/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleDisplayName</key><string>msks</string>
+	<key>CFBundleExecutable</key><string>msks</string>
+	<key>CFBundleIconFile</key><string>msks</string>
+	<key>CFBundleIdentifier</key><string>sh.msks.client</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>msks</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$VERSION</string>
+	<key>CFBundleVersion</key><string>$VERSION</string>
+	<key>LSMinimumSystemVersion</key><string>15.0</string>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.developer-tools</string>
+	<!-- A regular app: Dock icon, menu bar, Cmd-Tab. -->
+	<key>LSUIElement</key><false/>
+	<key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+# LSMinimumSystemVersion is the product's floor (macOS 15+,
+# #1446), not the wheels' — the Qt 6.12 pair tag macosx_14_0,
+# and the interpreter builds for 11.0. The plist line is what
+# LaunchServices refuses a launch on; the M3-and-later floor
+# (#1446) is the daemon's Lima VM, checked by phase 2's
+# onboarding, not by this bundle.
+
+# --- 9. bytecode, then smoke, then sign ---------------------------
+# The order matters: codesign seals the tree's files, and
+# Python's first run would otherwise write __pycache__ INTO
+# the signed bundle — "a sealed resource is missing or
+# invalid" on every later verify. So the build compiles the
+# bytecode up front, the launcher pins
+# PYTHONDONTWRITEBYTECODE=1 (see launcher.c), and the smoke
+# runs before the signature exists.
+
+step "compileall (ship the .pyc; nothing writes at runtime)"
+# The -x pattern: the unpruned PySide6 tree carries Jinja
+# templates (.tmpl.py) that are not valid Python; compileall
+# would die on the first one.
+"${PBS_ENV[@]}" "$PY" -m compileall -q -x '\.tmpl\.py$' "$PREFIX/lib/python3.14"
+
+# The smoke runs with a stripped environment — an empty env
+# with only the system PATH and HOME — because the acceptance
+# is that the bundle runs with no Homebrew, no pip, and no
+# Python on PATH: everything the app needs is inside it.
+step "smoke (the bundled set, no Python on PATH)"
+BARE=(env -i PATH=/usr/bin:/bin HOME="$HOME"
+  PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1)
+"${BARE[@]}" "$PY" -m msks.client.cli --help >/dev/null
+note "the CLI imports and renders help"
+"${BARE[@]}" "$PY" -c "
+import ctypes
+from importlib.util import find_spec
+root = find_spec('pyghostty').submodule_search_locations[0]
+lib = ctypes.CDLL(root + '/_lib/libghostty-vt.dylib')
+assert lib.ghostty_terminal_new is not None, 'ghostty-vt does not load'
+print('   ghostty-vt loads through ctypes')
+import os
+os.environ['QT_QPA_PLATFORM'] = 'offscreen'
+from PySide6 import QtWidgets, QtGui
+app = QtWidgets.QApplication([])
+assert app is not None, 'PySide6 does not instantiate offscreen'
+from msks.client.gui.app import run
+assert run.__name__ == 'run', 'the GUI module does not import'
+# The window icon (app.py loads it at startup) reads through
+# the iconengines plugin the prune keeps — and the plugin
+# categories it deletes (imageformats' icns handler among
+# them) are nothing the GUI reads through Qt: PNG decodes
+# inside QtGui, the Dock/Finder icns goes through
+# LaunchServices, not Qt.
+from pathlib import Path
+msks_root = Path(find_spec('msks').submodule_search_locations[0])
+icon = QtGui.QIcon(str(msks_root / 'client/gui/icons/msks.svg'))
+assert not icon.isNull(), 'the window icon does not load (iconengines pruned?)'
+print('   the window icon loads')
+"
+
+# The launchers themselves: the stubs' path derivation, env
+# scrub, argv construction, and exec all run here — `--help`
+# renders help without opening a window (the Qt import lives
+# inside run(), which --help never reaches). A launcher
+# regression would otherwise leave a green build over a dead
+# app.
+"${BARE[@]}" "$CONT/MacOS/msks" --help >/dev/null
+note "the app stub execs the bundled interpreter (gui)"
+"${BARE[@]}" "$CONT/MacOS/msks" --cli --help >/dev/null
+note "the app stub --cli runs the plain CLI"
+"${BARE[@]}" "$CONT/Resources/bin/msks" --help >/dev/null
+note "the CLI bin stub runs"
+# The term-popup stub runs with no arguments: the module's
+# dispatch reaches its usage exit before the launch role's
+# tmux check (tmux is an external the phase-1 bundle does not
+# ship — the host's install provides it, like the daemon), so
+# the usage line is the deterministic proof the stub exec'd
+# the interpreter over the right module.
+set +e
+POPUP_OUT="$("${BARE[@]}" "$CONT/Resources/bin/msks-term-popup" 2>&1)"
+POPUP_RC=$?
+set -e
+case "$POPUP_OUT" in
+*"usage: msks-term-popup"*) ;;
+*)
+  echo "the term-popup stub did not reach the module's usage exit: $POPUP_OUT" >&2
+  exit 1
+  ;;
+esac
+if [ "$POPUP_RC" -ne 1 ]; then
+  echo "the term-popup stub exited $POPUP_RC (the usage exit is 1)" >&2
+  exit 1
+fi
+note "the term-popup bin stub runs (the module's usage exit)"
+
+# --- 10. ad-hoc signing with the hardened runtime -------------------
+
+step "codesign (ad-hoc, hardened runtime)"
+# The shape Apple documents for --deep's retirement: nested
+# code is signed individually (every Mach-O in the tree
+# arrives ad-hoc linker-signed — the pbs build and the
+# PySide6/pyghostty wheels alike — so only the two compiled
+# bin stubs need our signature), and the BUNDLE sign comes
+# last, carrying the entitlements and the runtime flag. The
+# entitlements must ride that last sign: signing the app
+# directory rewrites the main executable's signature (the
+# bundle's code identity lives there), so a per-executable
+# entitlement pass before it is erased. --timestamp is off:
+# ad-hoc signs nothing but the local tree.
+codesign --force --sign - --timestamp=none \
+  --options runtime \
+  "$CONT/Resources/bin/msks" "$CONT/Resources/bin/msks-term-popup"
+codesign --force --sign - --timestamp=none \
+  --options runtime --entitlements "$ROOT/$APPDIR/entitlements.plist" \
+  "$APP"
+codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | sed 's/^/   /'
+note "runtime entitlements:"
+codesign -d --entitlements - "$CONT/MacOS/msks" 2>&1 | sed 's/^/     /' || true
+
+# The Gatekeeper answer is part of the contract: an ad-hoc
+# build is the designed unidentified-developer shape —
+# rejected by spctl, opened once by the user's right-click →
+# Open (#1454 documents the flow). A build that stops being
+# rejected (a real signature landing in the builder by
+# accident) is a change worth failing loudly on.
+GATEKEEPER="$(spctl -a -t exec -vv "$APP" 2>&1)" || true
+printf '%s\n' "$GATEKEEPER" | sed 's/^/   gatekeeper: /'
+case "$GATEKEEPER" in
+*rejected*) ;;
+*)
+  echo "spctl did not report the ad-hoc rejection (the bundle's" >&2
+  echo "signature shape changed): $GATEKEEPER" >&2
+  exit 65
+  ;;
+esac
+
+# --- 11. the report -------------------------------------------------
+
+T_END=$(date +%s)
+step "report"
+note "bundle:        $(du -sh "$APP" | cut -f1)  ($APP)"
+note "site-packages: $(du -sh "$SITE" | cut -f1)"
+note "python prefix: $(du -sh "$PREFIX" | cut -f1)"
+note "build time:    $((T_END - T_START))s (warm: the pbs tarball, the wheel, and the pip cache)"
+ditto -c -k --keepParent "$APP" "$OUT/msks.app.zip"
+note "zipped:        $(du -sh "$OUT/msks.app.zip" | cut -f1)  (ditto -c -k)"
+note "launch:        open \"$ROOT/$APP\""
+rm -f "$REQ"
