@@ -6,6 +6,19 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **The GUI's empty-state notes are readable (#1444).** The muted
+  notes that stand in for an empty list — `no entries` and `no
+in-effect verdicts` on the Egress tab, `no consent rows` on its
+  audit trail, `no events yet` on the Events tab — were
+  near-illegible on a dark desktop: a near-black color meant for
+  3D relief, at the smallest text. They now take the theme's
+  muted text color. On the Egress tab each note sits directly
+  under the list or table it stands for, and the Revoke and
+  Allowlist buttons sit under their notes at the list's left
+  edge, so the two columns end on one line.
+
 ## \[v0.15.2] - 2026-12-08
 
 ### Fixed

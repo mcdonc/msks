@@ -21,6 +21,7 @@ from msks.client.gui.forms import (  # noqa: E402
     about_box,
     confirm,
     confirm_box,
+    muted_note,
     pick_item,
     prompt_password,
     prompt_text,
@@ -64,6 +65,21 @@ def make_window(qt) -> QtWidgets.QMainWindow:
     window.show()
     qt.keep.append(window)
     return window
+
+
+def test_the_muted_note_wears_the_placeholder_role(qt) -> None:
+    """The empty state's color (#1444): the note wears the
+    palette's placeholder-text foreground role — a scheme switch
+    repaints it with the chrome, and both scheme palettes name
+    the role a readable gray. No stylesheet bakes a color: the
+    shadow the note wore before was a 3D-relief color the dark
+    palette pins near black, unreadable on the dark window."""
+    from PySide6 import QtGui
+
+    label = muted_note("no entries")
+    qt.keep.append(label)
+    assert label.foregroundRole() == QtGui.QPalette.ColorRole.PlaceholderText
+    assert not label.styleSheet()
 
 
 def test_the_about_box_opens_centered_on_the_window(qt) -> None:

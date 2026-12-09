@@ -1009,6 +1009,74 @@ def test_the_read_paints_the_verdicts(qt) -> None:
     assert verdict_texts(tab) == []
 
 
+def test_the_verdicts_stand_in_seats_under_its_list(qt) -> None:
+    """#1444's seating: under empty verdicts the stand-in sits
+    under the empty list it stands for — the shape the allowlist's
+    own takes — with Revoke under it in the same column. The
+    footer row the two used to share sat them at the pane's
+    bottom, detached from the area they name."""
+    tab, _bridge = make_tab(qt)
+    tab.push(
+        {
+            "event": "egress.rules",
+            "data": rules_frame(allowed=()),
+        }
+    )
+    qt.app.processEvents()
+    assert tab.verdicts_empty.isVisibleTo(tab)
+    assert (
+        tab.verdicts_empty.geometry().top() >= tab.verdicts.geometry().bottom()
+    )
+    assert (
+        tab.verdicts_empty.geometry().bottom()
+        < tab.revoke_button.geometry().top()
+    )
+    # With rows standing the list is the column's end again.
+    tab.push(
+        {
+            "event": "egress.rules",
+            "data": rules_frame(),
+        }
+    )
+    assert not tab.verdicts_empty.isVisibleTo(tab)
+
+
+def test_the_action_buttons_close_their_columns(qt) -> None:
+    """#1444's action row: Revoke closes the posture column under
+    its note and the Allowlist button closes the trail's column
+    under its own — each directly beneath the empty stand-in it
+    acts beside, and the two share one line, the shape the old
+    shared footer row gave them."""
+    tab, _bridge = make_tab(qt)
+    tab.push(
+        {
+            "event": "egress.rules",
+            "data": rules_frame(allowed=(), allow_list=()),
+        }
+    )
+    qt.app.processEvents()
+
+    def box(widget) -> tuple[int, int]:
+        point = widget.mapTo(tab, QtCore.QPoint())
+        return point.y(), point.y() + widget.height()
+
+    def left(widget) -> int:
+        return widget.mapTo(tab, QtCore.QPoint()).x()
+
+    assert tab.verdicts_empty.isVisibleTo(tab)
+    assert tab.audit.empty.isVisibleTo(tab)
+    revoke = box(tab.revoke_button)
+    allow = box(tab.audit.allow_button)
+    assert revoke[0] >= box(tab.verdicts_empty)[1]
+    assert allow[0] >= box(tab.audit.empty)[1]
+    # One line across the two columns: the shared-row contract
+    # (#1154) read at the action row too.
+    assert revoke == allow
+    # Each action hugs the left edge of the list it acts on.
+    assert left(tab.revoke_button) == left(tab.verdicts)
+    assert left(tab.audit.allow_button) == left(tab.audit.table)
+
+
 def test_a_verdicts_tick_that_changes_nothing_keeps_the_selection(
     qt,
 ) -> None:
@@ -1227,9 +1295,9 @@ def test_the_trails_table_shares_the_lists_edges(qt) -> None:
     where the allowlist list starts and ends where the verdicts
     list ends — the grid rows both columns share — with rows in
     every list, with every list empty and a refusal standing on
-    the trail's note, and after the window grows. The trail's
-    footer is one row: the Allowlist button keeps the Revoke
-    row's own edges beside it."""
+    the trail's note, and after the window grows. The two action
+    buttons end their columns' bodies on one line: the Allowlist
+    button keeps the Revoke button's own edges beside it."""
     tab, bridge = make_tab(qt)
 
     def edges(widget) -> tuple[int, int]:
