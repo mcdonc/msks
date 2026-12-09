@@ -12,16 +12,16 @@ mechanic #1452 needs to turn the throwaway into the production
 Briefcase was the working choice going in (#1446's decision
 list). The spike replaces it:
 
-- **Briefcase 0.4.7 rejects the Qt wheels we pin, by default.**
-  Its `pip install` pins the target platform to its Python
-  support package's floor (macOS 11.0), and the
+- **It rejects the Qt wheels we pin, by default.**
+  Briefcase's `pip install` pins the target platform to its
+  Python support package's floor (macOS 11.0), and the
   PySide6-Essentials 6.12 wheels are tagged `macosx_14_0`, so
   the resolver finds nothing. The `min_os_version = "14.0"`
   knob fixes the arm64 pass; `universal_build = false` is then
   needed because the x86_64 pass trips on the cryptography
-  wheel tags. Two config edits before one requirement resolves
-  — against a dependency set the project already pins and
-  locks.
+  wheel tags. Two config edits stand between the default and
+  one resolved requirement, and the dependency set itself is
+  one the project already pins and locks.
 - **It owns the project shape.** Briefcase wants its own app
   project (its `pyproject.toml` sections, its `sources` layout,
   a wrapper package around the real entry) sitting beside the
@@ -127,7 +127,10 @@ is compatible: frameworks belong there, prefixes do not.
   floor higher, and the bundle's plist follows them (below).
 - The pin: `cpython-3.14.11+20261208-aarch64-apple-darwin`,
   sha256-checked by `build-app.sh`. 23 MB compressed,
-  ~60 MB unpacked.
+  ~60 MB unpacked. The check runs whenever the tar ball is
+  about to be used; an already-unpacked
+  `vendor/python-standalone` tree is trusted without
+  re-verification (delete `vendor/` to force a refetch).
 
 ### PySide6 relocation: there are no steps
 
@@ -144,15 +147,26 @@ things:
    nothing to gain by moving them for phase 1.
 2. **Prune by computed closure, never by list.** The GUI's
    import closure is QtCore, QtGui, QtWidgets, QtSvg — but no
-   `.so` names QtDBus; the QtGui **framework binary** links it.
+   `.so` lists QtDBus; the QtGui **framework binary** links it.
    A hardcoded keep-list dropped QtDBus and the GUI died at
-   import inside the signed bundle. `build-app.sh` now BFS-walks
+   import inside the signed bundle. `build-app.sh` BFS-walks
    `otool -L` from the binding modules, the pyside/shiboken
    libraries, and the kept plugins; the closure is {QtCore,
    QtDBus, QtGui, QtSvg, QtWidgets}, 5 frameworks, ~57 MB of
    the wheel's 163 MB `Qt/lib`. With the Qml tree, the
    translations, the three standalone designer apps, and the
-   tool binaries gone, PySide6 is 116 MB of the wheel's 348 MB.
+   tool binaries gone, PySide6 is 104 MB of the wheel's 348
+   MB. The walk is bash-3.2-safe (newline-joined queue,
+   space-delimited keep set, no associative arrays): the
+   stock macOS `/bin/bash` and the GitHub runner images ship
+   3.2, and #1453's builder runs there. The plugin tree
+   prunes by category the same way: platforms (cocoa,
+   minimal, offscreen) and iconengines (svgicon) stay; every
+   other category ships dylibs that link the frameworks the
+   closure just deleted (measured: `tls` and
+   `networkinformation` need QtNetwork, `imageformats` needs
+   QtPdf, `designer` needs a dozen) — 15 MB of dangling
+   dlopens or dead weight removed with them.
 3. **The x86_64 slices ride along.** The Qt pair ship
    universal2 wheels; the arm64-only `lipo -thin` pass is
    #1452's call (it halves the frameworks again, and every
@@ -213,11 +227,19 @@ survives the exec. `lsappinfo` shows the process as
 front, foreground; the menu bar reads `msks`; a second `open`
 activates the running instance instead of launching another.
 (The #1048 shim's two-process shape lost exactly this.) One
-cosmetic residue: System Events names the process
+cosmetic residue: System Events calls the process
 `python3.14` — the executable's basename — which only affects
 AppleScript addressing, not the Dock, Cmd-Tab, or the menu
 bar. Naming the exec'd binary `msks` (a copy of
 `python3.14` in `bin/`) would clean it if anyone cares.
+
+The smoke runs the stub itself, not just the interpreter it
+execs: `Contents/MacOS/msks --help` reaches the CLI's `gui`
+command through the stub's path derivation, env scrub, argv
+construction, and exec, and renders help without opening a
+window (the Qt import lives inside `run()`, which `--help`
+never reaches). A launcher regression would otherwise leave
+a green build over a dead app.
 
 ### The seal: a signed bundle is immutable at runtime
 
@@ -259,16 +281,19 @@ phase 2's onboarding host check, not to this launcher.
 
 | build                    | bundle | zipped | warm build | first launch   |
 | ------------------------ | ------ | ------ | ---------- | -------------- |
-| client set, pruned       | 281 MB | 112 MB | 10 s       | 0.48–0.69 s    |
-| client set, pruned, cold | 281 MB | 112 MB | 26 s       | —              |
-| full base set, pruned    | 746 MB | 273 MB | 28 s       | —              |
+| client set, pruned       | 266 MB | 97 MB  | 10 s       | 0.48–0.69 s    |
+| client set, pruned, cold | 266 MB | 97 MB  | 26 s       | —              |
+| full base set, pruned    | 734 MB | 273 MB | 31 s       | —              |
 | full base set, unpruned  | 979 MB | 353 MB | 29 s       | —              |
 | Briefcase, client set    | 655 MB | —      | —          | 3.7 s / 1.19 s |
+
+(The pruned rows are after the plugin-category prune; the
+earlier runs without it recorded 281 MB / 746 MB.)
 
 The full base set carries the daemon's heavyweights
 (mitmproxy, litellm, boto3, tokenizers…) that the client never
 imports: 895 MB of site-packages against the client set's
-206 MB. That delta is #1451's whole brief.
+192 MB. That delta is #1451's whole brief.
 
 ## What the phase inherits
 
@@ -280,11 +305,18 @@ imports: 895 MB of site-packages against the client set's
   resolves arm64 wheels on this host; the Qt pair ship
   universal2 (arm64 inside).
 - **#1452** — the builder is `build-app.sh` nearly verbatim:
-  the computed closure, the seal order, the smoke, the stub.
-  Open decisions left to it: the real bundle identifier, the
-  CLI entry-point wrappers (pip's are deleted — their
-  shebangs name the staging path), the `lipo -thin` pass, and
-  the arm64-only runner check.
+  the computed closure, the plugin-category prune, the seal
+  order, the smoke (interpreter and stub both), and the
+  bash-3.2 constraint the walk already respects. Open
+  decisions left to it: the real bundle identifier, the CLI
+  entry-point wrappers (pip's are deleted — their shebangs
+  point at the staging path), the `lipo -thin` pass, and the
+  arm64-only runner check. On signing: the spike's
+  `codesign --deep` re-signs nested code with the entitlements
+  applied — inert for plain libraries, but the production
+  builder should sign nested code without entitlements and
+  apply them to the main executable only, the shape Apple
+  documents for `--deep`'s retirement.
 - **#1453** — the runner needs clang (it compiles the stub) and
   the pbs tarball by sha; everything else is pip. The
   `LSMinimumSystemVersion` and the entitlements A/B belong in

@@ -23,6 +23,8 @@
 
 #include <errno.h>
 #include <libgen.h>
+#include <mach-o/dyld.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,9 +49,12 @@ int main(int argc, char **argv) {
     uint32_t size = sizeof(exe_dir);
     if (_NSGetExecutablePath(exe_dir, &size) != 0)
         die("the launcher path is too long");
-    /* dirname() may write into its argument: copy first. */
+    /* dirname() may write into its argument: copy first,
+     * and terminate the copy by hand — strncpy leaves the
+     * exact-size edge (a 4095-char path) unterminated. */
     char exe_dir_copy[sizeof(exe_dir)];
     strncpy(exe_dir_copy, exe_dir, sizeof(exe_dir_copy) - 1);
+    exe_dir_copy[sizeof(exe_dir_copy) - 1] = '\0';
     char *macos_dir = dirname(exe_dir_copy);
 
     snprintf(python_path, sizeof(python_path), "%s/../Resources/Python/bin/python3.14", macos_dir);

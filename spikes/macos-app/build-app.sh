@@ -16,10 +16,12 @@
 #                   prune drops the frameworks, tools, and
 #                   apps the GUI never imports).
 #
-# Requires: clang, codesign, curl, tar, iconutil, and the
-# msks wheel (dist/msks-*.whl in the repo root, or
-# MSKS_WHEEL=/path/to/wheel). The bundled interpreter is
-# fetched once under vendor/ and pinned by sha256.
+# Requires: bash (3.2-safe: the stock macOS /bin/bash and
+# the GitHub macOS runner images ship 3.2), clang, codesign,
+# curl, tar, iconutil, and the msks wheel (dist/msks-*.whl
+# in the repo root, or MSKS_WHEEL=/path/to/wheel). The
+# bundled interpreter is fetched once under vendor/ and
+# pinned by sha256.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -62,13 +64,38 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+# --out must name a directory inside this one: the build
+# rm -rf's it up front, and a path outside (or /) would be
+# destroyed sight unseen.
+case "$OUT" in
+/*)
+  echo "--out refuses an absolute path (the build rm -rf's it)" >&2
+  exit 64
+  ;;
+esac
+case "/${OUT%/}/" in
+"//" | *"../"* | *"/./"*)
+  echo "--out must name a directory under $(pwd)" >&2
+  exit 64
+  ;;
+esac
+
 WHEEL="${MSKS_WHEEL:-$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | sort -r | head -1)}"
 if [ -z "$WHEEL" ]; then
   echo "no msks wheel found: run 'uv build --wheel' at the repo root," >&2
   echo "or set MSKS_WHEEL=/path/to/msks-*.whl" >&2
   exit 64
 fi
-VERSION="$(basename "$WHEEL" | sed -E 's/^msks-([0-9][0-9.]*)-.*\.whl$/\1/')"
+# The wheel name's version segment (the wheel spec
+# normalizes a version with underscores, never a hyphen).
+# A name the pattern cannot read is a failure, not a silent
+# pass-through: a dev build's tag would otherwise land whole
+# in CFBundleVersion (CI runs on untagged commits).
+VERSION="$(basename "$WHEEL" | sed -nE 's/^msks-([^-]+)-.+\.whl$/\1/p')"
+if [ -z "$VERSION" ]; then
+  echo "cannot read a version from $(basename "$WHEEL")" >&2
+  exit 64
+fi
 APP="$OUT/msks.app"
 CONT="$APP/Contents"
 PREFIX="$CONT/Resources/Python"
@@ -83,7 +110,13 @@ note() { printf '   %s\n' "$*"; }
 step "python-build-standalone ${PBS_PY} (${PBS_TAG})"
 mkdir -p vendor
 if [ ! -x vendor/python-standalone/bin/python3.14 ]; then
-  [ -f vendor/pbs.tar.gz ] || curl -sL -o vendor/pbs.tar.gz "$PBS_URL"
+  # Download to a .part and move into place: a killed curl
+  # leaves no half tar ball for the sha check to puzzle
+  # over.
+  if [ ! -f vendor/pbs.tar.gz ]; then
+    curl -sL -o vendor/pbs.tar.gz.part "$PBS_URL"
+    mv vendor/pbs.tar.gz.part vendor/pbs.tar.gz
+  fi
   echo "$PBS_SHA256  vendor/pbs.tar.gz" | shasum -a 256 -c - >/dev/null ||
     {
       echo "sha256 mismatch on vendor/pbs.tar.gz" >&2
@@ -99,7 +132,7 @@ note "vendor/python-standalone ($(du -sh vendor/python-standalone | cut -f1) unp
 
 step "staging $APP"
 rm -rf "$OUT"
-mkdir -p "$CONT/MacOS" "$CONT/Frameworks" "$CONT/Resources"
+mkdir -p "$CONT/MacOS" "$CONT/Resources"
 ditto vendor/python-standalone "$PREFIX"
 note "Contents/Resources/Python: the relocatable prefix (bin, lib, include, share)"
 
@@ -145,39 +178,69 @@ if [ "$PRUNE" = 1 ]; then
   # and offscreen platforms the smoke uses). A hardcoded list
   # drifted once already: no .so lists QtDBus, but the QtGui
   # framework itself links it, and the GUI died at import.
-  SEEDS=(
-    QtWidgets.abi3.so QtGui.abi3.so QtCore.abi3.so QtSvg.abi3.so
-    "$(ls "$SITE"/PySide6/libpyside6.abi3.*.dylib)"
-    "$(ls "$SITE"/shiboken6/libshiboken6.abi3.*.dylib)"
-    Qt/plugins/platforms/libqcocoa.dylib
-    Qt/plugins/platforms/libqminimal.dylib
-    Qt/plugins/platforms/libqoffscreen.dylib
-    Qt/plugins/iconengines/libqsvgicon.dylib
-  )
-  declare -A KEEP=()
-  QUEUE=()
-  for seed in "${SEEDS[@]}"; do
-    QUEUE+=("$SITE/PySide6/$seed")
+  #
+  # The walk is bash-3.2-safe on purpose: newline-joined
+  # strings for the queue, a space-delimited KEEP with
+  # case-membership, no associative arrays — the stock macOS
+  # bash and the GitHub runner images ship 3.2. Every queue
+  # entry carries its ABSOLUTE path (the pyside and shiboken
+  # libraries live under different roots); prefixing $SITE
+  # again would double the path and silently skip them.
+  QUEUE=""
+  for seed in QtWidgets QtGui QtCore QtSvg; do
+    QUEUE="$QUEUE$SITE/PySide6/$seed.abi3.so"$'\n'
   done
-  while [ "${#QUEUE[@]}" -gt 0 ]; do
-    path="${QUEUE[0]}"
-    QUEUE=("${QUEUE[@]:1}")
+  QUEUE="$QUEUE$(find "$SITE/PySide6" -maxdepth 1 -name 'libpyside6.abi3.*.dylib' -print 2>/dev/null)"$'\n'
+  QUEUE="$QUEUE$(find "$SITE/shiboken6" -maxdepth 1 -name 'libshiboken6.abi3.*.dylib' -print 2>/dev/null)"$'\n'
+  for plug in libqcocoa libqminimal libqoffscreen; do
+    QUEUE="$QUEUE$SITE/PySide6/Qt/plugins/platforms/$plug.dylib"$'\n'
+  done
+  QUEUE="$QUEUE$SITE/PySide6/Qt/plugins/iconengines/libqsvgicon.dylib"$'\n'
+  KEEP=" "
+  while [ -n "$QUEUE" ]; do
+    # First line of the queue: %% with the pattern "$'\n'*"
+    # strips the longest suffix that starts with a newline —
+    # everything from the FIRST newline on — leaving the
+    # head. A bare %%"$'\n'" would strip only the trailing
+    # newline and hand the whole blob to [ -f ].
+    path="${QUEUE%%$'\n'*}"
+    QUEUE="${QUEUE#*$'\n'}"
     [ -f "$path" ] || continue
+    # A library that links no Qt framework (shiboken) yields
+    # an empty match list: the normal leaf case, not a
+    # failure — under set -o pipefail the bare grep would
+    # abort the build. The `|| true` sits on the whole
+    # assignment (not between grep and sed: `a || b | c`
+    # binds as `a || (b | c)`, and a succeeding grep would
+    # bypass the sed entirely).
     refs=$(otool -L "$path" 2>/dev/null |
       grep -oE '@rpath/Qt[A-Za-z0-9]+\.framework' |
-      sed -E 's|@rpath/(Qt[A-Za-z0-9]+)\.framework|\1|' | sort -u)
+      sed -E 's|@rpath/(Qt[A-Za-z0-9]+)\.framework|\1|' |
+      sort -u) || true
     for name in $refs; do
-      [ -n "${KEEP[$name]:-}" ] && continue
-      KEEP["$name"]=1
-      QUEUE+=("$SITE/PySide6/Qt/lib/$name.framework/Versions/A/$name")
+      case "$KEEP" in *" $name "*) continue ;; esac
+      KEEP="$KEEP$name "
+      QUEUE="$QUEUE$SITE/PySide6/Qt/lib/$name.framework/Versions/A/$name"$'\n'
     done
   done
-  note "Qt closure: ${!KEEP[*]}"
+  note "Qt closure:${KEEP% }"
   for fw in "$SITE"/PySide6/Qt/lib/Qt*.framework; do
     name="$(basename "$fw" .framework)"
-    [ -n "${KEEP[$name]:-}" ] && continue
+    case "$KEEP" in *" $name "*) continue ;; esac
     rm -rf "$fw"
     rm -f "$SITE/PySide6/${name}.abi3.so"
+  done
+  # The plugin categories the GUI reaches: platforms (cocoa
+  # at runtime, minimal/offscreen for the smoke) and
+  # iconengines (the svgicon). Every other category ships
+  # dylibs that link the frameworks the prune just deleted
+  # (measured: tls and networkinformation need QtNetwork,
+  # imageformats needs QtPdf, designer needs a dozen) —
+  # dangling dlopens or dead weight in every build.
+  for plugdir in "$SITE"/PySide6/Qt/plugins/*/; do
+    name="$(basename "$plugdir")"
+    case "$name" in platforms | iconengines) continue ;; esac
+    rm -rf "$plugdir"
   done
   rm -rf "$SITE/PySide6/Qt/qml" "$SITE/PySide6/Qt/translations" \
     "$SITE/PySide6/Qt/bin"
@@ -273,10 +336,29 @@ from msks.client.gui.app import run
 print('   the GUI module imports:', run.__name__)
 import os
 os.environ['QT_QPA_PLATFORM'] = 'offscreen'
-from PySide6 import QtWidgets
+from PySide6 import QtWidgets, QtGui
 app = QtWidgets.QApplication([])
 print('   PySide6 instantiates offscreen:', app is not None)
+# The window icon (app.py loads it at startup) rides the
+# iconengines plugin the prune keeps — and the plugin
+# categories it deletes (imageformats' icns handler among
+# them) are nothing the GUI reads through Qt: PNG decodes
+# inside QtGui, the Dock/Finder icns goes through
+# LaunchServices, not Qt.
+from pathlib import Path
+msks_root = Path(find_spec('msks').submodule_search_locations[0])
+icon = QtGui.QIcon(str(msks_root / 'client/gui/icons/msks.svg'))
+print('   the window icon loads:', not icon.isNull())
 "
+
+# The launcher itself: the stub's path derivation, env
+# scrub, argv construction, and exec all run here — `--help`
+# reaches the CLI's gui command through the stub and renders
+# help without opening a window (the Qt import lives inside
+# run(), which --help never reaches). A launcher regression
+# would otherwise leave a green build over a dead app.
+"${SCRUB[@]}" "$CONT/MacOS/msks" --help >/dev/null
+note "the launcher execs the bundled interpreter over the CLI"
 
 # --- 9. ad-hoc signing with the hardened runtime -------------------
 
