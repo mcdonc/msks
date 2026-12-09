@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.15.2] - 2026-12-08
+
 ### Fixed
 
 - **The macOS host setup's NFQUEUE package (#1440).** A fresh
