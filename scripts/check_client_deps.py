@@ -72,19 +72,31 @@ JUSTIFIED_UNIMPORTED = {
     "certifi",
 }
 
+
 # The names the daemon alone imports — the base dependencies the
 # bundle leaves out. A client import of any of these is the bug
 # the import gate exists to catch.
-DAEMON_ONLY = (
-    "alembic",
-    "aiosqlite",
-    "fastapi",
-    "litellm",
-    "mitmproxy",
-    "pydantic",
-    "sqlalchemy",
-    "uvicorn",
-)
+def requirement_name(requirement: str) -> str:
+    """The distribution name a requirement string declares."""
+    match = re.match(r"\s*([A-Za-z0-9._-]+)", requirement)
+    assert match is not None, f"unreadable requirement: {requirement!r}"
+    return match.group(1).lower()
+
+
+def daemon_only_names() -> frozenset[str]:
+    """The names the daemon alone imports: what the base
+    dependencies declare and the client group does not.
+
+    Derived, not listed: a new daemon-only base dependency is
+    blocked the day it lands, and a name that moves into the
+    group stops being blocked — the blocklist and the two
+    declarations can never disagree. A client import of any of
+    these is the bug the import gate exists to catch (#1451).
+    """
+    with PYPROJECT.open("rb") as fh:
+        data = tomllib.load(fh)
+    base = {requirement_name(r) for r in data["project"]["dependencies"]}
+    return frozenset(base - set(client_group_names()))
 
 
 def client_tree_paths() -> list[Path]:
@@ -102,7 +114,7 @@ def module_name(path: Path) -> str:
 
 def from_statement_names(node: ast.ImportFrom) -> list[str]:
     """The names a from-import declares; relative imports (level
-    nonzero) and star imports stay inside msks and return empty."""
+    nonzero) stay inside msks and return empty."""
     if node.level or not node.module:
         return []
     return [node.module]
@@ -145,12 +157,7 @@ def client_group_names() -> list[str]:
     with PYPROJECT.open("rb") as fh:
         data = tomllib.load(fh)
     requirements = data["dependency-groups"]["client"]
-    names = []
-    for req in requirements:
-        match = re.match(r"\s*([A-Za-z0-9._-]+)", req)
-        assert match is not None, f"unreadable requirement: {req!r}"
-        names.append(match.group(1).lower())
-    return names
+    return [requirement_name(req) for req in requirements]
 
 
 def declared_gate_problems() -> list[str]:
@@ -213,9 +220,12 @@ class DaemonOnlyBlocker:
     in the failing import's traceback.
     \"\"\"
 
+    def __init__(self, blocked):
+        self.blocked = blocked
+
     def find_spec(self, fullname, path=None, target=None):
         top = fullname.split(".")[0]
-        if top in mod.DAEMON_ONLY:
+        if top in self.blocked:
             raise ImportError(
                 f"{fullname}: daemon-only dependency — the client"
                 " tree must not import it (#1451)"
@@ -223,21 +233,33 @@ class DaemonOnlyBlocker:
         return None
 
 
-sys.meta_path.insert(0, DaemonOnlyBlocker())
+blocked = mod.daemon_only_names()
+sys.meta_path.insert(0, DaemonOnlyBlocker(blocked))
 
+# A failure in a module whose own file declares a daemon-only
+# import is a root cause; the rest are importers cascading from
+# it. Root causes print first, so a failing run names where to
+# fix before it names what broke.
+roots = set()
 failures = []
 for path in mod.client_tree_paths():
     name = mod.module_name(path)
     try:
         __import__(name)
     except Exception as exc:  # report, then fail below
-        failures.append(f"{name}: {type(exc).__name__}: {exc}")
+        message = f"{type(exc).__name__}: {exc}"
+        failures.append(f"{name}: {message}")
+        imports = mod.file_import_names(path)
+        if any(n.split(".")[0] in blocked for n in imports):
+            roots.add(name)
 
+for name in sorted(roots):
+    print(f"FAIL (root cause) {name}")
 for line in failures:
     print(f"FAIL {line}")
 print(
     f"imported {len(mod.client_tree_paths())} modules,"
-    f" {len(failures)} failures"
+    f" {len(failures)} failures ({len(roots)} root causes)"
 )
 sys.exit(1 if failures else 0)
 """
@@ -246,13 +268,20 @@ sys.exit(1 if failures else 0)
 def import_gate_problems() -> list[str]:
     """The import gate's failures, one line each (empty when the
     walk passes)."""
-    result = subprocess.run(
-        [sys.executable, "-c", DRIVER, str(SCRIPT)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        cwd=REPO_ROOT,
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", DRIVER, str(SCRIPT)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            cwd=REPO_ROOT,
+        )
+    except subprocess.TimeoutExpired:
+        return [
+            "client-tree import walk timed out after 120s (#1451)"
+            " — a module-level import is blocking; run the driver"
+            " directly for the culprit"
+        ]
     if result.returncode == 0:
         return []
     return [
@@ -331,13 +360,25 @@ def wheel_gate_problems() -> list[str]:
 
     # The lock's client group must match pyproject's exactly — a
     # drift means uv lock was not run after the group changed.
-    locked_group = lock_client_group(packages)
+    try:
+        locked_group = lock_client_group(packages)
+    except KeyError:
+        return [
+            "uv.lock holds no client-group resolution (#1451) — run uv lock"
+        ]
     if locked_group != sorted(client_group_names()):
         return [
             "uv.lock's client group does not match pyproject's"
             " (#1451) — run uv lock"
         ]
+    return missing_wheel_problems(packages, locked_group)
 
+
+def missing_wheel_problems(
+    packages: dict[str, list[dict]], locked_group: list[str]
+) -> list[str]:
+    """The closure's packages that lack a macOS arm64 wheel at
+    the locked version, one line each."""
     closure = client_closure(packages, locked_group)
     missing = [
         name
