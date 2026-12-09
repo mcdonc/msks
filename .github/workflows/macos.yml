@@ -38,6 +38,8 @@ on:
       - "src/msks/tests/test_gui_terminal.py" # the pty suite runs on the mac too (#1074)
       - "src/msks/tests/test_client_deps.py" # the client group's pins (#1451)
       - "scripts/check_client_deps.py"
+      - "scripts/build-app.sh" # the macOS app builder (#1452)
+      - "scripts/app/**" # its launcher and entitlements
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -52,6 +54,8 @@ on:
       - "src/msks/tests/test_gui_terminal.py" # the pty suite runs on the mac too (#1074)
       - "src/msks/tests/test_client_deps.py" # the client group's pins (#1451)
       - "scripts/check_client_deps.py"
+      - "scripts/build-app.sh" # the macOS app builder (#1452)
+      - "scripts/app/**" # its launcher and entitlements
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -179,6 +183,42 @@ jobs:
             --only-group client --python "$(command -v python)"
           uv pip install --python "$client_venv/bin/python" --no-deps -e .
           "$client_venv/bin/python" scripts/check_client_deps.py
+
+  # The bundle builder (#1452), kept off the verify job's
+  # runner bill and its 30-minute budget: the build is its own
+  # gate — the smoke steps inside scripts/build-app.sh run the
+  # bundled interpreter and all three launcher stubs with no
+  # Python on PATH, assert the strict codesign verify, and
+  # assert the ad-hoc Gatekeeper rejection — so a green step
+  # here is the phase-1 acceptance, minus the double-click
+  # (LaunchServices association needs a GUI session the
+  # runner's environment does not provide; the release smoke
+  # #1453 owns the rest). The artifact rides every PR that
+  # touches the builder for a manual open.
+  build-app:
+    if: github.event_name != 'schedule'
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      TMPDIR: /tmp
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Build the app
+        run: |
+          python -m pip install --quiet uv
+          scripts/build-app.sh
+
+      - name: Stage the bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: msks-app
+          path: dist/msks.app.zip
+          retention-days: 7
 
   drift:
     if: >-

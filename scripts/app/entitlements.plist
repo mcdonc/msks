@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The hardened runtime's entitlements, each with the
+	     reason it is carried (measured on macOS 27.2, arm64,
+	     during the #1450 spike; the build's smoke re-runs the
+	     app under them on every build). -->
+	<!-- disable-library-validation: the app runs with an empty
+	     entitlements dict under ad-hoc signing (every Mach-O
+	     in the tree is ad-hoc signed with no team, and dyld's
+	     Library Validation does not reject no-team code loaded
+	     by a no-team main) — but a Developer-ID/notarized
+	     signature is the phase's future, and a team-signed
+	     main refuses the wheels' ad-hoc nested code without
+	     this entitlement. Carrying it now keeps the
+	     notarization switch a one-line change. -->
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
+	<!-- allow-unsigned-executable-memory: the widgets-only Qt
+	     import of this GUI never maps RWX (measured by
+	     launching with the entitlement removed), but Qt minor
+	     versions have historically needed it for some
+	     QtGui/QtQml paths, and a hardened-runtime kill there
+	     is a crash at a user's screen rather than a build
+	     error. It costs nothing under ad-hoc signing. -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>
