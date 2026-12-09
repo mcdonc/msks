@@ -163,13 +163,17 @@ does not change](#what-does-not-change)).
 
 The seed also writes a per-boot script (#1441). cloud-init runs it
 on every boot, and it replants the stored line into each
-`authorized_keys` file the same way: appended when the file lacks
-it, and never removed. A restart that loses the line on the way —
-the re-provisioning one a changed mount set triggers among them —
-self-heals on the next start, so a shell never depends on which
-kind of restart preceded it. The seed script parks the planter
-before its own plants, so a first boot that fails partway still
-leaves the planter behind.
+`authorized_keys` file the same way: the line is appended when the
+file lacks it, and no line is ever removed. A restart can lose the
+stored line on the way, whatever kind of restart it was. The next
+start replants it, so a shell never depends on which kind of
+restart preceded it. The planter waits for the `/home` volume's
+mount before it writes, the same wait the seed script's own halves
+take. A boot whose volume will not mount waits up to twenty minutes
+in cloud-init's final stage. A guest with no volume disk waits one
+minute, then plants under the root filesystem's `/home`. The seed
+script parks the planter before its own plants, so a first boot
+that fails partway still leaves the planter behind.
 
 ### Or recreate the workspace
 

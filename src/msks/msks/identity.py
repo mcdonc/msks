@@ -252,11 +252,12 @@ def per_boot_keys_script(public_key: str, login_user: str | None) -> str:
     whatever dropped it.
 
     The login user's plant is guarded twice: the account must
-    exist (per-boot runs ahead of the per-instance script on a
-    first boot, before ``useradd`` has made it) and carry a
-    regular uid — the same line the per-instance script drew
-    between a system account and a seeded one. Root and the msks
-    user ride unguarded: the image ships both.
+    exist — the planter's first run is the boot after the seed
+    parks it, and an account a failed ``useradd`` never made
+    stays unplanted — and carry a regular uid, the same line the
+    per-instance script drew between a system account and a
+    seeded one. Root and the msks user ride unguarded: the image
+    ships both.
     """
     luser = login_user if login_user not in (None, "root", "msks") else ""
     return (

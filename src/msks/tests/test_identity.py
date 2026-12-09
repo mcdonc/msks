@@ -655,6 +655,10 @@ def test_the_per_boot_planter_rides_every_keyed_seed() -> None:
         "/var/lib/cloud/scripts/per-boot/50-msks-mounts"
     )
     assert KEYS_PER_BOOT_DIR not in keyless_seed_script(0, None)
+    # Precision on that last assert: a keyless seed with mounts
+    # still parks the mounts half's installer under the same
+    # directory — the keys planter is the half the keyless seed
+    # carries none of.
     planter = per_boot_keys_script(PUBLIC, "alice")
     assert f"key='{PUBLIC}'" in planter
     assert "luser='alice'" in planter
@@ -712,10 +716,11 @@ def test_the_per_boot_planter_replants_a_lost_line(tmp_path) -> None:
 
 
 def test_the_per_boot_planter_skips_a_missing_account(tmp_path) -> None:
-    """First-boot shape: per-boot runs before the per-instance
-    script has made the account, so the login user's plant stands
-    down (root and msks still plant) and the script exits clean —
-    the per-instance script owns the account's first plant."""
+    """The account-missing shape: an account a failed ``useradd``
+    never made (or a name the per-instance script refused to seed)
+    stays unplanted, while root and msks still plant, and the
+    script exits clean — the per-instance script owns the
+    account's first plant."""
     sandbox = prepare_sandbox(tmp_path)
     done = run_planter(sandbox, luser_uid=None)
     assert done.returncode == 0, done.stderr
