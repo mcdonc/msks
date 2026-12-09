@@ -8,6 +8,14 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **`scripts/build-app.sh` (#1452).** The macOS app bundle
+  builder: `scripts/build-app.sh` builds `dist/msks.app` — the
+  GUI, the CLI, and the term-popup launcher in an ad-hoc-signed
+  bundle with the client dependency set frozen from
+  `uv.lock`. The bundle runs with no Python on `PATH` and
+  reads the user's existing client config, so it works against
+  an `msks-setup-macos-host` install with no setup of its own.
+  The macOS CI lane builds it on every change to the builder.
 - **The `client` dependency group (#1451).** The macOS app
   bundle's install set is what the CLI, the TUI, and the GUI
   import, with none of the daemon-only packages. It is declared
