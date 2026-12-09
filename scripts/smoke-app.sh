@@ -98,7 +98,7 @@ note "the term-popup bin stub runs (the module's usage exit)"
 # version (what the CLI reports) must name the same release —
 # a build that staged the wrong wheel answers here.
 PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' \
-  "$CONT/Info.plist" 2>/dev/null)"
+  "$CONT/Info.plist" 2>/dev/null)" || true
 if [ -z "$PLIST_VERSION" ]; then
   echo "the plist carries no CFBundleVersion" >&2
   exit 1

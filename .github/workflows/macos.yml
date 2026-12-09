@@ -230,13 +230,9 @@ jobs:
       - name: Build and smoke the app
         run: |
           python -m pip install --quiet uv
-          scripts/build-app.sh
-          version=$(basename "$(find dist -maxdepth 1 -name 'msks-*.whl')" |
-            sed -nE 's/^msks-([^-]+)-.\+\.whl$/\1/p')
-          [ -n "$version" ] || { echo "cannot read the version from the wheel"; exit 1; }
-          mv dist/msks.app.zip "dist/msks-${version}-macos-arm64.app.zip"
+          scripts/build-app.sh --release-name
           rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
-          ditto -x -k "dist/msks-${version}-macos-arm64.app.zip" "$RUNNER_TEMP/app-smoke"
+          ditto -x -k dist/msks-*-macos-arm64.app.zip "$RUNNER_TEMP/app-smoke"
           scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
 
       - name: Stage the bundle
