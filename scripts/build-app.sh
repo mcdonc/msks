@@ -365,7 +365,7 @@ while IFS= read -r f; do
   [ -n "$f" ] || continue
   if lipo -thin arm64 "$f" -o "$f.thin" &&
     mv "$f.thin" "$f" &&
-    codesign --force --sign - --timestamp=none "$f"; then
+    codesign --force --sign - --timestamp=none "$f" 2>/dev/null; then
     thinned=$((thinned + 1))
   else
     echo "cannot thin $f" >&2

@@ -41,6 +41,7 @@ on:
       # (the client subpackage's own tree is above; these ride
       # every bundle, so a change to them belongs on this lane)
       - "src/msks/msks/identity.py"
+      - "src/msks/msks/agecrypto.py"
       - "src/msks/msks/configio.py"
       - "src/msks/msks/conformance_args.py"
       - "src/msks/msks/spec/**"
@@ -64,6 +65,7 @@ on:
       # (the client subpackage's own tree is above; these ride
       # every bundle, so a change to them belongs on this lane)
       - "src/msks/msks/identity.py"
+      - "src/msks/msks/agecrypto.py"
       - "src/msks/msks/configio.py"
       - "src/msks/msks/conformance_args.py"
       - "src/msks/msks/spec/**"
