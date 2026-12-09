@@ -28,7 +28,7 @@ list). The spike replaces it:
   repo's. The hand-rolled build takes the wheel the release
   workflow already produces.
 - **No control over the tree.** The bundle it built here is
-  655 MB against the hand-rolled 281 MB, because the prune
+  655 MB against the hand-rolled 266 MB, because the prune
   (the computed Qt closure below) has no hook in its template.
   Its first launch took 3.7 s (no bytecode precompile; 1.19 s
   on the second) against 0.48–0.69 s precompiled.
@@ -66,7 +66,7 @@ From this directory, with the wheel built at the repo root
 (`uv build --wheel` in the devenv shell):
 
 ```sh
-./build-app.sh --client-only   # 281 MB, the phase-1 shape
+./build-app.sh --client-only   # 266 MB, the phase-1 shape
 open build/msks.app
 ```
 
@@ -152,7 +152,7 @@ things:
    import inside the signed bundle. `build-app.sh` BFS-walks
    `otool -L` from the binding modules, the pyside/shiboken
    libraries, and the kept plugins; the closure is {QtCore,
-   QtDBus, QtGui, QtSvg, QtWidgets}, 5 frameworks, ~57 MB of
+   QtDBus, QtGui, QtSvg, QtWidgets}, 5 frameworks, 45 MB of
    the wheel's 163 MB `Qt/lib`. With the Qml tree, the
    translations, the three standalone designer apps, and the
    tool binaries gone, PySide6 is 104 MB of the wheel's 348
@@ -292,8 +292,9 @@ earlier runs without it recorded 281 MB / 746 MB.)
 
 The full base set carries the daemon's heavyweights
 (mitmproxy, litellm, boto3, tokenizers…) that the client never
-imports: 895 MB of site-packages against the client set's
-192 MB. That delta is #1451's whole brief.
+imports: 895 MB of site-packages before its prune (652 MB
+after) against the client set's 192 MB. That delta is #1451's
+whole brief.
 
 ## What the phase inherits
 
@@ -316,7 +317,10 @@ imports: 895 MB of site-packages against the client set's
   applied — inert for plain libraries, but the production
   builder should sign nested code without entitlements and
   apply them to the main executable only, the shape Apple
-  documents for `--deep`'s retirement.
+  documents for `--deep`'s retirement. The `--out` guard
+  checks the textual path only; a symlinked target is
+  followed by `rm -rf`, so the production builder wants a
+  resolved-path check.
 - **#1453** — the runner needs clang (it compiles the stub) and
   the pbs tarball by sha; everything else is pip. The
   `LSMinimumSystemVersion` and the entitlements A/B belong in

@@ -75,7 +75,7 @@ case "$OUT" in
 esac
 case "/${OUT%/}/" in
 "//" | *"../"* | *"/./"*)
-  echo "--out must name a directory under $(pwd)" >&2
+  echo "--out must be a plain relative path with no . or .. components" >&2
   exit 64
   ;;
 esac
@@ -190,8 +190,8 @@ if [ "$PRUNE" = 1 ]; then
   for seed in QtWidgets QtGui QtCore QtSvg; do
     QUEUE="$QUEUE$SITE/PySide6/$seed.abi3.so"$'\n'
   done
-  QUEUE="$QUEUE$(find "$SITE/PySide6" -maxdepth 1 -name 'libpyside6.abi3.*.dylib' -print 2>/dev/null)"$'\n'
-  QUEUE="$QUEUE$(find "$SITE/shiboken6" -maxdepth 1 -name 'libshiboken6.abi3.*.dylib' -print 2>/dev/null)"$'\n'
+  QUEUE="$QUEUE$(find "$SITE/PySide6" -maxdepth 1 -name 'libpyside6.abi3.*.dylib' -print)"$'\n'
+  QUEUE="$QUEUE$(find "$SITE/shiboken6" -maxdepth 1 -name 'libshiboken6.abi3.*.dylib' -print)"$'\n'
   for plug in libqcocoa libqminimal libqoffscreen; do
     QUEUE="$QUEUE$SITE/PySide6/Qt/plugins/platforms/$plug.dylib"$'\n'
   done
@@ -348,7 +348,8 @@ print('   PySide6 instantiates offscreen:', app is not None)
 from pathlib import Path
 msks_root = Path(find_spec('msks').submodule_search_locations[0])
 icon = QtGui.QIcon(str(msks_root / 'client/gui/icons/msks.svg'))
-print('   the window icon loads:', not icon.isNull())
+assert not icon.isNull(), 'the window icon does not load (iconengines pruned?)'
+print('   the window icon loads: True')
 "
 
 # The launcher itself: the stub's path derivation, env
