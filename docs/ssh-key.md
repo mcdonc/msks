@@ -161,6 +161,16 @@ counter, and the next `msks ssh` re-pins with a notice that says
 what caused it. That notice is about the guest's host key ([what
 does not change](#what-does-not-change)).
 
+The seed also writes a per-boot script (#1441). cloud-init runs it
+on every boot, and it replants the stored line into each
+`authorized_keys` file the same way: appended when the file lacks
+it, and never removed. A restart that loses the line on the way —
+the re-provisioning one a changed mount set triggers among them —
+self-heals on the next start, so a shell never depends on which
+kind of restart preceded it. The seed script parks the planter
+before its own plants, so a first boot that fails partway still
+leaves the planter behind.
+
 ### Or recreate the workspace
 
 `msks rm` and a fresh `msks create` give a workspace whose stored

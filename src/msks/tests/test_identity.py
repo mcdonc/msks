@@ -8,11 +8,14 @@ import subprocess
 import pytest
 from cryptography.hazmat.primitives import serialization
 from msks.identity import (
+    KEYS_PER_BOOT_DIR,
+    KEYS_PER_BOOT_INSTALLER,
     MIME_BOUNDARY,
     compose_user_data,
     home_mount_wait_block,
     keyless_seed_script,
     operator_content_type,
+    per_boot_keys_script,
     seed_script,
     trailing_newline,
     unique_boundary,
@@ -71,7 +74,7 @@ def test_seed_script_plants_both_users_and_the_trust_store() -> None:
     script = seed_script(PUBLIC)
     assert script.startswith("#!/bin/sh\n")
     assert f"key='{PUBLIC}'" in script
-    assert script.count("grep -qxF") == 2
+    assert script.count("grep -qxF") == 5
     assert "/root/.ssh/authorized_keys" in script
     assert "/home/msks/.ssh/authorized_keys" in script
     assert "chown msks:msks" in script
@@ -81,10 +84,13 @@ def test_seed_script_plants_both_users_and_the_trust_store() -> None:
     assert "cp -a /etc/skel/. /home/msks/" in script
     assert "chown -R msks:msks /home/msks" in script
     assert "install -d -m 0700 -o msks -g msks /home/msks/.ssh" in script
-    # Idempotent shape: the append only runs when grep misses.
-    assert script.count("|| printf") == 2
-    assert script.count(">> /root/.ssh/authorized_keys") == 1
-    assert script.count(">> /home/msks/.ssh/authorized_keys") == 1
+    # Idempotent shape: the append only runs when grep misses. The
+    # #1441 per-boot planter plants its own three (root, msks, and
+    # the login user's guarded half) beside the per-instance
+    # script's two.
+    assert script.count("|| printf") == 5
+    assert script.count(">> /root/.ssh/authorized_keys") == 2
+    assert script.count(">> /home/msks/.ssh/authorized_keys") == 2
     # The console challenge's trust store (#123): the workspace id
     # principal, the key's own two fields (the authorized_keys
     # comment is not signers syntax), root-owned and private.
@@ -124,11 +130,13 @@ def test_seed_script_provisions_a_named_login_user() -> None:
     assert 'install -d -m 0755 "/home/$luser"' in script
     assert 'cp -a /etc/skel/. "/home/$luser/" || true' in script
     assert 'install -d -m 0700 "/home/$luser/.ssh"' in script
-    assert script.count('>> "/home/$luser/.ssh/authorized_keys"') == 1
+    # The per-boot planter (#1441) plants the same path behind its
+    # own account guard, so the append count is two.
+    assert script.count('>> "/home/$luser/.ssh/authorized_keys"') == 2
     assert 'chown -R "$luser:" "/home/$luser"' in script
     assert 'chmod 0600 "/home/$luser/.ssh/authorized_keys"' in script
     # The root and msks lines ride along unchanged.
-    assert script.count("grep -qxF") == 3
+    assert script.count("grep -qxF") == 6
 
 
 def test_seed_script_skips_a_system_account_name() -> None:
@@ -173,6 +181,10 @@ def sandboxed(script: str, sandbox) -> str:
             "/usr/local/share/ca-certificates",
             f"{sandbox}/usr-local-ca",
         )
+        # #1441: the per-boot key planter parks under cloud-init's
+        # per-boot scripts directory — pointed into the sandbox
+        # before any test runs the seed for real.
+        .replace("/var/lib/cloud/scripts/per-boot", f"{sandbox}/per-boot")
         # #662: the home-volume wait reads the guest's mount table
         # and scans its virtio disks — pointed into the sandbox so
         # a scenario decides what is mounted and whether a
@@ -579,6 +591,148 @@ def test_the_home_volume_wait_rides_every_seed() -> None:
     assert "systemctl is-" not in wait
     assert "systemctl status" not in wait
     assert "systemctl show" not in wait
+
+
+def run_planter(sandbox, luser_uid: str | None):
+    """Execute the parked #1441 planter under stubbed guest tools.
+
+    This runs the planter the way cloud-init's per-boot stage
+    would, against the sandbox's already-mounted /home (the
+    wait's one-grep fast path). The ``id`` stub answers the
+    login user's uid the scenario wants — None means the account
+    is missing — while ``install`` and ``chown`` take the same
+    log-and-mkdir shapes ``run_seed`` gives them."""
+    stubs = sandbox / "bin"
+    stubs.mkdir(exist_ok=True)
+    log = sandbox / "stub.log"
+    if luser_uid is None:
+        stubs.joinpath("id").write_text("#!/bin/sh\nexit 1\n")
+    else:
+        stubs.joinpath("id").write_text(
+            f'#!/bin/sh\n[ "$1" = "-u" ] || exit 1\necho {luser_uid}\n'
+        )
+    stubs.joinpath("chown").write_text(
+        f'#!/bin/sh\necho "chown $*" >> "{log}"\n'
+    )
+    stubs.joinpath("install").write_text(
+        "#!/bin/sh\n"
+        f'echo "install $*" >> "{log}"\n'
+        "for arg; do case $arg in -*) ;; *) dir=$arg ;; esac; done\n"
+        'exec mkdir -p "$dir"\n'
+    )
+    for stub in stubs.iterdir():
+        stub.chmod(0o755)
+    return subprocess.run(
+        [
+            "sh",
+            "-c",
+            sandboxed(per_boot_keys_script(PUBLIC, "alice"), sandbox),
+        ],
+        env={"PATH": f"{stubs}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        timeout=50,
+    )
+
+
+def test_the_per_boot_planter_rides_every_keyed_seed() -> None:
+    """#1441's ride: every keyed seed parks the per-boot planter
+    under cloud-init's per-boot directory, executable, and parks
+    it first — a per-instance run that fails partway (a full home
+    volume among them) still leaves the planter behind, so every
+    later boot re-plants through it. The keyless seed parks
+    nothing: there is no key to plant."""
+    keyed = seed_script(PUBLIC, "alice")
+    assert f"cat > '{KEYS_PER_BOOT_INSTALLER}' <<'MSEOF'" in keyed
+    assert f"chmod 0755 '{KEYS_PER_BOOT_INSTALLER}'" in keyed
+    assert keyed.index(KEYS_PER_BOOT_INSTALLER) < keyed.index(
+        "install -d -m 0755 -o msks -g msks /home/msks"
+    )
+    # The name sorts ahead of the mounts half's installer, so an
+    # account's keys land before the share mounts a boot tries to
+    # use.
+    assert KEYS_PER_BOOT_INSTALLER < (
+        "/var/lib/cloud/scripts/per-boot/50-msks-mounts"
+    )
+    assert KEYS_PER_BOOT_DIR not in keyless_seed_script(0, None)
+    planter = per_boot_keys_script(PUBLIC, "alice")
+    assert f"key='{PUBLIC}'" in planter
+    assert "luser='alice'" in planter
+    assert per_boot_keys_script(PUBLIC, None).count("luser=''") == 1
+    # The login user's plant is guarded by the account's existence
+    # and a regular uid; root and msks ride unguarded — the image
+    # ships both.
+    assert 'id -u "$luser"' in planter
+    assert 'install -d -m 0700 "/home/$luser/.ssh"' in planter
+    assert 'chown "$luser:" "/home/$luser/.ssh"' in planter
+    # The per-boot half waits behind the same #662 mount wait: its
+    # /home writes are exactly the writes the wait protects.
+    assert "/proc/mounts" in planter
+
+
+def test_the_executed_seed_parks_the_planter(tmp_path) -> None:
+    """The seed's own run parks the planter file: the per-boot
+    directory gains 40-msks-keys at mode 0755, carrying the key
+    and the login user's name — the file every later boot runs."""
+    sandbox = prepare_sandbox(tmp_path)
+    done = run_seed(sandbox, guest_passwd_line="")
+    assert done.returncode == 0, done.stderr
+    parked = sandbox / "per-boot" / "40-msks-keys"
+    assert parked.is_file()
+    assert parked.stat().st_mode & 0o777 == 0o755
+    text = parked.read_text()
+    assert f"key='{PUBLIC}'" in text
+    assert "luser='alice'" in text
+
+
+def test_the_per_boot_planter_replants_a_lost_line(tmp_path) -> None:
+    """#1441's done-when, executable: the boot after the loss
+    replants the login user's authorized_keys line — the issue's
+    shape, a file present and empty — and the replant is
+    idempotent: a second run leaves one line, not two. Root and
+    the msks user replant on the same run."""
+    sandbox = prepare_sandbox(tmp_path)
+    keys = sandbox / "home" / "alice" / ".ssh" / "authorized_keys"
+    keys.parent.mkdir(parents=True)
+    keys.write_text("")
+    done = run_planter(sandbox, luser_uid="1001")
+    assert done.returncode == 0, done.stderr
+    assert keys.read_text().strip() == PUBLIC
+    # The ownership travels with the replant: a file a failed
+    # earlier write left root-owned returns to the account.
+    log = sandbox.joinpath("stub.log").read_text()
+    assert "chown alice:" in log
+    assert (sandbox / "root" / ".ssh" / "authorized_keys").read_text()
+    assert (sandbox / "home" / "msks" / ".ssh" / "authorized_keys").read_text()
+    # The second boot is a no-op on the guest's files: the grep
+    # guard holds the append.
+    done = run_planter(sandbox, luser_uid="1001")
+    assert done.returncode == 0, done.stderr
+    assert keys.read_text().count("\n") == 1
+
+
+def test_the_per_boot_planter_skips_a_missing_account(tmp_path) -> None:
+    """First-boot shape: per-boot runs before the per-instance
+    script has made the account, so the login user's plant stands
+    down (root and msks still plant) and the script exits clean —
+    the per-instance script owns the account's first plant."""
+    sandbox = prepare_sandbox(tmp_path)
+    done = run_planter(sandbox, luser_uid=None)
+    assert done.returncode == 0, done.stderr
+    assert not (sandbox / "home" / "alice").exists()
+    assert (sandbox / "root" / ".ssh" / "authorized_keys").read_text()
+    assert (sandbox / "home" / "msks" / ".ssh" / "authorized_keys").read_text()
+
+
+def test_the_per_boot_planter_skips_a_system_uid(tmp_path) -> None:
+    """The same line the per-instance script drew: a name that
+    lands on a system account seeds nothing — a system account is
+    not a login, and planting its keys would be a privilege write
+    with no login behind it."""
+    sandbox = prepare_sandbox(tmp_path)
+    done = run_planter(sandbox, luser_uid="15")
+    assert done.returncode == 0, done.stderr
+    assert not (sandbox / "home" / "alice").exists()
 
 
 def test_seed_retries_a_dependency_failed_home_mount(tmp_path) -> None:
