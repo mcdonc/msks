@@ -109,6 +109,43 @@ dev = [
   "pytest-testmon",
   "pytest-xdist",
 ]
+# The client dependency set the macOS app bundle freezes (#1451): everything
+# the CLI, the TUI, and the GUI import — msks.client plus the layering
+# allowlist's shared leaves — and nothing the daemon alone imports (mitmproxy
+# and its ~35-package tree, litellm, alembic, the server packages). The
+# base dependencies above stay the whole daemon install; the group is
+# additive and never default-installed: a plain `uv sync` or `pip install
+# msks` keeps resolving base + dev exactly as before. The bundle builder
+# (#1452) installs exactly this group from uv.lock and drops the msks wheel
+# in beside it with `--no-deps`; src/msks/tests/test_client_deps.py pins the
+# tree to the set, so a client file that starts importing a daemon
+# dependency fails the test, not the bundle build. Entries that overlap the
+# base keep its pins; the base comments there carry each ceiling's reason.
+client = [
+  # The GUI: the Qt binding (the import name is PySide6) and the ABI
+  # twin client/gui/dictatepill.py imports directly — declared here so
+  # a PySide6-Essentials pin change cannot silently drop it. The
+  # ctypes-loaded libghostty the GUI binding dlopens ships inside the
+  # pyghostty wheel; no Python import ever names it.
+  "PySide6-Essentials>=6.8,<6.13",
+  "shiboken6>=6.8,<6.13",
+  "pyghostty==0.1.4",
+  # The REST consumer's transport and its trust roots, the age
+  # unwrap's primitive, and the bridge's sockets.
+  "httpx>=0.28",
+  "certifi>=2026.10.23",
+  "cryptography>=44",
+  "websockets>=14",
+  # The TUI and the CLI's rendering and command tree. click is
+  # typer's own dependency, but client/cli/invoke.py imports it
+  # directly — declared here for the same reason rich is.
+  "textual>=8.2.8",
+  "rich>=13",
+  "typer>=0.12",
+  "click>=8",
+  # The config and identity files the client reads and writes.
+  "pyyaml>=6.0",
+]
 
 [build-system]
 requires = ["hatchling"]
