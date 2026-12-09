@@ -1388,6 +1388,20 @@ dependencies = [
 ]
 
 [package.dev-dependencies]
+client = [
+    { name = "certifi" },
+    { name = "click" },
+    { name = "cryptography" },
+    { name = "httpx" },
+    { name = "pyghostty" },
+    { name = "pyside6-essentials" },
+    { name = "pyyaml" },
+    { name = "rich" },
+    { name = "shiboken6" },
+    { name = "textual" },
+    { name = "typer" },
+    { name = "websockets" },
+]
 dev = [
     { name = "coverage" },
     { name = "pytest" },
@@ -1421,6 +1435,20 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
+client = [
+    { name = "certifi", specifier = ">=2026.10.23" },
+    { name = "click", specifier = ">=8" },
+    { name = "cryptography", specifier = ">=44" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "pyghostty", specifier = "==0.1.4" },
+    { name = "pyside6-essentials", specifier = ">=6.8,<6.13" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rich", specifier = ">=13" },
+    { name = "shiboken6", specifier = ">=6.8,<6.13" },
+    { name = "textual", specifier = ">=8.2.8" },
+    { name = "typer", specifier = ">=0.12" },
+    { name = "websockets", specifier = ">=14" },
+]
 dev = [
     { name = "coverage", extras = ["toml"] },
     { name = "pytest" },

@@ -6,6 +6,16 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **The `client` dependency group (#1451).** The macOS app
+  bundle's install set is what the CLI, the TUI, and the GUI
+  import, with none of the daemon-only packages. It is declared
+  in `pyproject.toml` and pinned by tests that check the imports,
+  the lock resolution, and the macOS arm64 wheel availability.
+  `uv sync --only-group client` installs it from `uv.lock`. The
+  default `pip install msks` and `uv sync` are unchanged.
+
 ### Fixed
 
 - **The GUI's empty-state notes are readable (#1444).** The muted
