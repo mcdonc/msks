@@ -147,6 +147,18 @@ def seed_script(
     systemd mount units the current mount set names. It rides
     every seed the daemon builds, the mountless ones included —
     the prune half is what removes the last mount's units.
+
+    The seed also parks the identity's per-boot half (#1441): a
+    small script under cloud-init's per-boot directory that
+    replants every account's ``authorized_keys`` on each boot.
+    The per-instance script above is the only writer a plain
+    start never re-runs — cloud-init keys it to the instance-id
+    — so a start whose seed renewed (a changed mount set, a
+    rotated CA) re-ran it, and a re-provision that lost the
+    login user's line along the way left every later shell
+    refused until the next renewal. The per-boot planter closes
+    that: it runs on every boot, idempotently, behind the same
+    /home-volume wait the per-instance half waits behind.
     """
     if public_key is None:
         return keyless_seed_script(llm_port, ca_pem, mounts_block, timezone)
@@ -156,22 +168,17 @@ def seed_script(
         "# for root and the msks user, planted first boot.\n"
         "set -eu\n"
         f"key='{public_key}'\n"
+        # The #1441 planter parks first, before the wait and the
+        # plants: a per-instance run that fails partway (a full
+        # home volume, a lost race) still leaves it behind, and
+        # every later boot re-plants through it.
+        + identity_per_boot_block(public_key, login_user)
         + home_mount_wait_block()
         + home_seed_block()
-        + "install -d -m 0700 -o root -g root /root/.ssh\n"
-        "touch /root/.ssh/authorized_keys\n"
-        'grep -qxF "$key" /root/.ssh/authorized_keys '
-        "|| printf '%s\\n' \"$key\" >> /root/.ssh/authorized_keys\n"
-        "chown root:root /root/.ssh/authorized_keys\n"
-        "chmod 0600 /root/.ssh/authorized_keys\n"
+        + fixed_account_plant("/root", "root")
         # The workspace home's authorized_keys: the home itself is
-        # made by the block every seed carries (below).
-        "install -d -m 0700 -o msks -g msks /home/msks/.ssh\n"
-        "touch /home/msks/.ssh/authorized_keys\n"
-        'grep -qxF "$key" /home/msks/.ssh/authorized_keys '
-        "|| printf '%s\\n' \"$key\" >> /home/msks/.ssh/authorized_keys\n"
-        "chown msks:msks /home/msks/.ssh/authorized_keys\n"
-        "chmod 0600 /home/msks/.ssh/authorized_keys\n"
+        # made by the block every seed carries (above).
+        + fixed_account_plant("/home/msks", "msks")
     )
     return script + riding_blocks(
         login_user, llm_port, ca_pem, mounts_block, timezone
@@ -201,6 +208,99 @@ def riding_blocks(
     if timezone is not None:
         blocks += timezone_block(timezone)
     return blocks
+
+
+def fixed_account_plant(home: str, owner: str) -> str:
+    """The idempotent ``authorized_keys`` plant for one account
+    the image ships (root, the msks user): the mkdir/touch/grep/
+    append/chown/chmod shape #110's smoke planted by hand, shared
+    by the per-instance seed script and the #1441 per-boot
+    planter so the two halves write the same lines."""
+    return (
+        f"install -d -m 0700 -o {owner} -g {owner} {home}/.ssh\n"
+        f"touch {home}/.ssh/authorized_keys\n"
+        f'grep -qxF "$key" {home}/.ssh/authorized_keys '
+        f"|| printf '%s\\n' \"$key\" >> {home}/.ssh/authorized_keys\n"
+        f"chown {owner}:{owner} {home}/.ssh/authorized_keys\n"
+        f"chmod 0600 {home}/.ssh/authorized_keys\n"
+    )
+
+
+#: Where the seed parks the per-boot key planter (#1441): the
+#: directory cloud-init runs on every boot — the same contract
+#: the mounts half's installer rides (#620, part #623). The name
+#: sorts ahead of ``50-msks-mounts`` so an account's keys land
+#: before the share units the mounts half starts.
+KEYS_PER_BOOT_DIR = "/var/lib/cloud/scripts/per-boot"
+KEYS_PER_BOOT_INSTALLER = f"{KEYS_PER_BOOT_DIR}/40-msks-keys"
+
+
+def per_boot_keys_script(public_key: str, login_user: str | None) -> str:
+    """The identity's per-boot half (#1441): the script cloud-init
+    runs on every boot, replanting each account's
+    ``authorized_keys`` line behind the same /home-volume wait
+    the per-instance script waits behind.
+
+    The per-instance script is the only half a plain start never
+    re-runs — cloud-init keys it to the instance-id — so its
+    plant was a single-shot write: a re-provisioning start that
+    lost the login user's line (a failed scripts-user run among
+    them) left every later shell refused, and only the next
+    renewal re-ran the write. This half closes that: it runs on
+    every boot, its grep-guarded append is a no-op on a guest
+    whose line already stands, and it repairs one that does not —
+    whatever dropped it.
+
+    The login user's plant is guarded twice: the account must
+    exist — the planter's first run is the boot after the seed
+    parks it, and an account a failed ``useradd`` never made
+    stays unplanted — and carry a regular uid, the same line the
+    per-instance script drew between a system account and a
+    seeded one. Root and the msks user ride unguarded: the image
+    ships both.
+    """
+    luser = login_user if login_user not in (None, "root", "msks") else ""
+    return (
+        "#!/bin/sh\n"
+        "# msks (#1441): the identity's per-boot half —\n"
+        "# authorized_keys replanted every boot, so a shell\n"
+        "# never depends on which restart preceded it.\n"
+        "set -eu\n"
+        f"key='{public_key}'\n"
+        f"luser='{luser}'\n"
+        + home_mount_wait_block()
+        + fixed_account_plant("/root", "root")
+        + fixed_account_plant("/home/msks", "msks")
+        + 'if [ -n "$luser" ] '
+        '&& [ "$(id -u "$luser" 2>/dev/null || echo 0)" -ge 1000 ]\n'
+        "then\n"
+        '  install -d -m 0700 "/home/$luser/.ssh"\n'
+        '  touch "/home/$luser/.ssh/authorized_keys"\n'
+        '  grep -qxF "$key" "/home/$luser/.ssh/authorized_keys" '
+        "|| printf '%s\\n' \"$key\" "
+        '>> "/home/$luser/.ssh/authorized_keys"\n'
+        '  chown "$luser:" "/home/$luser/.ssh" '
+        '"/home/$luser/.ssh/authorized_keys"\n'
+        '  chmod 0600 "/home/$luser/.ssh/authorized_keys"\n'
+        "fi\n"
+    )
+
+
+def identity_per_boot_block(public_key: str, login_user: str | None) -> str:
+    """The seed lines that park the #1441 per-boot planter under
+    cloud-init's per-boot directory and make it executable — the
+    same write/chmod shape the mounts half's installer takes,
+    minus the inline run: the per-instance script plants this
+    boot's keys itself, and the planter exists for the boots
+    after. It parks ahead of the wait and the plants so a
+    per-instance run that fails partway still leaves it behind."""
+    return (
+        f"install -d -m 0755 {KEYS_PER_BOOT_DIR}\n"
+        f"cat > '{KEYS_PER_BOOT_INSTALLER}' <<'MSEOF'\n"
+        + per_boot_keys_script(public_key, login_user)
+        + "MSEOF\n"
+        f"chmod 0755 '{KEYS_PER_BOOT_INSTALLER}'\n"
+    )
 
 
 #: The zone-name grammar the block interpolates: the second wall
