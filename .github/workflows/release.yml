@@ -25,14 +25,25 @@
 #              runner, driving the acceptance tests against the
 #              shipped code. Its green is the gate both
 #              publishes wait on.
-# 4. pypi    — publish every wheel and the sdist through the
+# 4. build-app — the macOS app bundle (#1453): the repo's own
+#              builder (scripts/build-app.sh, #1452) on an arm64
+#              runner, from the tagged tree, beside the wheel
+#              jobs (it needs nothing they produce); the zip
+#              roundtrip smoke runs on the unzipped artifact.
+#              On a workflow_dispatch dry run this job runs
+#              alone — the bundle attaches to the run and
+#              nothing publishes.
+# 5. pypi    — publish every wheel and the sdist through the
 #              registered trusted publisher (the pending
 #              publisher names this file and the `pypi`
 #              environment; no token lives in the repo).
-# 5. release — create the version release: the changelog's
+# 6. release — create the version release: the changelog's
 #              human-authored section (scripts/release_notes.py
 #              extracts it at the tag) prepended to GitHub's
 #              auto-generated notes, with every wheel, the sdist,
+#              the macOS app bundle (#1453 — built by the
+#              build-app job from the same tagged tree, its
+#              sha256 in SHASUMS beside the wheels'),
 #              their checksums, the two one-command bootstrap
 #              wrappers (#1119), and a provisional
 #              manifest — the previous release's images.json —
@@ -43,7 +54,7 @@
 #              provisional keeps the channel
 #              URL answering while the image legs build;
 #              images-merge clobbers it with the merged manifest.
-# 6. images  — the hash-keyed channel, two legs (one per arch:
+# 7. images  — the hash-keyed channel, two legs (one per arch:
 #              x86_64 on ubuntu-latest, aarch64 on
 #              ubuntu-24.04-arm — GitHub's arm64 runners) walking
 #              that arch's flavors in order. Per flavor the nix
@@ -56,7 +67,7 @@
 #              nixos tar exceeds) to an immutable release tagged
 #              images/<hash> whose title names the flavor and arch
 #              and body links what changed.
-# 7. images-merge — the single manifest writer: reads both legs'
+# 8. images-merge — the single manifest writer: reads both legs'
 #              row artifacts (disjoint by construction — each leg
 #              writes only its arch's flavors, so the merge cannot
 #              race itself) and attaches images.json — ref, hash,
@@ -70,14 +81,22 @@ on:
   push:
     tags:
       - "v*"
+  # The dry run (#1453): a dispatch builds the bundle and
+  # attaches it to the run for inspection — every
+  # publish-shaped job below is tag-push-only (`if:
+  # github.event_name == 'push'`), so no release, no PyPI,
+  # no images. Run it with: gh workflow run Release --ref main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
   # Builds and stages; talks to no registry (#896) — the pypi
-  # job owns the publish, behind the harness.
+  # job owns the publish, behind the harness. Tag-push-only:
+  # a workflow_dispatch dry run runs the build-app job alone.
   wheel:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -142,6 +161,7 @@ jobs:
   # excludes msks/bin on purpose (pyproject.toml), so an
   # sdist-derived build could never carry the binary.
   platform-wheels:
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -217,9 +237,10 @@ jobs:
   # harness holds every wheel, the sdist, and the provisional
   # manifest until the wheel proves it installs on a Mac.
   release:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [wheel, platform-wheels, macos-acceptance]
+    needs: [wheel, platform-wheels, macos-acceptance, build-app]
     permissions:
       contents: write
     steps:
@@ -238,6 +259,17 @@ jobs:
         with:
           pattern: wheel*
           merge-multiple: true
+          path: dist/
+
+      # The macOS app bundle (#1453): the versioned zip from
+      # the build-app job, landed in dist/ so the checksum
+      # record and the dist/* upload carry it beside the
+      # wheels — the .app is part of the release contract, and
+      # the release job's needs list holds the bundle's gate.
+      - name: Download the app bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: msks-app
           path: dist/
 
       # The human-authored notes come first; GitHub's auto-generated
@@ -297,7 +329,7 @@ jobs:
       # itself.
       - name: Record the checksums
         run: |
-          (cd dist && sha256sum -- *.whl *.tar.gz) > dist/SHASUMS
+          (cd dist && sha256sum -- *.whl *.tar.gz msks-*-macos-arm64.app.zip) > dist/SHASUMS
           cat bootstrap/pinned-sums >> dist/SHASUMS
 
       - name: Create the release with the wheel
@@ -334,6 +366,7 @@ jobs:
   # checkout stays off sys.path, and pytest still targets the
   # acceptance file alone.
   macos-acceptance:
+    if: github.event_name == 'push'
     runs-on: macos-15
     timeout-minutes: 30
     needs: wheel
@@ -368,6 +401,58 @@ jobs:
           cd /tmp
           python -m pytest acceptance/test_hostsetup_macos_acceptance.py -v
 
+  # The macOS app bundle (#1453): the release's arm64 .app,
+  # built from the tagged tree by the repo's own builder
+  # (#1452's scripts/build-app.sh — the version comes from the
+  # wheel the script builds, the client set freezes from
+  # uv.lock, and the interpreter is sha-pinned). It runs
+  # BESIDE the wheel jobs, not after them: it needs nothing
+  # they produce. The zip-roundtrip smoke (scripts/smoke-app.sh)
+  # runs on the unzipped artifact — the strict codesign verify,
+  # the Gatekeeper rejection, and every launcher exec — so a
+  # bundle that lost a framework at zip time fails the job, not
+  # the user's first launch. This job is also the whole of a
+  # workflow_dispatch dry run (every publish-shaped job is
+  # tag-push-only): the artifact attaches to the run for
+  # inspection without cutting a release.
+  #
+  # The runner is pinned to macos-15 (GitHub's arm64 M-class
+  # label; macos-15-large is the Intel one). The build measured
+  # ~45s on the runner (the per-PR lane in macos.yml runs the
+  # same script); the timeout covers a cold pip cache and the
+  # smaller arm64 pool's slow legs, not queue time (which the
+  # timeout clock does not count).
+  build-app:
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      TMPDIR: /tmp
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: Build and smoke the app
+        run: |
+          python -m pip install --quiet uv
+          scripts/build-app.sh
+          version=$(basename "$(find dist -maxdepth 1 -name 'msks-*.whl')" |
+            sed -nE 's/^msks-([^-]+)-.+\.whl$/\1/p')
+          [ -n "$version" ] || { echo "cannot read the version from the wheel"; exit 1; }
+          mv dist/msks.app.zip "dist/msks-${version}-macos-arm64.app.zip"
+          rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
+          ditto -x -k "dist/msks-${version}-macos-arm64.app.zip" "$RUNNER_TEMP/app-smoke"
+          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
+
+      - name: Stage the bundle for the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: msks-app
+          path: dist/msks-*-macos-arm64.app.zip
+          retention-days: 1
+
   # The PyPI publish alone behind the harness (#896): the wheel
   # job stages the artifacts, the harness proves they install,
   # and only then does the package reach PyPI. The trusted
@@ -376,6 +461,7 @@ jobs:
   # the wheel job into this one keeps the registration valid with
   # no PyPI-side change.
   pypi:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [wheel, platform-wheels, macos-acceptance]
