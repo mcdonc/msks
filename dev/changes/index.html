@@ -3626,6 +3626,15 @@ tagged <code>vX.Y.Z</code>.</p>
   installs the package (a re-run lands it on existing hosts),
   and <code>--check</code> probes the binding inside the VM, refusing with
   the doctor's <code>sudo apt install libnetfilter-queue1</code> hint.</li>
+<li><strong>The login user's ssh key replants on every start (#1441).</strong> A
+  restart that re-provisions the guest (a changed mount set or a
+  rotated interception CA renews the seed) could drop the login
+  user's <code>authorized_keys</code> line on the way, leaving GUI shells
+  refused with <code>Permission denied (publickey)</code> until the next
+  renewal replanted it. The seed now parks a per-boot script that
+  replants the line on every boot, idempotently, for root, the
+  workspace user, and the login user. See
+  <a href="../ssh-key/#what-a-re-provision-does-to-a-hand-added-line">docs/ssh-key.md</a>.</li>
 </ul>
 <h2 id="v0151-2026-12-08">[v0.15.1] - 2026-12-08<a class="headerlink" href="#v0151-2026-12-08" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>

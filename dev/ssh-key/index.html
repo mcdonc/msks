@@ -1361,6 +1361,19 @@ host keys. The client rotates its host-key cache with each event's
 counter, and the next <code>msks ssh</code> re-pins with a notice that says
 what caused it. That notice is about the guest's host key (<a href="#what-does-not-change">what
 does not change</a>).</p>
+<p>The seed also writes a per-boot script (#1441). cloud-init runs it
+on every boot. It replants the stored line into each
+<code>authorized_keys</code> file the same way: the line is appended when the
+file lacks it, and no line is ever removed. A restart can lose the
+stored line on the way, whatever kind of restart it was. The next
+start replants it, so a shell never depends on which kind of
+restart preceded it. The planter waits for the <code>/home</code> volume's
+mount before it writes, the same wait the seed script itself
+takes. A boot whose volume will not mount waits up to twenty minutes
+in cloud-init's final stage. A guest with no volume disk waits one
+minute, then plants under the root filesystem's <code>/home</code>. The seed
+script parks the planter before its own plants, so a first boot
+that fails partway still leaves the planter behind.</p>
 <h3 id="or-recreate-the-workspace">Or recreate the workspace<a class="headerlink" href="#or-recreate-the-workspace" title="Permanent link">&para;</a></h3>
 <p><code>msks rm</code> and a fresh <code>msks create</code> give a workspace whose stored
 line is the new key. Copy what you need out of the old workspace
