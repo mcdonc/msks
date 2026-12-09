@@ -37,6 +37,13 @@ on:
       - "src/msks/tests/test_hostsetup_macos*.py"
       - "src/msks/tests/test_gui_terminal.py" # the pty suite runs on the mac too (#1074)
       - "src/msks/tests/test_client_deps.py" # the client group's pins (#1451)
+      # the shared leaves the wheel ships and the client imports
+      # (the client subpackage's own tree is above; these ride
+      # every bundle, so a change to them belongs on this lane)
+      - "src/msks/msks/identity.py"
+      - "src/msks/msks/configio.py"
+      - "src/msks/msks/conformance_args.py"
+      - "src/msks/msks/spec/**"
       - "scripts/check_client_deps.py"
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements
@@ -53,6 +60,13 @@ on:
       - "src/msks/tests/test_hostsetup_macos*.py"
       - "src/msks/tests/test_gui_terminal.py" # the pty suite runs on the mac too (#1074)
       - "src/msks/tests/test_client_deps.py" # the client group's pins (#1451)
+      # the shared leaves the wheel ships and the client imports
+      # (the client subpackage's own tree is above; these ride
+      # every bundle, so a change to them belongs on this lane)
+      - "src/msks/msks/identity.py"
+      - "src/msks/msks/configio.py"
+      - "src/msks/msks/conformance_args.py"
+      - "src/msks/msks/spec/**"
       - "scripts/check_client_deps.py"
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements

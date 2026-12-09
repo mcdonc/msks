@@ -41,6 +41,10 @@ OUT=dist
 while [ $# -gt 0 ]; do
   case "$1" in
   --out)
+    if [ $# -lt 2 ]; then
+      echo "--out needs a value" >&2
+      exit 64
+    fi
     OUT="$2"
     shift 2
     ;;
@@ -93,9 +97,24 @@ CONT="$APP/Contents"
 PREFIX="$CONT/Resources/Python"
 PY="$PREFIX/bin/python3.14"
 T_START=$(date +%s)
+# A failing build leaves no scratch behind: the requirements
+# temp file is the one artifact the build creates outside
+# dist/ and vendor/.
+REQ="$(mktemp "${TMPDIR:-/tmp}/msks-client-requirements.XXXXXX")"
+trap 'rm -f "$REQ"' EXIT
 
 step() { printf '\n== %s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
+
+# arm64 only, refused up front: the interpreter, the Qt
+# wheels' arm64 slices, and the launcher are all arm64, and on
+# an Intel Mac the failure would otherwise arrive late (the
+# aarch64 interpreter dies at the first pip call, after the
+# 23 MB download).
+if [ "$(uname -m)" != "arm64" ]; then
+  echo "msks.app is Apple-Silicon-only (arm64); this host is $(uname -m)" >&2
+  exit 65
+fi
 
 # The bundled interpreter must not see the session's Python
 # environment — on a dev host the devenv shell exports
@@ -116,22 +135,41 @@ step "the wheel and the client dependency set (uv.lock)"
 # The client set comes from the lock, not the resolver: the
 # client group (#1451) is exported frozen — its pins are what
 # scripts/check_client_deps.py already proved resolve pure or
-# macOS arm64 wheels, so pip never compiles. --no-emit-project:
-# the msks wheel itself is installed separately (--no-deps, the
-# group's sibling), so the export names exactly the frozen set.
-REQ="$(mktemp "${TMPDIR:-/tmp}/msks-client-requirements.XXXXXX")"
+# macOS arm64 wheels, so pip never compiles. The export
+# carries every pin's sha256, and pip verifies each artifact
+# it downloads against it — a redirected index (PIP_INDEX_URL,
+# pip.conf) serves different bits and fails the hash check,
+# so the install is the lock's, not the network's.
+# --no-emit-project: the msks wheel itself is installed
+# separately (--no-deps, the group's sibling), so the export
+# names exactly the frozen set.
 uv export --frozen --only-group client --no-emit-project \
-  --no-hashes --no-emit-workspace --output-file "$REQ"
+  --no-emit-workspace >"$REQ"
 note "$(grep -c '==' "$REQ") pinned requirements from the client group"
 
 # The wheel: the tree's own, built fresh unless one is handed
 # over (MSKS_WHEEL=/path/to/msks-*.whl). Building here keeps a
-# clean checkout a one-command build — and a stale wheel in
-# dist/ cannot ship old code inside a fresh bundle.
+# clean checkout a one-command build. And the pick is
+# single-match, not newest-wins: `sort -r | head -1` orders
+# wheel names lexically (0.15.9 beats 0.15.10), so a stale
+# wheel in dist/ would silently win after a version bump and
+# the bundle would ship old code with a green build — exactly
+# the failure the find was supposed to prevent. Two wheels in
+# dist/ is a refuse, not a choice.
 if [ -z "${MSKS_WHEEL:-}" ]; then
   uv build --wheel
 fi
-WHEEL="${MSKS_WHEEL:-$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | sort -r | head -1)}"
+if [ -z "${MSKS_WHEEL:-}" ]; then
+  WHEEL_COUNT=$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$WHEEL_COUNT" -ne 1 ]; then
+    echo "dist/ holds $WHEEL_COUNT msks wheels — exactly one (the fresh build) is unambiguous;" >&2
+    echo "delete the stale ones or set MSKS_WHEEL=/path/to/msks-*.whl" >&2
+    exit 64
+  fi
+  WHEEL="$(find "$ROOT"/dist -maxdepth 1 -name 'msks-*.whl' -print 2>/dev/null | head -1)"
+else
+  WHEEL="$MSKS_WHEEL"
+fi
 if [ -z "$WHEEL" ]; then
   echo "no msks wheel found in dist/ and uv build produced none" >&2
   exit 64
@@ -152,7 +190,15 @@ note "wheel: $(basename "$WHEEL")"
 
 step "python-build-standalone ${PBS_PY} (${PBS_TAG})"
 mkdir -p "$ROOT/vendor"
-if [ ! -x "$ROOT/vendor/python-standalone/bin/python3.14" ]; then
+# The cache check keys on the pin, not on the tree's mere
+# presence: a bumped PBS_TAG with a warm vendor/ must refetch
+# (and re-verify the sha of) the new tar ball — a presence-only
+# check would fail open exactly when the pin changes, running
+# green while shipping the old interpreter under the new
+# tag's name. The stamp sits beside the unpacked tree, never
+# inside it (the bundle would carry it otherwise).
+if [ "$(cat "$ROOT/vendor/pbs.tag" 2>/dev/null || true)" != "$PBS_TAG" ] ||
+  [ ! -x "$ROOT/vendor/python-standalone/bin/python3.14" ]; then
   # Download to a .part and move into place: a killed curl
   # leaves no half tar ball for the sha check to puzzle over.
   if [ ! -f "$ROOT/vendor/pbs.tar.gz" ]; then
@@ -167,8 +213,9 @@ if [ ! -x "$ROOT/vendor/python-standalone/bin/python3.14" ]; then
   rm -rf "$ROOT/vendor/python-standalone"
   tar xzf "$ROOT/vendor/pbs.tar.gz" -C "$ROOT/vendor"
   mv "$ROOT/vendor/python" "$ROOT/vendor/python-standalone"
+  echo "$PBS_TAG" >"$ROOT/vendor/pbs.tag"
 fi
-note "vendor/python-standalone ($(du -sh "$ROOT/vendor/python-standalone" | cut -f1) unpacked)"
+note "vendor/python-standalone ($(du -sh "$ROOT/vendor/python-standalone" | cut -f1) unpacked, pinned $PBS_TAG)"
 
 # --- 3. the bundle skeleton ---------------------------------------
 
@@ -293,6 +340,41 @@ rm -rf "$SITE/PySide6/Assistant.app" "$SITE/PySide6/Designer.app" \
 rm -f "$SITE"/PySide6/{lrelease,lupdate,qmlformat,qmllint,qmlls,svgtoqml} \
   "$SITE"/PySide6/libpyside6qml.abi3.*.dylib
 note "PySide6 now: $(du -sh "$SITE/PySide6" | cut -f1)"
+
+# --- 5b. thin the universal2 Mach-Os to arm64 ---------------------
+
+# The bundle is arm64-only: the launcher, LSArchitecturePriority,
+# and the pbs interpreter — the x86_64 slices the Qt and
+# cryptography wheels ship (universal2) are ~46 MB of code that
+# can never execute (measured; the spike's README left the
+# lipo pass to this builder). Thinning rewrites each Mach-O,
+# which invalidates its linker signature, so every thinned
+# file re-signs ad-hoc before the bundle seal — a signature a
+# later `codesign --verify --deep --strict` still accepts
+# (plain libraries carry no entitlements and no runtime
+# flag; the bundle sign seals them as nested code).
+step "thinning universal2 Mach-Os to arm64"
+# `file` answers for a whole batch in one pass (one fork per
+# ~2000 files), so the universal-binary probe stays seconds;
+# only the files it names reach the lipo/re-sign work.
+THIN_LIST="$(find "$SITE" -type f -print0 |
+  xargs -0 file 2>/dev/null |
+  sed -nE 's/^(.*):[[:space:]]*Mach-O universal binary.*$/\1/p')"
+thinned=0
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if lipo -thin arm64 "$f" -o "$f.thin" &&
+    mv "$f.thin" "$f" &&
+    codesign --force --sign - --timestamp=none "$f"; then
+    thinned=$((thinned + 1))
+  else
+    echo "cannot thin $f" >&2
+    exit 65
+  fi
+done <<EOF
+$THIN_LIST
+EOF
+note "thinned $thinned Mach-Os; site-packages: $(du -sh "$SITE" | cut -f1)"
 
 # --- 6. the launchers ---------------------------------------------
 

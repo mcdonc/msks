@@ -17,10 +17,9 @@ __pycache__/
 *.py[cod]
 .venv/
 
-# build outputs: the wheel (uv build / python -m build) and
-# the macOS app bundle (scripts/build-app.sh #1452), plus the
-# sha-pinned python-build-standalone cache it refetches
-/dist/
+# build outputs: the macOS app bundle (scripts/build-app.sh #1452)
+# and the sha-pinned python-build-standalone cache it refetches
+# (dist/ itself is uv's: the tracked dist/.gitignore ignores it)
 /vendor/
 
 # test artifacts
