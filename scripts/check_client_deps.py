@@ -236,30 +236,39 @@ class DaemonOnlyBlocker:
 blocked = mod.daemon_only_names()
 sys.meta_path.insert(0, DaemonOnlyBlocker(blocked))
 
-# A failure in a module whose own file declares a daemon-only
-# import is a root cause; the rest are importers cascading from
-# it. Root causes print first, so a failing run names where to
-# fix before it names what broke.
-roots = set()
+# Root causes are computed BEFORE the walk: a module whose own
+# file declares a daemon-only import. Computing them inside the
+# failure handler would parse the failing file again — a syntax
+# error would then raise inside the handler and kill the walk
+# mid-report, losing every failure collected so far. The progress
+# line is flushed per module, so a timeout's partial output ends
+# on the module whose import hung.
+roots = {
+    mod.module_name(path)
+    for path in mod.client_tree_paths()
+    if any(
+        n.split(".")[0] in blocked
+        for n in mod.file_import_names(path)
+    )
+}
 failures = []
 for path in mod.client_tree_paths():
     name = mod.module_name(path)
+    print(f"import {name}", flush=True)
     try:
         __import__(name)
     except Exception as exc:  # report, then fail below
-        message = f"{type(exc).__name__}: {exc}"
-        failures.append(f"{name}: {message}")
-        imports = mod.file_import_names(path)
-        if any(n.split(".")[0] in blocked for n in imports):
-            roots.add(name)
+        failures.append(f"{name}: {type(exc).__name__}: {exc}")
 
-for name in sorted(roots):
+for name in sorted(roots & {f.split(":")[0] for f in failures}):
     print(f"FAIL (root cause) {name}")
 for line in failures:
     print(f"FAIL {line}")
+count = len(roots & {f.split(":")[0] for f in failures})
 print(
     f"imported {len(mod.client_tree_paths())} modules,"
-    f" {len(failures)} failures ({len(roots)} root causes)"
+    f" {len(failures)} failures"
+    f" ({count} root cause{'s' if count != 1 else ''})"
 )
 sys.exit(1 if failures else 0)
 """
@@ -276,11 +285,14 @@ def import_gate_problems() -> list[str]:
             timeout=120,
             cwd=REPO_ROOT,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.stdout if isinstance(exc.stdout, str) else ""
+        tail = partial.splitlines()[-3:]
         return [
             "client-tree import walk timed out after 120s (#1451)"
-            " — a module-level import is blocking; run the driver"
-            " directly for the culprit"
+            " — the module whose import hung is the last line:"
+            "",
+            *tail,
         ]
     if result.returncode == 0:
         return []

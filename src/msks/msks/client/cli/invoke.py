@@ -11,7 +11,7 @@ import typer
 
 try:
     # Typer vendors its own click (the 0.16+ line); its exceptions
-    # are the ones a parse of this app raises. Older typer rides
+    # are the ones a parse of this app raises. Older typer uses
     # the installed click instead — the pyproject floor spans both.
     from typer._click.exceptions import UsageError
 except ImportError:  # pragma: no cover — the floor spans both eras
@@ -106,7 +106,7 @@ CARD_VALUE_OPTIONS = frozenset({"--daemon", "--config"})
 def root_positionals(argv: list[str]) -> list[str]:
     """The invocation's positional tokens under the root options:
     a ``--`` barrier ends the scan, ``--daemon``/``--config``
-    consume the next token, an attached value rides inside its own
+    consume the next token, an attached value stays inside its own
     token (``--config=path``), and every other dash token is a
     flag. The root callback's subcommand is the first of these."""
     out: list[str] = []
@@ -189,7 +189,7 @@ def run_parsed(argv: list[str] | None, transport) -> int:
     return value is the exit code (typer raises it as an Exit and
     click's non-standalone main hands it back)."""
     # typer.main.get_command is the layer's own bridge (the public
-    # Typer.__call__ is standalone-only); the floor rides on it
+    # Typer.__call__ is standalone-only); the floor depends on it
     # staying the shape every typer release exercises through
     # Typer.__call__ itself.
     cliapp.body_reached = False  # per invocation, never across them
