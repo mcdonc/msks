@@ -32,11 +32,19 @@ class ModePicker(QtWidgets.QComboBox):
 
 def muted_note(text: str) -> QtWidgets.QLabel:
     """A muted section note: the empty state's honest stand-in,
-    colored the palette's own shadow (#945's own shape, shared
-    by the page's sections and the tabs' stand-ins)."""
+    wearing the palette's placeholder text color (#945's own
+    shape, shared by the page's sections and the tabs'
+    stand-ins).
+
+    The color rides the palette's own foreground role, not a
+    stylesheet (#1444): a scheme switch repaints the note with
+    the chrome, and both scheme palettes name PlaceholderText a
+    gray the dimmed-reading text already wears. The shadow the
+    note wore before was a 3D-relief color the dark palette
+    pins near black — on the dark window it was unreadable.
+    """
     label = QtWidgets.QLabel(text)
-    shadow = label.palette().color(QtGui.QPalette.ColorRole.Shadow)
-    label.setStyleSheet(f"color: {shadow.name()};")
+    label.setForegroundRole(QtGui.QPalette.ColorRole.PlaceholderText)
     return label
 
 
