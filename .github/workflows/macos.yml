@@ -48,6 +48,7 @@ on:
       - "scripts/check_client_deps.py"
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements
+      - "scripts/smoke-app.sh" # the post-extract smoke (#1453)
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -72,6 +73,7 @@ on:
       - "scripts/check_client_deps.py"
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements
+      - "scripts/smoke-app.sh" # the post-extract smoke (#1453)
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -200,17 +202,18 @@ jobs:
           uv pip install --python "$client_venv/bin/python" --no-deps -e .
           "$client_venv/bin/python" scripts/check_client_deps.py
 
-  # The bundle builder (#1452), kept off the verify job's
-  # runner bill and its 30-minute budget: the build is its own
-  # gate — the smoke steps inside scripts/build-app.sh run the
-  # bundled interpreter and all three launcher stubs with no
-  # Python on PATH, assert the strict codesign verify, and
-  # assert the ad-hoc Gatekeeper rejection — so a green step
-  # here is the phase-1 acceptance, minus the double-click
-  # (LaunchServices association needs a GUI session the
-  # runner's environment does not provide; the release smoke
-  # #1453 owns the rest). The artifact rides every PR that
-  # touches the builder for a manual open.
+  # The bundle builder's per-PR lane (#1452, #1453): the
+  # build is its own gate — the smoke steps inside
+  # scripts/build-app.sh run the bundled interpreter and all
+  # three launcher stubs with no Python on PATH — and the zip
+  # roundtrip below adds the post-extract smoke the release
+  # workflow runs (scripts/smoke-app.sh: the strict codesign
+  # verify, the Gatekeeper rejection, and the same execs after
+  # the bundle survived ditto's zip and unzip), so the release
+  # lane's contract is proven per-PR, not only at a tag. The
+  # double-click itself needs a GUI session the runner's
+  # environment does not provide. The artifact rides every PR
+  # that touches the builder for a manual open.
   build-app:
     if: github.event_name != 'schedule'
     runs-on: macos-15
@@ -224,16 +227,21 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Build the app
+      - name: Build and smoke the app
         run: |
           python -m pip install --quiet uv
-          scripts/build-app.sh
+          scripts/build-app.sh --release-name
+          rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
+          set -- dist/msks-*-macos-arm64.app.zip
+          [ "$#" -eq 1 ] || { echo "expected one app zip, found: $*"; exit 1; }
+          ditto -x -k "$1" "$RUNNER_TEMP/app-smoke"
+          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
 
       - name: Stage the bundle
         uses: actions/upload-artifact@v4
         with:
           name: msks-app
-          path: dist/msks.app.zip
+          path: dist/msks-*-macos-arm64.app.zip
           retention-days: 7
 
   drift:
