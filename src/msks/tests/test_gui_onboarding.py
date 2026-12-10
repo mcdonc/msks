@@ -835,6 +835,11 @@ def test_the_listing_emits_the_outage_and_offers_setup(
     from msks.client.data import RestFailure
     from msks.client.gui.workspaces import LIST_KEY, WorkspaceList
 
+    # the offer is the macOS app's own surface — the gate reads
+    # the platform, and a Linux CI runner answers False without
+    # the pin
+    monkeypatch.setattr(sys, "platform", "darwin")
+
     seen: list[object] = []
     listing = WorkspaceList.__new__(WorkspaceList)
     connection = SimpleNamespace(
@@ -1325,16 +1330,80 @@ def test_a_resume_past_the_vm_row_keeps_the_daemon_port(
     assert seen == [mac.PORT]  # the derived port, never None
 
 
-def test_the_configured_machine_reads_the_clients_own_file(
+def test_a_resume_adopts_the_standing_vms_own_forward(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The resume's adoption arm (#699 through the flow): the
+    standing VM's forward — fixed at creation, whatever the
+    deployment picked — is the port the resumed run talks
+    through, never the tool's default hardcoded over it."""
+    from msks.client.hostsetup_macos import verify_module
+
+    fake = flow.runner
+    assert isinstance(fake, FakeRunner)
+    fake.vm_fail = True
+    assert flow.run(Recorder()) is False
+    fake.vm_fail = False
+    lima = Path(flow.home) / ".lima" / mac.VM_NAME
+    lima.mkdir(parents=True)
+    (lima / "lima.yaml").write_text(
+        f"portForwards:\n- guestPort: {mac.VM_PORT}\n"
+        '  guestIP: "127.0.0.1"'
+        "\n  hostPort: 9103\n"
+    )
+    seen: list[int] = []
+    monkeypatch.setattr(
+        verify_module,
+        "verify_daemon",
+        lambda port, timeout_s=90.0: seen.append(port) or None,
+    )
+    second = Recorder()
+    assert flow.run(second) is True
+    assert seen == [9103]  # the forward the VM carries, adopted
+
+
+def test_the_configured_machine_reads_the_daemons_it_names(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The gate's own read (#1457): the client's config file —
-    the one a bare ``msks`` reads — answers the question, the
-    relocated tree keeping the test off the operator's own."""
+    """The gate's own read (#1457): the config names a daemon —
+    the file's ``daemons:`` entries or its active pick — not
+    merely exists. The first-run template the CLI's bootstrap
+    writes at launch (the stock machine's own shape, an empty
+    mapping) answers False, so the stock machine still
+    auto-opens; the managed alias's stanza answers True. The
+    relocated tree keeps the test off the operator's own."""
     monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path))
+    assert appflow.machine_configured() is False  # no file at all
+    (tmp_path / "msks.yaml").write_text("daemons: {}\n")  # the template
     assert appflow.machine_configured() is False
-    (tmp_path / "msks.yaml").write_text("daemons: {}\n")
+    (tmp_path / "msks.yaml").write_text(
+        "daemons:\n"
+        "  msksd-vm:\n"
+        "    url: https://127.0.0.1:8660\n"
+        "    token_file: /t\n"
+        "    cafile: /c\n"
+    )
     assert appflow.machine_configured() is True
+    # a file the loader refuses reads as unconfigured: the
+    # client's own loader names the refusal at its own read
+    (tmp_path / "msks.yaml").write_text("{not: yaml")
+    assert appflow.machine_configured() is False
+
+
+def test_the_half_finished_marker_is_the_state_files_own_stand(
+    tmp_path: Path,
+) -> None:
+    """The half-finished marker (#1457): a state file whose run
+    never finished — the file's own stand, not the fresh default
+    a missing file reads as. A finished one answers False; a
+    machine with no state file answers False (the marker is the
+    file, never the default)."""
+    assert appflow.state_stands_unfinished(tmp_path) is False
+    state = OnboardingState(tmp_path)
+    state.record("Host check", mac.Outcome.DONE)
+    assert appflow.state_stands_unfinished(tmp_path) is True
+    state.mark_finished()
+    assert appflow.state_stands_unfinished(tmp_path) is False
 
 
 def test_a_dev_build_without_a_wheel_refuses_before_the_phases(
@@ -1352,11 +1421,19 @@ def test_a_dev_build_without_a_wheel_refuses_before_the_phases(
     events = Recorder()
     assert flow.run(events) is False
     assert events.ended == (False, "Daemon bootstrap")
-    assert flow.state.doc["failed"] == "Daemon bootstrap"
+    # the state records nothing: no row ran, none to resume —
+    # a later run with a wheel in hand starts from the beginning
+    # (a recorded row would skip the three that never ran)
+    assert flow.state.doc["failed"] is None
+    assert flow.state.doc["phases"] == {}
     remedy = events.landed[0][2]
     assert remedy is not None
     assert "released app" in remedy
     assert flow.runner.commands == []
+    flow.wheel = "/builds/wheel.whl"
+    second = Recorder()
+    assert flow.run(second) is True
+    assert second.started == list(PHASE_NAMES)  # from the beginning
 
 
 def test_a_machine_with_a_config_never_auto_opens_the_window(
@@ -1396,6 +1473,23 @@ def test_a_machine_with_a_config_never_auto_opens_the_window(
     assert opened == []  # the config stands — never the auto-open
     hooks["setup"]()  # the menu entry still opens
     assert opened == [True]
+
+    # The half-finished arm: the same configured machine, its
+    # onboarding state standing unfinished beside the config —
+    # the state is the run that wrote the dial, and its outage
+    # auto-opens (the issue's idempotent re-entry). A fresh
+    # window's wiring: the once-per-window guard answered the
+    # first fire above.
+    monkeypatch.setattr(
+        flow_module, "state_stands_unfinished", lambda root=None: True
+    )
+    hooks.clear()
+    tree2: dict = {}
+    gui_app.seat_onboarding(window, None, None, None, tree2)
+    tree2["onboarding"](SimpleNamespace(listing=listing))
+    hooks["outage"]()
+    qapp.processEvents()
+    assert opened == [True, True]
 
 
 def test_a_stale_failed_row_name_paints_nothing_and_never_crashes(

@@ -27,7 +27,7 @@ import socket
 from pathlib import Path
 
 from ...spec.hosts import refuse_dev_build
-from ..config import default_config_path
+from ..config import default_config_path, parse_config_doc
 from .agent import login_agent
 from .base import (
     PORT,
@@ -237,15 +237,41 @@ def finished(root: Path | None = None) -> bool:
 
 
 def machine_configured() -> bool:
-    """Whether a client config stands on this machine (#1457):
-    the file a bare ``msks`` reads. A machine the CLI configured
-    (#676, shipped today) — or a past onboarding that reached
-    the client-config row and stopped — holds a config and no
-    onboarding state, and its outages never auto-open the
-    window: the issue's present-config acceptance keeps the
-    main window plain, the picker's menu entry the route back
-    in."""
-    return Path(default_config_path()).is_file()
+    """Whether the client's config names a daemon (#1457): the
+    file's own ``daemons:`` entries or its active pick — the
+    dial a bare ``msks`` resolves. The file's existence alone
+    answers nothing: the CLI's bootstrap writes the first-run
+    template at launch (a stock machine's own shape), and that
+    template names no daemon — so the stock machine still
+    auto-opens. A machine that names a daemon — the CLI's
+    managed alias (#676), an onboarding that reached the
+    client-config row — holds a dial, and its outages never
+    auto-open the window: the issue's present-config acceptance
+    keeps the main window plain, the picker's menu entry the
+    route back in."""
+    try:
+        text = Path(default_config_path()).read_text()
+    except OSError:
+        return False
+    try:
+        doc = parse_config_doc(text, default_config_path())
+    except ValueError:
+        return False  # the client's own loader names the refusal
+    return bool(doc.get("daemons") or doc.get("active_daemon"))
+
+
+def state_stands_unfinished(root: Path | None = None) -> bool:
+    """Whether an onboarding state file stands and its run never
+    finished (#1457): the half-finished marker. A run that
+    reached the client-config row and stopped holds a config
+    beside its state — the config's dial reads as configured,
+    but the state is the run that wrote it, and its resume is
+    the auto-open's own business (the issue's idempotent
+    re-entry arm)."""
+    state = OnboardingState(root)
+    if not state.path.exists():
+        return False
+    return not state.load().doc.get("finished", False)
 
 
 class FlowEvents:
@@ -418,11 +444,14 @@ class AppFlow:
     def refused(self, events, refusal: str) -> bool:
         """The pre-run refusal's landing: the Daemon bootstrap
         row — the phase the refusal guards — failed before
-        anything ran, its remedy the refusal's own text, the
-        state naming the row."""
+        anything ran, its remedy the refusal's own text. The
+        state records nothing: a refusal before any phase ran
+        leaves no row to resume, and a later run with a wheel in
+        hand starts from the beginning (a recorded row would
+        skip the three rows that never ran — the wedge the
+        review's probe named)."""
         name = "Daemon bootstrap"
         events.phase_started(name)
-        self.state.record(name, Outcome.FAILED)
         events.phase_done(name, Outcome.FAILED, refusal)
         events.flow_finished(False, name)
         return False

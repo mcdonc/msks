@@ -271,7 +271,11 @@ class Runner:
             else self._spawn_and_poll(argv, capture=capture)
         )
         if done.returncode != 0:
-            raise MacSetupError(command_refusal(argv, done, capture))
+            # A streamed command carries its stderr even
+            # uncaptured — the refusal names the tail there too.
+            raise MacSetupError(
+                command_refusal(argv, done, reads_tail(capture, self.stream))
+            )
         return done.stdout if capture else ""
 
     def _plain_run(self, argv: list[str], *, capture: bool):
@@ -385,14 +389,22 @@ class Runner:
         ) from None
 
 
-def command_refusal(argv: list[str], done, capture: bool) -> str:
+def command_refusal(argv: list[str], done, reads: bool) -> str:
     """One refused command's refusal text: the argv's head and
     the tail its captured stderr ended with, the runner's own
     shape for every host command."""
     tail = ""
-    if capture and done.stderr:
+    if reads and done.stderr:
         tail = ": " + done.stderr.strip().splitlines()[-1]
     return f"`{' '.join(argv[:3])}...` failed{tail}"
+
+
+def reads_tail(capture: bool, stream) -> bool:
+    """Whether a refused command's tail reads: captured by the
+    caller's ask, or piped by the streaming shape — an
+    uncaptured, unstreamed command inherited its stderr, and
+    there is no tail to read."""
+    return capture or stream is not None
 
 
 def shell_refusal(stderr: str) -> str:

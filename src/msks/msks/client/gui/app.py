@@ -552,12 +552,19 @@ def seat_onboarding(window, conf, connections, landing, tree: dict) -> None:
         if opened:
             return
         opened.append(True)
-        if appflow.finished() or appflow.machine_configured():
-            # A working install broke, or a machine the CLI
-            # already configured holds a config and no state:
-            # the menu entry is the route, never the auto-open
-            # (#1457's present-config acceptance keeps the main
-            # window plain).
+        if appflow.finished():
+            # A working install broke: the menu entry is the
+            # route, never the auto-open.
+            return
+        if appflow.machine_configured() and not (
+            appflow.state_stands_unfinished()
+        ):
+            # A machine that names a daemon — the CLI's own
+            # install, an onboarding that wrote its config and
+            # finished — keeps the main window plain (#1457's
+            # present-config acceptance); the half-finished
+            # state beside the config is the resume's own
+            # marker, and it auto-opens.
             return
         # The timer is the window's own (#1457): scoped to the
         # parent, a destroyed window severs the pending open the
