@@ -1083,24 +1083,31 @@ def test_the_flow_that_raises_its_thread_names_the_error(qapp, flow) -> None:
     assert dialog.worker is not None
 
 
-def test_the_onboarding_hooks_never_seat_off_darwin(
+def test_the_onboarding_hooks_seat_only_on_darwin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The platform gate (#1457): off darwin the hooks never
-    seat — the tree the landing grows carries no opener, and
-    every other platform's window keeps its listing plain."""
+    """The platform gate (#1457): the hooks seat on darwin —
+    the one platform whose app owns the setup — and never off
+    it: the tree the landing grows carries no opener, and every
+    other platform's window keeps its listing plain. Both arms
+    pinned by the platform the test names, so a Linux CI host
+    covers the darwin arm the host itself can never run."""
 
     from msks.client.gui import app as gui_app
 
-    monkeypatch.setattr(sys, "platform", "linux")
     calls: list[bool] = []
     monkeypatch.setattr(
         gui_app, "seat_onboarding", lambda *a: calls.append(True)
     )
+    monkeypatch.setattr(sys, "platform", "darwin")
     tree: dict = {}
     gui_app.seat_app_onboarding(None, None, None, None, tree)
-    assert calls == []
-    assert "onboarding" not in tree
+    assert calls == [True]
+    monkeypatch.setattr(sys, "platform", "linux")
+    tree2: dict = {}
+    gui_app.seat_app_onboarding(None, None, None, None, tree2)
+    assert calls == [True]
+    assert "onboarding" not in tree2
 
 
 def test_wire_tree_applies_the_onboarding_opener(monkeypatch) -> None:
