@@ -161,6 +161,7 @@ note "the bundled limactl answers: $LIMA_WORD"
 # onboarding installs: present, by shape.
 for f in \
   "$CONT/Resources/share/lima/lima-guestagent.Linux-aarch64.gz" \
+  "$CONT/Resources/share/lima/LICENSE" \
   "$CONT/Resources/guest/msksd-vm.yaml" \
   "$CONT/Resources/wheels/"msks-*.whl; do
   [ -f "$f" ] || {
@@ -171,12 +172,16 @@ done
 note "the guest agent, the template, and the daemon wheel ride the zip"
 
 # The license rule after the roundtrip: no guest image bytes
-# under Resources/ (the build-side guard already refused them;
-# this pins that the zip did not grow any).
+# under Resources/ — the build-side guard's own coverage (every
+# VM-disk format by extension, the compressed forms, the
+# channel's flavor archives); this pins that the zip did not
+# grow any.
 IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
-  \( -name '*.qcow2' -o -name '*.raw' -o -name '*.img' \
+  \( -name '*.qcow2*' -o -name '*.raw*' -o -name '*.img' \
   -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
-  -o -name '*.vdi' -o -name '*.iso' -o -name '*.tar.zst' \) -print)"
+  -o -name '*.vdi' -o -name '*.iso' -o -name '*.ova' \
+  -o -name '*.box' -o -name '*.tar' -o -name '*.tar.gz' \
+  -o -name '*.tar.xz' -o -name '*.tar.zst' \) -print)"
 if [ -n "$IMAGE_ARTIFACTS" ]; then
   echo "the bundle carries image bytes (the license rule refuses them):" >&2
   while IFS= read -r f; do

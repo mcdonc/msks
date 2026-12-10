@@ -243,6 +243,11 @@ mkdir -p "$ROOT/vendor"
 # inside it (the bundle would carry it otherwise).
 if [ "$(cat "$ROOT/vendor/pbs.tag" 2>/dev/null || true)" != "$PBS_TAG" ] ||
   [ ! -x "$ROOT/vendor/python-standalone/bin/python3.14" ]; then
+  # A bumped pin with a warm vendor/ refetches, the lima block's
+  # own rule: the stale tarball leaves before the download guard.
+  if [ "$(cat "$ROOT/vendor/pbs.tag" 2>/dev/null || true)" != "$PBS_TAG" ]; then
+    rm -f "$ROOT/vendor/pbs.tar.gz"
+  fi
   # Download to a .part and move into place: a killed curl
   # leaves no half tar ball for the sha check to puzzle over.
   if [ ! -f "$ROOT/vendor/pbs.tar.gz" ]; then
@@ -278,6 +283,13 @@ step "the phase-2 prerequisites: limactl, the guest agent, the template, the whe
 if [ "$(cat "$ROOT/vendor/lima.tag" 2>/dev/null || true)" != "$LIMA_VERSION" ] ||
   [ ! -x "$ROOT/vendor/lima/bin/limactl" ] ||
   [ ! -f "$ROOT/vendor/lima/$LIMA_AGENT" ]; then
+  # A bumped pin with a warm vendor/ refetches: the old tarball
+  # leaves before the download guard can keep it, so the new pin
+  # verifies against the new bytes instead of refusing on a
+  # mismatch the operator has no named remedy for.
+  if [ "$(cat "$ROOT/vendor/lima.tag" 2>/dev/null || true)" != "$LIMA_VERSION" ]; then
+    rm -f "$ROOT/vendor/lima.tar.gz"
+  fi
   if [ ! -f "$ROOT/vendor/lima.tar.gz" ]; then
     curl -sL -o "$ROOT/vendor/lima.tar.gz.part" "$LIMA_URL"
     mv "$ROOT/vendor/lima.tar.gz.part" "$ROOT/vendor/lima.tar.gz"
@@ -289,11 +301,15 @@ if [ "$(cat "$ROOT/vendor/lima.tag" 2>/dev/null || true)" != "$LIMA_VERSION" ] |
     }
   rm -rf "$ROOT/vendor/lima"
   mkdir -p "$ROOT/vendor/lima"
-  # Only the two files the bundle carries leave the tarball —
-  # the templates, the man pages, and the non-native agents
-  # stay behind (the tarball also ships them).
+  # Only the files the bundle carries leave the tarball — the
+  # templates, the man pages, and the non-native agents stay
+  # behind. The LICENSE rides with them: Apache-2.0 §4 wants
+  # recipients of the binaries to receive the license text, and
+  # every other redistributed component in this bundle carries
+  # its own (the wheels through dist-info, the interpreter its
+  # LICENSE.txt).
   tar xzf "$ROOT/vendor/lima.tar.gz" -C "$ROOT/vendor/lima" \
-    ./bin/limactl "./${LIMA_AGENT}"
+    ./bin/limactl "./${LIMA_AGENT}" ./share/doc/lima/LICENSE
   echo "$LIMA_VERSION" >"$ROOT/vendor/lima.tag"
 fi
 mkdir -p "$CONT/Resources/share/lima" \
@@ -306,13 +322,17 @@ ditto "$ROOT/vendor/lima/bin/limactl" "$CONT/Resources/bin/limactl"
 # The agent stays gzipped (Lima decompresses a .gz itself, and
 # prefers the compressed name): 7.9 MB against 20 unpacked.
 ditto "$ROOT/vendor/lima/$LIMA_AGENT" "$CONT/Resources/$LIMA_AGENT"
-# The msksd VM template: the wheel already ships it
-# (server/assets/msksd-vm.yaml); the bundle carries its own
-# copy where the app's caller reads it without a Python
-# import — Contents/Resources/guest/, beside the agent it
-# renders against.
-cp "$ROOT/src/msks/msks/server/assets/msksd-vm.yaml" \
-  "$CONT/Resources/guest/msksd-vm.yaml"
+ditto "$ROOT/vendor/lima/share/doc/lima/LICENSE" \
+  "$CONT/Resources/share/lima/LICENSE"
+# The msksd VM template, read out of the wheel the bundle
+# carries: the daemon and the template it boots are one
+# artifact by construction (a local MSKS_WHEEL of an older
+# release cannot stage a newer template beside it), and the
+# app's caller reads it without a Python import —
+# Contents/Resources/guest/, beside the agent it renders
+# against.
+unzip -p "$WHEEL" msks/server/assets/msksd-vm.yaml \
+  >"$CONT/Resources/guest/msksd-vm.yaml"
 # The in-VM daemon's wheel (#1456): the same bytes the build
 # installed into the client tree, carried for the onboarding's
 # --wheel path — the app and its daemon are one build by
@@ -579,13 +599,19 @@ BARE=(env -i PATH=/usr/bin:/bin HOME="$HOME"
 
 # The license rule as a gate (#1456): the bundle carries no
 # guest image bytes — Debian stays the distributor of the
-# archive, and msks redistributes none of its packages. Every
-# VM-disk or workspace-image format refuses; a stray artifact
-# under Resources/ is a build failure, never a shipped zip.
+# archive, and msks redistributes none of its packages. The
+# refuse covers the realistic staging vectors: every VM-disk
+# format by extension, their compressed forms, and the image
+# channel's flavor archives. A disk file with no disk-shaped
+# name is outside it (nothing this build stages is
+# extension-less except the Mach-Os); a stray artifact under
+# Resources/ is a build failure, never a shipped zip.
 IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
-  \( -name '*.qcow2' -o -name '*.raw' -o -name '*.img' \
+  \( -name '*.qcow2*' -o -name '*.raw*' -o -name '*.img' \
   -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
-  -o -name '*.vdi' -o -name '*.iso' -o -name '*.tar.zst' \) -print)"
+  -o -name '*.vdi' -o -name '*.iso' -o -name '*.ova' \
+  -o -name '*.box' -o -name '*.tar' -o -name '*.tar.gz' \
+  -o -name '*.tar.xz' -o -name '*.tar.zst' \) -print)"
 if [ -n "$IMAGE_ARTIFACTS" ]; then
   echo "the bundle carries image bytes (the license rule refuses them):" >&2
   while IFS= read -r f; do
@@ -619,6 +645,7 @@ note "limactl $LIMA_VERSION answers with no Homebrew, no Python on PATH"
 # (usrlocal.GuestAgentBinary's lookup), the template, and the
 # wheel the onboarding installs: present, by shape.
 for f in "$CONT/Resources/$LIMA_AGENT" \
+  "$CONT/Resources/share/lima/LICENSE" \
   "$CONT/Resources/guest/msksd-vm.yaml" \
   "$CONT/Resources/wheels/$(basename "$WHEEL")"; do
   [ -f "$f" ] || {

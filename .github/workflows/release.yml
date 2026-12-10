@@ -409,17 +409,21 @@ jobs:
   # The macOS app bundle (#1453): the release's arm64 .app,
   # built from the tagged tree by the repo's own builder
   # (#1452's scripts/build-app.sh — the version comes from the
-  # wheel the script builds, the client set freezes from
-  # uv.lock, and the interpreter is sha-pinned). It runs
-  # BESIDE the wheel jobs, not after them: it needs nothing
-  # they produce. The zip-roundtrip smoke (scripts/smoke-app.sh)
-  # runs on the unzipped artifact — the strict codesign verify,
-  # the Gatekeeper rejection, and every launcher exec — so a
-  # bundle that lost a framework at zip time fails the job, not
-  # the user's first launch. This job is also the whole of a
-  # workflow_dispatch dry run (every publish-shaped job is
-  # tag-push-only): the artifact attaches to the run for
-  # inspection without cutting a release.
+  # wheel the job installs, the client set freezes from
+  # uv.lock, and the interpreter, limactl, and the guest agent
+  # are sha-pinned). On a tag push it waits for the wheel job
+  # and installs its artifact as the daemon the bundle carries
+  # (#1456: the app's daemon and the release's wheel are one
+  # artifact by construction); on the dispatch dry run it runs
+  # alone and builds its own wheel. The zip-roundtrip smoke
+  # (scripts/smoke-app.sh) runs on the unzipped artifact — the
+  # strict codesign verify, the Gatekeeper rejection, and
+  # every launcher exec — so a bundle that lost a framework at
+  # zip time fails the job, not the user's first launch. This
+  # job is also the whole of a workflow_dispatch dry run
+  # (every publish-shaped job is tag-push-only): the artifact
+  # attaches to the run for inspection without cutting a
+  # release.
   #
   # The runner is pinned to macos-15 (GitHub's arm64 M-class
   # label; macos-15-large is the Intel one). The build measured
@@ -468,7 +472,7 @@ jobs:
           # own, as a local build does.
           if [ "${{ needs.wheel.result }}" = "success" ]; then
             set -- dist/msks-*-py3-none-any.whl
-            [ "$#" -eq 1 ] || {
+            [ "$#" -eq 1 ] && [ -f "$1" ] || {
               echo "expected one pure wheel in the wheel artifact, found: $*" >&2
               exit 1
             }
