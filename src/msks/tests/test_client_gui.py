@@ -148,6 +148,45 @@ def test_the_display_gate_skips_macos(
     assert seen == ["window"]
 
 
+def test_the_window_path_drops_the_sessions_qt_plugin_exports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A session that exports Qt plugin paths for its own Qt
+    (#1472): the window path starts with none of them — the
+    client's binding owns its plugin dirs, and a foreign path
+    is the launch abort the live report pinned (a KDE session
+    handing the system qtbase's plugins to a wheel-built Qt).
+    The environment the window path starts in is what its
+    QApplication would resolve the platform plugin from, so the
+    stand-in records it at the call. ``QT_QPA_PLATFORM`` and the
+    connection settings ride past the drop: the override is a
+    supported knob and the client's own variables are none of
+    Qt's business.
+    """
+    client_env(monkeypatch)
+    monkeypatch.setattr(app, "find_spec", lambda name: object())
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    for name in app.FOREIGN_QT_ENV:
+        monkeypatch.setenv(name, f"/foreign/{name.lower()}")
+    seen: dict[str, str | None] = {}
+
+    def window(QtWidgets: ModuleType, conf=None) -> int:
+        for name in (*app.FOREIGN_QT_ENV, "QT_QPA_PLATFORM", "MSKSC_URL"):
+            seen[name] = os.environ.get(name)
+        return 0
+
+    monkeypatch.setattr(app, "open_window", window)
+    assert app.run() == 0
+    assert seen == {
+        "QT_PLUGIN_PATH": None,
+        "QT_QPA_PLATFORM_PLUGIN_PATH": None,
+        "NIXPKGS_QT6_QML_IMPORT_PATH": None,
+        "QT_QPA_PLATFORM": "offscreen",
+        "MSKSC_URL": "https://daemon",
+    }
+
+
 def test_the_launchd_probe_reads_headless_absence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

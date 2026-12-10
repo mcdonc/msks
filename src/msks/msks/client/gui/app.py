@@ -332,6 +332,40 @@ def display_present() -> bool:
     )
 
 
+#: The Qt plugin-path variables a desktop session exports for
+#: its own Qt (#1472): a KDE session hands every child the
+#: system qtbase's plugin dirs, and Qt searches them before the
+#: plugin dirs of the client's own binding — the wheel's
+#: vendored set, the flake's build — so the window loads
+#: platform plugins built against a Qt the process is not
+#: running, and the process aborts before one initializes. The
+#: macOS bundle's launcher scrubs the same family at exec
+#: (``scripts/app/launcher.c``); the guard here covers the other
+#: install shapes in-process. ``QT_QPA_PLATFORM`` is not in the
+#: family: the platform override is a supported knob (the
+#: suite's offscreen runs, an operator's explicit choice).
+FOREIGN_QT_ENV = (
+    "QT_PLUGIN_PATH",
+    "QT_QPA_PLATFORM_PLUGIN_PATH",
+    "NIXPKGS_QT6_QML_IMPORT_PATH",
+)
+
+
+def scrub_foreign_qt_env() -> None:
+    """Drop the session's Qt plugin-path exports (#1472): the
+    client's binding owns its plugin dirs, so a path a session
+    named for another Qt build can only mix the two. The drop
+    lands before the window path builds its ``QApplication``
+    (run calls this ahead of :func:`open_window`): the
+    constructor is the moment Qt resolves the platform plugin,
+    and a variable dropped after that point arrives one plugin
+    load too late — the same law the style pin's write follows
+    inside the window path.
+    """
+    for name in FOREIGN_QT_ENV:
+        os.environ.pop(name, None)
+
+
 def run(conf=None) -> int:
     """Open the GUI window; the guards keep the parse path
     Qt-free and answer every failure with one stderr line.
@@ -366,6 +400,14 @@ def run(conf=None) -> int:
     # inside says one line on stderr and the window still
     # opens.
     ensure_installed()
+    # The session's Qt plugin-path exports drop before the
+    # window path (#1472): open_window's QApplication resolves
+    # its platform plugin from the environment at construction,
+    # and a variable naming a foreign Qt's plugins is the launch
+    # abort the drop prevents — the constructor never sees it.
+    # QT_QPA_PLATFORM rides past the drop untouched (the
+    # supported override; the display gate above reads it).
+    scrub_foreign_qt_env()
     return open_window(QtWidgets, conf)
 
 

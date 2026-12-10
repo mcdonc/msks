@@ -45,6 +45,18 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The GUI on a Linux session that exports Qt plugin paths
+  (#1472).** A desktop session (KDE Plasma verified) hands
+  every child `QT_PLUGIN_PATH` pointing at the system's own Qt
+  build, and the client's Qt searched it before its own plugin
+  dirs: a platform plugin built against a foreign Qt failed to
+  initialize and the process aborted at launch. The window
+  path now drops `QT_PLUGIN_PATH`,
+  `QT_QPA_PLATFORM_PLUGIN_PATH`, and
+  `NIXPKGS_QT6_QML_IMPORT_PATH` before it builds its
+  `QApplication`; `QT_QPA_PLATFORM` stays honored, so the
+  offscreen override and explicit platform choices keep
+  working.
 - **The GUI's empty-state notes are readable (#1444).** The muted
   notes that stand in for an empty list — `no entries` and `no
 in-effect verdicts` on the Egress tab, `no consent rows` on its
