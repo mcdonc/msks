@@ -2427,6 +2427,14 @@ with whisper.cpp (<code>whisper-cpp</code> on NixOS), and <code>notify-send</cod
 libnotify. The transcript reaches the clipboard through Qt, so
 no clipboard helper is needed. A macOS session needs a desktop login. The
 window opens fine over ssh while one stands.</p>
+<p>The window drops the session's Qt plugin-path variables before
+it builds itself: <code>QT_PLUGIN_PATH</code>, <code>QT_QPA_PLATFORM_PLUGIN_PATH</code>,
+and <code>NIXPKGS_QT6_QML_IMPORT_PATH</code>. The Qt the client ships
+carries its own plugins. A session variable that points at
+another Qt's plugin dirs (a KDE session exports one) makes the
+window load plugins built against that Qt, and the launch
+aborts.
+<code>QT_QPA_PLATFORM</code> and <code>QT_STYLE_OVERRIDE</code> stay honored.</p>
 <p>The window plants its own desktop entry and taskbar icon on a
 Linux desktop. Every launch of the window (<code>msks gui</code> or a bare
 <code>msks</code>) installs both under the XDG data home before the window

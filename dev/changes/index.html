@@ -3734,6 +3734,17 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The GUI on a Linux session that exports Qt plugin paths
+  (#1472).</strong> A KDE session hands every child <code>QT_PLUGIN_PATH</code>
+  pointing at the system's own Qt build. The client's Qt
+  searched it before its own plugin dirs. A platform plugin
+  built against a foreign Qt then failed to initialize, and
+  the process aborted at launch. The window path now drops
+  <code>QT_PLUGIN_PATH</code>, <code>QT_QPA_PLATFORM_PLUGIN_PATH</code>, and
+  <code>NIXPKGS_QT6_QML_IMPORT_PATH</code> before it builds its
+  <code>QApplication</code>. <code>QT_QPA_PLATFORM</code> stays honored: the
+  offscreen override and explicit platform choices keep
+  working.</li>
 <li><strong>The GUI's empty-state notes are readable (#1444).</strong> The muted
   notes that stand in for an empty list — <code>no entries</code> and <code>no
 in-effect verdicts</code> on the Egress tab, <code>no consent rows</code> on its
