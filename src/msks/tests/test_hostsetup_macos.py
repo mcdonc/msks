@@ -3937,10 +3937,10 @@ def test_the_snapshot_of_a_midrun_refusal(
     client_tree: Path,
 ) -> None:
     """A refusal mid-run (#699's port mismatch): the phases that
-    ran print their lines, then the refusal — the failed result
-    the entry raises, main's print, exit 1 — pinned byte-for-byte
-    through the phase_failed -> demand -> main path the happy
-    snapshots do not reach."""
+    ran print their lines live, then the refusal — the failed
+    result the entry raises, main's print, exit 1 — the one
+    output shape whose live-line ordering the happy-path
+    snapshots do not pin."""
     snapshot_arm(monkeypatch, procs, client_tree)
     write_forward(client_tree, 8661)
     assert (

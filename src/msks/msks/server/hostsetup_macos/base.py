@@ -153,16 +153,20 @@ class Runner:
     """The phases' subprocess seam (#1455): the commands a
     caller observes or points at a bundled binary — limactl
     (PATH's own, or the caller's bundled absolute path under
-    ``Contents/Resources/bin/``, #1456), brew, uv, launchctl's
-    load steps, and the in-VM ``limactl shell`` — run through
-    here, and each command's argv and exit land in the log the
-    phase results carry. A nonzero exit is the named refusal
-    carrying the command's tail; a binary the host does not carry
+    ``Contents/Resources/bin/``, #1456), brew, uv, sudo,
+    launchctl's load steps, and the in-VM ``limactl shell`` — run
+    through here, and each command's argv and exit land in the
+    log the phase results carry. Through :meth:`run` and
+    :meth:`shell` a nonzero exit is the named refusal carrying
+    the command's tail, and a binary the host does not carry
     raises FileNotFoundError unchanged — the caller decides what
-    it means. The tolerant probes stay direct (the chip-class
-    sysctl read, launchd's loaded and bootout checks): a nonzero
-    answer there is an answer, not a refusal, and nothing the
-    caller needs to see ran."""
+    it means; the host venv phase's uv children run through the
+    shared sh seam instead (a runner-backed adapter, whose
+    failure shape is that seam's own). The tolerant probes stay
+    direct (the chip-class sysctl read, launchd's loaded check
+    and the agent's bootout): a nonzero answer there is an
+    answer, not a refusal, and nothing the caller needs to see
+    ran."""
 
     def __init__(self, limactl: str | None = None) -> None:
         #: The limactl the runner runs: None means PATH's own

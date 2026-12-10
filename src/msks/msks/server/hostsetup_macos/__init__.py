@@ -119,10 +119,10 @@ The phases are callables (#1455): one per phase — ``host_check``,
 ``client_config``, ``login_agent`` (the app's onboarding rows,
 #1457), beside ``host_venv``, ``client_links``, and
 ``dictation_prereqs`` (the CLI's own) — each over one
-:class:`Runner` (the subprocess seam: limactl, brew, uv, the
-in-VM ``limactl shell``, launchctl), each answering a
-:class:`PhaseResult` (outcome, lines, remedy, commands, the
-payload later phases read). Brew and sudo are caller-chosen:
+:class:`Runner` (the subprocess seam: limactl, brew, uv, sudo,
+launchctl's load steps, and the in-VM ``limactl shell``), each
+answering a :class:`PhaseResult` (outcome, lines, remedy,
+commands, the payload later phases read). Brew and sudo are caller-chosen:
 the CLI's caller brews and takes the privileged step; the app's
 caller (phase 2, #1448) brings its own bundled limactl, never
 brews, and never escalates. The CLI composes the same callables
