@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The app bundle carries the phase-2 prerequisites (#1456).**
+  `msks-<version>-macos-arm64.app.zip` now ships a
+  digest-pinned Lima 2.3.1 — `limactl` and the guest agent,
+  with Lima's Apache-2.0 license — beside the msksd VM template
+  and the daemon's own wheel, which the release job takes from
+  the same wheel it publishes. The zip grows to about 97 MB.
+  No guest image bytes ride the zip: the VM's boot disk stays
+  the template's pinned download from Debian (322 MiB on the
+  first run).
 - **The macOS app in the release contract (#1453).** The
   release workflow builds `msks.app` on an arm64 macOS runner
   from the tagged tree and publishes it as

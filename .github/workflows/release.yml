@@ -27,11 +27,16 @@
 #              publishes wait on.
 # 4. build-app — the macOS app bundle (#1453): the repo's own
 #              builder (scripts/build-app.sh, #1452) on an arm64
-#              runner, from the tagged tree, beside the wheel
-#              jobs (it needs nothing they produce); the zip
-#              roundtrip smoke runs on the unzipped artifact.
-#              On a workflow_dispatch dry run this job runs
-#              alone — the bundle attaches to the run and
+#              runner, from the tagged tree. On a tag push it
+#              installs the wheel job's pure wheel — the same
+#              bytes the release publishes (#1456: the app's
+#              daemon and the release's wheel are one artifact
+#              by construction, no second build of the same
+#              tree) — and the zip roundtrip smoke runs on the
+#              unzipped artifact. On a workflow_dispatch dry
+#              run (the wheel job skipped) this job runs alone
+#              and the builder builds its own wheel, as a local
+#              build does: the bundle attaches to the run and
 #              nothing publishes.
 # 5. pypi    — publish every wheel and the sdist through the
 #              registered trusted publisher (the pending
@@ -404,17 +409,21 @@ jobs:
   # The macOS app bundle (#1453): the release's arm64 .app,
   # built from the tagged tree by the repo's own builder
   # (#1452's scripts/build-app.sh — the version comes from the
-  # wheel the script builds, the client set freezes from
-  # uv.lock, and the interpreter is sha-pinned). It runs
-  # BESIDE the wheel jobs, not after them: it needs nothing
-  # they produce. The zip-roundtrip smoke (scripts/smoke-app.sh)
-  # runs on the unzipped artifact — the strict codesign verify,
-  # the Gatekeeper rejection, and every launcher exec — so a
-  # bundle that lost a framework at zip time fails the job, not
-  # the user's first launch. This job is also the whole of a
-  # workflow_dispatch dry run (every publish-shaped job is
-  # tag-push-only): the artifact attaches to the run for
-  # inspection without cutting a release.
+  # wheel the job installs, the client set freezes from
+  # uv.lock, and the interpreter, limactl, and the guest agent
+  # are sha-pinned). On a tag push it waits for the wheel job
+  # and installs its artifact as the daemon the bundle carries
+  # (#1456: the app's daemon and the release's wheel are one
+  # artifact by construction); on the dispatch dry run it runs
+  # alone and builds its own wheel. The zip-roundtrip smoke
+  # (scripts/smoke-app.sh) runs on the unzipped artifact — the
+  # strict codesign verify, the Gatekeeper rejection, and
+  # every launcher exec — so a bundle that lost a framework at
+  # zip time fails the job, not the user's first launch. This
+  # job is also the whole of a workflow_dispatch dry run
+  # (every publish-shaped job is tag-push-only): the artifact
+  # attaches to the run for inspection without cutting a
+  # release.
   #
   # The runner is pinned to macos-15 (GitHub's arm64 M-class
   # label; macos-15-large is the Intel one). The build measured
@@ -423,6 +432,13 @@ jobs:
   # smaller arm64 pool's slow legs, not queue time (which the
   # timeout clock does not count).
   build-app:
+    # The wheel job's artifact is the app's daemon payload on a
+    # tag push; on the dispatch dry run the wheel job is
+    # skipped and this job runs alone (building its own wheel
+    # the way a local build does) — the run-if below keeps both
+    # shapes while refusing to run after a failed wheel build.
+    needs: [wheel]
+    if: ${{ !cancelled() && (needs.wheel.result == 'success' || needs.wheel.result == 'skipped') }}
     runs-on: macos-15
     timeout-minutes: 15
     env:
@@ -434,6 +450,13 @@ jobs:
         with:
           python-version: "3.14"
 
+      - name: Take the release's wheel (the bundle's daemon payload)
+        if: needs.wheel.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: wheel
+          path: dist/
+
       - name: Build and smoke the app
         run: |
           python -m pip install --quiet uv
@@ -441,6 +464,20 @@ jobs:
           # named msks-<version>-macos-arm64.app.zip — the
           # version is the builder's own read of the wheel, so
           # no workflow re-derives it.
+          # MSKS_WHEEL on a tag push (#1456): the exact bytes
+          # the wheel job publishes — the app's daemon and the
+          # release's wheel are one artifact by construction,
+          # and no bootstrap step reaches PyPI for msks. On the
+          # dry run no wheel job ran; the builder builds its
+          # own, as a local build does.
+          if [ "${{ needs.wheel.result }}" = "success" ]; then
+            set -- dist/msks-*-py3-none-any.whl
+            [ "$#" -eq 1 ] && [ -f "$1" ] || {
+              echo "expected one pure wheel in the wheel artifact, found: $*" >&2
+              exit 1
+            }
+            export MSKS_WHEEL="$1"
+          fi
           scripts/build-app.sh --release-name
           rm -rf "$RUNNER_TEMP/app-smoke" && mkdir -p "$RUNNER_TEMP/app-smoke"
           set -- dist/msks-*-macos-arm64.app.zip
