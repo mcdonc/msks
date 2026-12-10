@@ -15,6 +15,13 @@ The tree's contents are the user's own, so they go without sudo.
 Everything under the root stays user-writable and
 world-readable, and the rest of the tool keeps its no-sudo
 shape.
+
+The #1455 callable: :func:`host_venv` — the sudo step is a
+caller-chosen parameter. The CLI's caller takes it (the shared
+install's own shape); the app's caller never does (the bundle
+is the Python, and the per-user root #1458 names needs no
+privileged step — the phase stands down and the landed middle's
+own mkdir covers user ground).
 """
 
 from __future__ import annotations
@@ -22,6 +29,7 @@ from __future__ import annotations
 import grp
 import os
 import pwd
+import subprocess
 from pathlib import Path
 
 from ..hostsetup.venv import (
@@ -32,21 +40,92 @@ from ..hostsetup.venv import (
     refuse_dev_build,
     rmtree,
 )
-from .base import MacSetupError, run, say
+from .base import (
+    Command,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+    say,
+    tell_or_say,
+)
 
 
-def ensure_shared_root() -> None:
+def runner_sh(runner: Runner):
+    """The shared venv middle's ``sh`` seam over the runner
+    (#1455): every child the phase runs — uv itself, the venv
+    build, the wheel install, the interpreter probes — lands in
+    the runner's command log with its argv and exit, beside
+    every other subprocess the phases run; a binary the host
+    does not carry or a timeout answers the sh contract's own
+    (-1, "", reason) shape, unrecorded (nothing ran)."""
+
+    def sh(cmd, timeout=10.0, env=None):
+        try:
+            done = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                env=env,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            return -1, "", f"{cmd[0]}: {exc}"
+        runner.commands.append(Command(list(cmd), done.returncode))
+        return done.returncode, done.stdout, done.stderr
+
+    return sh
+
+
+def host_venv(
+    runner: Runner,
+    *,
+    wheel: str | None,
+    sudo: bool = True,
+    tell: Tell | None = None,
+) -> PhaseResult:
+    """The host-venv phase callable (#1455): the refusals that
+    precede every side effect (a dev build without a wheel, a
+    wheel that disagrees with the tool's version), the shared
+    root, then the landed middle — the summary's venv line as the
+    result's line. The sudo step runs only for a caller that
+    takes it; one that never escalates stands the step down
+    (user ground needs none)."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        note = install_host_venv(runner, wheel, tell=lines, sudo=sudo)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    lines(note)
+    return phase_done(runner, lines, start, payload=note)
+
+
+def ensure_shared_root(
+    runner: Runner, tell: Tell | None = None, sudo: bool = True
+) -> None:
     """sudo creates ``/opt/msks`` owned by the installing user,
     once: the directory is root-owned ground on macOS, and the
     tool owns everything under it afterwards (a tree already
     writable takes no sudo — the re-run's shape). A sudo that
-    cannot answer is run()'s own named refusal."""
+    cannot answer is the runner's own named refusal. A caller
+    that never escalates (the app's per-user path, #1458) stands
+    the privileged step down: the landed middle's own mkdir
+    covers user ground, and a caller that points the phase at
+    root-owned ground without sudo hears the mkdir's refusal —
+    the phase never escalates on its own."""
+    tell = tell_or_say(tell)
     if Path(VENV_ROOT).is_dir() and os.access(VENV_ROOT, os.W_OK):
+        return
+    if not sudo:
         return
     account = pwd.getpwuid(os.getuid())
     group = grp.getgrgid(os.getgid()).gr_name
-    say(f"creating {VENV_ROOT} through sudo (/opt is root-owned on macOS)")
-    run(
+    tell(f"creating {VENV_ROOT} through sudo (/opt is root-owned on macOS)")
+    runner.run(
         [
             "sudo",
             "install",
@@ -62,21 +141,27 @@ def ensure_shared_root() -> None:
     )
 
 
-def install_host_venv(wheel: str | None) -> str:
+def install_host_venv(
+    runner: Runner,
+    wheel: str | None,
+    tell: Tell | None = None,
+    sudo: bool = True,
+) -> str:
     """The host-side half of the venv phase (#1118): the refusals
     that precede every side effect (a dev build without a wheel,
     a wheel that disagrees with the tool's version), the shared
     root, then the same landed middle the Linux tools run — over
     MacSetupError and this tool's own say. Returns the summary's
     venv line."""
+    tell = tell_or_say(tell)
 
-    def tell(message: str) -> None:
-        say(message)
+    def tell_line(message: str) -> None:
+        tell(message)
 
     refuse_dev_build(wheel, MacSetupError)
     check_wheel(wheel, MacSetupError)
-    ensure_shared_root()
-    return landed_venv(wheel, MacSetupError, tell)
+    ensure_shared_root(runner, tell, sudo)
+    return landed_venv(wheel, MacSetupError, tell_line, runner_sh(runner))
 
 
 def sweep_root_contents(root: Path) -> None:
@@ -114,7 +199,7 @@ def is_strangers_root(root: Path, held: bool) -> bool:
         return True
 
 
-def remove_host_venv() -> str:
+def remove_host_venv(runner: Runner) -> str:
     """The uninstall arm's mirror (#1248): the tree's contents
     are the installing user's own (ensure_shared_root's chown),
     so they go without sudo — but the root directory itself is
@@ -132,7 +217,7 @@ def remove_host_venv() -> str:
         return f"{VENV_ROOT} holds no venv (left as-is)"
     sweep_root_contents(root)
     say(f"removing {VENV_ROOT} through sudo (/opt is root-owned on macOS)")
-    run(["sudo", "rmdir", VENV_ROOT])
+    runner.run(["sudo", "rmdir", VENV_ROOT])
     if held:
         return f"{VENV_ROOT} removed (the venv, the provisioned Python, uv)"
     return f"{VENV_ROOT} removed (empty)"

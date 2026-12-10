@@ -3,22 +3,23 @@ run for real on a disposable macOS host — a GitHub Actions runner
 — against a local fake msksd, real launchd, the real brew prefix,
 and the real client config tree.
 
-The harness fakes exactly one seam: ``vm_shell`` (``limactl
-shell``), the tool's only VM coupling. Everything else executes
-the shipped code against the host's real facilities, so a green
-run is the release confidence the Linux CI cannot give the
-macOS surface: nobody hand-verifies it between releases.
+The harness fakes exactly one seam: the runner's in-VM shell
+(``Runner.shell``, the ``limactl shell`` coupling #1455 gathered
+into one method), the tool's only VM coupling. Everything else
+executes the shipped code against the host's real facilities, so
+a green run is the release confidence the Linux CI cannot give
+the macOS surface: nobody hand-verifies it between releases.
 
 Gated twice: darwin only, and ``MSKS_MACOS_ACCEPTANCE=1`` — the
 harness loads a real LaunchAgent and writes into the real brew
 prefix, so it must never run in a plain developer checkout. The
 release workflow copies this module and its sibling
-``test_hostsetup_macos`` (whose ``patch_phase`` the vm_shell seam
-patches through, #875's split) out of the checkout and runs the
-acceptance module against the installed wheel — the sibling only
-rides its import — where the checkout's tree must not shadow the
-code under test; the sibling imports only the wheel, pytest, and
-the stdlib, so the pair imports whole there.
+``test_hostsetup_macos`` (whose ``patch_phase`` the harness
+reuses) out of the checkout and runs the acceptance module
+against the installed wheel — the sibling only rides its import
+— where the checkout's tree must not shadow the code under test;
+the sibling imports only the wheel, pytest, and the stdlib, so
+the pair imports whole there.
 
 The LaunchAgent test runs under its own label, never the real
 tool's: a disposable host cannot have a real agent under
@@ -155,9 +156,10 @@ def client_tree(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 @pytest.fixture
 def vm_seam(monkeypatch: pytest.MonkeyPatch, daemon: FakeDaemon) -> FakeDaemon:
-    """The one faked seam: vm_shell answers the tool's cat probes
-    from the fake daemon's state, the way the VM's own files
-    would."""
+    """The one faked seam: the runner's in-VM shell answers the
+    tool's cat probes from the fake daemon's state, the way the
+    VM's own files would (``Runner.shell`` — #1455 gathered every
+    phase's ``limactl shell`` into the one method this patches)."""
 
     def fake_vm_shell(script: str) -> str:
         if "msks-ca.pem" in script:
@@ -166,7 +168,11 @@ def vm_seam(monkeypatch: pytest.MonkeyPatch, daemon: FakeDaemon) -> FakeDaemon:
             return "acceptance-token\n"
         return ""
 
-    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
+    monkeypatch.setattr(
+        mac.Runner,
+        "shell",
+        lambda self, script: fake_vm_shell(script),
+    )
     return daemon
 
 
@@ -200,7 +206,7 @@ def test_a_stock_host_names_the_install_remedy() -> None:
     real refusal — the remedy names the tool, never an install
     (the check pass mutates nothing)."""
     with pytest.raises(mac.MacSetupError, match="run the tool"):
-        mac.require_lima(install=False)
+        mac.require_lima(mac.Runner(), install=False)
 
 
 @pytest.mark.skipif(
@@ -217,15 +223,15 @@ def test_lima_parsing_against_the_real_binary() -> None:
     one instance — a dev Mac with a real VM; a stock runner's
     empty listing keeps that arm vacuous, and standing up a
     throwaway VM weekly would cost a full image download."""
-    word = mac.lima_version_output()
+    word = mac.lima_version_output(mac.Runner())
     assert word
     assert mac.lima_version_tuple(word) >= mac.LIMA_FLOOR
-    listing = mac.run(["limactl", "list", "--json"], capture=True)
+    listing = mac.Runner().run(["limactl", "list", "--json"], capture=True)
     entries = mac.listing_entries(listing)
     assert all("name" in entry and "status" in entry for entry in entries)
     # A host with a real msksd VM (a dev machine) reads its
     # entry back; a stock runner reads absence.
-    entry = mac.vm_entry(mac.VM_NAME)
+    entry = mac.vm_entry(mac.Runner(), mac.VM_NAME)
     if entry is not None:
         assert entry["status"]
 
@@ -271,10 +277,14 @@ def test_a_mismatched_vm_ca_refuses_before_any_file_lands(
             return "acceptance-token\n"
         return ""
 
-    patch_phase(monkeypatch, "vm_shell", other_ca_vm_shell)
+    monkeypatch.setattr(
+        mac.Runner,
+        "shell",
+        lambda self, script: other_ca_vm_shell(script),
+    )
     try:
         with pytest.raises(mac.MacSetupError, match="--port"):
-            mac.client_preset(daemon.port)
+            mac.client_preset(mac.Runner(), daemon.port)
     finally:
         other.close()
     assert not mac.MAC_CA.exists()
@@ -290,7 +300,7 @@ def test_client_preset_lands_the_real_client_files(
     preset names the config a bare msks reads (#1238 — no
     exports), the config loads under the client's own
     parser, and a second run is the idempotent no-op."""
-    preset = mac.client_preset(daemon.port)
+    preset = mac.client_preset(mac.Runner(), daemon.port)
     assert (
         f"a bare msks reaches the daemon at https://127.0.0.1:{daemon.port}"
         in preset
@@ -316,7 +326,7 @@ def test_client_preset_lands_the_real_client_files(
     ca_bytes = mac.MAC_CA.read_bytes()
     token_bytes = mac.MAC_TOKEN.read_bytes()
     config_bytes = config.read_bytes()
-    mac.client_preset(daemon.port)
+    mac.client_preset(mac.Runner(), daemon.port)
     assert mac.MAC_CA.read_bytes() == ca_bytes
     assert mac.MAC_CA.stat().st_mode & 0o777 == 0o600
     assert mac.MAC_TOKEN.read_bytes() == token_bytes
@@ -335,9 +345,9 @@ def test_the_login_agent_loads_and_unloads_through_launchd(
     out again. The program is /usr/bin/true — limactl's slot in
     the plist, held by a command the runner carries; the label is
     the harness's own, never the real tool's."""
-    patch_phase(monkeypatch, "limactl_path", lambda: "/usr/bin/true")
+    patch_phase(monkeypatch, "limactl_path", lambda runner: "/usr/bin/true")
     patch_phase(monkeypatch, "AGENT_LABEL", AGENT_TEST_LABEL)
-    mac.ensure_agent()
+    mac.ensure_agent(mac.Runner())
     try:
         assert mac.agent_loaded()
         doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
@@ -375,7 +385,7 @@ def test_the_client_links_claim_the_brew_prefix(
         "client_sibling",
         lambda command: str(tmp_path / command),
     )
-    prefix = mac.brewed_prefix()
+    prefix = mac.brewed_prefix(mac.Runner())
     sweep = {
         path
         for command in mac.CLIENT_COMMANDS
@@ -391,16 +401,16 @@ def test_the_client_links_claim_the_brew_prefix(
         )
     sweep_note = ""
     try:
-        note = mac.link_client_mac()
+        note = mac.link_client_mac(mac.Runner())
         for command in mac.CLIENT_COMMANDS:
             assert f"{prefix}/bin/{command}" in note
-        row = mac.client_link_row()
+        row = mac.client_link_row(mac.Runner())
         for command in mac.CLIENT_COMMANDS:
             assert f"{command} answers at " in row
             link = Path(f"{prefix}/bin/{command}")
             assert link.is_symlink() and link.exists()
     finally:
-        sweep_note = mac.remove_client_link()
+        sweep_note = mac.remove_client_link(mac.Runner())
     assert "are gone" in sweep_note
     for command in mac.CLIENT_COMMANDS:
         assert not Path(f"{prefix}/bin/{command}").exists()
@@ -422,7 +432,7 @@ def test_the_dictation_shims_claim_the_brew_prefix(
     harness stands down when any file already holds a path — a
     real deployment's shims are never touched."""
     patch_phase(monkeypatch, "missing_engines", lambda: [])
-    prefix = mac.brewed_prefix()
+    prefix = mac.brewed_prefix(mac.Runner())
     sweep = {
         path
         for name in mac.SHIM_NAMES
@@ -438,17 +448,17 @@ def test_the_dictation_shims_claim_the_brew_prefix(
         )
     sweep_note = ""
     try:
-        note = mac.install_dictation()
+        note = mac.install_dictation(mac.Runner())
         for name in mac.SHIM_NAMES:
             assert f"{prefix}/bin/{name}" in note
-        row = mac.dictation_row()
+        row = mac.dictation_row(mac.Runner())
         assert "the shims at" in row
         for name in mac.SHIM_NAMES:
             path = Path(f"{prefix}/bin/{name}")
             assert path.exists() and mac.SENTINEL in path.read_text()
             assert path.stat().st_mode & 0o777 == 0o755
     finally:
-        sweep_note = mac.remove_dictation_shims()
+        sweep_note = mac.remove_dictation_shims(mac.Runner())
     assert "are gone" in sweep_note
     for name in mac.SHIM_NAMES:
         assert not Path(f"{prefix}/bin/{name}").exists()

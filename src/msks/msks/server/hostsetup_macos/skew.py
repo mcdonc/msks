@@ -23,8 +23,8 @@ from .base import (
     VM_PREFIX,
     VM_STATE,
     MacSetupError,
+    Runner,
     fetch_vm_file,
-    vm_shell,
 )
 from .bootstrap import vm_version
 from .clientconfig import client_config_row
@@ -35,7 +35,7 @@ from .verify import verify_chain, verify_daemon
 from .vm import vm_entry
 
 
-def nested_marker() -> str:
+def nested_marker(runner: Runner) -> str:
     """The nested-virtualization marker inside the VM, in #664's
     doctor-row shape (doctor.py's kvm_nv_mode): the kvm mode
     parameter names ``nested``, the kernel command line sets
@@ -51,21 +51,21 @@ def nested_marker() -> str:
         "dmesg | grep -m1 -E 'VHE\\+NV|nVHE|nv: [0-9]+ coarse' "
         "2>/dev/null || true"
     )
-    for line in vm_shell(probe).splitlines():
+    for line in runner.shell(probe).splitlines():
         if line.strip():
             return line.strip()
     return ""
 
 
-def virtiofsd_state() -> str:
+def virtiofsd_state(runner: Runner) -> str:
     """Whether virtiofsd is installed inside the VM — the shares
     feature's daemon, installed on demand by a re-run."""
-    return vm_shell(
+    return runner.shell(
         "dpkg -s virtiofsd >/dev/null 2>&1 && echo present || echo missing"
     ).strip()
 
 
-def nfq_binding_state() -> str:
+def nfq_binding_state(runner: Runner) -> str:
     """The doctor's NFQUEUE soname-load probe (#1440), run inside
     the VM under the daemon's own interpreter — the same source
     the daemon's doctor executes (NFQ_LOAD_SOURCE), the load the
@@ -80,7 +80,7 @@ def nfq_binding_state() -> str:
         f"if {VM_PREFIX}/bin/python -c {shlex.quote(NFQ_LOAD_SOURCE)}; "
         "then echo ok; else echo miss; fi"
     )
-    return vm_shell(probe).strip()
+    return runner.shell(probe).strip()
 
 
 def daemon_version(port: int) -> str:
@@ -147,20 +147,20 @@ def skew_row(port: int) -> str:
     return f"the VM's daemon and this tool both run {vm_version()}"
 
 
-def vm_package_rows() -> list[str]:
+def vm_package_rows(runner: Runner) -> list[str]:
     """The in-VM package rows: virtiofsd (the shares feature's
     daemon) and the consent stack's NFQUEUE binding (#1440). Both
     are refusals on a miss — shares and interactive/static egress
     are this VM's headline features — and both land on a tool
     re-run: the bootstrap's apt set installs them idempotently."""
     rows: list[str] = []
-    if virtiofsd_state() != "present":
+    if virtiofsd_state(runner) != "present":
         raise MacSetupError(
             "virtiofsd is not installed inside the VM; re-run the "
             "tool to install it (shares spawn it per attach)"
         )
     rows.append("virtiofsd present inside the VM")
-    if nfq_binding_state() != "ok":
+    if nfq_binding_state(runner) != "ok":
         raise MacSetupError(
             "the consent stack's libnetfilter_queue did not load "
             "inside the VM (msksd doctor names the same miss); "
@@ -175,7 +175,7 @@ def vm_package_rows() -> list[str]:
     return rows
 
 
-def check_rows(port: int, install: bool = True) -> list[str]:
+def check_rows(runner: Runner, port: int, install: bool = True) -> list[str]:
     """The macOS doctor rows: Lima at the floor, the VM running,
     the nested-virtualization marker inside it, the in-VM
     package rows (virtiofsd and the consent stack's NFQUEUE
@@ -189,9 +189,9 @@ def check_rows(port: int, install: bool = True) -> list[str]:
     Lima row installs through brew on the mutating default;
     the check pass passes install=False — it refuses on a
     missing Lima instead of installing it."""
-    lima = require_lima(install)
+    lima = require_lima(runner, install)
     rows = [f"lima {lima} at the template's floor"]
-    entry = vm_entry(VM_NAME)
+    entry = vm_entry(runner, VM_NAME)
     if entry is None:
         raise MacSetupError(f"the {VM_NAME} VM does not exist; run {TOOL}")
     if entry.get("status") != "Running":
@@ -199,7 +199,7 @@ def check_rows(port: int, install: bool = True) -> list[str]:
             f"the {VM_NAME} VM is not running; limactl start {VM_NAME}"
         )
     rows.append(f"the {VM_NAME} VM is running")
-    nested = nested_marker()
+    nested = nested_marker(runner)
     if nested:
         rows.append(f"nested virtualization is on ({nested})")
     else:
@@ -207,20 +207,20 @@ def check_rows(port: int, install: bool = True) -> list[str]:
             "nested virtualization marker not found (the kvm module "
             "loads on demand; start a workspace and re-check)"
         )
-    rows.extend(vm_package_rows())
+    rows.extend(vm_package_rows(runner))
     verify_daemon(port, timeout_s=15.0)
-    ca = fetch_vm_file(f"{VM_STATE}/{CA_CERT}").strip()
+    ca = fetch_vm_file(runner, f"{VM_STATE}/{CA_CERT}").strip()
     verify_chain(port, ca)
     rows.append(
         f"the daemon answers https://127.0.0.1:{port}/ through the "
         "forward, chained to the VM's CA"
     )
     rows.append(skew_row(port))
-    rows.extend(client_side_rows(port))
+    rows.extend(client_side_rows(runner, port))
     return rows
 
 
-def client_side_rows(port: int) -> list[str]:
+def client_side_rows(runner: Runner, port: int) -> list[str]:
     """The client-side rows: the config a bare ``msks`` reads and
     the login agent that brings the VM up after a reboot — the
     two #689 rows, one refusal each with the re-run remedy —
@@ -234,8 +234,8 @@ def client_side_rows(port: int) -> list[str]:
     rows.append(
         f"the login agent brings the {VM_NAME} VM up at login ({AGENT_LABEL})"
     )
-    rows.append(client_link_row())
-    rows.append(dictation_row())
+    rows.append(client_link_row(runner))
+    rows.append(dictation_row(runner))
     return rows
 
 

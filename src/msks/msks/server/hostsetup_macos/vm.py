@@ -3,7 +3,9 @@
 Created from the template that ships in the wheel with the
 daemon's port forward appended; the shape edits a re-run asks
 for, the disk shrink it refuses, and the adoption of an existing
-instance's own port.
+instance's own port. The #1455 callables: :func:`vm_image` (the
+guest-image seam #1456's bundling fills) and :func:`vm_create`
+(the existence, sizing, and run over the caller's runner).
 """
 
 from __future__ import annotations
@@ -15,9 +17,59 @@ import tempfile
 from importlib.resources import files
 from pathlib import Path
 
-from .base import PORT, TOOL, VM_NAME, VM_PORT, MacSetupError, run, say
+from .base import (
+    PORT,
+    TOOL,
+    VM_NAME,
+    VM_PORT,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+    phase_skipped,
+    tell_or_say,
+)
 
 # --- phase 2: the msksd VM -------------------------------------------
+
+
+def vm_image(runner: Runner, *, tell: Tell | None = None) -> PhaseResult:
+    """The guest-image phase callable (#1455, the seam #1456's
+    bundling fills): today both callers stand down — limactl
+    downloads the Debian aarch64 image at creation, the create
+    line's own word — and the app's bundled seed (shipped in the
+    zip or downloaded on first run, #1456's spike) lands where
+    the creation finds it there. The callable exists so that
+    landing needs no new seam."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    return phase_skipped(runner, lines, start)
+
+
+def vm_create(
+    runner: Runner,
+    *,
+    host_port: int | None = None,
+    shape: dict | None = None,
+    tell: Tell | None = None,
+) -> PhaseResult:
+    """The VM-existence phase callable (#1455): created from the
+    rendered instance config on first sight, brought to the
+    flagged sizing when the values differ (#721 — a changed
+    value restarts the VM with them), started when stopped, left
+    alone when running. The payload is the run's host port: the
+    explicit ``--port`` when one was named, the forward the
+    existing VM carries (#699) otherwise."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        port = ensure_vm(runner, host_port=host_port, shape=shape, tell=lines)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    return phase_done(runner, lines, start, payload=port)
 
 
 def instance_yaml(host_port: int, shape: dict | None = None) -> str:
@@ -53,12 +105,12 @@ def instance_yaml(host_port: int, shape: dict | None = None) -> str:
     return template + forward
 
 
-def vm_entry(name: str) -> dict | None:
+def vm_entry(runner: Runner, name: str) -> dict | None:
     """This tool's entry from ``limactl list --json`` — the
     listing parsed, the one VM named, so a status read never
     borrows another VM's (the course VM runs beside this one on
     dev Macs)."""
-    listing = run(["limactl", "list", "--json"], capture=True)
+    listing = runner.run(["limactl", "list", "--json"], capture=True)
     for entry in listing_entries(listing):
         if entry.get("name") == name:
             return entry
@@ -169,16 +221,17 @@ def refuse_disk_shrink(key: str, value: int, current: dict) -> None:
         )
 
 
-def say_shape(name: str, changes: dict) -> None:
+def say_shape(name: str, changes: dict, tell: Tell | None = None) -> None:
     """The restart's own line: what changes, and what the restart
     does to running workspaces — they stop with the VM, and each
     starts again through the client (#721 review: nothing
     auto-returns a workspace; the line says so)."""
+    tell = tell_or_say(tell)
     words = ", ".join(
         f"{key} {value}" + ("" if key == "cpus" else " GiB")
         for key, value in changes.items()
     )
-    say(
+    tell(
         f"applying {words} to the {name} VM; the VM restarts — "
         "running workspaces stop with it, and each starts again "
         "with `msks start`"
@@ -194,24 +247,31 @@ def edit_command(name: str, changes: dict) -> list[str]:
     return edit
 
 
-def apply_shape(name: str, shape: dict | None, running: bool) -> bool:
+def apply_shape(
+    runner: Runner,
+    name: str,
+    shape: dict | None,
+    running: bool,
+    tell: Tell | None = None,
+) -> bool:
     """Bring an existing VM to the flagged sizing (#721): changed
     values stop the VM (a stopped one skips the stop), edit the
     instance, and start it again. A failure between the stop and
     the start names the recovery. Equal values change nothing (the
     rerun no-op), and no flags at all stand down before the
     instance config is even read."""
+    tell = tell_or_say(tell)
     if not shape:
         return False
     changes = planned_changes(shape, instance_shape(name), name)
     if not changes:
         return False
-    say_shape(name, changes)
+    say_shape(name, changes, tell)
     if running:
-        run(["limactl", "stop", name])
+        runner.run(["limactl", "stop", name])
     try:
-        run(edit_command(name, changes))
-        run(["limactl", "start", name])
+        runner.run(edit_command(name, changes))
+        runner.run(["limactl", "start", name])
     except MacSetupError as exc:
         raise MacSetupError(
             f"{exc}; the {name} VM sits stopped mid-resize — "
@@ -221,26 +281,35 @@ def apply_shape(name: str, shape: dict | None, running: bool) -> bool:
     return True
 
 
-def create_vm(name: str, port: int, shape: dict | None = None) -> int:
+def create_vm(
+    runner: Runner,
+    name: str,
+    port: int,
+    shape: dict | None = None,
+    tell: Tell | None = None,
+) -> int:
     """The first-sight creation: the rendered instance config
     (template, this tool's forward, and any flagged sizing, #721)
     starts the VM through limactl from a temp path — the image
     downloads on first run — and the creation port returns for
     the phases after."""
-    say(f"creating the {name} VM (the image downloads on first run)")
+    tell = tell_or_say(tell)
+    tell(f"creating the {name} VM (the image downloads on first run)")
     with tempfile.NamedTemporaryFile(
         "w", suffix=".yaml", delete=False
     ) as handle:
         handle.write(instance_yaml(port, shape))
         path = handle.name
     try:
-        run(["limactl", "start", "--name", name, path])
+        runner.run(["limactl", "start", "--name", name, path])
     finally:
         os.unlink(path)
     return port
 
 
-def adopted_port(name: str, host_port: int | None) -> int:
+def adopted_port(
+    name: str, host_port: int | None, tell: Tell | None = None
+) -> int:
     """The port an existing VM's run talks through (#699): the
     explicit ``--port`` when it agrees with the fixed-at-creation
     forward (a disagreement is the named recreation refusal,
@@ -248,12 +317,13 @@ def adopted_port(name: str, host_port: int | None) -> int:
     ``--port`` was named — the deployment chose it at creation —
     and the tool's default when the forward reads nothing (the
     verify pass then catches a wrong port)."""
+    tell = tell_or_say(tell)
     forward = forward_host_port(name)
     if forward is None:
         return resolved_port(host_port, None)
     if host_port is None:
         if forward != PORT:
-            say(
+            tell(
                 f"the existing {name} VM forwards host port {forward}; "
                 "the run continues on it"
             )
@@ -268,9 +338,11 @@ def adopted_port(name: str, host_port: int | None) -> int:
 
 
 def ensure_vm(
+    runner: Runner,
     name: str = VM_NAME,
     host_port: int | None = None,
     shape: dict | None = None,
+    tell: Tell | None = None,
 ) -> int:
     """The VM exists and runs, and the run's host port returns:
     created from the rendered instance config on first sight (the
@@ -285,27 +357,30 @@ def ensure_vm(
     refuses naming the recreation remedy; with no ``--port``, the
     run adopts the forward the VM carries — the deployment
     already chose it at creation (#699)."""
-    entry = vm_entry(name)
+    tell = tell_or_say(tell)
+    entry = vm_entry(runner, name)
     if entry is None:
-        return create_vm(name, resolved_port(host_port, None), shape)
-    port = adopted_port(name, host_port)
+        return create_vm(
+            runner, name, resolved_port(host_port, None), shape, tell
+        )
+    port = adopted_port(name, host_port, tell)
     running = entry.get("status") == "Running"
-    changed = apply_shape(name, shape, running)
+    changed = apply_shape(runner, name, shape, running, tell)
     if not changed and not running:
-        say(f"starting the stopped {name} VM")
-        run(["limactl", "start", name])
+        tell(f"starting the stopped {name} VM")
+        runner.run(["limactl", "start", name])
     return port
 
 
-def delete_vm(name: str) -> None:
+def delete_vm(runner: Runner, name: str) -> None:
     """Delete the VM through limactl (#701): a limactl that is
     nowhere on PATH — a stock Mac, or a Lima removed by hand —
     is the named install-again remedy, never the raw
     FileNotFoundError the subprocess raises (a present limactl
-    that answers nonzero already refuses by name through
-    run())."""
+    that answers nonzero already refuses by name through the
+    runner)."""
     try:
-        run(["limactl", "delete", "-f", name])
+        runner.run(["limactl", "delete", "-f", name])
     except FileNotFoundError:
         raise MacSetupError(
             "limactl is not on PATH; install Lima (brew install "
