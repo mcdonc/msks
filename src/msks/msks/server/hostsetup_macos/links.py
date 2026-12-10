@@ -3,7 +3,9 @@
 ``msks`` and ``msks-term-popup`` linked into the brew prefix's
 bin, pointing into the shared host-side install's bin —
 ``/opt/msks/venv/bin``, the host venv phase's landing (#1118) —
-with the sibling the install shipped as the fallback.
+with the sibling the install shipped as the fallback. The #1455
+callable: :func:`client_links` — the claims over the caller's
+runner, the note as the result's line.
 """
 
 from __future__ import annotations
@@ -14,7 +16,16 @@ from pathlib import Path
 
 from ..hostsetup import claim_link
 from ..hostsetup.venv import VENV_BIN
-from .base import TOOL, MacSetupError, run
+from .base import (
+    TOOL,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+)
 
 # --- phase 6: the client links (#719, #734) ------------------------------
 
@@ -32,24 +43,38 @@ CLIENT_COMMANDS = ("msks", "msks-term-popup")
 FALLBACK_BREW_BINS = ("/opt/homebrew/bin", "/usr/local/bin")
 
 
-def brewed_prefix() -> str:
+def client_links(runner: Runner, *, tell: Tell | None = None) -> PhaseResult:
+    """The client-links phase callable (#1455): both commands'
+    claims over the caller's runner — the brew prefix through it
+    — with the summary note as the result's line."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        note = link_client_mac(runner)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    lines(note)
+    return phase_done(runner, lines, start, payload=note)
+
+
+def brewed_prefix(runner: Runner) -> str:
     """The brew prefix when brew answers, empty when it does
     not (a missing binary, a failing call — the uninstall never
     requires brew, #701's lesson)."""
     try:
-        return run(["brew", "--prefix"], capture=True).strip()
+        return runner.run(["brew", "--prefix"], capture=True).strip()
     except FileNotFoundError, MacSetupError:
         return ""
 
 
-def client_link_path(command: str) -> str:
+def client_link_path(runner: Runner, command: str) -> str:
     """One command's link path: the brew prefix's bin dir. The
     tool already requires Homebrew for Lima (#699), the prefix
     is user-owned, and its bin dir is
     on PATH for every brew user. A brew that will not answer
     refuses by name — the install's own remedy is the same
     brew line #699 prints."""
-    prefix = brewed_prefix()
+    prefix = brewed_prefix(runner)
     if not prefix:
         raise MacSetupError(
             f"brew did not answer `brew --prefix`; the {command} "
@@ -75,17 +100,19 @@ def client_sibling(command: str) -> str | None:
     return str(sibling) if sibling.exists() else None
 
 
-def link_client_mac() -> str:
+def link_client_mac(runner: Runner) -> str:
     """The client's commands onto every Mac PATH (#719, #734):
     a symlink per command at the brew prefix's bin dir pointing
     at this tool's bin sibling. A command without a sibling
     skips with a note; the arms at each path are the shared
     :func:`claim_link`'s — the Linux tools' own phase, the same
     arms."""
-    return "; ".join(link_one_client(command) for command in CLIENT_COMMANDS)
+    return "; ".join(
+        link_one_client(runner, command) for command in CLIENT_COMMANDS
+    )
 
 
-def link_one_client(command: str) -> str:
+def link_one_client(runner: Runner, command: str) -> str:
     """One command's link note: the claim arms over its path, or
     the stand-down note when this deployment's bin dir ships no
     such sibling beside the tool."""
@@ -95,26 +122,28 @@ def link_one_client(command: str) -> str:
             f"the client link: skipped, no {command} beside the "
             "tool (the deployment's client lives elsewhere)"
         )
-    return claim_link(client_link_path(command), sibling, MacSetupError)
+    return claim_link(
+        client_link_path(runner, command), sibling, MacSetupError
+    )
 
 
-def client_link_row() -> str:
+def client_link_row(runner: Runner) -> str:
     """The links' --check row (#719, #734): where a bare ``msks``
     and a bare ``msks-term-popup`` answer from, green when each
     link stands and its target answers; anything else refuses
     with the re-run remedy."""
     return "; ".join(
-        client_link_answer(command) for command in CLIENT_COMMANDS
+        client_link_answer(runner, command) for command in CLIENT_COMMANDS
     )
 
 
-def client_link_answer(command: str) -> str:
+def client_link_answer(runner: Runner, command: str) -> str:
     """One command's --check answer, green naming the link path
     and its target (``Path.exists`` resolves the target from
     the link's own directory — a relative brew-style target
     reads correctly); a missing link refuses with the re-run
     remedy."""
-    path = client_link_path(command)
+    path = client_link_path(runner, command)
     link = Path(path)
     if link.is_symlink() and link.exists():
         return f"{command} answers at {path} (-> {os.readlink(path)})"
@@ -123,7 +152,7 @@ def client_link_answer(command: str) -> str:
     )
 
 
-def remove_client_link() -> str:
+def remove_client_link(runner: Runner) -> str:
     """The uninstall arm's mirror: the symlinks go whatever they
     pointed at, and a regular file at a path stays — the
     uninstall never removes an operator's own file. The arm
@@ -132,7 +161,7 @@ def remove_client_link() -> str:
     removed = [
         swept
         for command in CLIENT_COMMANDS
-        if (swept := remove_one_client_link(command)) is not None
+        if (swept := remove_one_client_link(runner, command)) is not None
     ]
     if not removed:
         return "no client link found"
@@ -141,12 +170,12 @@ def remove_client_link() -> str:
     return f"the client links {' and '.join(removed)} are gone"
 
 
-def remove_one_client_link(command: str) -> str | None:
+def remove_one_client_link(runner: Runner, command: str) -> str | None:
     """One command's sweep: the first brew-shaped path holding a
     link names it, and a path holding nothing link-shaped leaves
     the command unswept."""
     paths: list[str] = []
-    prefix = brewed_prefix()
+    prefix = brewed_prefix(runner)
     if prefix:
         paths.append(f"{prefix}/bin/{command}")
     paths.extend(f"{bin_}/{command}" for bin_ in FALLBACK_BREW_BINS)

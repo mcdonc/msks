@@ -113,6 +113,21 @@ brew-prefix client links, the dictation shims, and the shared
 the summary names them). Every phase is idempotent: re-run any
 time; a rerun preserves the token, the CA, and the daemon's
 state.
+
+The phases are callables (#1455): one per phase — ``host_check``,
+``vm_image``, ``vm_create``, ``bootstrap``, ``verify``,
+``client_config``, ``login_agent`` (the app's onboarding rows,
+#1457), beside ``host_venv``, ``client_links``, and
+``dictation_prereqs`` (the CLI's own) — each over one
+:class:`Runner` (the subprocess seam: limactl, brew, uv, sudo,
+launchctl's load steps, and the in-VM ``limactl shell``), each
+answering a :class:`PhaseResult` (outcome, lines, remedy,
+commands, the payload later phases read). Brew and sudo are caller-chosen:
+the CLI's caller brews and takes the privileged step; the app's
+caller (phase 2, #1448) brings its own bundled limactl, never
+brews, and never escalates. The CLI composes the same callables
+— its output and exit codes are pinned byte-for-byte by the
+suite's snapshot test.
 """
 
 import os as os
@@ -129,7 +144,6 @@ from ..hostsetup.venv import UV_PIN
 from . import (
     agent,
     base,
-    bootstrap,
     clientconfig,
     dictation,
     entry,
@@ -137,8 +151,13 @@ from . import (
     hostvenv,
     links,
     skew,
-    verify,
     vm,
+)
+from . import (
+    bootstrap as bootstrap_module,
+)
+from . import (
+    verify as verify_module,
 )
 from .agent import (
     AGENT_LABEL,
@@ -152,6 +171,7 @@ from .agent import (
     agent_plist,
     ensure_agent,
     limactl_path,
+    login_agent,
     remove_agent,
     unload_agent,
 )
@@ -169,13 +189,22 @@ from .base import (
     VM_PREFIX,
     VM_STATE,
     VM_UNIT,
+    Command,
+    Lines,
     MacSetupError,
+    Outcome,
+    PhaseResult,
+    Runner,
+    Tell,
+    demand,
     fetch_vm_file,
-    run,
+    phase_done,
+    phase_failed,
+    phase_skipped,
     say,
-    vm_shell,
 )
 from .bootstrap import (
+    bootstrap,
     bootstrap_script,
     bootstrap_vm,
     refuse_dev_build,
@@ -203,6 +232,7 @@ from .dictation import (
     SENTINEL,
     SHIM_NAMES,
     dictation_bin_dir,
+    dictation_prereqs,
     dictation_row,
     install_dictation,
     missing_engines,
@@ -221,6 +251,7 @@ from .entry import (
 from .hostcheck import (
     check_chip_class,
     check_host,
+    host_check,
     install_lima,
     lima_after_install,
     lima_version_output,
@@ -229,6 +260,7 @@ from .hostcheck import (
 )
 from .hostvenv import (
     ensure_shared_root,
+    host_venv,
     install_host_venv,
     remove_host_venv,
 )
@@ -239,6 +271,7 @@ from .links import (
     client_link_answer,
     client_link_path,
     client_link_row,
+    client_links,
     client_sibling,
     link_client_mac,
     link_one_client,
@@ -256,7 +289,9 @@ from .skew import (
     virtiofsd_state,
 )
 from .verify import (
+    client_config,
     client_preset,
+    verify,
     verify_chain,
     verify_daemon,
 )
@@ -275,7 +310,9 @@ from .vm import (
     refuse_disk_shrink,
     resolved_port,
     say_shape,
+    vm_create,
     vm_entry,
+    vm_image,
 )
 
 SUBMODULES = (
@@ -283,8 +320,8 @@ SUBMODULES = (
     hostcheck,
     hostvenv,
     vm,
-    bootstrap,
-    verify,
+    bootstrap_module,
+    verify_module,
     clientconfig,
     agent,
     skew,
@@ -309,9 +346,18 @@ __all__ = [
     "VM_PREFIX",
     "VM_STATE",
     "VM_UNIT",
-    "run",
+    "Command",
+    "Lines",
+    "Outcome",
+    "PhaseResult",
+    "Runner",
+    "Tell",
+    "demand",
+    "phase_done",
+    "phase_failed",
+    "phase_skipped",
     "say",
-    "vm_shell",
+    "host_check",
     "check_chip_class",
     "check_host",
     "install_lima",
@@ -319,9 +365,12 @@ __all__ = [
     "lima_version_output",
     "lima_version_tuple",
     "require_lima",
+    "host_venv",
     "ensure_shared_root",
     "install_host_venv",
     "remove_host_venv",
+    "vm_image",
+    "vm_create",
     "adopted_port",
     "apply_shape",
     "create_vm",
@@ -337,13 +386,16 @@ __all__ = [
     "resolved_port",
     "say_shape",
     "vm_entry",
+    "bootstrap",
     "bootstrap_script",
     "bootstrap_vm",
     "refuse_dev_build",
     "vm_version",
-    "client_preset",
+    "verify",
     "verify_chain",
     "verify_daemon",
+    "client_config",
+    "client_preset",
     "active_daemon_entry",
     "alias_entry",
     "alias_stanza",
@@ -359,6 +411,7 @@ __all__ = [
     "identity_examples",
     "points_at_this_daemon",
     "write_private",
+    "login_agent",
     "AGENT_LABEL",
     "AGENT_LOG",
     "AGENT_PLIST",
@@ -381,6 +434,7 @@ __all__ = [
     "nfq_binding_state",
     "skew_row",
     "virtiofsd_state",
+    "client_links",
     "CLIENT_COMMANDS",
     "FALLBACK_BREW_BINS",
     "brewed_prefix",
@@ -392,6 +446,7 @@ __all__ = [
     "link_one_client",
     "remove_client_link",
     "remove_one_client_link",
+    "dictation_prereqs",
     "DICTATION_FORMULAS",
     "SENTINEL",
     "SHIM_NAMES",

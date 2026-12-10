@@ -1,7 +1,12 @@
 """Phase 5b: the login agent and the managed credentials.
 
 The LaunchAgent that starts the VM at login, and the CA and
-token paths under ``~/.config/msks`` the preset pins.
+token paths under ``~/.config/msks`` the preset pins. The #1455
+callable: :func:`login_agent` — the plist written and the agent
+loaded over the caller's runner, the plist naming the limactl
+the runner runs (the app's bundled absolute path, #1459; the
+CLI's PATH lookup).
+
 """
 
 from __future__ import annotations
@@ -12,7 +17,17 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .base import VM_NAME, MacSetupError, run, say
+from .base import (
+    VM_NAME,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+    tell_or_say,
+)
 
 #: Where the CA lands on the Mac — beside the client config the
 #: preset's CAFILE names.
@@ -26,14 +41,14 @@ MAC_TOKEN = Path("~/.config/msks/msksd-vm.token").expanduser()
 #: The daemon alias the managed client config defines — the name
 #: a bare ``msks`` addresses through ``active_daemon``.
 MANAGED_ALIAS = "msksd-vm"
-#: The managed config's first line: names the tool that wrote
-#: the file — provenance for the operator; no code reads it
+#: The managed config's first line: names the tool that wrote the
+#: file — provenance for the operator; no code reads it
 #: (#730 — a rerun keeps any existing file, marker or not).
 MANAGED_HEADER = "# Written by msks-setup-macos-host"
 
 #: The login agent (launchd): ``RunAtLoad`` runs ``limactl start``
-#: at login, so the VM — and with it the daemon — answers after a
-#: reboot with no manual step. The plist lives in the user's own
+#: at login, so the VM — and with it the daemon — answers after
+#: a reboot with no manual step. The plist lives in the user's own
 #: LaunchAgents: a user agent, no root, matching the VM it owns.
 AGENT_LABEL = "com.msks.msksd-vm"
 
@@ -42,10 +57,30 @@ AGENT_PLIST = Path(f"~/Library/LaunchAgents/{AGENT_LABEL}.plist").expanduser()
 AGENT_LOG = Path("~/Library/Logs/msksd-vm-agent.log").expanduser()
 
 
-def limactl_path() -> str:
+def login_agent(runner: Runner, *, tell: Tell | None = None) -> PhaseResult:
+    """The login-agent phase callable (#1455): the plist written
+    and the agent loaded, kickstarted, through the caller's
+    runner — the plist naming the limactl the runner runs, so the
+    app's agent survives a PATH that carries no brew prefix
+    (#1459)."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        ensure_agent(runner, tell=lines)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    return phase_done(runner, lines, start)
+
+
+def limactl_path(runner: Runner) -> str:
     """The absolute limactl path the agent names — launchd's own
     environment carries none of the brew prefixes, so the agent
-    cannot look the binary up by name at run time."""
+    cannot look the binary up by name at run time. The runner's
+    own limactl stands first (the app's bundled binary, #1459);
+    a PATH runner falls back to the lookup, refusing by name
+    when PATH answers nothing."""
+    if runner.limactl is not None:
+        return runner.limactl
     found = shutil.which("limactl")
     if found is None:
         raise MacSetupError(
@@ -92,7 +127,7 @@ def agent_loaded() -> bool:
     return done.returncode == 0
 
 
-def ensure_agent() -> None:
+def ensure_agent(runner: Runner, tell: Tell | None = None) -> None:
     """Install and load the login agent, idempotently: the plist
     is rewritten every run (the agent is updated, never
     duplicated — one label, one file), the old service boots out,
@@ -102,20 +137,23 @@ def ensure_agent() -> None:
     the agent now, and a green install has already proven the
     login path instead of discovering a broken one at the next
     login."""
-    limactl = limactl_path()
+    tell = tell_or_say(tell)
+    limactl = limactl_path(runner)
     AGENT_LOG.parent.mkdir(parents=True, exist_ok=True)
     AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
     AGENT_PLIST.write_bytes(agent_plist(limactl))
     unload_agent()
-    run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(AGENT_PLIST)])
-    run(
+    runner.run(
+        ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(AGENT_PLIST)]
+    )
+    runner.run(
         [
             "launchctl",
             "kickstart",
             f"gui/{os.getuid()}/{AGENT_LABEL}",
         ]
     )
-    say(f"the login agent starts the {VM_NAME} VM now and at every login")
+    tell(f"the login agent starts the {VM_NAME} VM now and at every login")
 
 
 def remove_agent() -> None:
