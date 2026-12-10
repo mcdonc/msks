@@ -8,6 +8,16 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The macOS app in the release contract (#1453).** The
+  release workflow builds `msks.app` on an arm64 macOS runner
+  from the tagged tree and publishes it as
+  `msks-<version>-macos-arm64.app.zip` beside the wheels, with
+  its line in `SHASUMS`. The zip roundtrip is verified on the
+  runner before anything publishes — the GitHub release and the
+  PyPI wheel both wait on it: the strict codesign
+  verify, the Gatekeeper rejection, and every launcher. A
+  `gh workflow run Release` dispatch builds the bundle for
+  inspection without publishing anything.
 - **`scripts/build-app.sh` (#1452).** The macOS app bundle
   builder: `scripts/build-app.sh` builds `dist/msks.app` — the
   GUI, the CLI, and the term-popup launcher in an ad-hoc-signed

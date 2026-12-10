@@ -91,12 +91,14 @@ def pinned_lines() -> list[tuple[str, str]]:
 RECORD_STEP = "Record the checksums"
 
 #: A cut release's dist/ in miniature: the pure wheel, the
-#: manylinux wheels, one per architecture, and the sdist.
+#: manylinux wheels, one per architecture, the sdist, and the
+#: macOS app bundle (#1453).
 STAGED_ASSETS = (
     "msks-0.0.0-py3-none-any.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_x86_64.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_aarch64.whl",
     "msks-0.0.0.tar.gz",
+    "msks-0.0.0-macos-arm64.app.zip",
 )
 
 #: The release job hashes on its Linux runner; a macOS host
@@ -289,7 +291,8 @@ def test_the_wheel_pattern_is_the_release_tag(name):
 def test_the_release_job_attaches_the_wrappers_and_the_record():
     """A cut release carries both wrapper assets, and SHASUMS —
     the checksum record the wrappers fetch — is the wheels'
-    digests plus exactly the pin file."""
+    digests plus the macOS app bundle's and exactly the pin
+    file."""
     workflow = RELEASE_WORKFLOW.read_text(encoding="utf-8")
     for wrapper in ("msks-setup-debian.sh", "msks-setup-fedora.sh"):
         assert f"bootstrap/{wrapper}" in workflow

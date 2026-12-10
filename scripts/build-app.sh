@@ -10,11 +10,18 @@
 # the prune no hook.
 #
 # Usage (from the repo root, inside the devenv shell):
-#   scripts/build-app.sh [--out DIR]
+#   scripts/build-app.sh [--out DIR] [--release-name]
 #
-# The default output is dist/msks.app (and dist/msks.app.zip).
+# The default output is dist/msks.app (and dist/msks.app.zip);
+# --release-name names the zip msks-<version>-macos-arm64.app.zip
+# instead — the release asset's name (#1453), the version read
+# from the wheel by the same fail-fast pattern below, so the
+# name exists in this file alone and no workflow re-derives it.
 # --out must be a plain relative path under the repo root: the
-# build removes dist/msks.app before staging it.
+# build removes $OUT/msks.app, $OUT/msks.app.zip, and every
+# $OUT/msks-*-macos-arm64.app.zip (a glob — a saved older
+# release zip in a custom --out dir is the blast radius)
+# before staging them fresh.
 #
 # Requires: bash 3.2-safe (the stock macOS /bin/bash and the
 # GitHub macOS runner images ship 3.2), uv (the lock's reader:
@@ -38,8 +45,13 @@ PBS_SHA256=a69f847675d178c7569555ba9d5972eacbc35c537a9dae8cfe659aace7bff657
 # --- arguments ----------------------------------------------------
 
 OUT=dist
+RELEASE_NAME=0
 while [ $# -gt 0 ]; do
   case "$1" in
+  --release-name)
+    RELEASE_NAME=1
+    shift
+    ;;
   --out)
     if [ $# -lt 2 ]; then
       echo "--out needs a value" >&2
@@ -60,8 +72,8 @@ while [ $# -gt 0 ]; do
 done
 
 # --out must be a plain relative path (the build removes
-# $OUT/msks.app, and an absolute path would be destroyed sight
-# unseen)...
+# $OUT/msks.app and both zip names, and an absolute path would
+# be destroyed sight unseen)...
 case "$OUT" in
 /*)
   echo "--out refuses an absolute path" >&2
@@ -185,6 +197,10 @@ if [ -z "$VERSION" ]; then
   exit 64
 fi
 note "wheel: $(basename "$WHEEL")"
+ZIP="$OUT/msks.app.zip"
+if [ "$RELEASE_NAME" = 1 ]; then
+  ZIP="$OUT/msks-${VERSION}-macos-arm64.app.zip"
+fi
 
 # --- 2. the bundled interpreter -----------------------------------
 
@@ -220,7 +236,7 @@ note "vendor/python-standalone ($(du -sh "$ROOT/vendor/python-standalone" | cut 
 # --- 3. the bundle skeleton ---------------------------------------
 
 step "staging $APP"
-rm -rf "$APP" "$OUT/msks.app.zip"
+rm -rf "$APP" "$OUT/msks.app.zip" "$OUT"/msks-*-macos-arm64.app.zip
 mkdir -p "$CONT/MacOS" "$CONT/Resources/bin"
 ditto "$ROOT/vendor/python-standalone" "$PREFIX"
 note "Contents/Resources/Python: the relocatable prefix (bin, lib, include, share)"
@@ -588,7 +604,7 @@ note "bundle:        $(du -sh "$APP" | cut -f1)  ($APP)"
 note "site-packages: $(du -sh "$SITE" | cut -f1)"
 note "python prefix: $(du -sh "$PREFIX" | cut -f1)"
 note "build time:    $((T_END - T_START))s (warm: the pbs tarball, the wheel, and the pip cache)"
-ditto -c -k --keepParent "$APP" "$OUT/msks.app.zip"
-note "zipped:        $(du -sh "$OUT/msks.app.zip" | cut -f1)  (ditto -c -k)"
+ditto -c -k --keepParent "$APP" "$ZIP"
+note "zipped:        $(du -sh "$ZIP" | cut -f1)  ($ZIP)"
 note "launch:        open \"$ROOT/$APP\""
 rm -f "$REQ"
