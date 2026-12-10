@@ -339,9 +339,11 @@ def display_present() -> bool:
 #: vendored set, the flake's build — so the window loads
 #: platform plugins built against a Qt the process is not
 #: running, and the process aborts before one initializes. The
-#: macOS bundle's launcher scrubs the same family at exec
-#: (``scripts/app/launcher.c``); the guard here covers the other
-#: install shapes in-process. ``QT_QPA_PLATFORM`` is not in the
+#: macOS bundle's launcher scrubs the plugin-path pair at exec,
+#: the platform override with it (``scripts/app/launcher.c``);
+#: this guard covers the other install shapes in-process, plus
+#: the nix QML path the macOS side never meets.
+#: ``QT_QPA_PLATFORM`` is not in the
 #: family: the platform override is a supported knob (the
 #: suite's offscreen runs, an operator's explicit choice).
 FOREIGN_QT_ENV = (

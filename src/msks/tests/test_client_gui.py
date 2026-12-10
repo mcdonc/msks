@@ -149,7 +149,7 @@ def test_the_display_gate_skips_macos(
 
 
 def test_the_window_path_drops_the_sessions_qt_plugin_exports(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A session that exports Qt plugin paths for its own Qt
     (#1472): the window path starts with none of them — the
@@ -167,6 +167,11 @@ def test_the_window_path_drops_the_sessions_qt_plugin_exports(
     monkeypatch.setattr(app, "find_spec", lambda name: object())
     monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    # The launch plant's target (#1045), isolated the way the
+    # offscreen window test isolates it: the entry passes the
+    # Linux display gate, so run() plants the desktop shortcut
+    # for real — never into the operator's data home.
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     for name in app.FOREIGN_QT_ENV:
         monkeypatch.setenv(name, f"/foreign/{name.lower()}")
     seen: dict[str, str | None] = {}
@@ -178,6 +183,9 @@ def test_the_window_path_drops_the_sessions_qt_plugin_exports(
 
     monkeypatch.setattr(app, "open_window", window)
     assert app.run() == 0
+    # The plant the entry performed landed under the isolated
+    # data home — the side effect the passing gate makes real.
+    assert (tmp_path / "data" / "applications" / "msks.desktop").is_file()
     assert seen == {
         "QT_PLUGIN_PATH": None,
         "QT_QPA_PLATFORM_PLUGIN_PATH": None,
