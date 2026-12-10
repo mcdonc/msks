@@ -208,11 +208,13 @@ class OnboardingDialog(QtWidgets.QDialog):
         state = self.flow.state.doc
         for name, paint in resume_paints(state):
             self.rows[name].paint_state(*paint)
-        if state.get("failed"):
+        failed = state.get("failed")
+        if failed in PHASE_NAMES:
+            # A stale file (a hand edit, a future version's row
+            # names) never crashes the paint: the membership
+            # check the resume index already makes.
             self.start.setText("Resume")
-            self.rows[state["failed"]].paint_state(
-                FAILED, WORDS[Outcome.FAILED]
-            )
+            self.rows[failed].paint_state(FAILED, WORDS[Outcome.FAILED])
 
     def begin(self) -> None:
         """Start (or resume) the flow on a worker thread: the

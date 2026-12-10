@@ -26,10 +26,13 @@ import json
 import socket
 from pathlib import Path
 
+from ...spec.hosts import refuse_dev_build
+from ..config import default_config_path
 from .agent import login_agent
 from .base import (
     PORT,
     VM_NAME,
+    MacSetupError,
     Outcome,
     Runner,
     SetupCancelled,
@@ -37,7 +40,13 @@ from .base import (
 from .bootstrap import bootstrap
 from .hostcheck import host_check
 from .verify import client_config, verify
-from .vm import vm_create, vm_entry, vm_image
+from .vm import (
+    forward_host_port,
+    resolved_port,
+    vm_create,
+    vm_entry,
+    vm_image,
+)
 
 #: The onboarding rows' names, in the order the window shows
 #: them — the issue's phase order (#1457): the machine, the VM,
@@ -227,6 +236,18 @@ def finished(root: Path | None = None) -> bool:
     return OnboardingState(root).load().doc.get("finished") is True
 
 
+def machine_configured() -> bool:
+    """Whether a client config stands on this machine (#1457):
+    the file a bare ``msks`` reads. A machine the CLI configured
+    (#676, shipped today) — or a past onboarding that reached
+    the client-config row and stopped — holds a config and no
+    onboarding state, and its outages never auto-open the
+    window: the issue's present-config acceptance keeps the
+    main window plain, the picker's menu entry the route back
+    in."""
+    return Path(default_config_path()).is_file()
+
+
 class FlowEvents:
     """What the flow tells its caller as it runs — the window's
     Qt signals adapt these; the suite's recorder answers them.
@@ -337,7 +358,10 @@ class AppFlow:
     def run(self, events, *, from_row: int | None = None) -> bool:
         """Drive the phases in order from the resume point (or
         the caller's own row), telling the caller as each lands;
-        the answer is whether every phase finished. A phase that
+        the answer is whether every phase finished. The
+        development-build refusal names itself before any phase
+        runs (the app's own #704 preflight — minutes of VM work
+        never spent on a run that cannot finish). A phase that
         refuses stops the run with its name in the state; a stop
         flag's answer mid-command raises :class:`SetupCancelled`
         out through the phase callables' refusal arms and leaves
@@ -345,28 +369,87 @@ class AppFlow:
         events sink is any object the four callback names
         answer on — the suite's recorder, the window's signal
         sink — the structural shape :class:`FlowEvents`
-        documents."""
+        documents. The runner's stream is the running phase's
+        line sink (#1457): the spawned commands' output streams
+        to the caller while they run."""
+        refusal = self.preflight()
+        if refusal is not None:
+            return self.refused(events, refusal)
+        rows, port = self.run_rows(from_row)
+        try:
+            for name, phase in rows:
+                sink = _LineSink(events, name)
+                self.runner.stream = sink
+                events.phase_started(name)
+                try:
+                    result = phase(sink, self.runner, port)
+                except SetupCancelled:
+                    return self.stopped(name, events)
+                self.state.record(name, result.outcome)
+                events.phase_done(name, result.outcome, result.remedy)
+                if result.outcome is Outcome.FAILED:
+                    events.flow_finished(False, name)
+                    return False
+                port = carried_port(result, port)
+            self.state.mark_finished()
+            events.flow_finished(True, None)
+            return True
+        finally:
+            self.runner.stream = None
+
+    def preflight(self) -> str | None:
+        """The development-build refusal (#704's shape) before
+        any phase runs: a build with no wheel to install spends
+        minutes of VM work to fail inside the VM, so the refusal
+        lands first — the released app's own wording, its
+        remedy the released app itself. None when the run may
+        proceed."""
+        try:
+            refuse_dev_build(self.wheel, MacSetupError)
+        except MacSetupError:
+            return (
+                "this is a development build with no release to "
+                "install; run the released app (its bundle carries "
+                "the wheel), or build one and run the CLI with "
+                "--wheel"
+            )
+        return None
+
+    def refused(self, events, refusal: str) -> bool:
+        """The pre-run refusal's landing: the Daemon bootstrap
+        row — the phase the refusal guards — failed before
+        anything ran, its remedy the refusal's own text, the
+        state naming the row."""
+        name = "Daemon bootstrap"
+        events.phase_started(name)
+        self.state.record(name, Outcome.FAILED)
+        events.phase_done(name, Outcome.FAILED, refusal)
+        events.flow_finished(False, name)
+        return False
+
+    def run_rows(self, from_row: int | None) -> tuple[list, int | None]:
+        """The rows a run drives and the port it starts from:
+        the caller's own row or the state's resume point, and —
+        when that skips the VM-create row, whose int payload is
+        the run's only other port source — the standing VM's
+        own forward (#699, fixed at creation; a resume never
+        re-derives it from a row it does not run)."""
         start = from_row if from_row is not None else self.state.resume_index()
         rows = list(zip(PHASE_NAMES, self.phase_callables(), strict=True))[
             start:
         ]
         port = None
-        for name, phase in rows:
-            sink = _LineSink(events, name)
-            events.phase_started(name)
-            try:
-                result = phase(sink, self.runner, port)
-            except SetupCancelled:
-                return self.stopped(name, events)
-            self.state.record(name, result.outcome)
-            events.phase_done(name, result.outcome, result.remedy)
-            if result.outcome is Outcome.FAILED:
-                events.flow_finished(False, name)
-                return False
-            port = carried_port(result, port)
-        self.state.mark_finished()
-        events.flow_finished(True, None)
-        return True
+        if start > PHASE_NAMES.index("VM create"):
+            port = self.standing_port()
+        return rows, port
+
+    def standing_port(self) -> int:
+        """The port a resumed run talks through: the standing
+        VM's own forward — fixed at creation, this deployment's
+        port — falling to the tool's default when the forward
+        reads nothing (the verify pass then catches a wrong
+        port, the CLI's own shape)."""
+        return resolved_port(None, forward_host_port(VM_NAME))
 
     def stopped(self, name: str, events) -> bool:
         """A stop mid-phase: the row's name kept in the state

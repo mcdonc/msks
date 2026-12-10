@@ -144,6 +144,8 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     monkeypatch.setattr(appflow.Path, "home", lambda: home)
     monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path / "config"))
+    agents = home / "Library" / "LaunchAgents" / "agent.plist"
+    logs = home / "Library" / "Logs" / "agent.log"
     for sub in mac.SUBMODULES:
         monkeypatch.setattr(
             sub, "MAC_CA", tmp_path / "config" / "ca.pem", raising=False
@@ -151,12 +153,8 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
         monkeypatch.setattr(
             sub, "MAC_TOKEN", tmp_path / "config" / "vm.token", raising=False
         )
-        monkeypatch.setattr(
-            sub, "AGENT_PLIST", tmp_path / "agent.plist", raising=False
-        )
-        monkeypatch.setattr(
-            sub, "AGENT_LOG", tmp_path / "agent.log", raising=False
-        )
+        monkeypatch.setattr(sub, "AGENT_PLIST", agents, raising=False)
+        monkeypatch.setattr(sub, "AGENT_LOG", logs, raising=False)
         monkeypatch.setattr(
             sub,
             "verify_daemon",
@@ -222,10 +220,16 @@ def test_the_writes_stay_inside_the_per_user_roots(flow: AppFlow) -> None:
     Logs the login item lands; nothing else appears."""
     flow.run(Recorder())
     home = Path(flow.home)
-    allowed = {"Library", ".lima", ".config"}
+    roots = {".lima", ".config"}
+    library = {"Application Support", "LaunchAgents", "Logs"}
     for path in home.rglob("*"):
         rel = path.relative_to(home)
-        assert rel.parts[0] in allowed, f"written outside the roots: {rel}"
+        first = rel.parts[0]
+        if first in roots:
+            continue
+        assert first == "Library", f"written outside the roots: {rel}"
+        if len(rel.parts) > 1:
+            assert rel.parts[1] in library, f"outside the roots: {rel}"
     # the app's own tree carries the onboarding state alone
     support = home / "Library" / "Application Support" / "msks"
     assert [p.name for p in support.iterdir()] == ["onboarding.json"]
@@ -865,6 +869,9 @@ def test_offer_onboarding_names_a_missing_alias(
         def exec(self):
             return 0
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(
         "msks.client.gui.onboarding.OnboardingDialog",
         lambda parent: StubDialog(),
@@ -900,6 +907,9 @@ def test_offer_onboarding_redials_the_managed_alias(
 
         def exec(self):
             return 0
+
+        def deleteLater(self):
+            pass
 
     stub_dialog = StubDialog()
     monkeypatch.setattr(
@@ -944,6 +954,10 @@ def test_seat_onboarding_wires_the_trees_and_opens_once(
     from msks.client.hostsetup_macos import appflow as flow_module
     from PySide6 import QtWidgets
 
+    # the machine holds neither a finished install nor a config
+    # (hermetic — the host's own files never gate the test)
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: False)
     opened: list[bool] = []
     monkeypatch.setattr(
         gui_app, "offer_onboarding", lambda *a: opened.append(True)
@@ -1003,7 +1017,11 @@ def test_the_second_offer_while_one_stands_is_refused(
     operator; a stacked pair would answer nothing."""
 
     from msks.client.gui import app as gui_app
+    from msks.client.hostsetup_macos import appflow as flow_module
 
+    # the machine holds neither a finished install nor a config
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: False)
     opens: list[bool] = []
 
     def slow_open(*a):
@@ -1155,6 +1173,13 @@ def test_a_reentrant_ask_inside_the_modal_loop_is_refused(
     rides the same loop (rows before the alias)."""
 
     from msks.client.gui import app as gui_app
+    from msks.client.hostsetup_macos import appflow as flow_module
+
+    # the machine holds neither a finished install nor a config:
+    # the auto-open arms (hermetic — the host's own files never
+    # gate the test)
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: False)
 
     asked: list[bool] = []
 
@@ -1181,6 +1206,9 @@ def test_a_reentrant_ask_inside_the_modal_loop_is_refused(
                 ask()
             asked.append(True)
             return 0
+
+        def deleteLater(self):
+            pass
 
     monkeypatch.setattr(
         "msks.client.gui.onboarding.OnboardingDialog", StubDialog
@@ -1218,6 +1246,9 @@ def test_a_reentrant_ask_inside_the_modal_loop_is_refused(
     listing.outage()
     qapp.processEvents()
     assert asked  # the nested ask ran and was refused
+    listing.outage()  # the once-per-window guard: no second open
+    qapp.processEvents()
+    assert len(asked) == 1
     assert reconnected  # the alias was dialed
 
 
@@ -1238,6 +1269,9 @@ def test_a_landing_without_a_shell_flash_for_nothing(
         def exec(self):
             return 0
 
+        def deleteLater(self):
+            pass
+
     monkeypatch.setattr(
         "msks.client.gui.onboarding.OnboardingDialog", StubDialog
     )
@@ -1257,6 +1291,159 @@ def test_a_landing_without_a_shell_flash_for_nothing(
     # offer's own return proves the path walked (the crash the
     # old shape hid was the AttributeError).
     assert gui_app.offer_onboarding(None, Connections(), Landing()) is None
+
+
+def test_a_resume_past_the_vm_row_keeps_the_daemon_port(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The resume's port (#1457, the review's blocker): a run
+    resuming at or past the bootstrap row never re-runs
+    VM create — whose int payload was the run's only port
+    source — so the run derives the port from the standing VM
+    (its forward, fixed at creation; the tool's default when
+    the forward reads nothing) before the verify pass probes
+    ``https://127.0.0.1:<port>/`` — never the None the probe
+    would spend ninety seconds on."""
+    # the root binds the module through the alias (the phase
+    # name shadows the submodule's own attribute on the parent)
+    from msks.client.hostsetup_macos import verify_module
+
+    fake = flow.runner
+    assert isinstance(fake, FakeRunner)
+    fake.vm_fail = True
+    assert flow.run(Recorder()) is False
+    assert flow.state.doc["failed"] == "Daemon bootstrap"
+    fake.vm_fail = False
+    seen: list[int] = []
+    monkeypatch.setattr(
+        verify_module,
+        "verify_daemon",
+        lambda port, timeout_s=90.0: seen.append(port) or None,
+    )
+    second = Recorder()
+    assert flow.run(second) is True
+    assert seen == [mac.PORT]  # the derived port, never None
+
+
+def test_the_configured_machine_reads_the_clients_own_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The gate's own read (#1457): the client's config file —
+    the one a bare ``msks`` reads — answers the question, the
+    relocated tree keeping the test off the operator's own."""
+    monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path))
+    assert appflow.machine_configured() is False
+    (tmp_path / "msks.yaml").write_text("daemons: {}\n")
+    assert appflow.machine_configured() is True
+
+
+def test_a_dev_build_without_a_wheel_refuses_before_the_phases(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app's own #704 preflight: a development build with no
+    wheel to install refuses before any phase runs — the
+    bootstrap row failed, its remedy the released app, and
+    nothing touched the host or the VM (minutes of VM work
+    never spent on a run that cannot finish)."""
+    from msks.spec import hosts as spec_hosts
+
+    monkeypatch.setattr(spec_hosts, "tool_version", lambda: "9.9.9.dev0")
+    flow.wheel = None
+    events = Recorder()
+    assert flow.run(events) is False
+    assert events.ended == (False, "Daemon bootstrap")
+    assert flow.state.doc["failed"] == "Daemon bootstrap"
+    remedy = events.landed[0][2]
+    assert remedy is not None
+    assert "released app" in remedy
+    assert flow.runner.commands == []
+
+
+def test_a_machine_with_a_config_never_auto_opens_the_window(
+    qapp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The present-config acceptance (#1457): a machine the CLI
+    configured holds a client config and no onboarding state —
+    its outage never auto-opens the window (the main window
+    stays plain), the picker's menu entry the route back in."""
+    from msks.client.gui import app as gui_app
+    from msks.client.hostsetup_macos import appflow as flow_module
+    from PySide6 import QtWidgets
+
+    opened: list[bool] = []
+    monkeypatch.setattr(
+        gui_app, "offer_onboarding", lambda *a: opened.append(True)
+    )
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: True)
+    hooks: dict[str, Callable] = {}
+    listing = SimpleNamespace(
+        daemon_outage=SimpleNamespace(
+            connect=lambda fn: hooks.update(outage=fn)
+        ),
+        connection=SimpleNamespace(
+            setup_requested=SimpleNamespace(
+                connect=lambda fn: hooks.update(setup=fn)
+            )
+        ),
+    )
+    tree: dict = {}
+    window = QtWidgets.QWidget()
+    gui_app.seat_onboarding(window, None, None, None, tree)
+    tree["onboarding"](SimpleNamespace(listing=listing))
+    hooks["outage"]()
+    qapp.processEvents()
+    assert opened == []  # the config stands — never the auto-open
+    hooks["setup"]()  # the menu entry still opens
+    assert opened == [True]
+
+
+def test_a_stale_failed_row_name_paints_nothing_and_never_crashes(
+    qapp, flow
+) -> None:
+    """The paint's stale-file arm (#1457): a state whose failed
+    row name is not a row (a hand edit, a future version's
+    names) paints the rows it knows and leaves the rest — the
+    window opens, never the KeyError the unchecked name would
+    raise inside the timer callback."""
+    flow.state.doc = {
+        "phases": {"Host check": mac.Outcome.DONE.value},
+        "failed": "Machine check",
+        "finished": False,
+    }
+    dialog = OnboardingDialog(flow=flow)
+    assert dialog.rows["Host check"].glyph.text() != PENDING
+    assert dialog.start.text() == "Start"  # no row to resume
+
+
+def test_a_pipeless_child_pumps_nothing() -> None:
+    """The reader's pipeless arm: a child whose pipe was never
+    opened (the no-capture shape the CLI keeps) drains nothing —
+    the reader returns, never touching a pipe that is not
+    there."""
+    from msks.client.hostsetup_macos.base import PipeReaders
+
+    seen: list[str] = []
+    child = SimpleNamespace(stdout=None, stderr=None)
+    readers = PipeReaders(child, seen.append)
+    readers.pump(None, "out")
+    readers.pump(None, "err")
+    assert seen == []
+
+
+def test_a_streamed_command_forwards_its_lines_as_they_arrive() -> None:
+    """The streaming seam (#1457): a runner with a line sink
+    spawns its commands piped and forwards each output line as
+    it arrives — the whole text still the command's answer, so
+    the captured reads keep parsing."""
+    lines: list[str] = []
+    runner = mac.Runner(stream=lines.append)
+    out = runner.run(
+        [sys.executable, "-c", "print('one'); print('two')"],
+        capture=True,
+    )
+    assert lines == ["one", "two"]
+    assert "one" in out
 
 
 def test_the_state_file_lands_the_json_record(tmp_path: Path) -> None:

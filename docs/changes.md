@@ -9,11 +9,12 @@ tagged `vX.Y.Z`.
 ### Added
 
 - **The macOS app's first run is a window (#1457).**
-  `msks.app` opens an onboarding flow when no daemon answers: a
-  row per setup step with its streamed output, the remedy and
-  **Resume** on a failure, and no terminal, no Homebrew, and no
-  password anywhere — the VM, the daemon inside it, and the
-  client config land through the bundled `limactl` and wheel.
+  `msks.app` opens an onboarding flow when no daemon answers:
+  a row per setup step with its streamed output, and the
+  remedy and **Resume** on a failure. The whole setup runs
+  from the window — the VM, the daemon inside it, and the
+  client config land through the bundled `limactl` and wheel,
+  and the operator is never asked for a shell or a password.
   The Start screen names the downloads it causes (the Debian
   image, the daemon, and the workspace images that ship Claude
   Code, pi, and herdr). A half-finished setup resumes where it

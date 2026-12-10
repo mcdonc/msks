@@ -834,6 +834,7 @@ def test_open_window_reuses_an_existing_app(
     from msks.client.hostsetup_macos import appflow as flow_module
 
     monkeypatch.setattr(flow_module, "finished", lambda root=None: True)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: True)
 
     shown: list[str] = []
     stops: list[object] = []

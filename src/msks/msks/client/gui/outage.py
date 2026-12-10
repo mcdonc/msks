@@ -49,13 +49,15 @@ class OutageOffer(HostWidget):
     #: forms.
     connection: ConnectionButton
 
-    def note_outage(self, reached: bool) -> None:
+    def note_outage(self, unreachable: bool) -> None:
         """One failed refresh's reach arm: an unreachable daemon
         seats the picker's offer — the macOS app's alone, the one
         platform whose window owns the setup — and crosses the
         outage for the window path to act on; a refusal that
-        answers touches nothing."""
-        if not reached:
+        answers touches nothing. The word carries
+        :attr:`RestFailure.reach`'s own meaning: True is the
+        daemon that answered nothing."""
+        if not unreachable:
             return
         self.connection.offer_setup(sys.platform == "darwin")
         self.daemon_outage.emit()

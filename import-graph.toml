@@ -278,7 +278,10 @@ identity = 2
 # shared pins and refusal from the spec leaf, verify the CA's
 # file name, and base the daemon's config path — ten statements
 # the server's tree always paid, now on this side of the move.
-spec = 43
+# The app's caller (appflow) joins them: the dev-build refusal
+# it preflights before the phases, and nothing else — the
+# config read stays inside the client's own tree.
+spec = 45
 
 [snapshot.config]
 configio = 3

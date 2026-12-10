@@ -466,9 +466,25 @@ def offer_onboarding(window, connections, landing) -> None:
     from .onboarding import OnboardingDialog
 
     dialog = OnboardingDialog(window)
-    dialog.exec()
-    if not dialog.succeeded:
-        return
+    try:
+        dialog.exec()
+        if dialog.succeeded:
+            redial_managed(window, connections, landing)
+    finally:
+        # Repeated opens never accumulate dead dialogs: the
+        # modal loop ends here and the dialog leaves with it
+        # (the window's own close takes whatever stands).
+        dialog.deleteLater()
+
+
+def redial_managed(window, connections, landing) -> None:
+    """The successful run's re-dial (#1457): the managed alias
+    the client-config phase landed — the connection the fresh
+    tree dials, exactly the pick the operator could make by
+    hand. A config that landed no alias the menu can name (the
+    phase's own kept-config arm) flashes the listing instead,
+    the operator told to relaunch rather than left on a dead
+    tree."""
     # allow-deferred-import — the managed alias the client-config
     # phase lands, from the phase package the window path owns.
     from ..hostsetup_macos import MANAGED_ALIAS
@@ -536,8 +552,13 @@ def seat_onboarding(window, conf, connections, landing, tree: dict) -> None:
         if opened:
             return
         opened.append(True)
-        if appflow.finished():
-            return  # a working install broke — the menu entry is the route
+        if appflow.finished() or appflow.machine_configured():
+            # A working install broke, or a machine the CLI
+            # already configured holds a config and no state:
+            # the menu entry is the route, never the auto-open
+            # (#1457's present-config acceptance keeps the main
+            # window plain).
+            return
         # The timer is the window's own (#1457): scoped to the
         # parent, a destroyed window severs the pending open the
         # way every window-scoped callback is severed — a retired

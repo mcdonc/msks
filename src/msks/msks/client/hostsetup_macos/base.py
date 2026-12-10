@@ -17,6 +17,7 @@ from __future__ import annotations
 import enum
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -160,6 +161,47 @@ class PhaseResult:
     payload: object = None
 
 
+class PipeReaders:
+    """A streaming command's pipe drain (#1457): one reader
+    thread per pipe, forwarding each line to the caller's stream
+    as it arrives and accumulating the whole text for the
+    command's answer — the window's rows stream while the
+    minutes-long phases run, and no pipe fills against a reader
+    that is not reading."""
+
+    def __init__(self, child, stream: Callable[[str], None]) -> None:
+        self.child = child
+        self.stream = stream
+        self.parts: dict[str, list[str]] = {"out": [], "err": []}
+        self.threads: list[threading.Thread] = []
+
+    def start(self) -> None:
+        """The readers running: one thread per pipe."""
+        pipes = (("out", self.child.stdout), ("err", self.child.stderr))
+        self.threads = [
+            threading.Thread(target=self.pump, args=(pipe, key), daemon=True)
+            for key, pipe in pipes
+        ]
+        for thread in self.threads:
+            thread.start()
+
+    def pump(self, pipe, key: str) -> None:
+        """One pipe drained: every line forwarded to the caller's
+        stream and kept for the answer."""
+        if pipe is None:
+            return
+        for line in pipe:
+            self.parts[key].append(line)
+            self.stream(line.rstrip("\n"))
+
+    def join(self) -> tuple[str, str]:
+        """The readers finished: the accumulated stdout and
+        stderr."""
+        for thread in self.threads:
+            thread.join(timeout=5.0)
+        return "".join(self.parts["out"]), "".join(self.parts["err"])
+
+
 class Runner:
     """The phases' subprocess seam (#1455): the commands a
     caller observes or points at a bundled binary — limactl
@@ -179,7 +221,9 @@ class Runner:
     answer, not a refusal, and nothing the caller needs to see
     ran."""
 
-    def __init__(self, limactl: str | None = None, stop=None) -> None:
+    def __init__(
+        self, limactl: str | None = None, stop=None, stream=None
+    ) -> None:
         #: The limactl the runner runs: None means PATH's own
         #: (the CLI's flow); an absolute path points at a caller's
         #: bundled binary (the app's, #1456).
@@ -191,6 +235,15 @@ class Runner:
         #: :class:`SetupCancelled`. The CLI passes none; the
         #: onboarding window passes its close flag.
         self.stop = stop
+        #: The caller's output line sink (#1457), or None for
+        #: none: with one, every spawned command's pipes drain
+        #: through reader threads, each line forwarded as it
+        #: arrives and the whole text kept for the answer — the
+        #: onboarding window's rows stream while the minutes-long
+        #: phases run, and no pipe fills against a reader that
+        #: is not reading. The flow sets it per phase; the CLI
+        #: passes none and keeps the plain shapes.
+        self.stream = stream
         #: Every command this runner completed, argv and exit —
         #: the log the phase results slice from.
         self.commands: list[Command] = []
@@ -214,7 +267,7 @@ class Runner:
         self.guard_stop("the run stopped before " + argv[0])
         done = (
             self._plain_run(argv, capture=capture)
-            if self.stop is None
+            if self.stop is None and self.stream is None
             else self._spawn_and_poll(argv, capture=capture)
         )
         if done.returncode != 0:
@@ -261,28 +314,43 @@ class Runner:
         self.guard_stop("the run stopped before limactl shell")
         done = (
             self._plain_shell(argv, script)
-            if self.stop is None
+            if self.stop is None and self.stream is None
             else self._spawn_and_poll(argv, stdin=script, capture=True)
         )
         if done.returncode != 0:
-            tail = done.stderr.strip().splitlines()[-1] if done.stderr else ""
-            raise MacSetupError(
-                f"in-VM command failed{': ' + tail if tail else ''}"
-            )
+            raise MacSetupError(shell_refusal(done.stderr))
         return done.stdout
 
     def _spawn_and_poll(
         self, argv: list[str], *, capture: bool, stdin: str | None = None
     ):
-        """One stoppable command (#1457): the child runs with its
-        pipes held, the stop flag polled every tenth of a second,
+        """One stoppable, streamable command (#1457): the child
+        runs piped, the stop flag polled every tenth of a second,
         and a stop terminates it (killed after five unheeding
         seconds) with :class:`SetupCancelled` raised beside the
-        recorded exit. The stdin the in-VM shell sends is small —
-        the phase scripts — so it writes and closes without a
-        reader-side deadlock."""
-        child = spawn_child(argv, capture=capture, stdin=stdin)
+        recorded exit. With a caller's stream the pipes drain
+        through reader threads — each line forwarded as it
+        arrives, the whole text kept for the answer — so the
+        window's rows stream while a minutes-long phase runs and
+        no pipe fills against a reader that is not reading."""
+        piped = capture or self.stream is not None
+        child = spawn_child(argv, capture=piped, stdin=stdin)
         feed_stdin(child, stdin)
+        if self.stream is None:
+            return self._watch(child, argv)
+        readers = PipeReaders(child, self.stream)
+        readers.start()
+        self._poll_for_stop(child, argv)
+        out, err = readers.join()
+        self.commands.append(Command(argv, child.returncode))
+        return SimpleNamespace(
+            returncode=child.returncode, stdout=out, stderr=err
+        )
+
+    def _watch(self, child, argv: list[str]):
+        """The stoppable shape without a stream: the pipes stay
+        as the caller asked, the poll loop waits, and the child's
+        own exit answers the communicate."""
         self._poll_for_stop(child, argv)
         out, err = child.communicate()
         self.commands.append(Command(argv, child.returncode))
@@ -311,7 +379,6 @@ class Runner:
         except subprocess.TimeoutExpired:
             child.kill()
             child.wait()
-        child.communicate()
         self.commands.append(Command(argv, child.returncode))
         raise SetupCancelled(
             f"the run stopped {argv[0]} mid-command"
@@ -326,6 +393,14 @@ def command_refusal(argv: list[str], done, capture: bool) -> str:
     if capture and done.stderr:
         tail = ": " + done.stderr.strip().splitlines()[-1]
     return f"`{' '.join(argv[:3])}...` failed{tail}"
+
+
+def shell_refusal(stderr: str) -> str:
+    """One refused in-VM command's refusal text: the stderr
+    tail's last line, the runner's own shape for every in-VM
+    command."""
+    tail = stderr.strip().splitlines()[-1] if stderr else ""
+    return f"in-VM command failed{': ' + tail if tail else ''}"
 
 
 def spawn_child(argv: list[str], *, capture: bool, stdin: str | None):
