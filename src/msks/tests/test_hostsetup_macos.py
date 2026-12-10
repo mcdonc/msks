@@ -3638,14 +3638,20 @@ def test_the_client_config_phase_carries_the_preset(
 
 
 def test_the_login_agent_phase_names_the_runners_limactl(
-    procs: FakeProcesses, client_tree: Path
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    client_tree: Path,
 ) -> None:
     """The callable's contract: the plist names the limactl the
-    runner runs — PATH's own for the CLI, the caller's bundled
-    absolute path for the app (#1459's need), never a PATH lookup
-    the agent could not resolve at login."""
+    runner runs — PATH's own for the CLI (a lookup the test pins,
+    never the host's real PATH), the caller's bundled absolute
+    path for the app (#1459's need), never a PATH lookup the
+    agent could not resolve at login."""
     import plistlib
 
+    monkeypatch.setattr(
+        mac.shutil, "which", lambda name: "/opt/homebrew/bin/limactl"
+    )
     runner = mac.Runner()
     assert mac.login_agent(runner).outcome is mac.Outcome.DONE
     bundled = client_tree / "Resources" / "bin" / "limactl"
@@ -3877,8 +3883,13 @@ def test_refused_client_links_answers_failed(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A silent brew: the link path's refusal through the
-    callable."""
+    callable — the sibling pinned so the claim is what refuses,
+    never the stand-down a host without the tool's console
+    scripts beside pytest would take."""
     patch_phase(monkeypatch, "brewed_prefix", lambda runner: "")
+    patch_phase(
+        monkeypatch, "client_sibling", lambda command: str(tmp_path / "tool")
+    )
     result = mac.client_links(mac.Runner())
     assert result.outcome is mac.Outcome.FAILED
     assert result.remedy is not None
