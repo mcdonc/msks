@@ -30,6 +30,24 @@ for _name, _value in smoke_env_defaults(load_guest_assets()).items():
     os.environ.setdefault(_name, _value)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def own_qt_plugins() -> None:
+    """The suite's QApplications answer from the binding's own
+    plugins (#1472): a desktop session — KDE Plasma verified —
+    hands every child ``QT_PLUGIN_PATH`` naming the system Qt's
+    plugin dirs, and the wheel's Qt searches it before its own,
+    so the icon engine loads from the foreign build and the
+    GUI tests go red on a host whose system Qt moved ahead of
+    the wheel's. The same scrub the window path runs before its
+    ``QApplication`` (``msks.client.gui.app``) holds here: the
+    import lands at fixture time, never at conftest import time
+    (the client chain is not the suite's startup bill)."""
+    from msks.client.gui.app import FOREIGN_QT_ENV
+
+    for name in FOREIGN_QT_ENV:
+        os.environ.pop(name, None)
+
+
 def chain_key() -> str:
     """A content hash that pins the migration template to the chain
     that produced it: every file under the migrations directory, the
