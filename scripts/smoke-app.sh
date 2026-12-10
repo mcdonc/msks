@@ -137,6 +137,59 @@ assert not icon.isNull(), 'the window icon does not load (iconengines pruned?)'
 print('   PySide6 instantiates offscreen; the window icon loads')
 "
 
-# --- 4. the report --------------------------------------------------
+# --- 4. the phase-2 prerequisites (#1456) --------------------------
+
+# The bundled limactl answers after the zip roundtrip, with
+# the same stripped env as every other exec (it needs HOME:
+# Lima's config defaults read it at init).
+LIMA_WORD="$("${BARE[@]}" "$CONT/Resources/bin/limactl" --version 2>&1)" || {
+  echo "the bundled limactl did not answer --version: $LIMA_WORD" >&2
+  exit 1
+}
+case "$LIMA_WORD" in
+*"limactl version 2"*) ;;
+*)
+  echo "the bundled limactl reports [$LIMA_WORD], not a 2.x release" >&2
+  exit 1
+  ;;
+esac
+note "the bundled limactl answers: $LIMA_WORD"
+
+# The guest agent Lima requires beside the limactl it runs
+# (usrlocal.GuestAgentBinary's lookup — <limactl-dir>/../
+# share/lima/), the VM template, and the daemon wheel the
+# onboarding installs: present, by shape.
+for f in \
+  "$CONT/Resources/share/lima/lima-guestagent.Linux-aarch64.gz" \
+  "$CONT/Resources/guest/msksd-vm.yaml" \
+  "$CONT/Resources/wheels/"msks-*.whl; do
+  [ -f "$f" ] || {
+    echo "missing the phase-2 prerequisite: $f" >&2
+    exit 1
+  }
+done
+note "the guest agent, the template, and the daemon wheel ride the zip"
+
+# The license rule after the roundtrip: no guest image bytes
+# under Resources/ (the build-side guard already refused them;
+# this pins that the zip did not grow any).
+IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
+  \( -name '*.qcow2' -o -name '*.raw' -o -name '*.img' \
+  -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
+  -o -name '*.vdi' -o -name '*.iso' -o -name '*.tar.zst' \) -print)"
+if [ -n "$IMAGE_ARTIFACTS" ]; then
+  echo "the bundle carries image bytes (the license rule refuses them):" >&2
+  while IFS= read -r f; do
+    if [ -n "$f" ]; then
+      echo "   $f" >&2
+    fi
+  done <<EOF
+$IMAGE_ARTIFACTS
+EOF
+  exit 1
+fi
+note "no image bytes under Resources/ (the license rule holds)"
+
+# --- 5. the report --------------------------------------------------
 
 note "smoke ok: $APP"

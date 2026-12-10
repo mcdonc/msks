@@ -9,6 +9,13 @@
 # wheels we pin by default, owns the project shape, and gives
 # the prune no hook.
 #
+# The phase-2 prerequisites ride the bundle too (#1456): a
+# digest-pinned limactl and the native guest agent under
+# Contents/Resources/{bin,share/lima/}, the msksd VM template
+# under Resources/guest/, and the daemon's own wheel under
+# Resources/wheels/ — no guest image bytes (Debian stays the
+# distributor; the build's smoke refuses them).
+#
 # Usage (from the repo root, inside the devenv shell):
 #   scripts/build-app.sh [--out DIR] [--release-name]
 #
@@ -41,6 +48,27 @@ PBS_TAG=20261208
 PBS_PY=3.14.11
 PBS_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-${PBS_PY}+${PBS_TAG}-aarch64-apple-darwin-install_only_stripped.tar.gz"
 PBS_SHA256=a69f847675d178c7569555ba9d5972eacbc35c537a9dae8cfe659aace7bff657
+
+# Lima (#1456), pinned by digest the way nix/ pins its fetches
+# and the interpreter above: one tarball carries both binaries
+# the VM phases need. bin/limactl is a statically linked Go
+# binary with no framework deps; share/lima/
+# lima-guestagent.Linux-aarch64.gz is the native guest agent,
+# which Lima 2.3.1 REQUIRES beside the limactl that runs it —
+# it resolves <limactl-dir>/../share/lima/ (usrlocal.
+# GuestAgentBinary) and refuses to start a VM without it, so
+# the bundle stages the same prefix shape the tarball ships.
+# The lima-additional-guestagents tarball carries the
+# non-native archs alone (x86_64, riscv64, ...) — the aarch64
+# agent rides this one, and the bundle needs no second fetch.
+# 2.3.1 stands above the template's minimumLimaVersion floor
+# (2.2.1, the template's own statement); the current release
+# is the security-current choice (Lima's 2026 guest-agent
+# CVEs). A bump is a PR that changes both lines below.
+LIMA_VERSION=2.3.1
+LIMA_URL="https://github.com/lima-vm/lima/releases/download/v${LIMA_VERSION}/lima-${LIMA_VERSION}-Darwin-arm64.tar.gz"
+LIMA_SHA256=79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1
+LIMA_AGENT="share/lima/lima-guestagent.Linux-aarch64.gz"
 
 # --- arguments ----------------------------------------------------
 
@@ -240,6 +268,63 @@ rm -rf "$APP" "$OUT/msks.app.zip" "$OUT"/msks-*-macos-arm64.app.zip
 mkdir -p "$CONT/MacOS" "$CONT/Resources/bin"
 ditto "$ROOT/vendor/python-standalone" "$PREFIX"
 note "Contents/Resources/Python: the relocatable prefix (bin, lib, include, share)"
+
+# --- 3b. the phase-2 prerequisites (#1456) ------------------------
+
+step "the phase-2 prerequisites: limactl, the guest agent, the template, the wheel"
+# The cache check keys on the pin, like the interpreter's: a
+# bumped LIMA_VERSION with a warm vendor/ refetches and
+# re-verifies, and the stamp sits beside the unpacked files.
+if [ "$(cat "$ROOT/vendor/lima.tag" 2>/dev/null || true)" != "$LIMA_VERSION" ] ||
+  [ ! -x "$ROOT/vendor/lima/bin/limactl" ] ||
+  [ ! -f "$ROOT/vendor/lima/$LIMA_AGENT" ]; then
+  if [ ! -f "$ROOT/vendor/lima.tar.gz" ]; then
+    curl -sL -o "$ROOT/vendor/lima.tar.gz.part" "$LIMA_URL"
+    mv "$ROOT/vendor/lima.tar.gz.part" "$ROOT/vendor/lima.tar.gz"
+  fi
+  echo "$LIMA_SHA256  $ROOT/vendor/lima.tar.gz" | shasum -a 256 -c - >/dev/null ||
+    {
+      echo "sha256 mismatch on vendor/lima.tar.gz" >&2
+      exit 65
+    }
+  rm -rf "$ROOT/vendor/lima"
+  mkdir -p "$ROOT/vendor/lima"
+  # Only the two files the bundle carries leave the tarball —
+  # the templates, the man pages, and the non-native agents
+  # stay behind (the tarball also ships them).
+  tar xzf "$ROOT/vendor/lima.tar.gz" -C "$ROOT/vendor/lima" \
+    ./bin/limactl "./${LIMA_AGENT}"
+  echo "$LIMA_VERSION" >"$ROOT/vendor/lima.tag"
+fi
+mkdir -p "$CONT/Resources/share/lima" \
+  "$CONT/Resources/guest" "$CONT/Resources/wheels"
+# limactl arrives ad-hoc signed (Lima's release builds), the
+# same shape every nested Mach-O in this bundle carries — the
+# seal's deep strict verify accepts it, and only the app's own
+# two stubs take the hardened-runtime signature in step 10.
+ditto "$ROOT/vendor/lima/bin/limactl" "$CONT/Resources/bin/limactl"
+# The agent stays gzipped (Lima decompresses a .gz itself, and
+# prefers the compressed name): 7.9 MB against 20 unpacked.
+ditto "$ROOT/vendor/lima/$LIMA_AGENT" "$CONT/Resources/$LIMA_AGENT"
+# The msksd VM template: the wheel already ships it
+# (server/assets/msksd-vm.yaml); the bundle carries its own
+# copy where the app's caller reads it without a Python
+# import — Contents/Resources/guest/, beside the agent it
+# renders against.
+cp "$ROOT/src/msks/msks/server/assets/msksd-vm.yaml" \
+  "$CONT/Resources/guest/msksd-vm.yaml"
+# The in-VM daemon's wheel (#1456): the same bytes the build
+# installed into the client tree, carried for the onboarding's
+# --wheel path — the app and its daemon are one build by
+# construction, and no bootstrap step reaches PyPI for msks.
+cp "$WHEEL" "$CONT/Resources/wheels/$(basename "$WHEEL")"
+note "Contents/Resources/bin/limactl: $(
+  du -sh "$CONT/Resources/bin/limactl" | cut -f1
+) (Lima $LIMA_VERSION, ad-hoc signed)"
+note "Contents/Resources/$LIMA_AGENT: $(
+  du -sh "$CONT/Resources/$LIMA_AGENT" | cut -f1
+) (the native guest agent)"
+note "Contents/Resources/guest/msksd-vm.yaml and wheels/$(basename "$WHEEL")"
 
 # --- 4. the client tree -------------------------------------------
 
@@ -491,6 +576,57 @@ step "compileall (ship the .pyc; nothing writes at runtime)"
 step "smoke (the bundled set, no Python on PATH)"
 BARE=(env -i PATH=/usr/bin:/bin HOME="$HOME"
   PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1)
+
+# The license rule as a gate (#1456): the bundle carries no
+# guest image bytes — Debian stays the distributor of the
+# archive, and msks redistributes none of its packages. Every
+# VM-disk or workspace-image format refuses; a stray artifact
+# under Resources/ is a build failure, never a shipped zip.
+IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
+  \( -name '*.qcow2' -o -name '*.raw' -o -name '*.img' \
+  -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
+  -o -name '*.vdi' -o -name '*.iso' -o -name '*.tar.zst' \) -print)"
+if [ -n "$IMAGE_ARTIFACTS" ]; then
+  echo "the bundle carries image bytes (the license rule refuses them):" >&2
+  while IFS= read -r f; do
+    if [ -n "$f" ]; then
+      echo "   $f" >&2
+    fi
+  done <<EOF
+$IMAGE_ARTIFACTS
+EOF
+  exit 65
+fi
+note "no image bytes under Resources/ (the license rule holds)"
+
+# The bundled limactl answers, with the same stripped env as
+# every other arm (it needs HOME: Lima's config defaults read
+# it at init). A broken or missing binary is a phase-2
+# onboarding that cannot create its VM.
+LIMA_WORD="$("${BARE[@]}" "$CONT/Resources/bin/limactl" --version 2>&1)" || {
+  echo "the bundled limactl did not answer --version: $LIMA_WORD" >&2
+  exit 65
+}
+case "$LIMA_WORD" in
+*"limactl version $LIMA_VERSION"*) ;;
+*)
+  echo "the bundled limactl reports [$LIMA_WORD], not version $LIMA_VERSION" >&2
+  exit 65
+  ;;
+esac
+note "limactl $LIMA_VERSION answers with no Homebrew, no Python on PATH"
+# The guest agent Lima requires beside the limactl it runs
+# (usrlocal.GuestAgentBinary's lookup), the template, and the
+# wheel the onboarding installs: present, by shape.
+for f in "$CONT/Resources/$LIMA_AGENT" \
+  "$CONT/Resources/guest/msksd-vm.yaml" \
+  "$CONT/Resources/wheels/$(basename "$WHEEL")"; do
+  [ -f "$f" ] || {
+    echo "missing the phase-2 prerequisite: $f" >&2
+    exit 65
+  }
+done
+
 "${BARE[@]}" "$PY" -m msks.client.cli --help >/dev/null
 note "the CLI imports and renders help"
 "${BARE[@]}" "$PY" -c "
