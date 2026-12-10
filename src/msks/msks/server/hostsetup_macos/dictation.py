@@ -17,6 +17,12 @@ tool's own, a foreign file at a path refuses by name — the run
 never clobbers what it did not land — and the uninstall arm
 removes only the tool's. The brew packages stay on uninstall:
 shared packages, the Linux tools' own rule.
+
+The #1455 callable: :func:`dictation_prereqs` — brew is the
+install path only when the caller says so. The CLI's flow
+brews the missing engines; the app's caller never does (the
+trade #1456 names), so the phase stands down before it touches
+brew at all.
 """
 
 from __future__ import annotations
@@ -25,7 +31,17 @@ import shutil
 from importlib.resources import files
 from pathlib import Path
 
-from .base import TOOL, MacSetupError, run
+from .base import (
+    TOOL,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+    phase_skipped,
+)
 from .links import FALLBACK_BREW_BINS, brewed_prefix
 
 # --- phase 8: the dictation prerequisites (#1216) ----------------------
@@ -49,6 +65,27 @@ SHIM_NAMES = ("pw-record", "pw-cat", "notify-send")
 SENTINEL = "Landed by msks-setup-macos-host"
 
 
+def dictation_prereqs(
+    runner: Runner, *, brew: bool = True, tell: Tell | None = None
+) -> PhaseResult:
+    """The dictation-prerequisites phase callable (#1455): brew
+    the engines the PATH does not answer, then land the three
+    shims — the brew step only when the caller says brew is the
+    install path. A caller that does not (the app's, #1456's
+    trade) leaves the phase standing down: no engine brew, no
+    shim landing — nothing of the phase touches brew at all."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    if not brew:
+        return phase_skipped(runner, lines, start)
+    try:
+        note = install_dictation(runner)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    lines(note)
+    return phase_done(runner, lines, start, payload=note)
+
+
 def missing_engines() -> list[str]:
     """The dictation engines the PATH does not answer (#1216),
     in the formula map's order the install pass names them."""
@@ -59,12 +96,12 @@ def missing_engines() -> list[str]:
     ]
 
 
-def dictation_bin_dir() -> str:
+def dictation_bin_dir(runner: Runner) -> str:
     """The brew prefix's bin dir — the shims' real estate, the
     client links' own (#719): user-owned, on PATH for every brew
     user. A brew that will not answer refuses by name — the same
     Homebrew line the tool's Lima install already requires."""
-    prefix = brewed_prefix()
+    prefix = brewed_prefix(runner)
     if not prefix:
         raise MacSetupError(
             "brew did not answer `brew --prefix`; the dictation "
@@ -91,11 +128,12 @@ def is_ours(path: Path) -> bool:
         return False
 
 
-def install_dictation() -> str:
+def install_dictation(runner: Runner) -> str:
     """The phase (#1216): brew the engines the PATH does not
     answer, then land the three shims. A brew that fails refuses
-    through run's own named tail; a foreign file at a shim path
-    refuses by name. Returns the summary line the entry says."""
+    through the runner's own named tail; a foreign file at a shim
+    path refuses by name. Returns the summary line the entry
+    says."""
     missing = missing_engines()
     if missing:
         formulas = [
@@ -103,20 +141,20 @@ def install_dictation() -> str:
             for formula, binary in DICTATION_FORMULAS.items()
             if binary in missing
         ]
-        run(["brew", "install", *formulas])
+        runner.run(["brew", "install", *formulas])
     engines = " and ".join(DICTATION_FORMULAS.values())
     notes = [f"the dictation engines answer ({engines})"]
-    notes.extend(land_one_shim(name) for name in SHIM_NAMES)
+    notes.extend(land_one_shim(runner, name) for name in SHIM_NAMES)
     return "; ".join(notes)
 
 
-def land_one_shim(name: str) -> str:
+def land_one_shim(runner: Runner, name: str) -> str:
     """One shim's landing: the asset's bytes at the brew
     prefix's bin, mode 0755 — fresh, or refreshed when the tool's
     own sentinel already stands there (a rerun's upgrade
     shape). A foreign file at the path refuses by name, the
     claim arms the client links' own."""
-    path = Path(dictation_bin_dir()) / name
+    path = Path(dictation_bin_dir(runner)) / name
     held = path.exists()
     if held and not is_ours(path):
         raise MacSetupError(
@@ -129,7 +167,7 @@ def land_one_shim(name: str) -> str:
     return f"{path} {word}"
 
 
-def dictation_row() -> str:
+def dictation_row(runner: Runner) -> str:
     """The dictation row (#1216): the engines answering on PATH
     and the shims standing at the brew prefix — each missing
     piece refuses with the re-run remedy, the check rows' law."""
@@ -139,7 +177,7 @@ def dictation_row() -> str:
         raise MacSetupError(
             f"{names} not on PATH; re-run {TOOL} to brew the dictation engines"
         )
-    bin_dir = dictation_bin_dir()
+    bin_dir = dictation_bin_dir(runner)
     for name in SHIM_NAMES:
         path = Path(bin_dir) / name
         if not is_ours(path):
@@ -150,25 +188,25 @@ def dictation_row() -> str:
     return f"dictation answers: {engines} on PATH, the shims at {bin_dir}"
 
 
-def remove_dictation_shims() -> str:
+def remove_dictation_shims(runner: Runner) -> str:
     """The uninstall arm's mirror: the tool's shims go whatever
     the engines do, a foreign file at a path stays — the
     uninstall never removes an operator's own file — and the
     brew packages stay with the engines (shared packages, the
     Linux tools' own rule). The arm never requires brew (#701's
     lesson): the prefix answers or the fallback bins sweep."""
-    bins = shim_dirs()
+    bins = shim_dirs(runner)
     removed = [path for name in SHIM_NAMES for path in sweep_shims(bins, name)]
     return shims_gone(removed)
 
 
-def shim_dirs() -> list[str]:
+def shim_dirs(runner: Runner) -> list[str]:
     """The directories the uninstall sweeps for shims (#701's
     lesson: the arm never requires brew): the prefix's bin when the
     prefix answers, and the fallback bins always."""
     bins: list[str] = []
     try:
-        bins.append(dictation_bin_dir())
+        bins.append(dictation_bin_dir(runner))
     except MacSetupError:
         pass
     bins.extend(FALLBACK_BREW_BINS)

@@ -11,7 +11,11 @@ interpreter, parked under ``/opt/msks/python`` beside the venv
 account must traverse the whole chain). The macOS tool's
 host-side install (the brew-prefix links' target) runs this same
 phase over its own refusal class: the shared middle lives here,
-parameterized by the error and the progress line.
+parameterized by the error, the progress line, and the command
+seam — the macOS tool passes a runner-backed ``sh`` (#1455) so
+its phase's uv children land in the runner's command log with
+the run's other subprocesses; the Linux tools pass nothing and
+keep the module's own.
 """
 
 from __future__ import annotations
@@ -75,6 +79,25 @@ VERSION_PROBE = "import importlib.metadata as m; print(m.version('msks'))"
 #: prefix the tool's name, the macOS tool speaks its own shape).
 Tell = Callable[[str], None]
 
+#: The command seam the venv middle runs its children through —
+#: :func:`hostsetup.util.sh`'s own shape. The macOS tool's
+#: host-venv phase (#1455) passes a runner-backed one, so every
+#: child the phase runs (uv, the venv's interpreter probes) lands
+#: in the runner's command log beside the run's other
+#: subprocesses; the Linux tools pass nothing and keep the
+#: module's own.
+Sh = Callable[..., tuple[int, str, str]]
+
+
+def resolve_sh(seam: Sh | None) -> Sh:
+    """The command seam a venv call runs through: the caller's
+    when it passed one (the macOS tool's host-venv phase passes a
+    runner-backed one, #1455), else the module's own — resolved
+    at call time, because the suite patches the module's ``sh``
+    attribute and a default bound at definition time would not
+    see the patch."""
+    return seam if seam is not None else sh
+
 
 def tool_version() -> str:
     """The release this tool's own build carries — the venv
@@ -95,7 +118,10 @@ def uv_env() -> dict[str, str]:
 
 
 def run_uv(
-    cmd: list[str], error: type[Exception], env: dict[str, str] | None = None
+    cmd: list[str],
+    error: type[Exception],
+    env: dict[str, str] | None = None,
+    sh: Sh | None = None,
 ) -> str:
     """One uv (or venv-building) child through the ``sh`` seam,
     its stderr tail the named refusal's cause. The timeout is
@@ -103,46 +129,50 @@ def run_uv(
     (uv itself, the managed CPython, the wheel and its
     dependencies), and ``sh``'s 10-second default would kill a
     slow link's install at the first phase."""
+    sh = resolve_sh(sh)
     rc, _out, err = sh(cmd, timeout=600.0, env=env)
     if rc != 0:
         raise error(f"{cmd[0]} failed: {err.strip() or 'no output'}")
     return err
 
 
-def ensure_uv(error: type[Exception], tell: Tell) -> list[str]:
+def ensure_uv(
+    error: type[Exception], tell: Tell, sh: Sh | None = None
+) -> list[str]:
     """The uv the phase drives: PATH's own when the host carries
     one, else a bootstrap venv at ``/opt/msks/uv`` holding the
     pin — the same provisioning the in-VM bootstrap and the
     wrapper of #1119 use. Returns the command's argv head."""
+    sh = resolve_sh(sh)
     found = which("uv")
     if found is not None:
         return [found]
-    run_uv(
-        [sys.executable, "-m", "venv", UV_VENV],
-        error,
-    )
+    run_uv([sys.executable, "-m", "venv", UV_VENV], error, sh=sh)
     run_uv(
         [UV_PYTHON, "-m", "pip", "install", "-q", f"uv=={UV_PIN}"],
         error,
+        sh=sh,
     )
     tell(f"provisioned uv {UV_PIN} at {UV_BIN} (no uv on this host)")
     return [UV_BIN]
 
 
-def installed_version() -> str | None:
+def installed_version(sh: Sh | None = None) -> str | None:
     """The msks version ``/opt/msks/venv`` holds, or None when
     the venv is absent or its interpreter will not answer — the
     create step's cue, and the equal-state probe's answer."""
+    sh = resolve_sh(sh)
     rc, out, _err = sh([VENV_PYTHON, "-c", VERSION_PROBE])
     if rc != 0:
         return None
     return out.strip() or None
 
 
-def python_word() -> str:
+def python_word(sh: Sh | None = None) -> str:
     """The venv interpreter's own version word (``Python
     3.14.10``), or ``an unreadable Python`` when it will not
     answer — the summary's word, never a refusal."""
+    sh = resolve_sh(sh)
     rc, out, _err = sh([VENV_PYTHON, "--version"])
     word = out.strip()
     if rc != 0 or not word:
@@ -150,31 +180,40 @@ def python_word() -> str:
     return word
 
 
-def create_venv(uv: list[str], error: type[Exception], tell: Tell) -> None:
+def create_venv(
+    uv: list[str], error: type[Exception], tell: Tell, sh: Sh | None = None
+) -> None:
     """``/opt/msks/venv`` through uv: the managed 3.14
     (provisioned on demand into ``/opt/msks/python``), a fresh
     venv over it, and the provisioned word printed. A venv whose
     probe failed is replaced whole — ``--clear`` says so in
     uv's own vocabulary (uv 0.11 refuses a replace without it,
     and the pin does not govern PATH's own uv)."""
+    sh = resolve_sh(sh)
     run_uv(
         [*uv, "venv", "--clear", "--python", PY_VERSION, VENV_DIR],
         error,
         env=os.environ | uv_env(),
+        sh=sh,
     )
-    tell(f"{VENV_DIR}: {python_word()} (uv-managed, {PYTHON_INSTALL_DIR})")
+    tell(f"{VENV_DIR}: {python_word(sh)} (uv-managed, {PYTHON_INSTALL_DIR})")
 
 
 def install_wheel(
-    uv: list[str], wheel: str | None, error: type[Exception]
+    uv: list[str],
+    wheel: str | None,
+    error: type[Exception],
+    sh: Sh | None = None,
 ) -> None:
     """The wheel into the venv: the file ``--wheel`` named, or
     the PyPI release pinned to the tool's own version."""
+    sh = resolve_sh(sh)
     spec = os.path.abspath(wheel) if wheel else f"msks=={tool_version()}"
     run_uv(
         [*uv, "pip", "install", "--python", VENV_PYTHON, spec],
         error,
         env=os.environ | uv_env(),
+        sh=sh,
     )
 
 
@@ -221,12 +260,13 @@ def check_wheel(wheel: str | None, error: type[Exception]) -> None:
         )
 
 
-def verify_installed(error: type[Exception]) -> str:
+def verify_installed(error: type[Exception], sh: Sh | None = None) -> str:
     """The landing proof: the venv holds the tool's own version
     (a resolution that landed anything else — a same-numbered
     stale release, a wrong wheel — refuses here, before any later
     phase builds on it)."""
-    landed = installed_version()
+    sh = resolve_sh(sh)
+    landed = installed_version(sh)
     if landed != tool_version():
         raise error(
             f"the venv holds msks {landed or 'nothing'}, not this "
@@ -248,7 +288,9 @@ def tell_refresh(held: str, tell: Tell) -> None:
         )
 
 
-def refresh_venv(wheel: str | None, error: type[Exception], tell: Tell) -> str:
+def refresh_venv(
+    wheel: str | None, error: type[Exception], tell: Tell, sh: Sh | None = None
+) -> str:
     """The shared middle of the phase: the equal-state answer
     (the #546 contract — a re-run at the same version runs no uv
     command at all), the create-or-refresh, and the landing
@@ -256,24 +298,28 @@ def refresh_venv(wheel: str | None, error: type[Exception], tell: Tell) -> str:
     new state at the same version (a rebuild in hand), and the
     equal-state skip is the unnamed release's alone. Returns the
     summary's venv line."""
-    held = installed_version()
+    sh = resolve_sh(sh)
+    held = installed_version(sh)
     if held == tool_version() and wheel is None:
-        return f"{VENV_DIR}: already msks {held} ({python_word()})"
+        return f"{VENV_DIR}: already msks {held} ({python_word(sh)})"
     if held is not None:
         tell_refresh(held, tell)
-    uv = ensure_uv(error, tell)
+    uv = ensure_uv(error, tell, sh)
     if held is None:
-        create_venv(uv, error, tell)
-    install_wheel(uv, wheel, error)
-    landed = verify_installed(error)
-    return f"{VENV_DIR}: {python_word()}, msks {landed}"
+        create_venv(uv, error, tell, sh)
+    install_wheel(uv, wheel, error, sh)
+    landed = verify_installed(error, sh)
+    return f"{VENV_DIR}: {python_word(sh)}, msks {landed}"
 
 
-def landed_venv(wheel: str | None, error: type[Exception], tell: Tell) -> str:
+def landed_venv(
+    wheel: str | None, error: type[Exception], tell: Tell, sh: Sh | None = None
+) -> str:
     """The root and the umask, then the shared middle: 022 makes
     every file uv writes world-readable — under a paranoid umask
     the console scripts would land 0700 and no other account
     could exec them."""
+    sh = resolve_sh(sh)
     saved = os.umask(0o022)
     try:
         try:
@@ -281,7 +327,7 @@ def landed_venv(wheel: str | None, error: type[Exception], tell: Tell) -> str:
             os.chmod(VENV_ROOT, 0o755)
         except OSError as exc:
             raise error(f"cannot create {VENV_ROOT} ({exc})") from exc
-        return refresh_venv(wheel, error, tell)
+        return refresh_venv(wheel, error, tell, sh)
     finally:
         os.umask(saved)
 

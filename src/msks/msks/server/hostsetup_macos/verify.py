@@ -1,7 +1,13 @@
 """Phase 4: the verify pass.
 
 The daemon's health answer, the CA chain the client will pin,
-and the client preset the verify pass prints.
+and the client preset the verify pass prints. The #1455
+callables: :func:`verify` (the listener probe) and
+:func:`client_config` (the CA/token fetch and the client files,
+beside :func:`client_preset` it wraps — the module that owns
+the config writing is clientconfig's, which this one already
+imports, so the callable lives here at the composition's own
+edge).
 """
 
 from __future__ import annotations
@@ -14,7 +20,19 @@ import urllib.request
 from ...client.config import default_config_path
 from ..tls import CA_CERT
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS
-from .base import VM_NAME, VM_STATE, MacSetupError, fetch_vm_file, say
+from .base import (
+    VM_NAME,
+    VM_STATE,
+    Lines,
+    MacSetupError,
+    PhaseResult,
+    Runner,
+    Tell,
+    fetch_vm_file,
+    phase_done,
+    phase_failed,
+    tell_or_say,
+)
 from .clientconfig import (
     alias_entry,
     config_is_the_dial,
@@ -24,6 +42,24 @@ from .clientconfig import (
 )
 
 # --- phase 4: the verify pass and the preset --------------------------
+
+
+def verify(
+    runner: Runner, *, port: int, tell: Tell | None = None
+) -> PhaseResult:
+    """The verify phase callable (#1455): the daemon's listener
+    answering through the forward — a TLS connect is enough
+    (any HTTP answer — a 401 included — proves the forward, the
+    listener, and the daemon's TLS at once). The probe is a
+    network read, so no command runs through the runner; the
+    result still carries the phase's lines and outcome."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        verify_daemon(port)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    return phase_done(runner, lines, start)
 
 
 def verify_daemon(port: int, timeout_s: float = 90.0) -> None:
@@ -100,7 +136,23 @@ def verify_chain(port: int, ca_pem: str) -> None:
         ) from None
 
 
-def client_preset(port: int) -> str:
+def client_config(
+    runner: Runner, *, port: int, tell: Tell | None = None
+) -> PhaseResult:
+    """The client-config phase callable (#1455): the CA and the
+    token out of the VM (through the caller's runner), the
+    client's three files written, the preset block as the
+    result's payload for the caller to print."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        preset = client_preset(runner, port, tell=lines)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    return phase_done(runner, lines, start, payload=preset)
+
+
+def client_preset(runner: Runner, port: int, tell: Tell | None = None) -> str:
     """The CA and the token out of the VM, the client's three
     files written (the CA, the token beside it, the config naming
     both), the preset block returned for printing. When the config
@@ -119,14 +171,15 @@ def client_preset(port: int) -> str:
     refusal leaves the previous CA, token, and config untouched,
     so client runs between the refused setup and the re-run keep
     working."""
-    ca = fetch_vm_file(f"{VM_STATE}/{CA_CERT}").strip()
+    tell = tell_or_say(tell)
+    ca = fetch_vm_file(runner, f"{VM_STATE}/{CA_CERT}").strip()
     verify_chain(port, ca)
     MAC_CA.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     write_private(MAC_CA, ca + "\n")
-    token = fetch_vm_file(f"{VM_STATE}/bootstrap-token").strip()
+    token = fetch_vm_file(runner, f"{VM_STATE}/bootstrap-token").strip()
     write_private(MAC_TOKEN, token + "\n")
     status = ensure_client_config(port)
-    say(status)
+    tell(status)
     if config_is_the_dial(port):
         # The file a bare msks reads is the answer (#1238); the
         # exports would outrank it in every shell that pasted

@@ -1,16 +1,25 @@
 """The shared base: constants and the command helpers.
 
 The VM's names, ports, floors, and URLs; the wheel-side paths
-the in-VM bootstrap writes; and ``run``/``vm_shell`` — every
-phase's way to run a command on the host or inside the VM —
-beside :class:`MacSetupError`, the named refusal.
+the in-VM bootstrap writes; and the #1455 seam everything
+composes through: :class:`Runner`, the phases' subprocess way —
+the commands a caller observes or points at a bundled binary
+(limactl, brew, uv, launchctl's load steps, the in-VM
+``limactl shell``) run through it, recorded argv-and-exit —
+beside the phase vocabulary (:class:`Outcome`,
+:class:`PhaseResult`, :class:`Lines`) the CLI and the app's
+onboarding window both drive, and :class:`MacSetupError`, the
+named refusal.
 """
 
 from __future__ import annotations
 
+import enum
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from ..hostsetup.configfile import CONFIG_FILE
 
@@ -98,59 +107,211 @@ class MacSetupError(Exception):
     """A named refusal: the message prints with the tool's name."""
 
 
+#: One progress line a phase emits (#1455): the CLI's ``say``
+#: prints it as it happens; the app's onboarding window updates
+#: its row. The phases never print.
+Tell = Callable[[str], None]
+
+
+class Outcome(enum.Enum):
+    """One phase's answer (#1455): it finished, it refused (the
+    result carries the remedy), or it stood down — a phase whose
+    step the caller's choices leave alone (the CLI's guest-image
+    callable: limactl downloads the image at creation)."""
+
+    DONE = "done"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+@dataclass
+class Command:
+    """One subprocess the runner ran: the argv as this runner ran
+    it (a bundled limactl head swapped in, #1456) and its exit."""
+
+    argv: list[str]
+    exit: int
+
+
+@dataclass
+class PhaseResult:
+    """One phase's answer (#1455): the outcome, the lines the
+    phase would have printed (they reached the caller's callback
+    as they happened), the remedy on failure (the refusal's own
+    text), the commands the phase ran, and the payload later
+    phases read — the port the VM phases share, the preset block
+    the entry prints."""
+
+    outcome: Outcome
+    lines: list[str] = field(default_factory=list)
+    remedy: str | None = None
+    commands: list[Command] = field(default_factory=list)
+    payload: object = None
+
+
+class Runner:
+    """The phases' subprocess seam (#1455): the commands a
+    caller observes or points at a bundled binary — limactl
+    (PATH's own, or the caller's bundled absolute path under
+    ``Contents/Resources/bin/``, #1456), brew, uv, sudo,
+    launchctl's load steps, and the in-VM ``limactl shell`` — run
+    through here, and each command's argv and exit land in the
+    log the phase results carry. Through :meth:`run` and
+    :meth:`shell` a nonzero exit is the named refusal carrying
+    the command's tail, and a binary the host does not carry
+    raises FileNotFoundError unchanged — the caller decides what
+    it means; the host venv phase's uv children run through the
+    shared sh seam instead (a runner-backed adapter, whose
+    failure shape is that seam's own). The tolerant probes stay
+    direct (the chip-class sysctl read, launchd's loaded check
+    and the agent's bootout): a nonzero answer there is an
+    answer, not a refusal, and nothing the caller needs to see
+    ran."""
+
+    def __init__(self, limactl: str | None = None) -> None:
+        #: The limactl the runner runs: None means PATH's own
+        #: (the CLI's flow); an absolute path points at a caller's
+        #: bundled binary (the app's, #1456).
+        self.limactl = limactl
+        #: Every command this runner completed, argv and exit —
+        #: the log the phase results slice from.
+        self.commands: list[Command] = []
+
+    def argv(self, command: list[str]) -> list[str]:
+        """The argv as this runner runs it: a limactl head the
+        caller pointed at a bundled binary swaps for its path."""
+        if self.limactl and command[:1] == ["limactl"]:
+            return [self.limactl, *command[1:]]
+        return list(command)
+
+    def run(self, command: list[str], *, capture: bool = False) -> str:
+        """One host subprocess; a nonzero exit is a named refusal
+        carrying the command's tail."""
+        argv = self.argv(command)
+        done = subprocess.run(
+            argv,
+            capture_output=capture,
+            text=True,
+        )
+        self.commands.append(Command(argv, done.returncode))
+        if done.returncode != 0:
+            tail = ""
+            if capture and done.stderr:
+                tail = ": " + done.stderr.strip().splitlines()[-1]
+            raise MacSetupError(f"`{' '.join(argv[:3])}...` failed{tail}")
+        return done.stdout if capture else ""
+
+    def shell(self, script: str) -> str:
+        """Run one bash snippet inside the VM as root, stdin to
+        stdout — the one in-VM seam every phase drives. A nonzero
+        exit is a named refusal carrying the stderr tail."""
+        argv = self.argv(
+            ["limactl", "shell", VM_NAME, "--", "sudo", "bash", "-s"]
+        )
+        done = subprocess.run(
+            argv,
+            input=script,
+            capture_output=True,
+            text=True,
+        )
+        self.commands.append(Command(argv, done.returncode))
+        if done.returncode != 0:
+            tail = done.stderr.strip().splitlines()[-1] if done.stderr else ""
+            raise MacSetupError(
+                f"in-VM command failed{': ' + tail if tail else ''}"
+            )
+        return done.stdout
+
+
+def tell_or_say(tell: Tell | None) -> Tell:
+    """The CLI's own line printer when the caller named none,
+    resolved at call time (the suite patches ``say`` on the
+    modules, so a default bound at definition time would not see
+    the patch)."""
+    return tell if tell is not None else say
+
+
+class Lines:
+    """One phase's progress seam (#1455): every line the phase
+    would have printed, recorded for the result object and
+    forwarded to the caller's callback as it happens — the CLI's
+    callback is ``say`` (the output stays byte-for-byte), the
+    app's updates its onboarding row."""
+
+    def __init__(self, tell: Tell | None = None) -> None:
+        self.lines: list[str] = []
+        self.forward = tell
+
+    def __call__(self, message: str) -> None:
+        self.lines.append(message)
+        if self.forward is not None:
+            self.forward(message)
+
+
+def phase_done(
+    runner: Runner, lines: Lines, start: int, payload: object = None
+) -> PhaseResult:
+    """The finished phase's result: its lines, the commands it
+    ran, and the payload later phases read."""
+    return PhaseResult(
+        Outcome.DONE,
+        lines.lines,
+        commands=runner.commands[start:],
+        payload=payload,
+    )
+
+
+def phase_failed(
+    runner: Runner, lines: Lines, start: int, exc: MacSetupError
+) -> PhaseResult:
+    """The refused phase's result: the refusal's own text as the
+    remedy (every refusal in this tool names what the operator
+    does next), the lines printed before it, and the commands
+    that ran."""
+    return PhaseResult(
+        Outcome.FAILED,
+        lines.lines,
+        remedy=str(exc),
+        commands=runner.commands[start:],
+    )
+
+
+def phase_skipped(runner: Runner, lines: Lines, start: int) -> PhaseResult:
+    """The stood-down phase's result: nothing ran, nothing
+    printed — the outcome alone says the phase left its step
+    alone."""
+    return PhaseResult(
+        Outcome.SKIPPED, lines.lines, commands=runner.commands[start:]
+    )
+
+
+def demand(result: PhaseResult) -> object:
+    """A phase's payload, refusing the run on its failure (#1455):
+    the CLI raises the remedy as the named refusal, so main's
+    print and exit code stay byte-for-byte what the pre-seam run
+    printed."""
+    if result.outcome is Outcome.FAILED:
+        assert result.remedy is not None  # phase_failed always carries it
+        raise MacSetupError(result.remedy)
+    return result.payload
+
+
 def say(message: str) -> None:
     """One progress line on stderr, the hostsetup tools' shape."""
     print(f"{TOOL}: {message}", file=sys.stderr)
 
 
-def run(command: list[str], *, capture: bool = False) -> str:
-    """One subprocess; a nonzero exit is a named refusal carrying
-    the command's tail. A binary the host does not carry raises
-    FileNotFoundError unchanged — the caller decides what it
-    means: lima_version_output reads it as the stock-Mac answer,
-    delete_vm maps it to the install remedy."""
-    done = subprocess.run(
-        command,
-        capture_output=capture,
-        text=True,
-    )
-    if done.returncode != 0:
-        tail = ""
-        if capture and done.stderr:
-            tail = ": " + done.stderr.strip().splitlines()[-1]
-        raise MacSetupError(f"`{' '.join(command[:3])}...` failed{tail}")
-    return done.stdout if capture else ""
-
-
-def vm_shell(script: str) -> str:
-    """Run one bash snippet inside the VM as root, stdin to
-    stdout — the one in-VM seam every phase drives. A nonzero exit
-    is a named refusal carrying the stderr tail."""
-    done = subprocess.run(
-        ["limactl", "shell", VM_NAME, "--", "sudo", "bash", "-s"],
-        input=script,
-        capture_output=True,
-        text=True,
-    )
-    if done.returncode != 0:
-        tail = done.stderr.strip().splitlines()[-1] if done.stderr else ""
-        raise MacSetupError(
-            f"in-VM command failed{': ' + tail if tail else ''}"
-        )
-    return done.stdout
-
-
 # --- phase 1: the host check -----------------------------------------
 
 
-def fetch_vm_file(path: str, timeout_s: float = 20.0) -> str:
+def fetch_vm_file(runner: Runner, path: str, timeout_s: float = 20.0) -> str:
     """One file out of the VM, retried while the daemon's first
     startup may not have written it yet (the restart returns
     before the CA lands)."""
     deadline = time.monotonic() + timeout_s
     last = ""
     while time.monotonic() < deadline:
-        last = vm_shell(f"cat {path} 2>/dev/null || true")
+        last = runner.shell(f"cat {path} 2>/dev/null || true")
         if last.strip():
             return last
         time.sleep(2.0)

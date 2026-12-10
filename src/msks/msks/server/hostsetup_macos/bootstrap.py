@@ -3,7 +3,9 @@
 The script that installs the wheel inside the VM and stands the
 daemon up — pinned uv, cloud-hypervisor from the upstream
 release, the daemon's own config and unit — with the dev-build
-refusal (#699).
+refusal (#699). The #1455 callable: :func:`bootstrap` — the
+copy and the script over the caller's runner, the in-VM run
+through its in-VM shell.
 """
 
 from __future__ import annotations
@@ -25,13 +27,38 @@ from .base import (
     VM_PREFIX,
     VM_STATE,
     VM_UNIT,
+    Lines,
     MacSetupError,
-    run,
-    say,
-    vm_shell,
+    PhaseResult,
+    Runner,
+    Tell,
+    phase_done,
+    phase_failed,
+    tell_or_say,
 )
 
 # --- phase 3: the in-VM bootstrap ------------------------------------
+
+
+def bootstrap(
+    runner: Runner,
+    *,
+    wheel: str | None,
+    home: str,
+    tell: Tell | None = None,
+) -> PhaseResult:
+    """The in-VM bootstrap phase callable (#1455): the wheel
+    copied in when one is named and the bootstrap script run
+    inside the VM — through the caller's runner, its in-VM
+    shell seam — with the copy's line and the refusal's remedy
+    as data."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    try:
+        bootstrap_vm(runner, wheel, home, tell=lines)
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    return phase_done(runner, lines, start)
 
 
 def vm_version() -> str:
@@ -202,13 +229,21 @@ def refuse_dev_build(wheel: str | None) -> None:
     shared_refuse_dev_build(wheel, MacSetupError)
 
 
-def bootstrap_vm(wheel: str | None, home: str) -> None:
+def bootstrap_vm(
+    runner: Runner,
+    wheel: str | None,
+    home: str,
+    tell: Tell | None = None,
+) -> None:
     """Copy the wheel in when one is named, then run the
     bootstrap script inside the VM."""
+    tell = tell_or_say(tell)
     if wheel is not None:
-        say(f"copying {wheel} into the VM")
-        run(["limactl", "copy", os.path.abspath(wheel), f"{VM_NAME}:/tmp/"])
-    vm_shell(bootstrap_script(wheel, home))
+        tell(f"copying {wheel} into the VM")
+        runner.run(
+            ["limactl", "copy", os.path.abspath(wheel), f"{VM_NAME}:/tmp/"]
+        )
+    runner.shell(bootstrap_script(wheel, home))
 
 
 # --- phase 4: the verify pass and the preset --------------------------

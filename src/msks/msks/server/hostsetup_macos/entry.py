@@ -1,7 +1,11 @@
 """The entry: argument parsing and the run.
 
 The shape arguments a create takes, the run that composes the
-phases in order, the uninstall closing line, and ``main`` the
+phases in order over one PATH runner — the #1455 seam: each
+phase a callable returning its result, the run's lines printed
+as they happen (the CLI's callback is ``say``), a failed result
+the run's own refusal, so the output and the exit codes stay
+byte-for-byte — the uninstall closing line, and ``main`` the
 console script calls.
 """
 
@@ -12,16 +16,25 @@ import os
 import sys
 from pathlib import Path
 
-from .agent import ensure_agent, remove_agent
-from .base import PORT, SHAPE_FLOORS, TOOL, VM_NAME, MacSetupError, say
-from .bootstrap import bootstrap_vm, refuse_dev_build
-from .dictation import install_dictation, remove_dictation_shims
-from .hostcheck import check_host
-from .hostvenv import install_host_venv, remove_host_venv
-from .links import link_client_mac, remove_client_link
+from .agent import login_agent, remove_agent
+from .base import (
+    PORT,
+    SHAPE_FLOORS,
+    TOOL,
+    VM_NAME,
+    MacSetupError,
+    Runner,
+    demand,
+    say,
+)
+from .bootstrap import bootstrap
+from .dictation import dictation_prereqs, remove_dictation_shims
+from .hostcheck import check_host, host_check
+from .hostvenv import host_venv, remove_host_venv
+from .links import client_links, remove_client_link
 from .skew import check_rows
-from .verify import client_preset, verify_daemon
-from .vm import adopted_port, delete_vm, ensure_vm
+from .verify import client_config, verify
+from .vm import adopted_port, delete_vm, vm_create, vm_image
 
 # --- the entry --------------------------------------------------------
 
@@ -126,38 +139,42 @@ def validate_shape(shape: dict | None) -> dict | None:
 
 
 def run_setup(args: argparse.Namespace) -> str:
-    """The phases in order; the preset block returns for the
-    caller to print. The host-side venv lands before the VM
-    phases (#1118): the links point into it, and a refusal
-    (no PyPI, a bad wheel) names itself before minutes of VM
-    work. The verify pass runs before the client
+    """The phases in order over one PATH runner, the CLI's own
+    choices for the #1455 seam's parameters (brew is the install
+    path, sudo taken for the shared root); the preset block
+    returns for the caller to print. The host-side venv lands
+    before the VM phases (#1118): the links point into it, and a
+    refusal (no PyPI, a bad wheel, a dev build — #704's
+    preflight is the phase's own first step) names itself before
+    minutes of VM work. The verify pass runs before the client
     files and the login agent so a green run is what they
     provision — the preset's token and CA are real, and the agent
     earns its login slot. The port the phases share is the one
-    ``ensure_vm`` resolves: the explicit ``--port``, or the
+    ``vm_create`` resolves: the explicit ``--port``, or the
     forward the existing VM already carries (#699); the sizing
     flags (#721) apply inside it — a changed value restarts the
-    VM, equal values change nothing. A dev build
-    without a wheel refuses after the platform gate and before
-    the VM creation (#704) — nothing the run builds is wasted —
-    and the sizing floors refuse before every phase, the host
-    check included (#721 review: a mistyped flag never spends a
-    brew install first). The dictation prerequisites land last
-    (#1216): the GUI's pill calls the PipeWire names, and the
-    phase brews the engines and lands the shims that answer
-    them — client-side polish, so nothing later builds on it."""
+    VM, equal values change nothing. The dictation prerequisites
+    land last (#1216): the GUI's pill calls the PipeWire names,
+    and the phase brews the engines and lands the shims that
+    answer them — client-side polish, so nothing later builds on
+    it."""
     shape = validate_shape(shape_from_args(args))
-    check_host()
-    refuse_dev_build(args.wheel)
-    say(install_host_venv(args.wheel))
+    runner = Runner()
+    demand(host_check(runner, tell=say))
+    demand(host_venv(runner, wheel=args.wheel, tell=say))
     home = str(Path.home())
-    port = ensure_vm(host_port=args.port, shape=shape)
-    bootstrap_vm(args.wheel, home)
-    verify_daemon(port)
-    preset = client_preset(port)
-    ensure_agent()
-    say(link_client_mac())
-    say(install_dictation())
+    demand(vm_image(runner, tell=say))
+    port = demand(
+        vm_create(runner, host_port=args.port, shape=shape, tell=say)
+    )
+    assert isinstance(port, int)  # the phase's payload contract
+    demand(bootstrap(runner, wheel=args.wheel, home=home, tell=say))
+    demand(verify(runner, port=port, tell=say))
+    preset = demand(client_config(runner, port=port, tell=say))
+    assert isinstance(preset, str)  # the phase's payload contract
+    demand(login_agent(runner, tell=say))
+    demand(client_links(runner, tell=say))
+    demand(dictation_prereqs(runner, tell=say))
     return preset
 
 
@@ -246,22 +263,23 @@ def main(argv: list[str] | None = None) -> int:
     preset and the check rows print on stdout, progress and
     refusals on stderr."""
     args = parse_args(argv)
+    runner = Runner()
     try:
         refuse_root()
         refuse_readonly_shape(args)
         if args.uninstall:
             say(f"removing the login agent and the {VM_NAME} VM")
             remove_agent()
-            delete_vm(VM_NAME)
-            link_note = remove_client_link()
-            venv_note = remove_host_venv()
-            shim_note = remove_dictation_shims()
+            delete_vm(runner, VM_NAME)
+            link_note = remove_client_link(runner)
+            venv_note = remove_host_venv(runner)
+            shim_note = remove_dictation_shims(runner)
             print(uninstall_closing_line(link_note, venv_note, shim_note))
             return 0
         if args.check:
-            check_host(install=False)
+            check_host(runner, install=False)
             for row in check_rows(
-                adopted_port(VM_NAME, args.port), install=False
+                runner, adopted_port(VM_NAME, args.port), install=False
             ):
                 print(f"  ok  {row}")
             return 0

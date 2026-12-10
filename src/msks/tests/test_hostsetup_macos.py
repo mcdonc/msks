@@ -122,9 +122,14 @@ class FakeProcesses:
                     path.parent.chmod(mode)
             except OSError as exc:
                 return completed(1, "", f"rmdir: {exc.strerror}\n")
-        if command[:2] == ["limactl", "--version"]:
+        if Path(command[0]).name == "limactl" and command[1:2] == [
+            "--version"
+        ]:
+            # The version word answers whatever limactl head ran —
+            # PATH's own or a caller's bundled binary (#1455's
+            # runner) — so the app-path tests drive the same arm.
             return completed(0, self.version + "\n", "")
-        if command[:2] == ["limactl", "list"]:
+        if Path(command[0]).name == "limactl" and command[1:2] == ["list"]:
             return completed(0, self.listing, "")
         if command[0].endswith("/venv/bin/python"):
             # The host venv's probes (#1118): the installed msks
@@ -267,7 +272,7 @@ def client_tree(
     patch_phase(
         monkeypatch,
         "client_link_path",
-        lambda command: str(brew_bin / command),
+        lambda runner, command: str(brew_bin / command),
     )
     patch_phase(monkeypatch, "client_sibling", lambda command: str(sibling))
     patch_phase(
@@ -284,7 +289,7 @@ def client_tree(
         shim = brew_bin / name
         shim.write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
         shim.chmod(0o755)
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(brew_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
     patch_phase(monkeypatch, "missing_engines", lambda: [])
     return tmp_path
 
@@ -297,13 +302,13 @@ def test_the_platform_refusals(
 ) -> None:
     monkeypatch.setattr(mac.sys, "platform", "linux")
     with pytest.raises(mac.MacSetupError, match="runs on macOS"):
-        mac.check_host()
+        mac.check_host(mac.Runner())
     monkeypatch.setattr(mac.sys, "platform", "darwin")
     monkeypatch.setattr(
         mac.os, "uname", lambda: SimpleNamespace(machine="x86_64")
     )
     with pytest.raises(mac.MacSetupError, match="Apple Silicon"):
-        mac.check_host()
+        mac.check_host(mac.Runner())
 
 
 def test_a_missing_lima_installs_through_brew(
@@ -317,7 +322,7 @@ def test_a_missing_lima_installs_through_brew(
     monkeypatch.setattr(
         mac.shutil, "which", lambda name: "/opt/homebrew/bin/brew"
     )
-    assert mac.require_lima() == "2.2.1"
+    assert mac.require_lima(mac.Runner()) == "2.2.1"
     assert any(c[:2] == ["brew", "install"] for c in procs.calls)
 
 
@@ -329,7 +334,7 @@ def test_a_mac_without_brew_names_the_homebrew_line(
     procs.absent = ["limactl"]
     monkeypatch.setattr(mac.shutil, "which", lambda name: None)
     with pytest.raises(mac.MacSetupError, match="brew.sh"):
-        mac.require_lima()
+        mac.require_lima(mac.Runner())
     assert not any(c[:2] == ["brew", "install"] for c in procs.calls)
 
 
@@ -344,7 +349,7 @@ def test_a_lima_the_install_leaves_unfindable_names_the_fresh_shell(
         mac.shutil, "which", lambda name: "/opt/homebrew/bin/brew"
     )
     with pytest.raises(mac.MacSetupError, match="fresh shell"):
-        mac.require_lima()
+        mac.require_lima(mac.Runner())
 
 
 def test_a_broken_limactl_refuses_by_name_without_installing(
@@ -355,7 +360,7 @@ def test_a_broken_limactl_refuses_by_name_without_installing(
     brew install is never the remedy."""
     procs.fail_output = {"limactl --version": "state is corrupt"}
     with pytest.raises(mac.MacSetupError, match="state is corrupt"):
-        mac.require_lima()
+        mac.require_lima(mac.Runner())
     assert not any(c[:2] == ["brew", "install"] for c in procs.calls)
 
 
@@ -373,9 +378,9 @@ def test_the_lima_floor(
     procs.version = f"limactl version {version}"
     if refuses:
         with pytest.raises(mac.MacSetupError, match="upgrade"):
-            mac.require_lima()
+            mac.require_lima(mac.Runner())
     else:
-        assert mac.require_lima() == version
+        assert mac.require_lima(mac.Runner()) == version
 
 
 def test_a_failed_run_without_a_tail_still_names_the_command(
@@ -385,13 +390,13 @@ def test_a_failed_run_without_a_tail_still_names_the_command(
     refuses naming the command alone — the no-tail arm."""
     procs.fail_output = {"limactl list": ""}
     with pytest.raises(mac.MacSetupError, match="`limactl list"):
-        mac.run(["limactl", "list", "--json"], capture=True)
+        mac.Runner().run(["limactl", "list", "--json"], capture=True)
 
 
 def test_a_failed_run_carries_the_tail(procs: FakeProcesses) -> None:
     procs.fail_output = {"limactl list": "the daemon is angry"}
     with pytest.raises(mac.MacSetupError, match="the daemon is angry"):
-        mac.run(["limactl", "list", "--json"], capture=True)
+        mac.Runner().run(["limactl", "list", "--json"], capture=True)
 
 
 def test_a_failed_vm_command_carries_its_tail(
@@ -399,7 +404,7 @@ def test_a_failed_vm_command_carries_its_tail(
 ) -> None:
     procs.vm_fail = "apt-get"
     with pytest.raises(mac.MacSetupError, match="the VM said no"):
-        mac.vm_shell("apt-get install nothing")
+        mac.Runner().shell("apt-get install nothing")
 
 
 # --- the instance config ----------------------------------------------
@@ -433,7 +438,7 @@ def test_the_vm_is_created_started_or_left_alone(
         patch_phase(monkeypatch, "forward_host_port", lambda name: None)
         # With no --port and no readable forward, every arm returns
         # the tool's default — the run's port for the phases after.
-        assert mac.ensure_vm() == mac.PORT
+        assert mac.ensure_vm(mac.Runner()) == mac.PORT
         starts = [c for c in procs.calls if c[1] == "start"]
         if expect_start is None:
             assert not starts
@@ -480,7 +485,7 @@ def test_creation_carries_the_flagged_sizing(
     patch_phase(monkeypatch, "say", lambda _message: None)
     monkeypatch.setattr(mac.Path, "home", lambda: tmp_path)
     reading.listing = ""
-    assert mac.ensure_vm(shape={"disk": 200}) == mac.PORT
+    assert mac.ensure_vm(mac.Runner(), shape={"disk": 200}) == mac.PORT
     assert "disk: 200GiB" in reading.rendered
 
 
@@ -522,8 +527,11 @@ def test_a_rerun_with_equal_values_changes_nothing(
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_sizing(home, 8661)
     procs.listing = '[{"name":"msksd","status":"Running"}]'
-    assert mac.ensure_vm() == 8661
-    assert mac.ensure_vm(shape={"cpus": 4, "memory": 8, "disk": 60}) == 8661
+    assert mac.ensure_vm(mac.Runner()) == 8661
+    assert (
+        mac.ensure_vm(mac.Runner(), shape={"cpus": 4, "memory": 8, "disk": 60})
+        == 8661
+    )
     assert not [c for c in procs.calls if c[1] in ("stop", "edit", "start")]
 
 
@@ -540,7 +548,12 @@ def test_a_changed_value_stops_edits_and_starts(
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_sizing(home, 8661)
     procs.listing = '[{"name":"msksd","status":"Running"}]'
-    assert mac.ensure_vm(shape={"cpus": 8, "memory": 8, "disk": 200}) == 8661
+    assert (
+        mac.ensure_vm(
+            mac.Runner(), shape={"cpus": 8, "memory": 8, "disk": 200}
+        )
+        == 8661
+    )
     assert [c for c in procs.calls if c[:2] == ["limactl", "edit"]] == [
         ["limactl", "edit", "msksd", "--cpus", "8", "--disk", "200"]
     ]
@@ -561,7 +574,7 @@ def test_a_stopped_vm_skips_the_stop(
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_sizing(home, 8661)
     procs.listing = '[{"name":"msksd","status":"Stopped"}]'
-    assert mac.ensure_vm(shape={"disk": 200}) == 8661
+    assert mac.ensure_vm(mac.Runner(), shape={"disk": 200}) == 8661
     assert [
         c[1:] for c in procs.calls if c[0] == "limactl" and c[1] != "list"
     ] == [
@@ -582,7 +595,7 @@ def test_a_disk_shrink_refuses_naming_both_sizes(
     write_sizing(home, 8661)
     procs.listing = '[{"name":"msksd","status":"Running"}]'
     with pytest.raises(mac.MacSetupError, match="60 GiB") as raised:
-        mac.ensure_vm(shape={"disk": 40})
+        mac.ensure_vm(mac.Runner(), shape={"disk": 40})
     assert "40" in str(raised.value)
     assert "msks storage" in str(raised.value)
     assert not [c for c in procs.calls if c[1] in ("stop", "edit")]
@@ -600,7 +613,7 @@ def test_shape_flags_without_a_readable_sizing_refuse(
     write_forward(home, 8661)  # the forward, none of the sizing lines
     procs.listing = '[{"name":"msksd","status":"Running"}]'
     with pytest.raises(mac.MacSetupError, match="lima.yaml"):
-        mac.ensure_vm(shape={"cpus": 8})
+        mac.ensure_vm(mac.Runner(), shape={"cpus": 8})
 
 
 def test_shape_flags_without_an_instance_config_refuse(
@@ -613,7 +626,7 @@ def test_shape_flags_without_an_instance_config_refuse(
     monkeypatch.setattr(mac.Path, "home", lambda: home)  # no .lima tree
     procs.listing = '[{"name":"msksd","status":"Running"}]'
     with pytest.raises(mac.MacSetupError, match="could not be read"):
-        mac.ensure_vm(shape={"memory": 16})
+        mac.ensure_vm(mac.Runner(), shape={"memory": 16})
 
 
 def test_a_port_mismatch_refuses_before_the_resize(
@@ -629,7 +642,7 @@ def test_a_port_mismatch_refuses_before_the_resize(
     write_sizing(home, 8661)
     procs.listing = '[{"name":"msksd","status":"Running"}]'
     with pytest.raises(mac.MacSetupError, match="limactl delete -f"):
-        mac.ensure_vm(host_port=8662, shape={"disk": 200})
+        mac.ensure_vm(mac.Runner(), host_port=8662, shape={"disk": 200})
     assert not [c for c in procs.calls if c[1] in ("stop", "edit", "start")]
 
 
@@ -640,7 +653,9 @@ def test_the_floors_refuse_before_the_host_check(
     host check included, so a mistyped flag never spends a brew
     install first (#721 review)."""
     checked = []
-    patch_phase(monkeypatch, "check_host", lambda: checked.append("host"))
+    patch_phase(
+        monkeypatch, "check_host", lambda runner: checked.append("host")
+    )
     args = mac.parse_args(["--disk", "5"])
     with pytest.raises(mac.MacSetupError, match="below the floor"):
         mac.run_setup(args)
@@ -661,7 +676,7 @@ def test_a_failed_edit_names_the_recovery(
     procs.listing = '[{"name":"msksd","status":"Running"}]'
     procs.fail_output = {"limactl edit": "the edit said no"}
     with pytest.raises(mac.MacSetupError, match="limactl start msksd"):
-        mac.ensure_vm(shape={"disk": 200})
+        mac.ensure_vm(mac.Runner(), shape={"disk": 200})
 
 
 def test_the_read_only_passes_refuse_the_sizing_flags(capsys) -> None:
@@ -835,7 +850,7 @@ def test_a_named_wheel_installs_the_file() -> None:
 
 def test_the_bootstrap_copies_a_named_wheel(procs: FakeProcesses) -> None:
     procs.vm = {}
-    mac.bootstrap_vm("/builds/w.whl", "/Users/p")
+    mac.bootstrap_vm(mac.Runner(), "/builds/w.whl", "/Users/p")
     copied = [c for c in procs.calls if c[:2] == ["limactl", "copy"]]
     assert copied
 
@@ -859,15 +874,20 @@ def test_a_dev_build_without_a_wheel_refuses_by_name(
     patch_phase(monkeypatch, "vm_version", lambda: "9.9.9")
     monkeypatch.setattr(host_venv, "tool_version", lambda: "9.9.9")
     mac.refuse_dev_build(None)  # a release word rides the PyPI path
-    mac.bootstrap_vm(None, "/Users/p")  # ... and reaches the script
+    mac.bootstrap_vm(
+        mac.Runner(), None, "/Users/p"
+    )  # ... and reaches the script
 
 
 def test_a_dev_build_preflights_before_the_mutating_phases(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The refusal sits between the platform gate and the VM
-    creation (#704 review): the brew-floor check runs, and the
-    phases that build anything never do."""
+    creation (#704 review): the host check runs, and the phases
+    that build anything never do — the host-venv phase carries
+    the preflight as its own first step, so the #1455 seam's
+    composition keeps the ordering (#704) without a separate
+    entry-level call."""
     order = []
     for phase in (
         "check_host",
@@ -878,7 +898,9 @@ def test_a_dev_build_preflights_before_the_mutating_phases(
         "ensure_agent",
     ):
         patch_phase(
-            monkeypatch, phase, lambda phase=phase: order.append(phase)
+            monkeypatch,
+            phase,
+            lambda phase=phase, *args, **kwargs: order.append(phase),
         )
     patch_phase(monkeypatch, "vm_version", lambda: "9.9.9.dev0")
     monkeypatch.setattr(host_venv, "tool_version", lambda: "9.9.9.dev0")
@@ -1073,7 +1095,7 @@ def test_the_preset_names_the_config_when_the_file_is_the_dial(
     config = Path(mac.default_config_path())
     line = "a bare msks reaches the daemon at https://127.0.0.1:8660"
     clean = line + f" through {config}; the shell needs no exports"
-    preset = mac.client_preset(mac.PORT)
+    preset = mac.client_preset(mac.Runner(), mac.PORT)
     assert preset == clean
     assert "export MSKSC" not in preset
     assert mac.MAC_CA.read_text().startswith("-----BEGIN")
@@ -1090,7 +1112,7 @@ def test_the_preset_names_the_config_when_the_file_is_the_dial(
     assert doc["active_daemon"] == mac.MANAGED_ALIAS
     # The rerun finds the file current: the same line, still no
     # exports.
-    assert mac.client_preset(mac.PORT) == clean
+    assert mac.client_preset(mac.Runner(), mac.PORT) == clean
     # An operator's own file whose active alias dials this forward
     # under their name: kept byte-for-byte, named the same way.
     active = f"active_daemon: {mac.MANAGED_ALIAS}"
@@ -1100,7 +1122,7 @@ def test_the_preset_names_the_config_when_the_file_is_the_dial(
         .replace(active, "active_daemon: theirs")
     )
     config.write_text(theirs)
-    assert mac.client_preset(mac.PORT) == clean
+    assert mac.client_preset(mac.Runner(), mac.PORT) == clean
     assert config.read_text() == theirs
     # A shell that carries a connection variable: the line says
     # so, since the environment outranks the file — one variable
@@ -1108,26 +1130,26 @@ def test_the_preset_names_the_config_when_the_file_is_the_dial(
     # three (it outranks the alias's url), and an empty export
     # counts as none.
     monkeypatch.setenv("MSKSC_CAFILE", "")
-    assert mac.client_preset(mac.PORT) == clean
+    assert mac.client_preset(mac.Runner(), mac.PORT) == clean
     monkeypatch.setenv("MSKSC_URL", "https://127.0.0.1:9999")
-    assert mac.client_preset(mac.PORT) == (
+    assert mac.client_preset(mac.Runner(), mac.PORT) == (
         line + f" through {config} once this shell's MSKSC_URL is unset "
         "(it outranks the file)"
     )
     monkeypatch.setenv("MSKSC_SOCKET", "/tmp/other.sock")
-    assert mac.client_preset(mac.PORT) == (
+    assert mac.client_preset(mac.Runner(), mac.PORT) == (
         line + f" through {config} once this shell's MSKSC_URL, MSKSC_SOCKET "
         "are unset (each outranks the file)"
     )
     monkeypatch.setenv("MSKSC_TOKEN", "another-token")
     monkeypatch.setenv("MSKSC_CAFILE", "/elsewhere/ca.pem")
-    assert mac.client_preset(mac.PORT) == (
+    assert mac.client_preset(mac.Runner(), mac.PORT) == (
         line + f" through {config} once this shell's MSKSC_URL, MSKSC_TOKEN, "
         "MSKSC_CAFILE, MSKSC_SOCKET are unset (each outranks the file)"
     )
     # The variables leave the config's verdict alone: the file
     # still dials this daemon, and no exports print.
-    assert "export MSKSC" not in mac.client_preset(mac.PORT)
+    assert "export MSKSC" not in mac.client_preset(mac.Runner(), mac.PORT)
     assert mac.config_is_the_dial(mac.PORT)
 
 
@@ -1159,7 +1181,7 @@ def test_a_missing_ca_retries_then_refuses(
     procs.vm = {"msks-ca.pem": ""}
     patch_phase(monkeypatch, "MAC_CA", mac.MAC_CA)
     with pytest.raises(mac.MacSetupError, match="CA did not come back"):
-        mac.client_preset(mac.PORT)
+        mac.client_preset(mac.Runner(), mac.PORT)
 
 
 def test_a_torn_ca_refuses_before_any_file_lands(
@@ -1175,7 +1197,7 @@ def test_a_torn_ca_refuses_before_any_file_lands(
     mac.MAC_CA.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     mac.MAC_CA.write_text("the previous CA\n")
     with pytest.raises(mac.MacSetupError, match="did not parse"):
-        mac.client_preset(mac.PORT)
+        mac.client_preset(mac.Runner(), mac.PORT)
     assert mac.MAC_CA.read_text() == "the previous CA\n"
     assert not mac.MAC_TOKEN.exists()
     assert not Path(mac.default_config_path()).exists()
@@ -1195,7 +1217,7 @@ def test_the_check_rows_answer_the_doctor_questions(
     patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
     patch_phase(monkeypatch, "daemon_version", lambda port: mac.vm_version())
     mac.ensure_client_config(mac.PORT)
-    rows = mac.check_rows(mac.PORT)
+    rows = mac.check_rows(mac.Runner(), mac.PORT)
     assert rows[0] == "lima 2.2.1 at the template's floor"
     assert any("nested virtualization is on" in row for row in rows)
     assert any("nv: 554 coarse" in row for row in rows)
@@ -1240,9 +1262,9 @@ def test_m1_and_m2_refuse_at_the_gate(
         monkeypatch.setattr(mac.subprocess, "run", fake_sysctl)
         if refuses:
             with pytest.raises(mac.MacSetupError, match="nested"):
-                mac.check_host()
+                mac.check_host(mac.Runner())
         else:
-            mac.check_host()
+            mac.check_host(mac.Runner())
 
 
 def test_the_not_found_nested_row_reports_truthfully(
@@ -1265,7 +1287,7 @@ def test_the_not_found_nested_row_reports_truthfully(
     patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
     patch_phase(monkeypatch, "daemon_version", lambda port: mac.vm_version())
     mac.ensure_client_config(mac.PORT)
-    rows = mac.check_rows(mac.PORT)
+    rows = mac.check_rows(mac.Runner(), mac.PORT)
     assert any("marker not found" in row for row in rows)
 
 
@@ -1276,7 +1298,7 @@ def test_a_missing_virtiofsd_refuses_the_check(
     shares are this VM's headline feature."""
     procs.vm["dpkg -s virtiofsd"] = "missing\n"
     with pytest.raises(mac.MacSetupError, match="re-run the tool"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_a_broken_nfq_binding_refuses_the_check(
@@ -1293,7 +1315,7 @@ def test_a_broken_nfq_binding_refuses_the_check(
         match="re-run the tool to install the package.*"
         "limactl shell msksd -- sudo apt install libnetfilter-queue1",
     ):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_the_nfq_probe_runs_the_doctors_source(
@@ -1310,8 +1332,10 @@ def test_the_nfq_probe_runs_the_doctors_source(
         seen.append(script)
         return "ok\n"
 
-    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
-    assert mac.nfq_binding_state() == "ok"
+    monkeypatch.setattr(
+        mac.Runner, "shell", lambda self, script: fake_vm_shell(script)
+    )
+    assert mac.nfq_binding_state(mac.Runner()) == "ok"
     assert any(
         shlex.quote(NFQ_LOAD_SOURCE) in script
         and f"{mac.VM_PREFIX}/bin/python" in script
@@ -1337,8 +1361,10 @@ def test_the_nfq_probe_survives_the_bash_wrapper(
         seen.append(script)
         return "ok\n"
 
-    patch_phase(monkeypatch, "vm_shell", fake_vm_shell)
-    mac.nfq_binding_state()
+    monkeypatch.setattr(
+        mac.Runner, "shell", lambda self, script: fake_vm_shell(script)
+    )
+    mac.nfq_binding_state(mac.Runner())
     real = f"{mac.VM_PREFIX}/bin/python"
     wrapped = [s.replace(real, str(stub)) for s in seen if real in s]
     assert wrapped
@@ -1428,26 +1454,28 @@ def test_a_version_skew_refuses_the_check(
     # #715: the daemon leads — the plain rerun would downgrade
     # it, so the remedy names this tool's own update.
     with pytest.raises(mac.MacSetupError, match="update this tool"):
-        mac.check_rows(mac.PORT)  # the tool's own word carries .dev
+        mac.check_rows(
+            mac.Runner(), mac.PORT
+        )  # the tool's own word carries .dev
     # A newer dev-marked daemon names the tree no release matches.
     patch_phase(monkeypatch, "daemon_version", lambda port: "9.9.9.dev0")
     with pytest.raises(mac.MacSetupError, match="development build"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
     # A dev tool behind a release daemon names the wheel path
     # (#704 review): the plain rerun is what it refuses.
     patch_phase(monkeypatch, "daemon_version", lambda port: "0.5.0")
     with pytest.raises(mac.MacSetupError, match="--wheel"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
     # A release tool behind a release daemon names the rerun.
     patch_phase(monkeypatch, "vm_version", lambda: "0.6.0")
     with pytest.raises(mac.MacSetupError, match="update the VM's daemon"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
     # An equal-base dev daemon under a release tool does too
     # (#715 review): the plain rerun lands the shipped release
     # over the older dev build.
     patch_phase(monkeypatch, "daemon_version", lambda port: "0.6.0.dev0")
     with pytest.raises(mac.MacSetupError, match="update the VM's daemon"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_a_mismatched_chain_refuses_with_the_port_remedy(
@@ -1501,7 +1529,7 @@ def test_the_nested_marker_skips_blank_lines(
     """A probe whose output is blank lines yields the empty
     marker — the loop's skip arm."""
     procs.vm = {"VHE": "\n   \n"}
-    assert mac.nested_marker() == ""
+    assert mac.nested_marker(mac.Runner()) == ""
 
 
 def test_a_torn_ca_read_refuses_with_the_rerun_remedy() -> None:
@@ -1514,13 +1542,13 @@ def test_a_torn_ca_read_refuses_with_the_rerun_remedy() -> None:
 def test_a_missing_vm_names_the_tool(procs: FakeProcesses) -> None:
     procs.listing = "[]"
     with pytest.raises(mac.MacSetupError, match=f"run {mac.TOOL}"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_a_stopped_vm_names_the_start(procs: FakeProcesses) -> None:
     procs.listing = '[{"name":"msksd","status":"Stopped"}]'
     with pytest.raises(mac.MacSetupError, match="limactl start msksd"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_the_check_pass_refuses_when_the_ca_never_lands(
@@ -1543,7 +1571,7 @@ def test_the_check_pass_refuses_when_the_ca_never_lands(
     )
     procs.vm["msks-ca.pem"] = ""
     with pytest.raises(mac.MacSetupError, match="CA did not come back"):
-        mac.check_rows(mac.PORT, install=False)
+        mac.check_rows(mac.Runner(), mac.PORT, install=False)
 
 
 # --- the entry ---------------------------------------------------------
@@ -1558,7 +1586,7 @@ def test_creation_writes_the_rendered_instance(
     patch_phase(monkeypatch, "say", lambda _message: None)
     monkeypatch.setattr(mac.Path, "home", lambda: tmp_path)
     procs.listing = ""
-    assert mac.ensure_vm(host_port=8662) == 8662
+    assert mac.ensure_vm(mac.Runner(), host_port=8662) == 8662
     starts = [c for c in procs.calls if c[:2] == ["limactl", "start"]]
     assert starts and len(starts[0]) == 5
 
@@ -1575,7 +1603,7 @@ def test_a_port_change_on_an_existing_vm_names_the_recreation(
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_forward(home, 8661)
     with pytest.raises(mac.MacSetupError, match="limactl delete -f"):
-        mac.ensure_vm(host_port=8662)
+        mac.ensure_vm(mac.Runner(), host_port=8662)
 
 
 def test_a_run_without_a_port_adopts_the_existing_forward(
@@ -1591,9 +1619,9 @@ def test_a_run_without_a_port_adopts_the_existing_forward(
     home.mkdir()
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_forward(home, 8661)
-    assert mac.ensure_vm() == 8661
+    assert mac.ensure_vm(mac.Runner()) == 8661
     assert any("8661" in message for message in says)
-    assert mac.ensure_vm(host_port=8661) == 8661
+    assert mac.ensure_vm(mac.Runner(), host_port=8661) == 8661
 
 
 def test_a_default_forward_returns_without_a_word(
@@ -1608,7 +1636,7 @@ def test_a_default_forward_returns_without_a_word(
     home.mkdir()
     monkeypatch.setattr(mac.Path, "home", lambda: home)
     write_forward(home, mac.PORT)
-    assert mac.ensure_vm() == mac.PORT
+    assert mac.ensure_vm(mac.Runner()) == mac.PORT
     assert not says
 
 
@@ -2064,7 +2092,7 @@ def test_a_kept_config_rides_the_entry_beside_the_exports(
         "    url: https://hv-1.lab.example.com:8660\n"
         "active_daemon: lab\n"
     )
-    preset = mac.client_preset(mac.PORT)
+    preset = mac.client_preset(mac.Runner(), mac.PORT)
     assert "export MSKSC_URL=https://127.0.0.1:8660" in preset
     assert "needs no exports" not in preset
     assert "update this entry under the daemons: mapping" in preset
@@ -2107,8 +2135,10 @@ def test_ensure_agent_rewrites_reloads_and_creates_the_log_dir(
     monkeypatch.setattr(
         mac.shutil, "which", lambda name: "/opt/homebrew/bin/limactl"
     )
-    mac.ensure_agent()
-    mac.ensure_agent()  # idempotent: rewritten, booted out, reloaded
+    mac.ensure_agent(mac.Runner())
+    mac.ensure_agent(
+        mac.Runner()
+    )  # idempotent: rewritten, booted out, reloaded
     assert mac.AGENT_PLIST.is_file()
     assert mac.AGENT_LOG.parent.is_dir()
     # The launchctl argv shapes, pinned whole: the gui/<uid> domain
@@ -2146,7 +2176,7 @@ def test_a_missing_limactl_refuses_the_agent(
 ) -> None:
     monkeypatch.setattr(mac.shutil, "which", lambda name: None)
     with pytest.raises(mac.MacSetupError, match="brew install lima"):
-        mac.ensure_agent()
+        mac.ensure_agent(mac.Runner())
 
 
 def test_agent_loaded_reads_the_print_exit(
@@ -2175,7 +2205,7 @@ def test_the_check_refuses_when_the_agent_is_not_loaded(
     mac.ensure_client_config(mac.PORT)
     procs.fail_output = {"launchctl print": "not loaded"}
     with pytest.raises(mac.MacSetupError, match="re-run"):
-        mac.check_rows(mac.PORT)
+        mac.check_rows(mac.Runner(), mac.PORT)
 
 
 def test_the_client_link_lands_idempotently(
@@ -2196,7 +2226,7 @@ def test_the_client_link_lands_idempotently(
     patch_phase(
         monkeypatch,
         "client_link_path",
-        lambda command: str(brew_bin / command),
+        lambda runner, command: str(brew_bin / command),
     )
     patch_phase(
         monkeypatch, "client_sibling", lambda command: str(sibling / command)
@@ -2204,16 +2234,16 @@ def test_the_client_link_lands_idempotently(
     fresh = "; ".join(
         f"{path} -> {sibling / command}" for command, path in paths.items()
     )
-    assert mac.link_client_mac() == fresh
+    assert mac.link_client_mac(mac.Runner()) == fresh
     assert all(path.is_symlink() for path in paths.values())
-    assert mac.link_client_mac() == "; ".join(
+    assert mac.link_client_mac(mac.Runner()) == "; ".join(
         f"{path} -> {sibling / command} (already linked)"
         for command, path in paths.items()
     )
     stale = tmp_path / "gone" / "msks"
     (brew_bin / "msks-term-popup").unlink()
     (brew_bin / "msks-term-popup").symlink_to(stale)
-    assert mac.link_client_mac() == "; ".join(
+    assert mac.link_client_mac(mac.Runner()) == "; ".join(
         [
             f"{paths['msks']} -> {sibling / 'msks'} (already linked)",
             f"{paths['msks-term-popup']} -> {sibling / 'msks-term-popup'}",
@@ -2236,7 +2266,7 @@ def test_a_foreign_thing_at_the_client_link_refuses(
     patch_phase(
         monkeypatch,
         "client_link_path",
-        lambda command: str(brew_bin / command),
+        lambda runner, command: str(brew_bin / command),
     )
     patch_phase(
         monkeypatch, "client_sibling", lambda command: str(sibling / command)
@@ -2245,18 +2275,18 @@ def test_a_foreign_thing_at_the_client_link_refuses(
     other.write_text("#!/bin/sh\n")
     (brew_bin / "msks").symlink_to(other)
     with pytest.raises(mac.MacSetupError, match="is a link to"):
-        mac.link_client_mac()
+        mac.link_client_mac(mac.Runner())
     (brew_bin / "msks").unlink()
     (brew_bin / "msks").write_text("an operator's script\n")
     with pytest.raises(mac.MacSetupError, match="not this tool's link"):
-        mac.link_client_mac()
+        mac.link_client_mac(mac.Runner())
     # The popup command takes the same arms on its own path
     # (#734): a regular file there refuses by name too.
     (brew_bin / "msks").unlink()
     (brew_bin / "msks").symlink_to(sibling / "msks")
     (brew_bin / "msks-term-popup").write_text("an operator's script\n")
     with pytest.raises(mac.MacSetupError, match="not this tool's link"):
-        mac.link_client_mac()
+        mac.link_client_mac(mac.Runner())
 
 
 # --- phase 8: the dictation prerequisites (#1216) ---------------------
@@ -2273,11 +2303,11 @@ def test_the_dictation_phase_brews_the_missing_and_lands_the_shims(
     engines answering brews nothing and refreshes its own."""
     brew_bin = tmp_path / "brewbin"
     brew_bin.mkdir()
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(brew_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
     patch_phase(
         monkeypatch, "missing_engines", lambda: ["whisper-cli", "ffmpeg"]
     )
-    note = mac.install_dictation()
+    note = mac.install_dictation(mac.Runner())
     assert ["brew", "install", "whisper.cpp", "ffmpeg"] in procs.calls
     assert "the dictation engines answer" in note
     for name in mac.SHIM_NAMES:
@@ -2288,7 +2318,7 @@ def test_the_dictation_phase_brews_the_missing_and_lands_the_shims(
         assert path.read_text().startswith("#!/bin/sh")
     brewed = list(procs.calls)
     patch_phase(monkeypatch, "missing_engines", lambda: [])
-    again = mac.install_dictation()
+    again = mac.install_dictation(mac.Runner())
     assert procs.calls == brewed
     for name in mac.SHIM_NAMES:
         assert f"{brew_bin / name} refreshed" in again
@@ -2303,10 +2333,10 @@ def test_a_foreign_file_at_a_shim_path_refuses(
     brew_bin = tmp_path / "brewbin"
     brew_bin.mkdir()
     (brew_bin / "pw-record").write_text("#!/bin/sh\n# the operator's own\n")
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(brew_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
     patch_phase(monkeypatch, "missing_engines", lambda: [])
     with pytest.raises(mac.MacSetupError, match="not this tool's shim"):
-        mac.install_dictation()
+        mac.install_dictation(mac.Runner())
 
 
 def test_the_dictation_row_answers_green_and_refuses(
@@ -2321,18 +2351,18 @@ def test_the_dictation_row_answers_green_and_refuses(
         path = brew_bin / name
         path.write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
         path.chmod(0o755)
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(brew_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
     patch_phase(monkeypatch, "missing_engines", lambda: [])
-    row = mac.dictation_row()
+    row = mac.dictation_row(mac.Runner())
     assert "whisper-cli and ffmpeg on PATH" in row
     assert str(brew_bin) in row
     patch_phase(monkeypatch, "missing_engines", lambda: ["whisper-cli"])
     with pytest.raises(mac.MacSetupError, match="brew the dictation"):
-        mac.dictation_row()
+        mac.dictation_row(mac.Runner())
     patch_phase(monkeypatch, "missing_engines", lambda: [])
     (brew_bin / "pw-cat").unlink()
     with pytest.raises(mac.MacSetupError, match="pw-cat shim"):
-        mac.dictation_row()
+        mac.dictation_row(mac.Runner())
 
 
 def test_a_brew_that_will_not_answer_refuses_the_shims(
@@ -2344,7 +2374,7 @@ def test_a_brew_that_will_not_answer_refuses_the_shims(
     refusal carries, the tool's Lima requirement behind it."""
     patch_phase(monkeypatch, "missing_engines", lambda: [])
     with pytest.raises(mac.MacSetupError, match="brew did not answer"):
-        mac.install_dictation()
+        mac.install_dictation(mac.Runner())
 
 
 def test_the_uninstall_removes_only_the_tools_own_shims(
@@ -2360,13 +2390,13 @@ def test_the_uninstall_removes_only_the_tools_own_shims(
         (brew_bin / name).write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
     foreign = brew_bin / "notify-send"
     foreign.write_text("#!/bin/sh\n# the operator's own\n")
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(brew_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
     patch_phase(
         monkeypatch,
         "FALLBACK_BREW_BINS",
         (str(tmp_path / "fb1"), str(tmp_path / "fb2")),
     )
-    note = mac.remove_dictation_shims()
+    note = mac.remove_dictation_shims(mac.Runner())
     assert "are gone" in note
     for name in ("pw-record", "pw-cat"):
         assert not (brew_bin / name).exists()
@@ -2381,7 +2411,7 @@ def test_the_client_link_without_a_sibling_stands_down(
     note (#734: one command can stand down while its sibling
     links)."""
     patch_phase(monkeypatch, "client_sibling", lambda command: None)
-    note = mac.link_client_mac()
+    note = mac.link_client_mac(mac.Runner())
     for command in mac.CLIENT_COMMANDS:
         assert f"skipped, no {command} beside the tool" in note
 
@@ -2408,9 +2438,9 @@ def test_the_client_link_row_answers_green_and_refuses(
     patch_phase(
         monkeypatch,
         "client_link_path",
-        lambda command: str(brew_bin / command),
+        lambda runner, command: str(brew_bin / command),
     )
-    row = mac.client_link_row()
+    row = mac.client_link_row(mac.Runner())
     assert str(brew_bin / "msks") in row and "sibling" in row
     assert str(brew_bin / "msks-term-popup") in row
     rel_dir = tmp_path / "rel"
@@ -2419,26 +2449,28 @@ def test_the_client_link_row_answers_green_and_refuses(
     (rel_dir / "msks").symlink_to("sib")
     (rel_dir / "msks-term-popup").symlink_to("sib")
     patch_phase(
-        monkeypatch, "client_link_path", lambda command: str(rel_dir / command)
+        monkeypatch,
+        "client_link_path",
+        lambda runner, command: str(rel_dir / command),
     )
-    row = mac.client_link_row()
+    row = mac.client_link_row(mac.Runner())
     assert "msks answers at" in row
     assert "msks-term-popup answers at" in row
     (rel_dir / "msks-term-popup").unlink()
     with pytest.raises(mac.MacSetupError, match="re-run"):
-        mac.client_link_row()
+        mac.client_link_row(mac.Runner())
     patch_phase(
         monkeypatch,
         "client_link_path",
-        lambda command: str(brew_bin / command),
+        lambda runner, command: str(brew_bin / command),
     )
     (brew_bin / "msks").unlink()
     with pytest.raises(mac.MacSetupError, match="re-run"):
-        mac.client_link_row()
+        mac.client_link_row(mac.Runner())
     patch_phase(monkeypatch, "client_link_path", real_path)
     procs.absent.append("brew")
     with pytest.raises(mac.MacSetupError, match="Homebrew"):
-        mac.client_link_row()
+        mac.client_link_row(mac.Runner())
 
 
 def test_the_uninstall_sweep_takes_the_link_without_brew(
@@ -2455,19 +2487,20 @@ def test_the_uninstall_sweep_takes_the_link_without_brew(
     for command in mac.CLIENT_COMMANDS:
         (fb1 / command).symlink_to(gone / command)
     patch_phase(monkeypatch, "FALLBACK_BREW_BINS", (str(fb1),))
-    assert mac.remove_client_link() == (
+    assert mac.remove_client_link(mac.Runner()) == (
         f"the client links {fb1 / 'msks'} and "
         f"{fb1 / 'msks-term-popup'} are gone"
     )
     assert all(not (fb1 / command).exists() for command in mac.CLIENT_COMMANDS)
-    assert mac.remove_client_link() == "no client link found"
+    assert mac.remove_client_link(mac.Runner()) == "no client link found"
     procs.absent.append("brew")
     (fb1 / "msks").symlink_to(gone / "msks")
     assert (
-        mac.remove_client_link() == f"the client link {fb1 / 'msks'} is gone"
+        mac.remove_client_link(mac.Runner())
+        == f"the client link {fb1 / 'msks'} is gone"
     )
     (fb1 / "msks").write_text("an operator's script\n")
-    assert mac.remove_client_link() == "no client link found"
+    assert mac.remove_client_link(mac.Runner()) == "no client link found"
     assert (fb1 / "msks").read_text() == "an operator's script\n"
 
 
@@ -2483,20 +2516,26 @@ def test_the_brewed_prefix_answers_and_falls_silent(
     (bin_dir / "msks").symlink_to(tmp_path / "gone")
     patch_phase(monkeypatch, "FALLBACK_BREW_BINS", (str(tmp_path / "fb1"),))
 
-    patch_phase(
-        monkeypatch, "run", lambda command, *, capture=False: f"{brewed}\n"
+    monkeypatch.setattr(
+        mac.Runner,
+        "run",
+        lambda self, command, *, capture=False: f"{brewed}\n",
     )
-    assert mac.brewed_prefix() == str(brewed)
-    assert mac.client_link_path("msks-term-popup") == (
+    assert mac.brewed_prefix(mac.Runner()) == str(brewed)
+    assert mac.client_link_path(mac.Runner(), "msks-term-popup") == (
         f"{brewed}/bin/msks-term-popup"
     )
     assert (
-        mac.remove_client_link()
+        mac.remove_client_link(mac.Runner())
         == f"the client link {bin_dir / 'msks'} is gone"
     )
-    patch_phase(monkeypatch, "run", lambda command, *, capture=False: "")
-    assert mac.brewed_prefix() == ""
-    assert mac.remove_client_link() == "no client link found"
+    monkeypatch.setattr(
+        mac.Runner,
+        "run",
+        lambda self, command, *, capture=False: "",
+    )
+    assert mac.brewed_prefix(mac.Runner()) == ""
+    assert mac.remove_client_link(mac.Runner()) == "no client link found"
 
 
 def test_the_client_sibling_reads_the_tool_s_bin(
@@ -2579,7 +2618,7 @@ def test_the_host_venv_lands_the_shared_install(
     user once, then the shared middle runs — the managed 3.14,
     the wheel pinned to the tool's version, the landing proof —
     and the phase says its line."""
-    assert mac.install_host_venv(None) == (
+    assert mac.install_host_venv(mac.Runner(), None) == (
         f"{host_venv.VENV_DIR}: Python 3.14.10, msks {mac.vm_version()}"
     )
     user = pwd.getpwuid(os.getuid()).pw_name
@@ -2620,7 +2659,7 @@ def test_a_writable_root_takes_no_sudo(
     owns needs no privileged step at all."""
     root = Path(host_venv.VENV_ROOT)
     root.mkdir(parents=True)
-    assert mac.install_host_venv(None)
+    assert mac.install_host_venv(mac.Runner(), None)
     assert not any(c[:1] == ["sudo"] for c in procs.calls)
 
 
@@ -2630,7 +2669,7 @@ def test_the_host_venv_equal_state_rerun_runs_no_uv(
     """#546's contract over the mac half: the probe answers the
     tool's version, the phase says already, no uv runs."""
     procs.host_venv_msks = mac.vm_version()
-    note = mac.install_host_venv(None)
+    note = mac.install_host_venv(mac.Runner(), None)
     assert "already msks" in note
     assert not any(Path(c[0]).name == "uv" for c in procs.calls)
 
@@ -2641,7 +2680,7 @@ def test_the_host_venv_refreshes_a_newer_tool(
     """The upgrade story: a venv at an older version installs the
     new release into the existing tree, no recreation."""
     procs.host_venv_msks = "0.9.1"
-    assert mac.install_host_venv(None)
+    assert mac.install_host_venv(mac.Runner(), None)
     uv = [c for c in procs.calls if Path(c[0]).name == "uv"]
     assert len(uv) == 1
     assert uv[0][1:3] == ["pip", "install"]
@@ -2655,11 +2694,11 @@ def test_the_host_venv_refuses_the_wheel_skew(
     and a disagreeing version each refuse by name, nothing
     touched."""
     with pytest.raises(mac.MacSetupError, match="no such file"):
-        mac.install_host_venv(str(tmp_path / "nope.whl"))
+        mac.install_host_venv(mac.Runner(), str(tmp_path / "nope.whl"))
     wrong = tmp_path / "msks-0.9.1-py3-none-any.whl"
     wrong.write_bytes(b"PK")
     with pytest.raises(mac.MacSetupError, match="pass --wheel"):
-        mac.install_host_venv(str(wrong))
+        mac.install_host_venv(mac.Runner(), str(wrong))
     assert procs.calls == []
 
 
@@ -2705,7 +2744,7 @@ def test_the_uninstall_removes_the_host_venv(
     outside = venv_tree / "outside-the-sweep"
     outside.mkdir()
     (root / "linked").symlink_to(outside)
-    assert mac.remove_host_venv() == (
+    assert mac.remove_host_venv(mac.Runner()) == (
         f"{host_venv.VENV_ROOT} removed (the venv, the provisioned Python, uv)"
     )
     assert not root.exists()
@@ -2730,7 +2769,7 @@ def test_the_uninstall_takes_the_root_off_read_only_ground(
     marker.write_text("home = /python\n")
     root.parent.chmod(0o555)
     try:
-        assert mac.remove_host_venv() == (
+        assert mac.remove_host_venv(mac.Runner()) == (
             f"{host_venv.VENV_ROOT} removed "
             "(the venv, the provisioned Python, uv)"
         )
@@ -2748,7 +2787,10 @@ def test_the_uninstall_takes_the_stranded_empty_root(
     says what left."""
     root = Path(host_venv.VENV_ROOT)
     root.mkdir(parents=True)
-    assert mac.remove_host_venv() == f"{host_venv.VENV_ROOT} removed (empty)"
+    assert (
+        mac.remove_host_venv(mac.Runner())
+        == f"{host_venv.VENV_ROOT} removed (empty)"
+    )
     assert not root.exists()
     assert ["sudo", "rmdir", host_venv.VENV_ROOT] in procs.calls
 
@@ -2763,14 +2805,14 @@ def test_the_uninstall_leaves_a_strangers_root_alone(
     stranger = Path(host_venv.VENV_ROOT)
     stranger.mkdir(parents=True)
     (stranger / "mine.txt").write_text("not yours\n")
-    assert mac.remove_host_venv() == (
+    assert mac.remove_host_venv(mac.Runner()) == (
         f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
     )
     assert (stranger / "mine.txt").is_file()
     (stranger / "mine.txt").unlink()
     stranger.rmdir()
     stranger.write_text("mine too\n")
-    assert mac.remove_host_venv() == (
+    assert mac.remove_host_venv(mac.Runner()) == (
         f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
     )
     assert stranger.is_file()
@@ -2792,7 +2834,7 @@ def test_the_uninstall_reads_an_unreadable_root_as_a_strangers(
         root.chmod(0o755)
         pytest.skip("root reads a mode-000 directory")
     try:
-        assert mac.remove_host_venv() == (
+        assert mac.remove_host_venv(mac.Runner()) == (
             f"{host_venv.VENV_ROOT} holds no venv (left as-is)"
         )
     finally:
@@ -2805,7 +2847,10 @@ def test_the_uninstall_names_an_absent_root(
     procs: FakeProcesses, venv_tree: Path
 ) -> None:
     """A root already gone says so, with no privileged step."""
-    assert mac.remove_host_venv() == f"{host_venv.VENV_ROOT} already absent"
+    assert (
+        mac.remove_host_venv(mac.Runner())
+        == f"{host_venv.VENV_ROOT} already absent"
+    )
     assert procs.calls == []
 
 
@@ -2827,7 +2872,7 @@ def test_the_uninstall_refuses_a_failing_sweep(
 
     patch_phase(monkeypatch, "rmtree", refusing)
     with pytest.raises(mac.MacSetupError, match="cannot remove"):
-        mac.remove_host_venv()
+        mac.remove_host_venv(mac.Runner())
     assert procs.calls == []
 
 
@@ -2843,7 +2888,7 @@ def test_the_uninstall_refuses_a_failing_sudo(
     marker.write_text("home = /python\n")
     procs.fail_output = {"sudo rmdir": "a password is required"}
     with pytest.raises(mac.MacSetupError, match="sudo rmdir"):
-        mac.remove_host_venv()
+        mac.remove_host_venv(mac.Runner())
     assert not marker.exists()
 
 
@@ -2874,11 +2919,11 @@ def test_the_bin_dir_refuses_a_silent_brew(
 ) -> None:
     """``dictation_bin_dir`` on a brew whose prefix answers
     nothing (#1216): the Homebrew refusal, by name."""
-    patch_phase(monkeypatch, "brewed_prefix", lambda: "")
+    patch_phase(monkeypatch, "brewed_prefix", lambda runner: "")
     with pytest.raises(mac.MacSetupError, match="brew did not answer"):
-        mac.dictation_bin_dir()
-    patch_phase(monkeypatch, "brewed_prefix", lambda: "/opt/homebrew")
-    assert mac.dictation_bin_dir() == "/opt/homebrew/bin"
+        mac.dictation_bin_dir(mac.Runner())
+    patch_phase(monkeypatch, "brewed_prefix", lambda runner: "/opt/homebrew")
+    assert mac.dictation_bin_dir(mac.Runner()) == "/opt/homebrew/bin"
 
 
 def test_an_unreadable_shim_path_reads_as_foreign(tmp_path: Path) -> None:
@@ -2904,24 +2949,28 @@ def test_the_uninstall_arms_without_brew_and_by_the_count(
     fb1.mkdir()
     patch_phase(monkeypatch, "FALLBACK_BREW_BINS", (str(fb1),))
 
-    def refuse() -> str:
+    def refuse(runner) -> str:
         raise mac.MacSetupError("brew did not answer")
 
     patch_phase(monkeypatch, "dictation_bin_dir", refuse)
-    assert mac.remove_dictation_shims() == "no dictation shim found"
+    assert (
+        mac.remove_dictation_shims(mac.Runner()) == "no dictation shim found"
+    )
     (fb1 / "pw-cat").write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
     assert (
-        mac.remove_dictation_shims()
+        mac.remove_dictation_shims(mac.Runner())
         == f"the dictation shim {fb1 / 'pw-cat'} is gone"
     )
     for name in ("pw-record", "notify-send"):
         (fb1 / name).write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
-    note = mac.remove_dictation_shims()
+    note = mac.remove_dictation_shims(mac.Runner())
     assert note == (
         f"the dictation shims {fb1 / 'pw-record'}, "
         f"{fb1 / 'notify-send'} are gone"
     )
-    assert mac.remove_dictation_shims() == "no dictation shim found"
+    assert (
+        mac.remove_dictation_shims(mac.Runner()) == "no dictation shim found"
+    )
 
 
 # --- the shims' behavior (#1216) -----------------------------------------
@@ -3087,11 +3136,828 @@ def test_the_uninstall_sweeps_a_shim_from_every_dir(
         bin_dir.mkdir()
         for name in mac.SHIM_NAMES:
             (bin_dir / name).write_text(f"#!/bin/sh\n# {mac.SENTINEL}\n")
-    patch_phase(monkeypatch, "dictation_bin_dir", lambda: str(new_bin))
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(new_bin))
     patch_phase(monkeypatch, "FALLBACK_BREW_BINS", (str(old_bin),))
-    note = mac.remove_dictation_shims()
+    note = mac.remove_dictation_shims(mac.Runner())
     for bin_dir in (old_bin, new_bin):
         assert not any((bin_dir / name).exists() for name in mac.SHIM_NAMES)
     assert note.startswith("the dictation shims ")
     assert ", " in note and " and " not in note
     assert note.count(str(old_bin)) == 3 and note.count(str(new_bin)) == 3
+
+
+# --- the CLI snapshot (#1455) --------------------------------------------
+#
+# The seam extraction's own contract: the CLI's printed output and
+# exit codes are byte-for-byte what the pre-extraction run printed
+# over the same fake runner. The blocks below were captured on the
+# tree before the phase callables landed (the issue's own recipe:
+# snapshot the current output first); the tree's path and the
+# tool's version word are the only substitutions — everything
+# else, line for line and in order, is the pin.
+
+
+def snapshot_arm(
+    monkeypatch: pytest.MonkeyPatch, procs: FakeProcesses, tree: Path
+) -> None:
+    """The shared scenario patches: a darwin/arm64 Mac, a home
+    under the test tree, a shell with no connection exports, and
+    the verify/health probes standing down (the fake VM answers
+    the files; the listener is the one thing it does not serve)."""
+    monkeypatch.setattr(mac.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        mac.os, "uname", lambda: SimpleNamespace(machine="arm64")
+    )
+    monkeypatch.setattr(
+        mac.shutil, "which", lambda name: "/opt/homebrew/bin/brew"
+    )
+    monkeypatch.setattr(mac.Path, "home", lambda: tree)
+    patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
+    patch_phase(
+        monkeypatch, "verify_daemon", lambda port, timeout_s=90.0: None
+    )
+    patch_phase(monkeypatch, "daemon_version", lambda port: mac.vm_version())
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+
+
+def snapshot_of(text: str, tree: Path) -> str:
+    """The captured block's two substitutions: the test tree's
+    path (every relocated surface lives under it) and the tool's
+    own version word — the pin stays green across a release bump,
+    and everything else compares byte for byte."""
+    return text.replace(str(tree), "<TREE>").replace(
+        mac.vm_version(), "<VERSION>"
+    )
+
+
+VENV_PY_LINE = (
+    "msks-setup-macos-host: <TREE>/opt/msks/venv: Python 3.14.10"
+    " (uv-managed, <TREE>/opt/msks/python)"
+)
+VENV_NOTE_LINE = (
+    "msks-setup-macos-host: <TREE>/opt/msks/venv: Python 3.14.10,"
+    " msks <VERSION>"
+)
+COPY_LINE = (
+    "msks-setup-macos-host: copying"
+    " <TREE>/builds/msks-<VERSION>-py3-none-any.whl into the VM"
+)
+AGENT_LINE = (
+    "msks-setup-macos-host: the login agent starts the msksd VM now"
+    " and at every login"
+)
+FORWARD_LINE = (
+    "msks-setup-macos-host: the existing msksd VM forwards host port"
+    " 8661; the run continues on it"
+)
+LINKS_LINE = (
+    "msks-setup-macos-host: <TREE>/brewbin/msks ->"
+    " <TREE>/brewbin/msks-sibling (already linked);"
+    " <TREE>/brewbin/msks-term-popup ->"
+    " <TREE>/brewbin/msks-sibling (already linked)"
+)
+DICTATION_LINE = (
+    "msks-setup-macos-host: the dictation engines answer"
+    " (whisper-cli and ffmpeg); <TREE>/brewbin/pw-record refreshed;"
+    " <TREE>/brewbin/pw-cat refreshed; <TREE>/brewbin/notify-send"
+    " refreshed"
+)
+
+
+FRESH_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: creating <TREE>/opt/msks through sudo"
+            " (/opt is root-owned on macOS)",
+            VENV_PY_LINE,
+            VENV_NOTE_LINE,
+            COPY_LINE,
+            "msks-setup-macos-host: wrote the client config"
+            " (<TREE>/config/msks.yaml)",
+            AGENT_LINE,
+            LINKS_LINE,
+            DICTATION_LINE,
+        ]
+    )
+    + "\n"
+)
+
+FRESH_OUT = (
+    "a bare msks reaches the daemon at https://127.0.0.1:8661 through"
+    " <TREE>/config/msks.yaml; the shell needs no exports\n"
+)
+
+RERUN_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: installing the named wheel over msks"
+            " <VERSION>",
+            VENV_NOTE_LINE,
+            FORWARD_LINE,
+            COPY_LINE,
+            "msks-setup-macos-host: the client config is current"
+            " (<TREE>/config/msks.yaml)",
+            AGENT_LINE,
+            LINKS_LINE,
+            DICTATION_LINE,
+        ]
+    )
+    + "\n"
+)
+
+RERUN_OUT = FRESH_OUT
+
+CHECK_ERR = FORWARD_LINE + "\n"
+
+CHECK_OUT = (
+    "\n".join(
+        [
+            "  ok  lima 2.2.1 at the template's floor",
+            "  ok  the msksd VM is running",
+            "  ok  nested virtualization is on"
+            " (kvm [1]: nv: 554 coarse grained trap handlers)",
+            "  ok  virtiofsd present inside the VM",
+            "  ok  the consent stack's NFQUEUE binding loads inside the VM"
+            " (libnetfilter_queue)",
+            "  ok  the daemon answers https://127.0.0.1:8661/ through the"
+            " forward, chained to the VM's CA",
+            "  ok  the VM's daemon and this tool both run <VERSION>",
+            "  ok  a bare msks reaches the daemon (<TREE>/config/msks.yaml)",
+            "  ok  the login agent brings the msksd VM up at login"
+            " (com.msks.msksd-vm)",
+            "  ok  msks answers at <TREE>/brewbin/msks"
+            " (-> <TREE>/brewbin/msks-sibling); msks-term-popup answers at"
+            " <TREE>/brewbin/msks-term-popup"
+            " (-> <TREE>/brewbin/msks-sibling)",
+            "  ok  dictation answers: whisper-cli and ffmpeg on PATH,"
+            " the shims at <TREE>/brewbin",
+        ]
+    )
+    + "\n"
+)
+
+UNINSTALL_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: removing the login agent and the msksd VM",
+            "msks-setup-macos-host: removing <TREE>/opt/msks through sudo"
+            " (/opt is root-owned on macOS)",
+        ]
+    )
+    + "\n"
+)
+
+UNINSTALL_OUT = (
+    "msks-setup-macos-host: the msksd VM and its login agent are gone"
+    " (no client link found), the shared /opt/msks host install with"
+    " them; the dictation shims went with them. Lima itself, the client"
+    " config, and the CA and token under ~/.config/msks/ stay; remove"
+    " them by hand when you want them gone. The brew packages the run"
+    " installed stay too (shared packages, the Linux tools' own"
+    " rule).\n"
+)
+
+REFUSAL_ERR = (
+    "msks-setup-macos-host: this tool runs on macOS (the Linux hosts"
+    " take msks-setup-debian-host)\n"
+)
+
+BREW_ERR = (
+    "msks-setup-macos-host: installing Lima through brew"
+    " (brew install lima)\n" + FRESH_ERR
+)
+
+SHAPE_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: creating <TREE>/opt/msks through sudo"
+            " (/opt is root-owned on macOS)",
+            VENV_PY_LINE,
+            VENV_NOTE_LINE,
+            "msks-setup-macos-host: applying memory 16 GiB to the msksd VM;"
+            " the VM restarts — running workspaces stop with it, and each"
+            " starts again with `msks start`",
+            COPY_LINE,
+            "msks-setup-macos-host: wrote the client config"
+            " (<TREE>/config/msks.yaml)",
+            AGENT_LINE,
+            LINKS_LINE,
+            DICTATION_LINE,
+        ]
+    )
+    + "\n"
+)
+
+
+def test_the_snapshot_of_a_fresh_run(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """A first run over a wheel in hand: the venv's sudo line and
+    its summary, the create line, the copy, the config write, the
+    agent, the links, the dictation note, and the dial preset on
+    stdout — the pre-extraction bytes."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    assert (
+        mac.main(["--wheel", wheel_in_hand(client_tree), "--port", "8661"])
+        == 0
+    )
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == FRESH_ERR
+    assert snapshot_of(got.out, client_tree) == FRESH_OUT
+
+
+def test_the_snapshot_of_a_rerun(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """The rerun: the wheel-over line, the adopted forward, the
+    current config — the idempotent arms' own words, unchanged."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    write_forward(client_tree, 8661)
+    procs.host_venv_msks = mac.vm_version()
+    wheel = ["--wheel", wheel_in_hand(client_tree)]
+    assert mac.main(wheel) == 0  # the first run writes the config
+    capsys.readouterr()
+    assert mac.main(wheel) == 0
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == RERUN_ERR
+    assert snapshot_of(got.out, client_tree) == RERUN_OUT
+
+
+def test_the_snapshot_of_the_check_arm(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """--check: the doctor rows on stdout, the forward-adoption
+    line on stderr — the row set and its order, unchanged."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    write_forward(client_tree, 8661)
+    mac.ensure_client_config(8661)
+    assert mac.main(["--check"]) == 0
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == CHECK_ERR
+    assert snapshot_of(got.out, client_tree) == CHECK_OUT
+
+
+def test_the_snapshot_of_the_uninstall_arm(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """--uninstall: the agent-and-VM line, the venv's sudo mirror,
+    and the closing summary — unchanged."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    mac.AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
+    mac.AGENT_PLIST.write_bytes(b"stale")
+    marker = client_tree / "opt" / "msks" / "venv" / "pyvenv.cfg"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("home = /python\n")
+    assert mac.main(["--uninstall"]) == 0
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == UNINSTALL_ERR
+    assert snapshot_of(got.out, client_tree) == UNINSTALL_OUT
+
+
+def test_the_snapshot_of_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+) -> None:
+    """A platform refusal: the named line on stderr, exit 1,
+    nothing on stdout."""
+    monkeypatch.setattr(mac.sys, "platform", "linux")
+    assert mac.main([]) == 1
+    got = capsys.readouterr()
+    assert got.err == REFUSAL_ERR
+    assert got.out == ""
+
+
+def test_the_snapshot_of_a_brew_installing_run(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """A stock Mac's run: the brew-install line lands first, then
+    the fresh run's own lines — the host check's install step in
+    its place in the sequence."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    procs.absent_first = ["limactl"]
+    assert (
+        mac.main(["--wheel", wheel_in_hand(client_tree), "--port", "8661"])
+        == 0
+    )
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == BREW_ERR
+    assert snapshot_of(got.out, client_tree) == FRESH_OUT
+
+
+def test_the_snapshot_of_a_sizing_run(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """A changed --memory: the restart line lands between the
+    venv summary and the wheel copy — the resize's own place in
+    the sequence."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    write_sizing(client_tree, 8661)
+    assert (
+        mac.main(
+            [
+                "--wheel",
+                wheel_in_hand(client_tree),
+                "--port",
+                "8661",
+                "--memory",
+                "16",
+            ]
+        )
+        == 0
+    )
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == SHAPE_ERR
+    assert snapshot_of(got.out, client_tree) == FRESH_OUT
+
+
+# --- the phase callables and the app's caller choices (#1455) ------------
+
+
+def test_the_host_check_phase_answers_the_result_object(
+    monkeypatch: pytest.MonkeyPatch, procs: FakeProcesses
+) -> None:
+    """The callable's contract: done with the Lima word as the
+    payload, and the brew install — the CLI's choice — recorded
+    in the result's commands when a stock Mac carries none."""
+    monkeypatch.setattr(mac.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        mac.os, "uname", lambda: SimpleNamespace(machine="arm64")
+    )
+    procs.absent_first = ["limactl"]
+    monkeypatch.setattr(
+        mac.shutil, "which", lambda name: "/opt/homebrew/bin/brew"
+    )
+    runner = mac.Runner()
+    result = mac.host_check(runner)
+    assert result.outcome is mac.Outcome.DONE
+    assert result.payload == {"lima": "2.2.1"}
+    # The missing limactl probe raises FileNotFoundError before any
+    # exit exists, so the log holds the commands that completed:
+    # the brew install and the re-read.
+    assert [c.argv for c in result.commands] == [
+        ["brew", "install", "lima"],
+        ["limactl", "--version"],
+    ]
+
+
+def test_the_host_check_phase_without_brew_never_installs(
+    monkeypatch: pytest.MonkeyPatch, procs: FakeProcesses
+) -> None:
+    """The app's caller choice: brew is not the install path, so
+    a missing Lima is the refusal — never an install, never a
+    brew command at all."""
+    monkeypatch.setattr(mac.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        mac.os, "uname", lambda: SimpleNamespace(machine="arm64")
+    )
+    procs.absent = ["limactl"]
+    runner = mac.Runner()
+    result = mac.host_check(runner, brew=False)
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "limactl is not on PATH" in result.remedy
+    assert not any(c.argv[:2] == ["brew", "install"] for c in runner.commands)
+
+
+def test_the_vm_image_phase_stands_down_today() -> None:
+    """The guest-image seam (#1456 fills it): both callers' word
+    today is limactl's own download at creation, so the phase
+    answers skipped — no lines, no commands."""
+    result = mac.vm_image(mac.Runner())
+    assert result.outcome is mac.Outcome.SKIPPED
+    assert result.lines == []
+    assert result.commands == []
+
+
+def test_the_vm_create_phase_carries_the_port_and_records_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    tmp_path: Path,
+) -> None:
+    """The callable's contract: done with the run's port as the
+    payload, the creation line in the result's lines, and the
+    limactl commands it ran recorded argv-and-exit."""
+    monkeypatch.setattr(mac.Path, "home", lambda: tmp_path)
+    procs.listing = '[{"name":"other"}]'
+    runner = mac.Runner()
+    result = mac.vm_create(runner, host_port=8661)
+    assert result.outcome is mac.Outcome.DONE
+    assert result.payload == 8661
+    assert result.lines == [
+        "creating the msksd VM (the image downloads on first run)"
+    ]
+    assert ["limactl", "list", "--json"] == result.commands[0].argv
+    assert all(c.exit == 0 for c in result.commands)
+
+
+def test_the_bootstrap_phase_records_the_in_vm_run(
+    procs: FakeProcesses,
+) -> None:
+    """The callable's contract: the copy line and the in-VM shell
+    run recorded — the runner's log the result carries, the app's
+    onboarding row would stream."""
+    runner = mac.Runner()
+    result = mac.bootstrap(runner, wheel="/builds/w.whl", home="/Users/probe")
+    assert result.outcome is mac.Outcome.DONE
+    assert result.lines == ["copying /builds/w.whl into the VM"]
+    argvs = [c.argv for c in result.commands]
+    assert ["limactl", "copy", "/builds/w.whl", "msksd:/tmp/"] in argvs
+    assert ["limactl", "shell", "msksd", "--", "sudo", "bash", "-s"] in argvs
+
+
+def test_the_verify_phase_answers_the_listener_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The callable's contract: the listener probe is a network
+    read, so a green phase answers done with no commands; a dead
+    listener answers failed with the refusal's own text as the
+    remedy — the text the CLI raises and prints."""
+    runner = mac.Runner()
+    patch_phase(
+        monkeypatch, "verify_daemon", lambda port, timeout_s=90.0: None
+    )
+    assert mac.verify(runner, port=8661).outcome is mac.Outcome.DONE
+
+    def dead(port, timeout_s=90.0):
+        raise mac.MacSetupError(
+            "the daemon never answered https://127.0.0.1:8661/ within 90s"
+        )
+
+    patch_phase(monkeypatch, "verify_daemon", dead)
+    result = mac.verify(runner, port=8661)
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy == (
+        "the daemon never answered https://127.0.0.1:8661/ within 90s"
+    )
+    with pytest.raises(mac.MacSetupError, match="never answered"):
+        mac.demand(result)
+
+
+def test_the_client_config_phase_carries_the_preset(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    client_tree: Path,
+) -> None:
+    """The callable's contract: the CA/token fetch through the
+    runner, the status line in the result's lines, and the preset
+    block as the payload the caller prints."""
+    patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+    runner = mac.Runner()
+    result = mac.client_config(runner, port=8661)
+    assert result.outcome is mac.Outcome.DONE
+    assert result.lines == [
+        f"wrote the client config ({Path(mac.default_config_path())})"
+    ]
+    assert isinstance(result.payload, str)
+    assert result.payload.startswith(
+        "a bare msks reaches the daemon at https://127.0.0.1:8661"
+    )
+    assert any(
+        c.argv[:3] == ["limactl", "shell", "msksd"] for c in result.commands
+    )
+
+
+def test_the_login_agent_phase_names_the_runners_limactl(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    client_tree: Path,
+) -> None:
+    """The callable's contract: the plist names the limactl the
+    runner runs — PATH's own for the CLI (a lookup the test pins,
+    never the host's real PATH), the caller's bundled absolute
+    path for the app (#1459's need), never a PATH lookup the
+    agent could not resolve at login."""
+    import plistlib
+
+    monkeypatch.setattr(
+        mac.shutil, "which", lambda name: "/opt/homebrew/bin/limactl"
+    )
+    runner = mac.Runner()
+    assert mac.login_agent(runner).outcome is mac.Outcome.DONE
+    bundled = client_tree / "Resources" / "bin" / "limactl"
+    result = mac.login_agent(mac.Runner(limactl=str(bundled)))
+    assert result.outcome is mac.Outcome.DONE
+    doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+    assert doc["ProgramArguments"] == [str(bundled), "start", mac.VM_NAME]
+
+
+def test_the_host_venv_phase_never_escalates_when_the_caller_refuses(
+    procs: FakeProcesses, venv_tree: Path
+) -> None:
+    """The app's caller choice: no sudo. The phase stands the
+    privileged step down — the landed middle's own mkdir covers
+    the user's ground — and no sudo command runs anywhere (the
+    fake's whole call log, the shared sh seam included)."""
+    runner = mac.Runner()
+    result = mac.host_venv(runner, wheel=wheel_in_hand(venv_tree), sudo=False)
+    assert result.outcome is mac.Outcome.DONE
+    assert result.lines[0].startswith(f"{host_venv.VENV_DIR}:")
+    assert not any(c[:1] == ["sudo"] for c in procs.calls)
+    # The phase's uv children land in the runner's log with the
+    # run's other subprocesses (#1455): the venv build and the
+    # wheel install, argv and exit.
+    assert any(
+        c.argv[1:2] == ["venv"] and c.argv[-1] == host_venv.VENV_DIR
+        for c in result.commands
+    )
+    assert any(
+        c.argv[1:2] == ["pip"] and host_venv.VENV_PYTHON in c.argv
+        for c in result.commands
+    )
+
+
+def test_the_client_links_phase_carries_the_note(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The callable's contract: the claims' summary note as the
+    result's line, the payload carrying it too."""
+    brew_bin = tmp_path / "brewbin"
+    brew_bin.mkdir()
+    sibling = brew_bin / "msks-sibling"
+    sibling.write_text("#!/bin/sh\n")
+    patch_phase(
+        monkeypatch,
+        "client_link_path",
+        lambda runner, command: str(brew_bin / command),
+    )
+    patch_phase(monkeypatch, "client_sibling", lambda command: str(sibling))
+    runner = mac.Runner()
+    result = mac.client_links(runner)
+    assert result.outcome is mac.Outcome.DONE
+    assert isinstance(result.payload, str)
+    assert result.lines == [result.payload]
+    assert "; " in result.payload
+
+
+def test_the_dictation_prereqs_phase_stands_down_without_brew(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The app's caller choice: brew is not the install path, so
+    the phase stands down before it touches brew — skipped, no
+    lines, no commands."""
+    runner = mac.Runner()
+    result = mac.dictation_prereqs(runner, brew=False)
+    assert result.outcome is mac.Outcome.SKIPPED
+    assert result.lines == []
+    assert result.commands == []
+    assert not any(c.argv[:1] == ["brew"] for c in runner.commands)
+
+
+def test_the_progress_callback_streams_the_lines_as_they_happen(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    tmp_path: Path,
+) -> None:
+    """The long-running phases reach the caller's callback as the
+    lines happen (the GUI's in-flight row), and the same lines
+    land in the result for whoever reads it after."""
+    monkeypatch.setattr(mac.Path, "home", lambda: tmp_path)
+    procs.listing = '[{"name":"other"}]'
+    heard: list[str] = []
+    result = mac.vm_create(mac.Runner(), host_port=8661, tell=heard.append)
+    assert heard == [
+        "creating the msksd VM (the image downloads on first run)"
+    ]
+    assert result.lines == heard
+
+
+def test_the_app_caller_drives_the_phases_without_brew_or_sudo(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    client_tree: Path,
+) -> None:
+    """#1455's seam contract, the app's whole set of choices at
+    once: a runner pointed at the bundled limactl under
+    Resources/bin, brew off the install path, sudo never taken.
+    The seven phases the onboarding window drives (#1457) run to
+    done (the image seam standing down), and the runner's log —
+    the whole fake's call log, brew and sudo included — holds
+    neither a brew nor a sudo command, while every limactl the
+    log names is the bundled one."""
+    monkeypatch.setattr(mac.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        mac.os, "uname", lambda: SimpleNamespace(machine="arm64")
+    )
+    monkeypatch.setattr(mac.Path, "home", lambda: client_tree)
+    patch_phase(monkeypatch, "verify_chain", lambda port, ca: None)
+    patch_phase(
+        monkeypatch, "verify_daemon", lambda port, timeout_s=90.0: None
+    )
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+    bundled = client_tree / "Resources" / "bin" / "limactl"
+    write_forward(client_tree, 8661)
+    runner = mac.Runner(limactl=str(bundled))
+
+    results = [
+        mac.host_check(runner, brew=False),
+        mac.vm_image(runner),
+        mac.vm_create(runner, host_port=8661),
+        mac.bootstrap(runner, wheel=None, home=str(client_tree)),
+        mac.verify(runner, port=8661),
+        mac.client_config(runner, port=8661),
+        mac.login_agent(runner),
+    ]
+    assert [r.outcome for r in results] == [
+        mac.Outcome.DONE,
+        mac.Outcome.SKIPPED,
+        mac.Outcome.DONE,
+        mac.Outcome.DONE,
+        mac.Outcome.DONE,
+        mac.Outcome.DONE,
+        mac.Outcome.DONE,
+    ]
+    port = mac.demand(results[2])
+    preset = mac.demand(results[5])
+    assert isinstance(port, int) and port == 8661
+    assert isinstance(preset, str)
+    assert preset.startswith("a bare msks reaches")
+    assert not any(
+        c.argv[:1] == ["brew"] or c.argv[:1] == ["sudo"]
+        for c in runner.commands
+    )
+    assert not any(c[:1] == ["brew"] or c[:1] == ["sudo"] for c in procs.calls)
+    limactls = [
+        c.argv[0] for c in runner.commands if Path(c.argv[0]).name == "limactl"
+    ]
+    assert limactls and set(limactls) == {str(bundled)}
+
+
+# --- the refusal arm of every callable (#1455) ---------------------------
+#
+# A refused phase answers failed with the refusal's own text as
+# the remedy — the text the CLI raises (byte-for-byte the
+# pre-seam refusal) and the GUI shows under the failed row.
+
+
+def test_a_refused_vm_create_answers_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    tmp_path: Path,
+) -> None:
+    """The port mismatch: the callable answers failed, the remedy
+    the recreation refusal's own text, and the lines the phase
+    printed before the refusal stay in the result."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setattr(mac.Path, "home", lambda: home)
+    write_sizing(home, 8661)
+    procs.listing = '[{"name":"msksd","status":"Running"}]'
+    result = mac.vm_create(mac.Runner(), host_port=8662)
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "limactl delete -f msksd" in result.remedy
+    with pytest.raises(mac.MacSetupError, match="limactl delete -f"):
+        mac.demand(result)
+
+
+def test_a_refused_bootstrap_answers_failed(
+    procs: FakeProcesses,
+) -> None:
+    """The in-VM script's failure: the callable answers failed
+    with the refusal's tail as the remedy."""
+    procs.vm_fail = "apt-get"
+    result = mac.bootstrap(mac.Runner(), wheel=None, home="/Users/p")
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "the VM said no" in result.remedy
+
+
+def test_a_refused_client_config_answers_failed(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    client_tree: Path,
+) -> None:
+    """#733's ordering at the callable: a CA that fails the chain
+    proof refuses before any client file lands, and the failed
+    result carries the refusal's text."""
+
+    def chain_refusal(port, ca):
+        raise mac.MacSetupError(
+            "something other than the msksd VM's daemon answers "
+            "127.0.0.1:8661; pass --port to use another host port"
+        )
+
+    patch_phase(monkeypatch, "verify_chain", chain_refusal)
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+    result = mac.client_config(mac.Runner(), port=8661)
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "--port" in result.remedy
+    assert not mac.MAC_CA.exists()
+    assert not mac.MAC_TOKEN.exists()
+
+
+def test_a_refused_login_agent_answers_failed(
+    monkeypatch: pytest.MonkeyPatch, client_tree: Path
+) -> None:
+    """A PATH runner on a Mac without limactl: the agent's own
+    refusal, answered as the failed result."""
+    monkeypatch.setattr(mac.shutil, "which", lambda name: None)
+    result = mac.login_agent(mac.Runner())
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "brew install lima" in result.remedy
+
+
+def test_refused_client_links_answers_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A silent brew: the link path's refusal through the
+    callable — the sibling pinned so the claim is what refuses,
+    never the stand-down a host without the tool's console
+    scripts beside pytest would take."""
+    patch_phase(monkeypatch, "brewed_prefix", lambda runner: "")
+    patch_phase(
+        monkeypatch, "client_sibling", lambda command: str(tmp_path / "tool")
+    )
+    result = mac.client_links(mac.Runner())
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "brew did not answer" in result.remedy
+
+
+def test_a_refused_dictation_prereqs_answers_failed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A foreign file at a shim path: the callable answers
+    failed with the by-name refusal."""
+    brew_bin = tmp_path / "brewbin"
+    brew_bin.mkdir()
+    (brew_bin / "pw-record").write_text("#!/bin/sh\n# an operator's own\n")
+    patch_phase(monkeypatch, "dictation_bin_dir", lambda runner: str(brew_bin))
+    patch_phase(monkeypatch, "missing_engines", lambda: [])
+    result = mac.dictation_prereqs(mac.Runner())
+    assert result.outcome is mac.Outcome.FAILED
+    assert result.remedy is not None
+    assert "not this tool's shim" in result.remedy
+
+
+def test_the_runner_backed_sh_answers_the_seams_own_failure_shape() -> None:
+    """The venv middle's runner-backed sh (#1455): a child that
+    never ran — a binary the host does not carry — answers the
+    sh contract's own (-1, "", reason) shape and records nothing
+    (there is no exit to record)."""
+    runner = mac.Runner()
+    sh = mac.hostvenv.runner_sh(runner)
+    rc, out, err = sh(["/no/such/binary/anywhere"])
+    assert (rc, out) == (-1, "")
+    assert "/no/such/binary/anywhere" in err
+    assert runner.commands == []
+
+
+REFUSAL_MIDRUN_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: creating <TREE>/opt/msks through sudo"
+            " (/opt is root-owned on macOS)",
+            VENV_PY_LINE,
+            VENV_NOTE_LINE,
+            "msks-setup-macos-host: the msksd VM forwards host port 8661"
+            " (fixed at creation); --port 8662 wants a recreation:"
+            " limactl delete -f msksd && re-run msks-setup-macos-host",
+        ]
+    )
+    + "\n"
+)
+
+
+def test_the_snapshot_of_a_midrun_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """A refusal mid-run (#699's port mismatch): the phases that
+    ran print their lines live, then the refusal — the failed
+    result the entry raises, main's print, exit 1 — the one
+    output shape whose live-line ordering the happy-path
+    snapshots do not pin."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    write_forward(client_tree, 8661)
+    assert (
+        mac.main(["--wheel", wheel_in_hand(client_tree), "--port", "8662"])
+        == 1
+    )
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == REFUSAL_MIDRUN_ERR
+    assert got.out == ""
