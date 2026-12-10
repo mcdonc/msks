@@ -20,6 +20,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 
 from ...spec.hosts import DEFAULT_CONFIG_PATH
 
@@ -107,6 +108,16 @@ class MacSetupError(Exception):
     """A named refusal: the message prints with the tool's name."""
 
 
+class SetupCancelled(Exception):
+    """The caller's stop flag answered mid-run (#1457): the
+    onboarding window closed while a phase stood. Not a refusal —
+    the phase callables' ``except MacSetupError`` arms let it
+    climb out untouched, and the flow that drove the runner
+    records where it stopped for the resume. A running child is
+    terminated first (the phases are idempotent; a re-run from
+    the stopped phase finishes what the child started)."""
+
+
 #: One progress line a phase emits (#1455): the CLI's ``say``
 #: prints it as it happens; the app's onboarding window updates
 #: its row. The phases never print.
@@ -168,11 +179,18 @@ class Runner:
     answer, not a refusal, and nothing the caller needs to see
     ran."""
 
-    def __init__(self, limactl: str | None = None) -> None:
+    def __init__(self, limactl: str | None = None, stop=None) -> None:
         #: The limactl the runner runs: None means PATH's own
         #: (the CLI's flow); an absolute path points at a caller's
         #: bundled binary (the app's, #1456).
         self.limactl = limactl
+        #: The caller's stop flag (#1457), or None for none: asked
+        #: before every command and polled while one runs — an
+        #: answer of True terminates the child (a limactl that
+        #: will not die inside five seconds is killed) and raises
+        #: :class:`SetupCancelled`. The CLI passes none; the
+        #: onboarding window passes its close flag.
+        self.stop = stop
         #: Every command this runner completed, argv and exit —
         #: the log the phase results slice from.
         self.commands: list[Command] = []
@@ -186,28 +204,36 @@ class Runner:
 
     def run(self, command: list[str], *, capture: bool = False) -> str:
         """One host subprocess; a nonzero exit is a named refusal
-        carrying the command's tail."""
+        carrying the command's tail. A caller's stop flag
+        (#1457) is asked first and polled while the command
+        runs: a stop mid-command terminates the child (killed
+        after five unheeding seconds) and raises
+        :class:`SetupCancelled`, the command's exit recorded as
+        it left."""
         argv = self.argv(command)
+        self.guard_stop("the run stopped before " + argv[0])
+        done = (
+            self._plain_run(argv, capture=capture)
+            if self.stop is None
+            else self._spawn_and_poll(argv, capture=capture)
+        )
+        if done.returncode != 0:
+            raise MacSetupError(command_refusal(argv, done, capture))
+        return done.stdout if capture else ""
+
+    def _plain_run(self, argv: list[str], *, capture: bool):
+        """The unstopppable shape: one plain subprocess, recorded."""
         done = subprocess.run(
             argv,
             capture_output=capture,
             text=True,
         )
         self.commands.append(Command(argv, done.returncode))
-        if done.returncode != 0:
-            tail = ""
-            if capture and done.stderr:
-                tail = ": " + done.stderr.strip().splitlines()[-1]
-            raise MacSetupError(f"`{' '.join(argv[:3])}...` failed{tail}")
-        return done.stdout if capture else ""
+        return done
 
-    def shell(self, script: str) -> str:
-        """Run one bash snippet inside the VM as root, stdin to
-        stdout — the one in-VM seam every phase drives. A nonzero
-        exit is a named refusal carrying the stderr tail."""
-        argv = self.argv(
-            ["limactl", "shell", VM_NAME, "--", "sudo", "bash", "-s"]
-        )
+    def _plain_shell(self, argv: list[str], script: str):
+        """The unstopppable in-VM shape: the script on stdin,
+        recorded."""
         done = subprocess.run(
             argv,
             input=script,
@@ -215,12 +241,113 @@ class Runner:
             text=True,
         )
         self.commands.append(Command(argv, done.returncode))
+        return done
+
+    def guard_stop(self, before: str) -> None:
+        """The caller's stop flag asked before a command runs:
+        a True answer is the cancel, the name it carries."""
+        if self.stop is not None and self.stop():
+            raise SetupCancelled(before)
+
+    def shell(self, script: str) -> str:
+        """Run one bash snippet inside the VM as root, stdin to
+        stdout — the one in-VM seam every phase drives. A nonzero
+        exit is a named refusal carrying the stderr tail; a
+        caller's stop flag (#1457) lands the same way as
+        :meth:`run`'s."""
+        argv = self.argv(
+            ["limactl", "shell", VM_NAME, "--", "sudo", "bash", "-s"]
+        )
+        self.guard_stop("the run stopped before limactl shell")
+        done = (
+            self._plain_shell(argv, script)
+            if self.stop is None
+            else self._spawn_and_poll(argv, stdin=script, capture=True)
+        )
         if done.returncode != 0:
             tail = done.stderr.strip().splitlines()[-1] if done.stderr else ""
             raise MacSetupError(
                 f"in-VM command failed{': ' + tail if tail else ''}"
             )
         return done.stdout
+
+    def _spawn_and_poll(
+        self, argv: list[str], *, capture: bool, stdin: str | None = None
+    ):
+        """One stoppable command (#1457): the child runs with its
+        pipes held, the stop flag polled every tenth of a second,
+        and a stop terminates it (killed after five unheeding
+        seconds) with :class:`SetupCancelled` raised beside the
+        recorded exit. The stdin the in-VM shell sends is small —
+        the phase scripts — so it writes and closes without a
+        reader-side deadlock."""
+        child = spawn_child(argv, capture=capture, stdin=stdin)
+        feed_stdin(child, stdin)
+        self._poll_for_stop(child, argv)
+        out, err = child.communicate()
+        self.commands.append(Command(argv, child.returncode))
+        return SimpleNamespace(
+            returncode=child.returncode,
+            stdout=out or "",
+            stderr=err or "",
+        )
+
+    def _poll_for_stop(self, child, argv: list[str]) -> None:
+        """Wait for the child while polling the stop flag: a
+        stop terminates it through :meth:`_stop_child`, else the
+        poll sleeps until the child answers on its own."""
+        while child.poll() is None:
+            if self.stop is not None and self.stop():
+                self._stop_child(child, argv)
+            time.sleep(0.1)
+
+    def _stop_child(self, child, argv: list[str]) -> None:
+        """Terminate a stoppable command's child (killed after
+        five unheeding seconds), record its exit, and raise the
+        cancel — the command the phases let climb (#1457)."""
+        child.terminate()
+        try:
+            child.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+        child.communicate()
+        self.commands.append(Command(argv, child.returncode))
+        raise SetupCancelled(
+            f"the run stopped {argv[0]} mid-command"
+        ) from None
+
+
+def command_refusal(argv: list[str], done, capture: bool) -> str:
+    """One refused command's refusal text: the argv's head and
+    the tail its captured stderr ended with, the runner's own
+    shape for every host command."""
+    tail = ""
+    if capture and done.stderr:
+        tail = ": " + done.stderr.strip().splitlines()[-1]
+    return f"`{' '.join(argv[:3])}...` failed{tail}"
+
+
+def spawn_child(argv: list[str], *, capture: bool, stdin: str | None):
+    """One stoppable command's child: the pipes the caller's
+    arms need — capture holds the streams, stdin opens the
+    write side the in-VM script sends."""
+    return subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE if stdin is not None else None,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+        text=True,
+    )
+
+
+def feed_stdin(child, stdin: str | None) -> None:
+    """Write the in-VM script to the child's stdin and close it:
+    the scripts are small, so the write cannot deadlock against
+    the child's reader."""
+    if stdin is not None and child.stdin is not None:
+        child.stdin.write(stdin)
+        child.stdin.close()
 
 
 def tell_or_say(tell: Tell | None) -> Tell:

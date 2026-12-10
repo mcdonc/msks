@@ -8,6 +8,17 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The macOS app's first run is a window (#1457).**
+  `msks.app` opens an onboarding flow when no daemon answers: a
+  row per setup step with its streamed output, the remedy and
+  **Resume** on a failure, and no terminal, no Homebrew, and no
+  password anywhere — the VM, the daemon inside it, and the
+  client config land through the bundled `limactl` and wheel.
+  The Start screen names the downloads it causes (the Debian
+  image, the daemon, and the workspace images that ship Claude
+  Code, pi, and herdr). A half-finished setup resumes where it
+  stopped, and the connection picker's **Set up this Mac…**
+  re-opens the flow when a working install later breaks.
 - **The app bundle carries the phase-2 prerequisites (#1456).**
   `msks-<version>-macos-arm64.app.zip` now ships a
   digest-pinned Lima 2.3.1 — `limactl` and the guest agent,
