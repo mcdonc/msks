@@ -3697,6 +3697,16 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The macOS app in the release contract (#1453).</strong> The
+  release workflow builds <code>msks.app</code> on an arm64 macOS runner
+  from the tagged tree and publishes it as
+  <code>msks-&lt;version&gt;-macos-arm64.app.zip</code> beside the wheels, with
+  its line in <code>SHASUMS</code>. The zip roundtrip is verified on the
+  runner before anything publishes — the GitHub release and the
+  PyPI wheel both wait on it: the strict codesign
+  verify, the Gatekeeper rejection, and every launcher. A
+  <code>gh workflow run Release</code> dispatch builds the bundle for
+  inspection without publishing anything.</li>
 <li><strong><code>scripts/build-app.sh</code> (#1452).</strong> The macOS app bundle
   builder: <code>scripts/build-app.sh</code> builds <code>dist/msks.app</code> — the
   GUI, the CLI, and the term-popup launcher in an ad-hoc-signed
