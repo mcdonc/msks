@@ -128,7 +128,10 @@ def lima_after_install(
     (install=False) refuses with the run-the-tool remedy — it
     mutates nothing; the setup pass brew-installs Lima and
     re-reads, and a still-empty word (brew's bin dir joined PATH
-    only in fresh shells) is the fresh-shell refusal."""
+    only in fresh shells) is the fresh-shell refusal. The
+    refusal's word is the CLI's own vocabulary (run the tool,
+    then --check); the app's caller hits the same arm with its
+    own limactl and rewords it in its window (#1457)."""
     tell = tell_or_say(tell)
     if not install:
         raise MacSetupError(

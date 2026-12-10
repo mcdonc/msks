@@ -3912,3 +3912,41 @@ def test_the_runner_backed_sh_answers_the_seams_own_failure_shape() -> None:
     assert (rc, out) == (-1, "")
     assert "/no/such/binary/anywhere" in err
     assert runner.commands == []
+
+
+REFUSAL_MIDRUN_ERR = (
+    "\n".join(
+        [
+            "msks-setup-macos-host: creating <TREE>/opt/msks through sudo"
+            " (/opt is root-owned on macOS)",
+            VENV_PY_LINE,
+            VENV_NOTE_LINE,
+            "msks-setup-macos-host: the msksd VM forwards host port 8661"
+            " (fixed at creation); --port 8662 wants a recreation:"
+            " limactl delete -f msksd && re-run msks-setup-macos-host",
+        ]
+    )
+    + "\n"
+)
+
+
+def test_the_snapshot_of_a_midrun_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    capsys,
+    client_tree: Path,
+) -> None:
+    """A refusal mid-run (#699's port mismatch): the phases that
+    ran print their lines, then the refusal — the failed result
+    the entry raises, main's print, exit 1 — pinned byte-for-byte
+    through the phase_failed -> demand -> main path the happy
+    snapshots do not reach."""
+    snapshot_arm(monkeypatch, procs, client_tree)
+    write_forward(client_tree, 8661)
+    assert (
+        mac.main(["--wheel", wheel_in_hand(client_tree), "--port", "8662"])
+        == 1
+    )
+    got = capsys.readouterr()
+    assert snapshot_of(got.err, client_tree) == REFUSAL_MIDRUN_ERR
+    assert got.out == ""

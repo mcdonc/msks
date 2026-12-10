@@ -154,14 +154,10 @@ def install_host_venv(
     MacSetupError and this tool's own say. Returns the summary's
     venv line."""
     tell = tell_or_say(tell)
-
-    def tell_line(message: str) -> None:
-        tell(message)
-
     refuse_dev_build(wheel, MacSetupError)
     check_wheel(wheel, MacSetupError)
     ensure_shared_root(runner, tell, sudo)
-    return landed_venv(wheel, MacSetupError, tell_line, runner_sh(runner))
+    return landed_venv(wheel, MacSetupError, tell, runner_sh(runner))
 
 
 def sweep_root_contents(root: Path) -> None:

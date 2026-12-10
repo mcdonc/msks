@@ -2,8 +2,10 @@
 
 The VM's names, ports, floors, and URLs; the wheel-side paths
 the in-VM bootstrap writes; and the #1455 seam everything
-composes through: :class:`Runner` — the one subprocess way
-(limactl, brew, uv, the in-VM ``limactl shell``, launchctl) —
+composes through: :class:`Runner`, the phases' subprocess way —
+the commands a caller observes or points at a bundled binary
+(limactl, brew, uv, launchctl's load steps, the in-VM
+``limactl shell``) run through it, recorded argv-and-exit —
 beside the phase vocabulary (:class:`Outcome`,
 :class:`PhaseResult`, :class:`Lines`) the CLI and the app's
 onboarding window both drive, and :class:`MacSetupError`, the
@@ -148,15 +150,19 @@ class PhaseResult:
 
 
 class Runner:
-    """The one subprocess seam (#1455): every command the phases
-    run — limactl (PATH's own, or the caller's bundled absolute
-    path under ``Contents/Resources/bin/``, #1456), brew, uv,
-    launchctl, and the in-VM ``limactl shell`` — goes through
+    """The phases' subprocess seam (#1455): the commands a
+    caller observes or points at a bundled binary — limactl
+    (PATH's own, or the caller's bundled absolute path under
+    ``Contents/Resources/bin/``, #1456), brew, uv, launchctl's
+    load steps, and the in-VM ``limactl shell`` — run through
     here, and each command's argv and exit land in the log the
     phase results carry. A nonzero exit is the named refusal
     carrying the command's tail; a binary the host does not carry
     raises FileNotFoundError unchanged — the caller decides what
-    it means."""
+    it means. The tolerant probes stay direct (the chip-class
+    sysctl read, launchd's loaded and bootout checks): a nonzero
+    answer there is an answer, not a refusal, and nothing the
+    caller needs to see ran."""
 
     def __init__(self, limactl: str | None = None) -> None:
         #: The limactl the runner runs: None means PATH's own
@@ -281,7 +287,8 @@ def demand(result: PhaseResult) -> object:
     print and exit code stay byte-for-byte what the pre-seam run
     printed."""
     if result.outcome is Outcome.FAILED:
-        raise MacSetupError(result.remedy or "the phase refused")
+        assert result.remedy is not None  # phase_failed always carries it
+        raise MacSetupError(result.remedy)
     return result.payload
 
 

@@ -378,7 +378,9 @@ def delete_vm(runner: Runner, name: str) -> None:
     is the named install-again remedy, never the raw
     FileNotFoundError the subprocess raises (a present limactl
     that answers nonzero already refuses by name through the
-    runner)."""
+    runner). The remedy names brew — the CLI's own word; the
+    app's uninstall (#1460) brings its own for the bundled
+    limactl the runner swapped in."""
     try:
         runner.run(["limactl", "delete", "-f", name])
     except FileNotFoundError:
