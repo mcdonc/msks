@@ -48,9 +48,9 @@ tagged `vX.Y.Z`.
 - **The GUI on a Linux session that exports Qt plugin paths
   (#1472).** A KDE session hands every child `QT_PLUGIN_PATH`
   pointing at the system's own Qt build. The client's Qt
-  searched it before its own plugin dirs, so a platform plugin
-  built against a foreign Qt failed to initialize and the
-  process aborted at launch. The window path now drops
+  searched it before its own plugin dirs. A platform plugin
+  built against a foreign Qt then failed to initialize, and
+  the process aborted at launch. The window path now drops
   `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM_PLUGIN_PATH`, and
   `NIXPKGS_QT6_QML_IMPORT_PATH` before it builds its
   `QApplication`. `QT_QPA_PLATFORM` stays honored: the

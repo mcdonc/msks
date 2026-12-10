@@ -940,9 +940,10 @@ window opens fine over ssh while one stands.
 The window drops the session's Qt plugin-path variables before
 it builds itself: `QT_PLUGIN_PATH`, `QT_QPA_PLATFORM_PLUGIN_PATH`,
 and `NIXPKGS_QT6_QML_IMPORT_PATH`. The Qt the client ships
-carries its own plugins. A session variable naming another
-Qt's plugin dirs (a KDE session exports one) makes the window
-load plugins built against that Qt, and the launch aborts.
+carries its own plugins. A session variable that points at
+another Qt's plugin dirs (a KDE session exports one) makes the
+window load plugins built against that Qt, and the launch
+aborts.
 `QT_QPA_PLATFORM` and `QT_STYLE_OVERRIDE` stay honored.
 
 The window plants its own desktop entry and taskbar icon on a
