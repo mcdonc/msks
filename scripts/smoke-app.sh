@@ -169,7 +169,7 @@ for f in \
     exit 1
   }
 done
-note "the guest agent, the template, and the daemon wheel ride the zip"
+note "the guest agent, its license, the template, and the daemon wheel ride the zip"
 
 # The license rule after the roundtrip: no guest image bytes
 # under Resources/ — the build-side guard's own coverage (every
@@ -177,7 +177,7 @@ note "the guest agent, the template, and the daemon wheel ride the zip"
 # channel's flavor archives); this pins that the zip did not
 # grow any.
 IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
-  \( -name '*.qcow2*' -o -name '*.raw*' -o -name '*.img' \
+  \( -name '*.qcow*' -o -name '*.raw*' -o -name '*.img' \
   -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
   -o -name '*.vdi' -o -name '*.iso' -o -name '*.ova' \
   -o -name '*.box' -o -name '*.tar' -o -name '*.tar.gz' \

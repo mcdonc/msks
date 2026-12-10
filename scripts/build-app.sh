@@ -33,7 +33,7 @@
 # Requires: bash 3.2-safe (the stock macOS /bin/bash and the
 # GitHub macOS runner images ship 3.2), uv (the lock's reader:
 # it exports the client set and builds the wheel), clang,
-# codesign, curl, tar, and iconutil. The bundled interpreter
+# codesign, curl, tar, unzip, and iconutil. The bundled interpreter
 # is fetched once under vendor/ and pinned by sha256.
 set -euo pipefail
 
@@ -600,14 +600,14 @@ BARE=(env -i PATH=/usr/bin:/bin HOME="$HOME"
 # The license rule as a gate (#1456): the bundle carries no
 # guest image bytes — Debian stays the distributor of the
 # archive, and msks redistributes none of its packages. The
-# refuse covers the realistic staging vectors: every VM-disk
-# format by extension, their compressed forms, and the image
-# channel's flavor archives. A disk file with no disk-shaped
-# name is outside it (nothing this build stages is
-# extension-less except the Mach-Os); a stray artifact under
-# Resources/ is a build failure, never a shipped zip.
+# refuse covers the realistic staging vectors: the VM-disk
+# formats by extension (the legacy spellings and the compressed
+# forms included) and the image channel's flavor archives. A
+# disk file with no disk-shaped name is outside it; a stray
+# artifact under Resources/ is a build failure, never a shipped
+# zip.
 IMAGE_ARTIFACTS="$(find "$CONT/Resources" -type f \
-  \( -name '*.qcow2*' -o -name '*.raw*' -o -name '*.img' \
+  \( -name '*.qcow*' -o -name '*.raw*' -o -name '*.img' \
   -o -name '*.vhd' -o -name '*.vhdx' -o -name '*.vmdk' \
   -o -name '*.vdi' -o -name '*.iso' -o -name '*.ova' \
   -o -name '*.box' -o -name '*.tar' -o -name '*.tar.gz' \
@@ -642,8 +642,9 @@ case "$LIMA_WORD" in
 esac
 note "limactl $LIMA_VERSION answers with no Homebrew, no Python on PATH"
 # The guest agent Lima requires beside the limactl it runs
-# (usrlocal.GuestAgentBinary's lookup), the template, and the
-# wheel the onboarding installs: present, by shape.
+# (usrlocal.GuestAgentBinary's lookup), its license text, the
+# template, and the wheel the onboarding installs: present, by
+# shape.
 for f in "$CONT/Resources/$LIMA_AGENT" \
   "$CONT/Resources/share/lima/LICENSE" \
   "$CONT/Resources/guest/msksd-vm.yaml" \
