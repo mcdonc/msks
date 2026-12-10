@@ -31,7 +31,7 @@ import shutil
 from importlib.resources import files
 from pathlib import Path
 
-from .base import (
+from ...client.hostsetup_macos import (
     TOOL,
     Lines,
     MacSetupError,

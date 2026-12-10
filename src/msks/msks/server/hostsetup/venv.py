@@ -26,6 +26,8 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+from ...spec.hosts import UV_PIN
+from ...spec.hosts import refuse_dev_build as refuse_dev_build
 from ...spec.version import __version__
 from .profile import DEBIAN_PROFILE, HostProfile
 from .util import HostSetupError, say, sh, which
@@ -67,9 +69,8 @@ PYTHON_INSTALL_DIR = "/opt/msks/python"
 PY_VERSION = "3.14"
 
 #: The uv release the phase installs when the host holds no uv —
-#: the same pin the macOS VM bootstrap carries (base.py imports
-#: it from here; one pin, one tool).
-UV_PIN = "0.9.7"
+#: the same pin the macOS VM bootstrap carries (both import it
+#: from the spec leaf, #1457; one pin, one tool).
 
 #: The installed-version probe: the venv's own interpreter names
 #: the msks it holds (the macOS bootstrap's guard, shared).
@@ -225,20 +226,6 @@ def wheel_version(wheel: str) -> str | None:
     if len(parts) < 2 or parts[0] != "msks":
         return None
     return parts[1]
-
-
-def refuse_dev_build(wheel: str | None, error: type[Exception]) -> None:
-    """A development build has no release to install (#704's
-    shape): the PyPI path resolves ``msks==`` the dev number to
-    nothing, and falling back to the same-numbered released wheel
-    silently installs code that predates the tool running it. The
-    refusal names the flag."""
-    if wheel is None and ".dev" in tool_version():
-        raise error(
-            f"this tool is a development build ({tool_version()}); the "
-            "venv installs a release from PyPI or a wheel in hand — "
-            "build one (uv build) and pass --wheel"
-        )
 
 
 def check_wheel(wheel: str | None, error: type[Exception]) -> None:

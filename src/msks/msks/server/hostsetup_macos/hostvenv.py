@@ -32,15 +32,7 @@ import pwd
 import subprocess
 from pathlib import Path
 
-from ..hostsetup.venv import (
-    VENV_MARKER,
-    VENV_ROOT,
-    check_wheel,
-    landed_venv,
-    refuse_dev_build,
-    rmtree,
-)
-from .base import (
+from ...client.hostsetup_macos import (
     Command,
     Lines,
     MacSetupError,
@@ -51,6 +43,14 @@ from .base import (
     phase_failed,
     say,
     tell_or_say,
+)
+from ...spec.hosts import refuse_dev_build
+from ..hostsetup.venv import (
+    VENV_MARKER,
+    VENV_ROOT,
+    check_wheel,
+    landed_venv,
+    rmtree,
 )
 
 

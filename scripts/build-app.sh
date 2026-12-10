@@ -331,7 +331,7 @@ ditto "$ROOT/vendor/lima/share/doc/lima/LICENSE" \
 # app's caller reads it without a Python import —
 # Contents/Resources/guest/, beside the agent it renders
 # against.
-unzip -p "$WHEEL" msks/server/assets/msksd-vm.yaml \
+unzip -p "$WHEEL" msks/client/hostsetup_macos/assets/msksd-vm.yaml \
   >"$CONT/Resources/guest/msksd-vm.yaml"
 # The in-VM daemon's wheel (#1456): the same bytes the build
 # installed into the client tree, carried for the onboarding's

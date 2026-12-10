@@ -116,6 +116,10 @@ ALLOWED_EDGES = {
     # root leaves
     ("config", "settings"),
     ("config", "configio"),
+    # #1457: the daemon's config-file path hoisted to the spec leaf
+    # the host-setup tools share — this module imports the one name
+    # it defined before the hoist, from the module that defines it now
+    ("config", "spec"),
     # the local conformance check composes the daemon it inspects
     ("conformance", "app"),
     ("conformance", "conformance_args"),

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from ...client.config import default_config_path, parse_config_doc
+from ..config import default_config_path, parse_config_doc
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS, MANAGED_HEADER
 from .base import TOOL, MacSetupError
 
