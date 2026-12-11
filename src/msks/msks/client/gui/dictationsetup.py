@@ -24,6 +24,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..dictate import DictateFailure
 from ..dictateengines import download, engines_root
+from .downloadbar import close_bar, seat_bar
 
 #: The ask's own title.
 TITLE = "Download the dictation engines?"
@@ -148,26 +149,10 @@ def run(parent, dictation, pins) -> None:
     if not ask(parent, pins):
         return
     flight = EnginesFlight(parent)
-    bar = QtWidgets.QProgressDialog(
-        "Downloading the dictation engines…", "Cancel", 0, 100, parent
-    )
-    bar.setWindowTitle(TITLE)
-    bar.setAutoClose(False)
-    bar.setAutoReset(False)
-    bar.setMinimumDuration(0)
-    bar.show()
-
-    def progressed(done: int, total: int) -> None:
-        if total:
-            bar.setRange(0, 100)
-            bar.setValue(done * 100 // total)
-        else:
-            bar.setRange(0, 0)
+    bar = seat_bar(parent, flight, TITLE, "Downloading the dictation engines…")
 
     def landed(ok: bool, error: str) -> None:
-        flight.worker = None
-        bar.close()
-        bar.deleteLater()
+        close_bar(flight, bar)
         if ok:
             dictation.engines_installed()
             return
@@ -176,7 +161,5 @@ def run(parent, dictation, pins) -> None:
         )
         dictation.engines_installed()
 
-    flight.progressed.connect(progressed)
     flight.finished.connect(landed)
-    bar.canceled.connect(flight.abandon)
     flight.start(pins)
