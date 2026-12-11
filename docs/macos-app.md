@@ -8,11 +8,34 @@ refuses an older chip and prints the one it found.
 
 The app installs msks by itself. The bundle carries every piece
 the setup runs: its own `limactl`, the VM template, and the
-daemon's wheel. An existing shell install (`msks-setup-macos-host`) stays
-beside it. The two shapes share the same VM and the same client
-config. The [installation
-chapter](installation.md#macos-on-apple-silicon-hosts) documents
-the shell path.
+daemon's wheel. The [two install shapes](#the-two-install-shapes)
+section below puts the app beside the shell tool and says which
+one to pick.
+
+## The two install shapes
+
+You install msks on a Mac one of two ways: the app, or the
+shell tool `msks-setup-macos-host`. The table puts them side by
+side.
+
+|                    | The app                                                 | The shell tool                                                          |
+| ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------- |
+| You get it from    | the release page's `msks-<version>-macos-arm64.app.zip` | `uvx --python 3.14 --from msks msks-setup-macos-host`                   |
+| Homebrew           | not needed: the bundle carries its own `limactl`        | required: the tool installs Lima and the dictation engines through brew |
+| sudo at install    | never                                                   | once, to create `/opt/msks`                                             |
+| Where it lives     | `~/Library/Application Support/msks/`, per-user         | `/opt/msks/venv`, shared by every account                               |
+| The `msks` command | the onboarding's offer: two shims at `~/.local/bin`     | brew-prefix links into `/opt/msks/venv/bin`                             |
+
+Pick the app to run msks on your own Mac: the download is the
+whole install. Pick the shell tool to share one install across
+accounts, or to script the setup.
+
+The two shapes share one msksd VM (`~/.lima/msksd`) and one
+client config (`~/.config/msks/msks.yaml`). An existing shell
+install stays as it is: the app never touches `/opt/msks`. The
+[installation
+chapter](installation.md#macos-on-apple-silicon-hosts)
+documents the shell path in full.
 
 ## Getting the app
 
@@ -88,6 +111,11 @@ The first run also downloads the Debian disk image the VM boots,
 section](installation.md#what-the-macos-apps-first-run-downloads)
 lists what arrives then and what each later workspace image
 carries.
+
+When the run finishes, the window closes. The app connects
+through the config it wrote, and the workspace list opens.
+[Creating a workspace](gui.md#creating-a-workspace) in the GUI
+chapter is the next step.
 
 When a working install later breaks, the connection picker's
 **Set up this Mac…** entry re-opens the flow. See [the connection
