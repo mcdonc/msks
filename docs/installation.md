@@ -395,7 +395,7 @@ The msksd VM that `msks-setup-macos-host` creates from the shipped
 Lima template is the host that shares Mac folders into workspaces.
 The VM mounts them under its reserved prefix and forwards each
 attached share to the workspace that asked for it; see the [mounts
-chapter's macOS section](mounts.md#shares-on-a-macOS-host).
+chapter's macOS section](mounts.md#shares-on-a-macos-host).
 
 ### The two macOS install shapes
 
@@ -409,7 +409,8 @@ optional terminal command (#1458) is a shim into
 `~/.local/bin` that execs the app's own entry point. An
 existing `/opt/msks` install is left alone by the app. Both
 shapes share the same `~/.config/msks/msks.yaml` and the same
-`~/.lima/msksd` VM.
+`~/.lima/msksd` VM. The app's own install steps are [the macOS
+app chapter](macos-app.md).
 
 ### The app's login item
 

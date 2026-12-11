@@ -6,7 +6,8 @@ variables and config file as the TUI and the CLI. It reads no daemon state
 directly: every page uses the API.
 
 A bare `msks` (no subcommand) opens the window, and `msks gui` is the same
-command. The TUI has its own command, `msks tui` ([the TUI chapter](tui.md)).
+command. On a Mac, [the macOS app](macos-app.md) opens the same window from
+a downloaded bundle. The TUI has its own command, `msks tui` ([the TUI chapter](tui.md)).
 
 ## The connection picker
 

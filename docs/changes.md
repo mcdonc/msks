@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The macOS app chapter (#1454).** The docs site carries the
+  app's install page: the release asset, the drag to
+  `/Applications`, the one-time Gatekeeper step, the first run's
+  onboarding, and the terminal command beside the GUI. The
+  [macOS app
+  chapter](https://mcdonc.github.io/msks/macos-app/) walks a Mac
+  from the download to a running workspace. The site's nav and
+  the install, GUI, and development chapters link it.
+
 - **The app's uninstall (#1460).** The Settings page on a Mac
   carries a **Remove msks from this Mac…** button that opens a
   window listing every piece the app created before it deletes

@@ -20,6 +20,7 @@ copyright = "Copyright &copy; 2026 Chris McDonough"
 nav = [
   { "Home" = "index.md" },
   { "Installation" = "installation.md" },
+  { "The macOS app" = "macos-app.md" },
   { "The host doctor" = "doctor.md" },
   { "First run" = "first-run.md" },
   { "Your ssh key" = "ssh-key.md" },

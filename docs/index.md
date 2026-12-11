@@ -14,6 +14,9 @@ _msks_ runs on:
 
 - macOS on M3+ systems
 
+On a Mac, [the macOS app](macos-app.md) installs the whole thing
+from one download.
+
 ## The reading order
 
 1. [**Installation**](installation.md): install the Python wheel, and the
