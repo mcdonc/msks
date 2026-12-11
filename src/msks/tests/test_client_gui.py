@@ -842,6 +842,48 @@ def test_the_create_dialogs_key_request_opens_settings_on_identity(
     assert landed["panel"] is landed["identity"]
 
 
+def test_the_application_is_constructed_under_the_apps_name() -> None:
+    """#1479: the window's QApplication is constructed under the
+    application's own argv, never ``sys.argv`` — Python's ``-m``
+    rewrote ``sys.argv[0]`` to the module's ``__main__.py`` path,
+    and Qt's macOS application-menu items (About, Hide, Quit)
+    take the argv's basename: the items read "msks", not
+    "__main__.py". A standing instance still wins (Qt wants one
+    application per process)."""
+    from types import ModuleType
+
+    from msks.client.gui import app as gui_app
+
+    made: list[list[str]] = []
+
+    class QApplication:
+        def __init__(self, argv: list[str]) -> None:
+            made.append(list(argv))
+
+        @staticmethod
+        def instance() -> object:
+            return None  # no standing application: the construction runs
+
+    stub = ModuleType("QtWidgets")
+    stub.QApplication = QApplication  # ty: ignore[unresolved-attribute]
+    fresh = gui_app.build_qapplication(stub)
+    assert fresh is not None
+    assert made == [gui_app.APP_ARGV]
+    assert gui_app.APP_ARGV == ["msks"]
+
+    class Standing:
+        """The second stub: an instance the process owns, the
+        construction never runs."""
+
+        @staticmethod
+        def instance() -> object:
+            return "standing"
+
+    stub.QApplication = Standing  # ty: ignore[unresolved-attribute]
+    assert gui_app.build_qapplication(stub) == "standing"
+    assert made == [gui_app.APP_ARGV]
+
+
 def test_open_window_reuses_an_existing_app(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

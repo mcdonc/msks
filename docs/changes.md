@@ -66,6 +66,14 @@ tagged `vX.Y.Z`.
   reach the daemon after the run. The phase now writes the
   managed config over the generated template (any other
   existing file still stays as it is).
+- **The .app's application menu (#1479).** The menu bar's
+  application menu said `About __main__.py`, `Hide
+  __main__.py`, and `Quit __main__.py`. Python's `-m` rewrites
+  `sys.argv[0]` to the module's `__main__.py` path, and Qt
+  takes those menu items' name from the argv the application is
+  constructed with. The window path constructs its
+  `QApplication` under the application's own name, and the
+  items read "msks".
 - **The GUI on a Linux session that exports Qt plugin paths
   (#1472).** A KDE session hands every child `QT_PLUGIN_PATH`
   pointing at the system's own Qt build. The client's Qt
