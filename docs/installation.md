@@ -387,22 +387,22 @@ carries `MSKSC_URL`, `MSKSC_TOKEN`, `MSKSC_CAFILE`, or
 `MSKSC_SOCKET`, the last line lists the variables, because each
 one overrides the file in that shell.
 
-### What the macOS app's first run downloads
-
-The macOS app bundle carries its own client, `limactl`, and the
-daemon's wheel; nothing needs Homebrew or a shell. The app's
-first run still downloads the Debian disk image the msksd VM
-boots. The template pins that image. Every workspace created
-afterwards boots its own image. Those images ship Claude Code
-under Anthropic's commercial terms, the pi coding agent under
-MIT, and herdr under Apache-2.0. The [images
-chapter](images.md) lists what they carry in full.
-
 The msksd VM that `msks-setup-macos-host` creates from the shipped
 Lima template is the host that shares Mac folders into workspaces.
 The VM mounts them under its reserved prefix and forwards each
 attached share to the workspace that asked for it; see the [mounts
-chapter's macOS section](mounts.md#shares-on-a-macos-host).
+chapter's macOS section](mounts.md#shares-on-a-macOS-host).
+
+### What the macOS app's first run downloads
+
+The macOS app bundle carries its own client, `limactl`, and the
+daemon's wheel. Nothing in the app's flow needs Homebrew or a
+shell. The app's first run still downloads the Debian disk image
+the msksd VM boots; the template pins that image. Every workspace
+created afterwards boots its own image. Those images ship Claude
+Code under Anthropic's commercial terms, the pi coding agent under
+MIT, and herdr under Apache-2.0. The [images
+chapter](images.md) lists what they carry in full.
 
 ### Sizing the msksd Lima VM
 
