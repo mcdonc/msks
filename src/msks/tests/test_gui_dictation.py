@@ -1026,7 +1026,9 @@ def test_the_default_engines_seam_reads_the_leaf(qt, monkeypatch):
     controller.engines_installed()
     assert controller.state == NOENGINES
     assert controller.note == "bin/ffmpeg failed its digest"
-    # and a controller without pins never asks the leaf at all
+    # and a controller without pins never asks the leaf: the
+    # seam's own guard answers the standing pair, and no check
+    # reaches the leaf's reads at all
     seen: list = []
     monkeypatch.setattr(
         dictation_gui,
@@ -1034,5 +1036,6 @@ def test_the_default_engines_seam_reads_the_leaf(qt, monkeypatch):
         lambda pins: seen.append(pins) or "never",
     )
     plain = engines_controller(qt, None, None)
+    assert plain.read_leaf_engines() == (None, False)
     assert plain.state == IDLE
     assert seen == []  # the pins guard returned first
