@@ -88,7 +88,7 @@ def resume_paints(state: dict) -> list:
 
 class Worker(QtCore.QObject):
     """The flow's thread-side voice (#1457): the worker thread
-    runs :class:`AppFlow` with the :class:`_SignalSink` over this
+    runs :class:`AppFlow` with the :class:`SignalSink` over this
     object, and every event crosses to the GUI thread as a
     queued signal — PySide6 queues cross-thread emits, so the
     window paints while the minutes-long phases run."""
@@ -99,10 +99,12 @@ class Worker(QtCore.QObject):
     flow_finished = QtCore.Signal(bool, object)
 
 
-class _SignalSink:
-    """The events sink the flow writes through on its own
-    thread: one event in, one cross-thread signal out — the
-    GUI's slots answer them on the window's thread."""
+class SignalSink:
+    """The events sink a flow writes through on its own thread:
+    one event in, one cross-thread signal out — the GUI's slots
+    answer them on the window's thread. The update window's
+    flow drives the same event shape, and imports this sink
+    with the Worker and Row it adapts (#1461)."""
 
     def __init__(self, worker: Worker) -> None:
         self.worker = worker
@@ -148,7 +150,43 @@ class Row(QtWidgets.QWidget):
         self.word.setText(word)
 
 
-class OnboardingDialog(QtWidgets.QDialog):
+class PhaseSlots:
+    """The phase-painting slots a flow dialog's rows take
+    (#1461's extraction): the dialog that drives a phase-shaped
+    flow mixes these in beside its own construction — the
+    onboarding window and the update window, one row per phase
+    each. The contract the mixin reads: ``rows``, the phase's
+    name keyed to its :class:`Row`, and ``detail``, the streamed
+    lines' tail."""
+
+    rows: dict[str, Row]
+    detail: QtWidgets.QPlainTextEdit
+
+    def on_started(self, phase: str) -> None:
+        """One phase began: its row turns running, its lines the
+        detail's stream."""
+        self.rows[phase].paint_state(RUNNING, "running")
+
+    def on_done(self, phase: str, outcome: Outcome, remedy: object) -> None:
+        """One phase landed: its row's glyph and word, the
+        refusal's remedy beside the phase's own lines when it
+        refused."""
+        glyph = {
+            Outcome.DONE: DONE,
+            Outcome.FAILED: FAILED,
+            Outcome.SKIPPED: SKIPPED,
+        }[outcome]
+        self.rows[phase].paint_state(glyph, WORDS[outcome])
+        if remedy is not None:
+            self.detail.appendPlainText(f"{phase}: {remedy}")
+
+    def on_line(self, phase: str, text: str) -> None:
+        """One progress line from the running phase: appended to
+        the tail, the window's proof it is alive."""
+        self.detail.appendPlainText(text)
+
+
+class OnboardingDialog(PhaseSlots, QtWidgets.QDialog):
     """The first-run flow's window (#1457): a row per phase, the
     streamed lines of the running one, and Resume from the
     phase that refused.
@@ -243,35 +281,10 @@ class OnboardingDialog(QtWidgets.QDialog):
         worker = self.worker
         assert worker is not None  # begin set it before the start
         try:
-            self.flow.run(_SignalSink(worker), from_row=self.resume_row)
+            self.flow.run(SignalSink(worker), from_row=self.resume_row)
         except Exception as exc:  # the thread must not die silent
             worker.flow_finished.emit(False, None)
             worker.line.emit("the flow", f"an internal error: {exc}")
-
-    def on_started(self, phase: str) -> None:
-        """One phase began: its row turns running, its lines the
-        detail's stream."""
-        self.rows[phase].paint_state(RUNNING, "running")
-
-    def on_done(
-        self, phase: str, outcome: Outcome, remedy: str | None
-    ) -> None:
-        """One phase landed: its row's glyph and word, the
-        refusal's remedy beside the phase's own lines when it
-        refused."""
-        glyph = {
-            Outcome.DONE: DONE,
-            Outcome.FAILED: FAILED,
-            Outcome.SKIPPED: SKIPPED,
-        }[outcome]
-        self.rows[phase].paint_state(glyph, WORDS[outcome])
-        if remedy is not None:
-            self.detail.appendPlainText(f"{phase}: {remedy}")
-
-    def on_line(self, phase: str, text: str) -> None:
-        """One progress line from the running phase: appended to
-        the tail, the window's proof it is alive."""
-        self.detail.appendPlainText(text)
 
     def on_finished(self, ok: bool, failed: object) -> None:
         """The flow ended: success accepts the dialog (the caller

@@ -19,8 +19,6 @@ path loads it beside its Qt-bearing siblings.
 
 from __future__ import annotations
 
-import threading
-
 from PySide6 import QtCore, QtWidgets
 
 from ..hostsetup_macos import VM_NAME, Outcome
@@ -30,6 +28,7 @@ from ..hostsetup_macos.uninstall import (
     item_line,
     kept_lines,
 )
+from .flowdialog import FlowDialog
 
 #: The window's own title (#1460): the Settings page's button
 #: carries the same words.
@@ -77,12 +76,6 @@ CLOSE_TEXT = "Close"
 #: The confirmation's own verb, the button the typed field
 #: gates.
 REMOVE_TEXT = "Remove"
-
-#: How many lines the progress detail keeps, the tail the window
-#: shows — the same cap the onboarding window holds: the removal's
-#: lines are few, but a limactl that talks keeps the window's
-#: memory bounded the way every stream in the GUI stays.
-DETAIL_LINES = 200
 
 
 class Worker(QtCore.QObject):
@@ -146,7 +139,7 @@ class ResultRow(QtWidgets.QWidget):
         self.note.setText(note)
 
 
-class RemoveDialog(QtWidgets.QDialog):
+class RemoveDialog(FlowDialog):
     """The removal window (#1460): the confirmation page that
     names every item, and the progress page that drives them. A
     close mid-removal sets the flow's stop flag — the running
@@ -154,27 +147,21 @@ class RemoveDialog(QtWidgets.QDialog):
     item is idempotent, so the next open re-runs the removal
     and lands what a close left standing."""
 
+    #: The progress page's one button's running word, and the
+    #: worker thread's own name (#1460).
+    cancel_word = CANCEL_TEXT
+    thread_name = "msks-uninstall"
+
     def __init__(
         self,
         parent=None,
         *,
         flow: UninstallFlow | None = None,
     ) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(TITLE)
-        self.setModal(True)
+        super().__init__(parent, title=TITLE)
         self.flow = flow if flow is not None else UninstallFlow()
-        self.cancel = threading.Event()
-        self.worker_thread: threading.Thread | None = None
-        self.worker: Worker | None = None
-        self.landed = False
-        self.succeeded = False
         self.items = self.flow.plan()
-        self.stack = QtWidgets.QStackedWidget(self)
-        self.stack.addWidget(self.build_confirm())
-        self.stack.addWidget(self.build_progress())
-        page = QtWidgets.QVBoxLayout(self)
-        page.addWidget(self.stack)
+        self.seat_pages(self.build_confirm(), self.build_progress())
 
     # --- the confirmation page ------------------------------------------
 
@@ -238,46 +225,35 @@ class RemoveDialog(QtWidgets.QDialog):
     # --- the progress page ----------------------------------------------
 
     def build_progress(self) -> QtWidgets.QWidget:
-        """The page the removal runs on: one row per item, the
-        streamed lines beside them, and the one button whose word
-        turns with the flow's end."""
-        progress = QtWidgets.QWidget(self)
-        rows = QtWidgets.QVBoxLayout(progress)
-        self.rows = {name: ResultRow(name, progress) for name in ITEM_NAMES}
+        """The page the removal runs on: one row per item over
+        the shared construction's streamed lines and one
+        button."""
+        rows = QtWidgets.QVBoxLayout()
+        self.rows = {name: ResultRow(name) for name in ITEM_NAMES}
         for name in ITEM_NAMES:
             rows.addWidget(self.rows[name])
-        self.detail = QtWidgets.QPlainTextEdit(progress)
-        self.detail.setReadOnly(True)
-        self.detail.setMaximumBlockCount(DETAIL_LINES)
-        rows.addWidget(self.detail, stretch=1)
-        self.action = QtWidgets.QPushButton(CANCEL_TEXT, progress)
-        self.action.clicked.connect(self.on_action)
-        buttons = QtWidgets.QHBoxLayout()
-        buttons.addStretch(1)
-        buttons.addWidget(self.action)
-        rows.addLayout(buttons)
-        return progress
+        return self.progress_page(rows)
 
     def begin(self) -> None:
-        """Run the removal on a worker thread: the checkbox's
-        state into the flow before the thread starts, the
-        runner's stop flag tied to this dialog's close, and the
-        events crossing as queued signals. The typed-name gate
-        holds here too, the destructive invariant local to the
-        begin and not the button's enablement alone."""
+        """Run the removal on a worker thread: the wiring armed
+        and the worker wired over the shared construction's
+        thread. The typed-name gate holds here too, the
+        destructive invariant local to the begin and not the
+        button's enablement alone."""
         assert self.typed.text() == VM_NAME  # the gated button is
         # the only caller; the gate holds at the source
         self.arm()
-        self.stack.setCurrentIndex(1)
-        self.worker = Worker()
-        self.worker.item_started.connect(self.on_started)
-        self.worker.item_done.connect(self.on_done)
-        self.worker.line.connect(self.on_line)
-        self.worker.flow_finished.connect(self.on_finished)
-        self.worker_thread = threading.Thread(
-            target=self._drive, daemon=True, name="msks-uninstall"
-        )
-        self.worker_thread.start()
+        self.launch(self.wire_worker())
+
+    def wire_worker(self) -> Worker:
+        """The worker the thread drives, its signals connected to
+        this dialog's slots — the removal's own event shape."""
+        worker = Worker()
+        worker.item_started.connect(self.on_started)
+        worker.item_done.connect(self.on_done)
+        worker.line.connect(self.on_line)
+        worker.flow_finished.connect(self.on_finished)
+        return worker
 
     def arm(self) -> None:
         """The wiring the thread reads, landed before it starts:
@@ -286,17 +262,15 @@ class RemoveDialog(QtWidgets.QDialog):
         self.flow.remove_config = self.config.isChecked()
         self.flow.runner.stop = self.cancel.is_set
 
-    def _drive(self) -> None:
-        """The worker thread's body: the flow over the signal
-        sink, its exceptions the thread's own — a raising flow
-        ends the run as a failure the window names, never a
-        thread that dies silent."""
-        worker = self.worker
-        assert worker is not None  # begin set it before the start
-        try:
-            self.flow.run(_SignalSink(worker))
-        except Exception as exc:  # the thread must not die silent
-            worker.flow_finished.emit(False, f"an internal error: {exc}")
+    def drive(self, worker: Worker) -> None:
+        """The removal flow over the signal sink."""
+        self.flow.run(_SignalSink(worker))
+
+    def internal_error(self, worker: Worker, exc: Exception) -> None:
+        """A raising flow ends the run as a failure whose reason
+        the closing summary carries — never a thread that dies
+        silent."""
+        worker.flow_finished.emit(False, f"an internal error: {exc}")
 
     def on_started(self, name: str) -> None:
         """One removal began: its row turns running, its note the
@@ -327,21 +301,3 @@ class RemoveDialog(QtWidgets.QDialog):
         self.succeeded = ok
         self.detail.appendPlainText(summary)
         self.action.setText(CLOSE_TEXT)
-
-    def on_action(self) -> None:
-        """The one button's two words: Close after the removal
-        lands, Cancel while it runs — the stop flag set and the
-        dialog closed under it, the way the onboarding window
-        closes."""
-        if self.landed:
-            self.accept()
-            return
-        self.reject()
-
-    def reject(self) -> None:
-        """The window closing on the operator's own path: the
-        stop flag set — the running command terminates at the
-        flag's next poll — and the platform's own close under
-        it."""
-        self.cancel.set()
-        super().reject()

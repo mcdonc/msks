@@ -25,6 +25,14 @@ current screens close and fresh ones open over the new
 connection. Shell sessions open on the old connection close with
 it.
 
+The picker's button carries the version-skew marker while the
+daemon's version and this app's differ. `⚠ update available`
+appends to the connection's name when the app is the newer
+side. `⚠ the app wants updating` appends when the daemon is the
+newer side. Hovering the button shows both versions. The [Settings
+tab](#the-settings-tab) shows the pair and, on a Mac, carries the
+**Update daemon…** button the marker points at.
+
 ## The main window
 
 The window opens on four top-level tabs: **Workspaces**,
@@ -796,11 +804,46 @@ A list-form value (`terminal_open_cmd`, `ssh_options`,
 you change saves the string form. A list you leave alone stays a
 list in the file.
 
-On a Mac the button row carries one more control, right of the
-stretch and apart from the settings edits: **Remove msks from
-this Mac…**. It opens the removal window the [install chapter](installation.md#removing-the-apps-install-from-a-mac)
+On a Mac the button row carries two more controls, right of the
+stretch and apart from the settings edits: **Update daemon…**
+(#1461) and **Remove msks from this Mac…**. The **Remove**
+button opens the removal window the [install chapter](installation.md#removing-the-apps-install-from-a-mac)
 documents. The button edits no setting and never reads the page's
-fields: the window it opens owns everything it touches.
+fields: the window it opens owns everything it touches. The
+**Update daemon…** button stands beside it; the version pair's
+row above the buttons carries both versions and the button's
+ground. Every platform's page carries the pair's row: the
+direction the pair carries is the connection's own fact, whatever
+installs the client.
+
+### The daemon's version
+
+A row above the page's buttons shows the daemon's version
+beside this app's own. The row reads the daemon's `/health`
+word on every connection the events feed makes, so it follows
+the window the connection picker re-dials and the daemon the
+update restarts. While the pair agrees the row reads `this app
+and the daemon both run <version>`.
+
+When the pair disagrees the row carries the direction's own
+words: `update available` when the app is the newer side, `the
+app wants updating` when the daemon is. On a Mac the
+**Update daemon…** button stands while the app is the newer
+side, the app's bundle carries its wheel, and the window's
+connection is the managed VM's daemon (the one the update
+restarts). A window re-dialed to another daemon keeps the pair
+row's facts and holds no button. The update installs the
+carried wheel, restarts the VM's daemon, and stops the running
+workspaces, then starts them again when it finishes. The
+confirmation shows all of it before anything runs. The [install
+chapter's update
+section](installation.md#updating-the-vms-daemon-from-the-app)
+documents the whole action.
+
+A daemon newer than the app shows the direction's words and no
+**Update** button: the update never downgrades the daemon. When
+the app itself is behind, a newer app release brings the pair
+level again.
 
 ### Daemon aliases
 
