@@ -10,14 +10,14 @@ tagged `vX.Y.Z`.
 
 - **The app's uninstall (#1460).** The Settings page on a Mac
   carries a **Remove msks from this Mac…** button that opens a
-  window naming every piece the app created before it deletes
+  window listing every piece the app created before it deletes
   it: the msksd VM, the login item, the app-support tree, and
   the terminal command's shims. The VM's row requires typing
   the VM's name, because every workspace's disk goes with it.
   The client config under `~/.config/msks` is a separate
-  off-by-default checkbox. `/opt/msks`, the brew links, a
+  off-by-default checkbox, and `/opt/msks`, the brew links, a
   foreign `~/.local/bin/msks`, the workspaces' mounted folders,
-  and `msks.app` itself stay and are named. The [install
+  and `msks.app` itself stay, each shown as kept. The [install
   chapter's removal
   section](https://mcdonc.github.io/msks/installation/#removing-the-apps-install-from-a-mac)
   documents the action.

@@ -479,7 +479,7 @@ refusal point at the same grow command. The fix is one re-run away.
 ### Removing the app's install from a Mac
 
 The Settings page carries a **Remove msks from this Mac…** button. It
-opens a window that names every piece the app created before it
+opens a window that lists every piece the app created before it
 deletes anything: the msksd VM, the login item, the app's files under
 `~/Library/Application Support/msks/`, and the terminal command's two
 shims at `~/.local/bin`.
@@ -495,13 +495,14 @@ A checkbox offers the client config under `~/.config/msks/`
 because the `msks` command on this Mac may still use it. With the
 checkbox on, the three files go and the directory goes with them when
 it holds nothing else. A file the app never wrote stays, and the row
-names it.
+shows it.
 
-Each removal is a row with its result. A row that fails names its
+Each removal is a row with its result. A row that fails shows its
 piece and the run continues; the closing summary lists what remains
-to remove by hand. The login item's row, when no agent is loaded, is
-a skip rather than a failure. Closing the window mid-removal stops
-the running command; the action is safe to open again.
+to remove by hand. A bootout with no agent loaded never fails the
+login item's row. The row skips when no login item stands at all.
+Closing the window mid-removal stops the running command; the action
+is safe to open again.
 
 Three things stay on purpose. `/opt/msks` and the brew-prefix links
 of an earlier CLI install belong to the shell install;

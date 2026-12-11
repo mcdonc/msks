@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -47,17 +46,28 @@ from msks.client.hostsetup_macos.uninstall import (  # noqa: E402
 
 class FakeRunner(mac.Runner):
     """The runner over a scripted limactl: every command recorded
-    and answered 0, the VM's deletion optionally refused — the
-    argv log stays whole for the contract assertions."""
+    and answered 0, the VM's deletion optionally refused (the
+    named refusal) or refused at the exec (the host's OSError),
+    the delete's filesystem effect mirrored — the argv log
+    stays whole for the contract assertions."""
 
-    def __init__(self, limactl: str, *, fail_delete: bool = False):
+    def __init__(
+        self,
+        limactl: str,
+        *,
+        fail_delete: bool = False,
+        exec_refusal: bool = False,
+    ):
         super().__init__(limactl=limactl)
         self.fail_delete = fail_delete
+        self.exec_refusal = exec_refusal
 
     def run(self, command, *, capture: bool = False) -> str:
         argv = self.argv(command)
         if self.stop is not None and self.stop():
             raise mac.SetupCancelled(f"the run stopped {argv[0]}")
+        if self.exec_refusal and "delete" in argv:
+            raise OSError(f"cannot execute {argv[0]}")
         self.commands.append(mac.Command(argv, 0))
         if self.stream is not None:
             # The real runner streams each command's output; the
@@ -75,13 +85,20 @@ class FakeRunner(mac.Runner):
         return ""
 
 
-def fake_runner(tmp_path: Path, *, fail_delete: bool = False) -> FakeRunner:
+def fake_runner(
+    tmp_path: Path,
+    *,
+    fail_delete: bool = False,
+    exec_refusal: bool = False,
+) -> FakeRunner:
     """One fake runner whose bundled limactl is a real file on
     the test tree — the flow's missing-limactl check reads the
     path's existence before it ever spawns."""
     limactl = tmp_path / "limactl"
     limactl.write_text("#!/bin/sh\nexit 0\n")
-    return FakeRunner(str(limactl), fail_delete=fail_delete)
+    return FakeRunner(
+        str(limactl), fail_delete=fail_delete, exec_refusal=exec_refusal
+    )
 
 
 class Recorder:
@@ -135,7 +152,7 @@ def ground(
     def probes(command, **_kwargs):
         return SimpleNamespace(returncode=0, stdout="", stderr="")
 
-    monkeypatch.setattr(subprocess, "run", probes)
+    monkeypatch.setattr(mac.subprocess, "run", probes)
     return home, config
 
 
@@ -400,9 +417,7 @@ def test_a_refusing_config_dir_fails_the_config_row(ground, tmp_path) -> None:
         config.chmod(0o700)
 
 
-def test_the_bootout_of_no_agent_is_a_skip_not_a_failure(
-    ground, tmp_path
-) -> None:
+def test_no_login_item_standing_answers_the_skip(ground, tmp_path) -> None:
     """The tolerance (#1460): a machine with no login item
     standing — the state after a first install that stopped
     before the login-item row, or after an uninstall — answers
@@ -413,6 +428,31 @@ def test_the_bootout_of_no_agent_is_a_skip_not_a_failure(
     row = events.landed[ITEM_NAMES.index(LOGIN_ITEM)]
     assert row[1] == "skipped"
     assert "no login item" in row[2]
+
+
+def test_a_bootout_that_answers_nonzero_never_fails_the_row(
+    ground, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The bootout's own tolerance (#1460): the tolerant probe
+    the install path already uses — a launchctl that answers
+    nonzero (no agent loaded) never fails the row, and the
+    files still go."""
+    home, _config = ground
+    mac.agent.AGENT_PLIST.parent.mkdir(parents=True)
+    mac.agent.AGENT_PLIST.write_text("the plist")
+    mac.agent.AGENT_LOG.parent.mkdir(parents=True)
+    mac.agent.AGENT_LOG.write_text("the log")
+
+    def refused(command, **_kwargs):
+        return SimpleNamespace(returncode=1, stdout="", stderr="no service")
+
+    monkeypatch.setattr(mac.subprocess, "run", refused)
+    events = Recorder()
+    assert flow_over(tmp_path, home).run(events) is True
+    row = events.landed[ITEM_NAMES.index(LOGIN_ITEM)]
+    assert row[1] == "done"
+    assert not mac.agent.AGENT_PLIST.exists()
+    assert not mac.agent.AGENT_LOG.exists()
 
 
 def test_a_failed_item_is_named_and_the_run_continues(
@@ -440,6 +480,33 @@ def test_a_failed_item_is_named_and_the_run_continues(
     assert "remains" in summary[1]
     assert "by hand" in summary[1]
     assert (home / ".lima" / "msksd").exists()  # the failure's own proof
+
+
+def test_a_limactl_the_host_refuses_to_exec_fails_the_row_and_continues(
+    ground, tmp_path
+) -> None:
+    """The continue-past-failure contract over the exec arm
+    (#1460): a limactl the host refuses to execute (a file with
+    no exec bit, a truncated download) fails the VM's row alone
+    — the later items still ran, flow_finished fires with the
+    by-hand summary, and the VM's tree stands."""
+    home, config = ground
+    plant(home, config)
+    flow = UninstallFlow(
+        runner=fake_runner(tmp_path, exec_refusal=True), remove_config=True
+    )
+    events = Recorder()
+    assert flow.run(events) is False
+    row = events.landed[ITEM_NAMES.index(VM_ITEM)]
+    assert row[1] == "failed"
+    assert "cannot execute" in row[2]
+    assert "by hand" in row[2]
+    assert events.landed[ITEM_NAMES.index(APP_FILES_ITEM)][1] == "done"
+    assert events.landed[ITEM_NAMES.index(CONFIG_ITEM)][1] == "done"
+    summary = events.ended
+    assert summary is not None
+    assert VM_ITEM in summary[1]
+    assert (home / ".lima" / "msksd").exists()
 
 
 def test_the_missing_bundled_limactl_is_the_apps_own_refusal(
@@ -677,13 +744,17 @@ def test_the_config_checkbox_stands_off_with_its_note(
 ) -> None:
     """The checkbox (#1460): off by default with its note naming
     the CLI that may still use the tree, and its flip lands in
-    the flow before the thread starts."""
+    the flow before the thread starts — the wiring the arm
+    answers, never the thread itself (a begun thread runs the
+    whole removal; the wiring is all this test needs)."""
     assert window.config.isChecked() is False
     assert window.config.text() == CONFIG_LABEL
     assert window.config_note.text() == CONFIG_NOTE
     window.config.setChecked(True)
-    window.begin()
+    window.arm()
     assert window.flow.remove_config is True
+    assert window.flow.runner.stop is not None
+    assert window.flow.runner.stop() is False  # the unset cancel
 
 
 def test_the_dialog_runs_the_removal_on_a_thread_and_closes(
@@ -694,6 +765,7 @@ def test_the_dialog_runs_the_removal_on_a_thread_and_closes(
     processes them, the limactl line streaming into the
     detail), the summary lands, and the one button turns Close
     — which accepts the dialog."""
+    window.typed.setText("msksd")  # the gate begin holds at the source
     window.begin()
     assert window.worker_thread is not None
     window.worker_thread.join(timeout=30)
@@ -721,6 +793,7 @@ def test_a_raising_flow_is_named_not_a_silent_thread(
         raise RuntimeError("kaboom")
 
     window.flow.run = boom
+    window.typed.setText("msksd")
     window.begin()
     assert window.worker_thread is not None
     window.worker_thread.join(timeout=30)
@@ -741,10 +814,11 @@ def test_the_dialog_paints_the_rows_as_they_land(
     landing done checks it with the note beside it, and a
     refusal paints the cross with its by-hand word in the
     detail."""
-    from msks.client.gui.uninstall import DONE, FAILED, RUNNING
+    from msks.client.gui.uninstall import DONE, FAILED, RUNNING, RUNNING_WORD
 
     window.on_started(LOGIN_ITEM)
     assert window.rows[LOGIN_ITEM].glyph.text() == RUNNING
+    assert window.rows[LOGIN_ITEM].note.text() == RUNNING_WORD
     window.on_line("deleting the VM")
     assert "deleting the VM" in window.detail.toPlainText()
     window.on_done(LOGIN_ITEM, mac.Outcome.DONE, "removed the pair")
