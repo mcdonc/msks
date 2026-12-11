@@ -40,6 +40,7 @@ from ..appupdate import (
     download_asset,
     latest,
     newer,
+    printable_word,
 )
 from ..hostsetup_macos.appflow import bundle_contents
 from .downloadbar import close_bar, seat_bar
@@ -249,7 +250,9 @@ class UpdateBanner(QtWidgets.QWidget):
         self.download.setEnabled(not self.controller.fetching)
         fetched = self.controller.fetched
         if fetched is not None:
-            self.note.setText(FETCHED_NOTE.format(name=fetched.name))
+            self.note.setText(
+                FETCHED_NOTE.format(name=printable_word(fetched.name))
+            )
         else:
             self.note.setText(NOTE)
 

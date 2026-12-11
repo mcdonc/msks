@@ -27,6 +27,7 @@ import pytest
 
 pytest.importorskip("PySide6", reason="the window needs the binding")
 
+from msks.client import appupdate as leaf  # noqa: E402
 from msks.client.appupdate import Release  # noqa: E402
 from msks.client.gui import skew, updateapp  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
@@ -821,6 +822,7 @@ def test_a_second_click_while_one_flight_flies_starts_nothing(
     assert asks == ["https://x/msks-0.16.0-macos-arm64.app.zip"]
     assert not seat.fetching
     assert banner.download.isEnabled()  # the landing re-armed it
+    assert fresh.download.isEnabled()  # the shared signal reached both
 
 
 def test_a_failed_flight_releases_the_hold(
@@ -849,3 +851,32 @@ def test_a_failed_flight_releases_the_hold(
     spin(qt, 2000, until=lambda: boxes)
     assert not seat.fetching
     assert banner.download.isEnabled()
+
+
+def test_the_fetched_note_drops_the_names_control_codes(
+    qt, pin_version
+) -> None:
+    """The fetched note's name (#1462 delta review): the landed
+    zip's own name through the printable word — the URL's
+    basename is a remote word, the same treatment the tag
+    takes."""
+    pin_version("0.15.2")
+    controller = updateapp.AppUpdate()
+    controller.release = RECORD
+    banner = updateapp.UpdateBanner(controller)
+    controller.fetched = Path("/Downloads/msks-\x1b.app.zip")
+    controller.downloaded.emit(controller.fetched)
+    assert "msks-.app.zip is in your Downloads folder" in banner.note.text()
+    assert "\x1b" not in banner.note.text()
+
+
+def test_a_url_the_parser_refuses_answers_the_named_failure(
+    tmp_path: Path,
+) -> None:
+    """The fetch's name read (#1462 delta review): a URL the
+    parser refuses — a malformed IPv6 literal — answers the
+    check's named failure, never the raw one; no partial file
+    stands."""
+    with pytest.raises(leaf.UpdateFailure, match="Invalid IPv6"):
+        leaf.download_asset("http://[", tmp_path, cancel=lambda: False)
+    assert list(tmp_path.iterdir()) == []

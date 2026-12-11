@@ -147,13 +147,31 @@ def one_asset_zip(name, url) -> str | None:
     return url
 
 
+def printable_word(word: str) -> str:
+    """One remote word with its control codes dropped (#1462) —
+    the version pair's own treatment (#852): a junk string from
+    the API cannot push escape codes into a label."""
+    return "".join(ch for ch in word if ch.isprintable())
+
+
 def release_word(tag: str) -> str:
     """The release's display word (#1462): the tag with its
     leading ``v`` dropped and its control codes gone — the same
-    treatment the version pair's word takes (#852): the API's
-    junk string cannot push escape codes into a label."""
+    treatment the version pair's word takes (#852)."""
     word = tag[1:] if tag.startswith("v") else tag
-    return "".join(ch for ch in word if ch.isprintable())
+    return printable_word(word)
+
+
+def url_name(url: str) -> str:
+    """The URL's own file name (#1462): the path's last segment,
+    the fixed name when the path ends in a slash. A URL the
+    parser refuses — a malformed IPv6 literal — answers the
+    check's named failure, never a raw one: the fetch's
+    failures are its own class, the parser's junk the same."""
+    try:
+        return urlparse(url).path.rsplit("/", 1)[-1] or "msks.app.zip"
+    except ValueError as exc:
+        raise UpdateFailure(f"download failed: {exc}") from exc
 
 
 def newer(tag: str, mine: str) -> bool:
@@ -224,8 +242,7 @@ def download_asset(
     the partial file gone with it. The file's name is the
     URL's own (``msks-<version>-macos-arm64.app.zip``, the
     release asset's name)."""
-    name = urlparse(url).path.rsplit("/", 1)[-1] or "msks.app.zip"
-    dest = folder / name
+    dest = folder / url_name(url)
     part = dest.with_name(dest.name + ".part")
     try:
         dest.parent.mkdir(parents=True, exist_ok=True)
