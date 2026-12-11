@@ -476,6 +476,40 @@ hold the daemon and a workspace.
 When the VM's disk runs low, the daemon's storage warning and the 507
 refusal point at the same grow command. The fix is one re-run away.
 
+### Removing the app's install from a Mac
+
+The Settings page carries a **Remove msks from this Mac…** button. It
+opens a window that names every piece the app created before it
+deletes anything: the msksd VM, the login item, the app's files under
+`~/Library/Application Support/msks/`, and the terminal command's two
+shims at `~/.local/bin`.
+
+The window lists each piece with its path and size. The VM row says
+what its removal means: the delete takes `~/.lima/msksd/` and every
+workspace's disk with it, so the workspace files under the VM's home
+are lost. You must type the VM's name, `msksd`, before the Remove
+button works.
+
+A checkbox offers the client config under `~/.config/msks/`
+(`msks.yaml`, the CA, and the token). It stands off by default,
+because the `msks` command on this Mac may still use it. With the
+checkbox on, the three files go and the directory goes with them when
+it holds nothing else. A file the app never wrote stays, and the row
+names it.
+
+Each removal is a row with its result. A row that fails names its
+piece and the run continues; the closing summary lists what remains
+to remove by hand. The login item's row, when no agent is loaded, is
+a skip rather than a failure. Closing the window mid-removal stops
+the running command; the action is safe to open again.
+
+Three things stay on purpose. `/opt/msks` and the brew-prefix links
+of an earlier CLI install belong to the shell install;
+`msks-setup-macos-host --uninstall` removes them. A foreign
+`~/.local/bin/msks` stays with its bytes whole. And `msks.app` itself
+stays: drag it to the Trash to finish. The workspaces' mounted
+folders under your home keep their files, untouched by any of this.
+
 ## Linux on Mac Hardware
 
 It doesn't work on Asahi. An Apple Silicon host whose kernel runs KVM

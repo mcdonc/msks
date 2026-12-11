@@ -12,6 +12,13 @@ file-backed subtabs dark under a note: their keys were read at
 launch, and only the dictation settings, which the running window
 re-resolves, apply for the session.
 
+On the one platform whose app owns the install, the button row
+carries one more control beside **Revert** (#1460): the
+**Remove msks from this Mac…** button, right of the stretch and
+apart from the settings edits. It opens the removal window
+(:mod:`..uninstall`) — a machine-level action that never reads
+or writes the page's fields.
+
 The page shows the *effective* settings and seeds its fields from
 them: a key a shell export pins reads as the variable's value and
 its field stands read-only with the variable marked beside it, the way every
@@ -63,6 +70,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -86,6 +94,7 @@ from ..focuswalk import first_tab_stop
 from ..statusflash import StatusFlash
 from ..tabstyle import mark_active
 from ..tintedlabel import TintedLabel
+from ..uninstall import RemoveDialog
 from .connection import ConnectionPanel
 from .dictate import DictatePanel
 from .fields import Panel
@@ -105,6 +114,7 @@ from .vocabulary import (
 
 __all__ = [
     "LIVE_KEYS",
+    "REMOVE_LABEL",
     "SESSION_ONLY",
     "SettingsPage",
     "session_document",
@@ -139,6 +149,10 @@ NO_FILE_NOTE = (
 #: What Apply says over fields that stand as saved (#1226): the dirty
 #: flag lit on a change changed back, nothing to write.
 NOTHING_TO_SAVE = "nothing to save: the fields stand as saved"
+
+#: The macOS removal button's label (#1460): the Settings
+#: page's one machine-level action, its own words.
+REMOVE_LABEL = "Remove msks from this Mac…"
 
 
 def session_document(operator: dict, values: dict) -> dict:
@@ -307,11 +321,19 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
             UpToBar(panel, self.bar)
 
     def build_buttons(self) -> None:
-        """The page's one Apply and Revert (#1214, #1226)."""
+        """The page's one Apply and Revert (#1214, #1226) — and,
+        on the one platform whose app owns the install, the
+        removal button beside them (#1460): right of the
+        stretch, apart from the settings edits, so the
+        destructive action never reads as one of them."""
         self.apply_button = QtWidgets.QPushButton("Apply", self)
         self.apply_button.clicked.connect(self.apply)
         self.reload_button = QtWidgets.QPushButton("Revert", self)
         self.reload_button.clicked.connect(self.revert)
+        self.remove_button: QtWidgets.QPushButton | None = None
+        if sys.platform == "darwin":
+            self.remove_button = QtWidgets.QPushButton(REMOVE_LABEL, self)
+            self.remove_button.clicked.connect(self.remove_from_mac)
 
     def layout_page(self) -> None:
         """The page's rows (#1226): the strip, the panel, the
@@ -323,6 +345,8 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         buttons.addWidget(self.apply_button)
         buttons.addWidget(self.reload_button)
         buttons.addStretch(1)
+        if self.remove_button is not None:
+            buttons.addWidget(self.remove_button)
         page.addLayout(buttons)
         # The status line shares its row with the dictate pill
         # (#1214), pinned right.
@@ -350,6 +374,23 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         key notice's answer, where the key files and **Create new
         key…** stand."""
         self.bar.setCurrentIndex(self.panels.index(self.identity))
+
+    @QtCore.Slot()
+    def remove_from_mac(self) -> None:
+        """The removal window (#1460): the modal dialog that names
+        every item it will remove, takes the typed-name
+        confirmation the VM's row requires, and drives the
+        removals on its own worker thread. The dialog owns
+        everything it touches; the page's own edits never ride
+        it, so nothing here needs the page's state."""
+        dialog = RemoveDialog(self.window())
+        try:
+            dialog.exec()
+        finally:
+            # Repeated clicks never accumulate dead dialogs: the
+            # modal loop ends here and the dialog leaves with it
+            # (the onboarding window's own rule).
+            dialog.deleteLater()
 
     def enter_panel(self) -> None:
         """Focus the current panel's first tab stop (#1226): the
