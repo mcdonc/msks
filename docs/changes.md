@@ -58,6 +58,14 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The first run's client config (#1477).** The app's own
+  launch writes the first-run config template before the
+  onboarding window opens, and the setup's client-config phase
+  kept that placeholder as if it were the operator's file. The
+  managed daemon alias never landed, and the app could not
+  reach the daemon after the run. The phase now writes the
+  managed config over the generated template (any other
+  existing file still stays as it is).
 - **The GUI on a Linux session that exports Qt plugin paths
   (#1472).** A KDE session hands every child `QT_PLUGIN_PATH`
   pointing at the system's own Qt build. The client's Qt

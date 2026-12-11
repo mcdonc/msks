@@ -179,6 +179,32 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
 # --- the flow ---------------------------------------------------------
 
 
+def test_the_flow_lands_the_alias_over_the_launchs_template(
+    flow: AppFlow,
+) -> None:
+    """The first run's composition (#1477): the app's own launch
+    writes the first-run config template at parse time, before
+    the window ever opens — the flow's client-config row must
+    recognize its own placeholder and write the managed alias
+    over it, never keep it. The end state: the file a bare
+    ``msks`` reads names the daemon, and the main window's
+    re-dial finds the preset to dial."""
+    from msks.client.template import render_template
+
+    config = Path(mac.default_config_path())
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(render_template())  # the launch's own shape
+    events = Recorder()
+    assert flow.run(events) is True
+    text = config.read_text()
+    assert "msksd-vm" in text
+    assert "active_daemon: msksd-vm" in text
+    assert "https://127.0.0.1" in text  # the alias dials the VM
+    # the re-dial's own junction: the file the preset builder
+    # reads is the dial the phase landed
+    assert mac.config_is_the_dial(mac.PORT)
+
+
 def test_the_flow_runs_every_phase_to_done(flow: AppFlow) -> None:
     """The contract whole: the seven rows run in the window's own
     order, the VM image stands down (limactl downloads at

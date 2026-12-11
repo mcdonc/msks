@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from ..config import default_config_path, parse_config_doc
+from ..template import render_template
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS, MANAGED_HEADER
 from .base import TOOL, MacSetupError
 
@@ -59,9 +60,10 @@ def client_config_body(port: int) -> str:
     with names the two keys a ``msks create`` reads, one uncomment
     away."""
     return (
-        f"{MANAGED_HEADER} (#689); this tool writes the file only\n"
-        "# when it is missing (#730) — edit it freely; a rerun\n"
-        "# keeps an existing file exactly as it is.\n"
+        f"{MANAGED_HEADER} (#689); this tool writes the file when\n"
+        "# it is missing, and over the client's own first-run\n"
+        "# template (#1477) — edit it freely; any other existing\n"
+        "# file a rerun keeps exactly as it is (#730).\n"
         + alias_stanza(port)
         + identity_examples()
     )
@@ -125,7 +127,12 @@ def ensure_client_config(port: int) -> str:
     named refusal (never the missing arm's overwrite); an
     existing file stays exactly as it is (#730), and the status
     :func:`existing_config_status` builds names that choice for
-    the caller to say."""
+    the caller to say. The one file that is not an operator's
+    config: the first-run template the client's own bootstrap
+    generates at launch (every line commented, nothing set) —
+    the app's placeholder over the very path this phase owns
+    (#1477), written over rather than kept, so the flow lands
+    the managed alias the launch's placeholder pre-empted."""
     path = Path(default_config_path())
     body = client_config_body(port)
     try:
@@ -138,6 +145,12 @@ def ensure_client_config(port: int) -> str:
             f"the client config ({path}) cannot be read ({exc}); fix "
             "the file or remove it, then re-run"
         ) from None
+    if text == render_template():
+        # The launch's own placeholder (#1477): every line
+        # commented, nothing set — the app's first-run shape,
+        # not an operator's edits.
+        write_private(path, body)
+        return f"wrote the client config over the first-run template ({path})"
     return existing_config_status(text, body, port, path)
 
 
@@ -146,9 +159,9 @@ def existing_config_status(text: str, body: str, port: int, path: Path) -> str:
     current body is a no-op; a file whose active alias already
     dials this daemon is named as such — it needs no hand edit,
     whatever header prose a past release wrote into it; anything
-    else — the client's own first-run template, a file this tool
-    wrote on an earlier run, an operator's own file — stays
-    byte-for-byte (#730), with the hand path named in the status
+    else — a file this tool wrote on an earlier run, an
+    operator's own file — stays byte-for-byte (#730), with the
+    hand path named in the status
     and the alias block to paste or update riding the preset.
     A file that will not load takes the hand path too."""
     if text == body:

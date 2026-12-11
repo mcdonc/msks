@@ -1,8 +1,10 @@
 """The first-run config template.
 
 The commented msks.yaml ``ensure_default_config`` writes when no
-config exists yet (client/config.py) — the one consumer of this
-text.
+config exists yet (client/config.py). The macOS host-setup's
+client-config phase reads it too (#1477): a standing file
+byte-equal to this text is the client's own placeholder, the
+one config that phase writes over rather than keeps.
 """
 
 from __future__ import annotations

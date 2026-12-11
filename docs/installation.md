@@ -377,7 +377,11 @@ emptied `/opt/msks` root through one sudo step.
 
 The run also writes the client config, `~/.config/msks/msks.yaml`,
 with a daemon alias that points a bare `msks` at the VM. The
-run's last line names that file. An existing file stays as it is.
+run's last line names that file. An existing file stays as it
+is. The one file written over is the first-run template the
+client generates on its first run. That placeholder is the
+client's own file, not the operator's edits: every line is a
+comment and nothing is set (#1477).
 When the kept file does not reach this daemon, the run prints
 the `MSKSC_URL`, `MSKSC_TOKEN`, and `MSKSC_CAFILE` exports beside
 the alias entry to paste into the file. Each export overrides its
