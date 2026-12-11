@@ -2,8 +2,7 @@
 terminal, no Homebrew, no sudo.
 
 One modal dialog over the main window, a row per phase with its
-status glyph and streamed lines, the Start confirmation that
-names what the first run brings in, and Resume from a failed
+status glyph and streamed lines, and Resume from a failed
 phase. The phases run on a worker thread — the GUI never blocks
 on them — driven through the #1455 seam by
 :mod:`msks.client.hostsetup_macos.appflow`; closing the window
@@ -24,10 +23,13 @@ from PySide6 import QtCore, QtWidgets
 from ..hostsetup_macos import Outcome
 from ..hostsetup_macos.appflow import PHASE_NAMES, AppFlow
 
-#: The status glyphs a row carries: the pending circle, the
-#: running arrow, the done check, the failed cross, the stood-
-#: down dash.
-PENDING = "○"
+#: The status glyphs a row carries: the running arrow, the done
+#: check, the failed cross, the stood-down dash — and nothing
+#: for pending (#1475): a column of circles read as clickable
+#: controls on the first-run screen, so the pending row paints
+#: no glyph at all; the empty column and the row's own word
+#: carry the "nothing has happened yet".
+PENDING = ""
 RUNNING = "➜"
 DONE = "✓"
 FAILED = "✗"
@@ -40,22 +42,6 @@ WORDS = {
     Outcome.FAILED: "failed",
     Outcome.SKIPPED: "skipped",
 }
-
-#: The Start confirmation's paragraph (#1457): one short
-#: paragraph above the Start button, in plain words, naming the
-#: downloads the user is causing before anything starts. Nothing
-#: is bundled in the app itself beyond the VM tool and the
-#: client (#1456's inventory).
-CONFIRMATION = (
-    "This setup downloads the Debian disk image the daemon's "
-    "virtual machine boots, and the msks daemon it runs inside "
-    "that machine. Every workspace you create afterwards boots "
-    "its own Debian-based image that ships Anthropic's Claude "
-    "Code under Anthropic's commercial terms, together with the "
-    "pi coding agent and herdr under the MIT license. The app "
-    "itself bundles only the virtual-machine tool and the msks "
-    "client."
-)
 
 #: The window's own title.
 TITLE = "Set up this Mac for msks"
@@ -151,9 +137,9 @@ class Row(QtWidgets.QWidget):
 
 
 class OnboardingDialog(QtWidgets.QDialog):
-    """The first-run flow's window (#1457): the confirmation
-    paragraph above Start, a row per phase, the streamed lines
-    of the running one, and Resume from the phase that refused.
+    """The first-run flow's window (#1457): a row per phase, the
+    streamed lines of the running one, and Resume from the
+    phase that refused.
     A close mid-phase sets the flow's stop flag — the running
     command terminates and the state keeps the row for the next
     open. On success the dialog closes and the caller re-dials
@@ -175,8 +161,6 @@ class OnboardingDialog(QtWidgets.QDialog):
         self.worker_thread: threading.Thread | None = None
         self.worker: Worker | None = None
         self.succeeded = False
-        self.intro = QtWidgets.QLabel(CONFIRMATION)
-        self.intro.setWordWrap(True)
         self.rows = {name: Row(name, self) for name in PHASE_NAMES}
         self.detail = QtWidgets.QPlainTextEdit(self)
         self.detail.setReadOnly(True)
@@ -194,7 +178,6 @@ class OnboardingDialog(QtWidgets.QDialog):
         for name in PHASE_NAMES:
             rows.addWidget(self.rows[name])
         layout = QtWidgets.QVBoxLayout(self)
-        layout.addWidget(self.intro)
         layout.addLayout(rows)
         layout.addWidget(self.detail, stretch=1)
         layout.addLayout(buttons)

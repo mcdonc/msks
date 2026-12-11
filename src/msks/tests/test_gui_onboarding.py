@@ -444,24 +444,6 @@ def test_the_bundle_detection_finds_the_bundled_pieces(
     assert wheel.endswith("msks-9.9.9-py3-none-any.whl")
 
 
-def test_the_confirmation_names_what_the_first_run_brings_in() -> None:
-    """The Start paragraph (#1457): the Debian image the VM
-    boots, the daemon inside it, Claude Code under Anthropic's
-    own terms, pi and herdr under MIT — the downloads the user
-    is causing, named before Start is pressed, beside the
-    nothing-else-bundled fact."""
-    for word in (
-        "Debian",
-        "msks daemon",
-        "Claude Code",
-        "Anthropic",
-        "pi",
-        "herdr",
-        "MIT",
-    ):
-        assert word in CONFIRMATION
-
-
 def test_a_fresh_port_is_picked_only_when_no_vm_stands(
     flow: AppFlow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -695,7 +677,6 @@ def test_the_spawned_child_that_will_not_die_is_killed(
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from msks.client.gui.onboarding import (  # noqa: E402
-    CONFIRMATION,
     FAILED,
     PENDING,
     RUNNING,
@@ -721,10 +702,13 @@ def test_the_dialog_paints_its_rows_and_the_confirmation(qapp, flow) -> None:
     buttons standing."""
     dialog = OnboardingDialog(flow=flow)
     assert dialog.windowTitle() == TITLE
-    assert dialog.intro.text() == CONFIRMATION
+    # no paragraph above the rows (#1475): the window opens
+    # straight onto the phase list
+    assert not hasattr(dialog, "intro")
     assert [dialog.rows[name].name.text() for name in PHASE_NAMES] == list(
         PHASE_NAMES
     )
+    assert PENDING == ""  # the pending row paints no glyph (#1475)
     assert all(
         dialog.rows[name].glyph.text() == PENDING for name in PHASE_NAMES
     )
@@ -1460,6 +1444,12 @@ def test_a_machine_with_a_config_never_auto_opens_the_window(
     )
     monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
     monkeypatch.setattr(flow_module, "machine_configured", lambda: True)
+    # hermetic: the host's own half-finished state never feeds
+    # the gate's second arm (a real first run on the test host
+    # leaves one standing)
+    monkeypatch.setattr(
+        flow_module, "state_stands_unfinished", lambda root=None: False
+    )
     hooks: dict[str, Callable] = {}
     listing = SimpleNamespace(
         daemon_outage=SimpleNamespace(
