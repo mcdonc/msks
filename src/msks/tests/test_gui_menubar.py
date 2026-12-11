@@ -199,3 +199,25 @@ def test_other_platforms_build_no_bar(
     window = make_window(qt)
     menubar_mod.install_bar(window)
     assert window.findChildren(qt.QtWidgets.QMenuBar) == []
+
+
+def test_about_names_the_installed_engines(
+    qt, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The About box's downloaded-on-demand section (#1465): when
+    the engines' install inventory stands, each engine is named
+    with its license; a Mac without the tree names nothing and
+    the text stays the plain name-and-version word."""
+    from msks.client.gui import menubar as menubar_mod
+
+    assert menubar_mod.about_text() == menubar_mod.ABOUT_TEXT
+    lines = [
+        ("whisper.cpp v1.9.6", "MIT"),
+        ("FFmpeg 8.1.2", "LGPL-2.1-or-later"),
+    ]
+    monkeypatch.setattr(menubar_mod, "engine_notices", lambda: lines)
+    text = menubar_mod.about_text()
+    assert "Dictation engines (downloaded on demand):" in text
+    assert "  whisper.cpp v1.9.6 — MIT" in text
+    assert "  FFmpeg 8.1.2 — LGPL-2.1-or-later" in text
+    assert menubar_mod.ABOUT_TEXT in text

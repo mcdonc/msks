@@ -810,6 +810,15 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     dictation.settings_requested.connect(
         lambda: show_settings_page(window, tree)
     )
+    # The no-engines click (#1465) runs the first-use setup over
+    # the main window: the consent ask, the pinned download, the
+    # controller's landing. The module owns its own wiring so
+    # nothing of it reaches this path outside a bundle.
+    # allow-deferred-import — the setup window carries the
+    # screens' own contract: PySide6 at module scope there.
+    from .dictationsetup import seat as seat_engines_setup
+
+    seat_engines_setup(window, dictation)
     landing = Landing(window, app, conf, connections, unlock, dictation, tree)
     # The onboarding hooks (#1457) land in the tree before the
     # first landing builds it: the wiring rides every tree the

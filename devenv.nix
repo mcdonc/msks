@@ -204,6 +204,11 @@ in
     with pkgs;
     [
       bash # explicit bash for shell scripts (CI /bin/sh may be dash)
+      # The macOS app bundle's dictation engines build (#1465):
+      # whisper.cpp compiles through cmake inside
+      # scripts/build-app.sh (the GH macOS runner ships its own
+      # cmake; the dev host gets it here).
+      cmake
       curl # unix-socket REST poking during CH debugging
       jscpd # token-clone scanner (#71), pinned rust binary (see above)
       openssh # host-side ssh client: the forward-path smoke (#110) and

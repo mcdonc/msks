@@ -70,6 +70,29 @@ LIMA_URL="https://github.com/lima-vm/lima/releases/download/v${LIMA_VERSION}/lim
 LIMA_SHA256=79d2b6c357cfd1c4a93ead440d7f545c5b5e159d1c2090c4a2b418cfa4198bc1
 LIMA_AGENT="share/lima/lima-guestagent.Linux-aarch64.gz"
 
+# The dictation engines (#1465), pinned by digest like every
+# fetch above: whisper.cpp's source release (MIT) and FFmpeg's
+# (LGPL-2.1-or-later under the configure line below —
+# --disable-gpl keeps every GPL component out). No upstream
+# macOS binary exists for either (whisper.cpp ships none;
+# Homebrew's bottles link their own prefix), so the builder
+# compiles both — the engines step below records why. A bump is
+# a PR that changes a version line and its digest together.
+WHISPER_VERSION=v1.9.6
+WHISPER_URL="https://github.com/ggml-org/whisper.cpp/archive/refs/tags/${WHISPER_VERSION}.tar.gz"
+WHISPER_SHA256=7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445
+
+FFMPEG_VERSION=8.1.2
+FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.xz"
+FFMPEG_SHA256=464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c
+
+# The minimal LGPL FFmpeg: the avfoundation input device (the
+# pw-record shim's capture), the s16le raw output with its
+# encoder, the file and pipe protocols, the aresample filter
+# chain, and the decoders the device can hand over. Nothing
+# else — no network, no muxers beyond the one, no GPL anywhere.
+FFMPEG_CONFIGURE="--disable-gpl --disable-nonfree --disable-version3 --disable-doc --disable-programs --enable-ffmpeg --disable-ffprobe --disable-ffplay --disable-everything --enable-avdevice --enable-indev=avfoundation --enable-muxer=pcm_s16le --enable-encoder=pcm_s16le --enable-protocol=file,pipe --enable-filter=aresample,aformat,anull,abuffer,buffer --enable-decoder=aac,pcm_s16le,pcm_f32le --enable-swresample --arch=arm64"
+
 # --- arguments ----------------------------------------------------
 
 OUT=dist
@@ -269,7 +292,8 @@ note "vendor/python-standalone ($(du -sh "$ROOT/vendor/python-standalone" | cut 
 # --- 3. the bundle skeleton ---------------------------------------
 
 step "staging $APP"
-rm -rf "$APP" "$OUT/msks.app.zip" "$OUT"/msks-*-macos-arm64.app.zip
+rm -rf "$APP" "$OUT/msks.app.zip" "$OUT"/msks-*-macos-arm64.app.zip \
+  "$OUT"/dictation-engines-*-macos-arm64.tar.gz "$OUT"/engines-staging
 mkdir -p "$CONT/MacOS" "$CONT/Resources/bin"
 ditto "$ROOT/vendor/python-standalone" "$PREFIX"
 note "Contents/Resources/Python: the relocatable prefix (bin, lib, include, share)"
@@ -345,6 +369,171 @@ note "Contents/Resources/$LIMA_AGENT: $(
   du -sh "$CONT/Resources/$LIMA_AGENT" | cut -f1
 ) (the native guest agent)"
 note "Contents/Resources/guest/msksd-vm.yaml and wheels/$(basename "$WHEEL")"
+
+# --- 3c. the dictation engines (#1465) ------------------------------
+
+# The engines the bundled app's first dictate downloads — built
+# here, from pinned source, and shipped as a RELEASE ASSET the
+# app fetches by baked digest at the pill's first click: no
+# upstream macOS binaries exist (whisper.cpp ships none;
+# Homebrew's bottles link other bottles' dylibs and die outside
+# a brew prefix), and building both ourselves is the one route
+# that pins the licenses the issue asks for — whisper.cpp is
+# MIT and the minimal FFmpeg below is LGPL-2.1-or-later
+# (--disable-gpl --disable-nonfree --disable-version3), a
+# license the bundle never touches otherwise.
+#
+# whisper.cpp builds as ONE static binary with the Metal
+# kernels embedded (-DGGML_METAL_EMBED_LIBRARY=ON), so the
+# engines tree carries no dylibs and no metallib beside them.
+# FFmpeg builds with exactly what the pw-record shim drives:
+# the avfoundation input device, the s16le raw muxer and its
+# encoder, the file and pipe protocols, and the aresample
+# filter — the configuration line is recorded in the pins and
+# in SOURCE.txt beside the binaries.
+#
+# The whole tarball is ~10 MB; the pins file baked into the
+# bundle names its URL (this release's own asset), its sha256,
+# and each engine file's own sha256 — the per-use
+# re-verification the app's controller runs at every recording
+# start.
+command -v cmake >/dev/null || {
+  echo "cmake is required (the whisper.cpp build): run this" >&2
+  echo "inside the devenv shell, which carries it" >&2
+  exit 69
+}
+
+step "the dictation engines: whisper.cpp and FFmpeg, from pinned source"
+ENGINES_CACHE="$ROOT/vendor/engines"
+mkdir -p "$ROOT/vendor" "$ENGINES_CACHE/bin"
+if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSION}+${FFMPEG_VERSION}" ] ||
+  [ ! -x "$ENGINES_CACHE/bin/whisper-cli" ] ||
+  [ ! -x "$ENGINES_CACHE/bin/ffmpeg" ]; then
+  rm -rf "$ENGINES_CACHE"
+  mkdir -p "$ENGINES_CACHE/bin"
+
+  # whisper.cpp: pinned source, static binary, Metal embedded.
+  if [ ! -f "$ROOT/vendor/whisper-src.tar.gz" ]; then
+    curl -sL -o "$ROOT/vendor/whisper-src.tar.gz.part" "$WHISPER_URL"
+    mv "$ROOT/vendor/whisper-src.tar.gz.part" "$ROOT/vendor/whisper-src.tar.gz"
+  fi
+  echo "$WHISPER_SHA256  $ROOT/vendor/whisper-src.tar.gz" | shasum -a 256 -c - >/dev/null ||
+    {
+      echo "sha256 mismatch on vendor/whisper-src.tar.gz" >&2
+      exit 65
+    }
+  rm -rf "$ROOT/vendor/whisper-src"
+  mkdir -p "$ROOT/vendor/whisper-src"
+  tar xzf "$ROOT/vendor/whisper-src.tar.gz" -C "$ROOT/vendor/whisper-src" --strip-components=1
+  cmake -S "$ROOT/vendor/whisper-src" -B "$ROOT/vendor/whisper-src/build" \
+    -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+    -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_EXAMPLES=ON \
+    -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_TOOLS=OFF >/dev/null
+  cmake --build "$ROOT/vendor/whisper-src/build" --target whisper-cli --parallel "$(sysctl -n hw.ncpu)" >/dev/null
+  cp "$ROOT/vendor/whisper-src/build/bin/whisper-cli" "$ENGINES_CACHE/bin/"
+  cp "$ROOT/vendor/whisper-src/LICENSE" "$ENGINES_CACHE/COPYING.whisper.cpp"
+
+  # FFmpeg: pinned source, the minimal LGPL configuration the
+  # pins and SOURCE.txt record. --disable-everything keeps the
+  # closure to the named components; the build needs no
+  # third-party library, so the binary links system frameworks
+  # alone (verified: otool -L answers only /System and /usr/lib).
+  if [ ! -f "$ROOT/vendor/ffmpeg-src.tar.xz" ]; then
+    curl -sL -o "$ROOT/vendor/ffmpeg-src.tar.xz.part" "$FFMPEG_URL"
+    mv "$ROOT/vendor/ffmpeg-src.tar.xz.part" "$ROOT/vendor/ffmpeg-src.tar.xz"
+  fi
+  echo "$FFMPEG_SHA256  $ROOT/vendor/ffmpeg-src.tar.xz" | shasum -a 256 -c - >/dev/null ||
+    {
+      echo "sha256 mismatch on vendor/ffmpeg-src.tar.xz" >&2
+      exit 65
+    }
+  rm -rf "$ROOT/vendor/ffmpeg-src"
+  mkdir -p "$ROOT/vendor/ffmpeg-src"
+  tar xf "$ROOT/vendor/ffmpeg-src.tar.xz" -C "$ROOT/vendor/ffmpeg-src" --strip-components=1
+  # The configure line's words are the flags, split on purpose
+  # (shellcheck disable=SC2086).
+  # shellcheck disable=SC2086
+  (cd "$ROOT/vendor/ffmpeg-src" && ./configure $FFMPEG_CONFIGURE >/dev/null)
+  make -C "$ROOT/vendor/ffmpeg-src" -j"$(sysctl -n hw.ncpu)" ffmpeg >/dev/null
+  cp "$ROOT/vendor/ffmpeg-src/ffmpeg" "$ENGINES_CACHE/bin/"
+  cp "$ROOT/vendor/ffmpeg-src/COPYING.LGPLv2.1" "$ENGINES_CACHE/COPYING.ffmpeg"
+
+  # The engines' smoke: both binaries answer, and the one
+  # component the whole build exists for — avfoundation — is
+  # named by ffmpeg's own device list (a configure regression
+  # that dropped it fails here, not at the user's first
+  # recording).
+  "$ENGINES_CACHE/bin/whisper-cli" --help >/dev/null
+  "$ENGINES_CACHE/bin/ffmpeg" -version >/dev/null
+  "$ENGINES_CACHE/bin/ffmpeg" -hide_banner -devices 2>/dev/null | grep -q avfoundation || {
+    echo "the built ffmpeg carries no avfoundation device; the" >&2
+    echo "configure line must name it" >&2
+    exit 65
+  }
+  echo "${WHISPER_VERSION}+${FFMPEG_VERSION}" >"$ROOT/vendor/engines.tag"
+fi
+note "vendor/engines/bin: whisper-cli $(
+  du -sh "$ENGINES_CACHE/bin/whisper-cli" | cut -f1
+), ffmpeg $(du -sh "$ENGINES_CACHE/bin/ffmpeg" | cut -f1)"
+
+# The release asset: the tarball the app downloads at the
+# pill's first click, with the license texts and the source
+# record beside the binaries (the LGPL's copy-with-the-binary
+# notice; SOURCE.txt names the pinned sources and the exact
+# configure line). The app's pins file — written next — bakes
+# this tarball's digest.
+ENGINES_TARBALL="$OUT/dictation-engines-${VERSION}-macos-arm64.tar.gz"
+rm -rf "$OUT/engines-staging" "$ENGINES_TARBALL"
+mkdir -p "$OUT/engines-staging/bin"
+cp "$ENGINES_CACHE/bin/whisper-cli" "$ENGINES_CACHE/bin/ffmpeg" \
+  "$OUT/engines-staging/bin/"
+cp "$ENGINES_CACHE/COPYING.whisper.cpp" "$ENGINES_CACHE/COPYING.ffmpeg" \
+  "$OUT/engines-staging/"
+cat >"$OUT/engines-staging/SOURCE.txt" <<SRC
+Built by scripts/build-app.sh (msks $VERSION) from pinned sources:
+  whisper.cpp $WHISPER_VERSION ($WHISPER_URL, sha256 $WHISPER_SHA256) — MIT
+  FFmpeg $FFMPEG_VERSION ($FFMPEG_URL, sha256 $FFMPEG_SHA256) — LGPL-2.1-or-later
+FFmpeg configuration:
+  $FFMPEG_CONFIGURE
+SRC
+tar -czf "$ENGINES_TARBALL" -C "$OUT/engines-staging" bin COPYING.whisper.cpp COPYING.ffmpeg SOURCE.txt
+rm -rf "$OUT/engines-staging"
+ENGINES_SHA256="$(shasum -a 256 "$ENGINES_TARBALL" | cut -d' ' -f1)"
+WHISPER_BIN_SHA256="$(shasum -a 256 "$ENGINES_CACHE/bin/whisper-cli" | cut -d' ' -f1)"
+FFMPEG_BIN_SHA256="$(shasum -a 256 "$ENGINES_CACHE/bin/ffmpeg" | cut -d' ' -f1)"
+note "the engines tarball: $(du -sh "$ENGINES_TARBALL" | cut -f1)  ($ENGINES_TARBALL)"
+
+# The pins the app reads at the pill's first click: the
+# tarball's URL (this release's own asset — the app and its
+# engines ship from one build, the way the wheel does), its
+# digest, and each engine file's digest for the per-use
+# re-verification. A local build of an unreleased version bakes
+# a URL that will not answer until that version is released —
+# the download names its own failure, and the dev remedy is
+# serving the tarball at the URL or testing the leaf directly.
+cat >"$CONT/Resources/dictation-pins.json" <<PINS
+{
+  "url": "https://github.com/mcdonc/msks/releases/download/v${VERSION}/dictation-engines-${VERSION}-macos-arm64.tar.gz",
+  "sha256": "$ENGINES_SHA256",
+  "ffmpeg_configuration": "$FFMPEG_CONFIGURE",
+  "engines": [
+    {
+      "file": "bin/whisper-cli",
+      "sha256": "$WHISPER_BIN_SHA256",
+      "license": "MIT",
+      "source": "whisper.cpp ${WHISPER_VERSION}"
+    },
+    {
+      "file": "bin/ffmpeg",
+      "sha256": "$FFMPEG_BIN_SHA256",
+      "license": "LGPL-2.1-or-later",
+      "source": "FFmpeg ${FFMPEG_VERSION}"
+    }
+  ]
+}
+PINS
+note "Contents/Resources/dictation-pins.json (the first-use download's pins)"
 
 # --- 4. the client tree -------------------------------------------
 
@@ -561,6 +750,12 @@ cat >"$CONT/Info.plist" <<PLIST
 	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.developer-tools</string>
+	<!-- The microphone: the dictate pill's capture child asks
+	     under the app's own name, and macOS 15 kills an app
+	     that reaches for the mic without this line (the prompt
+	     never shows, the process dies). -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>msks uses the microphone while you dictate. The recording is transcribed on this Mac.</string>
 	<!-- A regular app: Dock icon, menu bar, Cmd-Tab. -->
 	<key>LSUIElement</key><false/>
 	<key>NSHighResolutionCapable</key><true/>
@@ -648,12 +843,30 @@ note "limactl $LIMA_VERSION answers with no Homebrew, no Python on PATH"
 for f in "$CONT/Resources/$LIMA_AGENT" \
   "$CONT/Resources/share/lima/LICENSE" \
   "$CONT/Resources/guest/msksd-vm.yaml" \
-  "$CONT/Resources/wheels/$(basename "$WHEEL")"; do
+  "$CONT/Resources/wheels/$(basename "$WHEEL")" \
+  "$CONT/Resources/dictation-pins.json"; do
   [ -f "$f" ] || {
     echo "missing the phase-2 prerequisite: $f" >&2
     exit 65
   }
 done
+
+# The pins the first-use download reads: valid JSON with the
+# digest the leaf verifies against — a pins file the bundled
+# interpreter cannot parse fails here, not at the user's
+# first dictate.
+"${BARE[@]}" "$PY" -c "
+import json
+from importlib.util import find_spec
+root = find_spec('msks').submodule_search_locations[0]
+from msks.client.dictateengines import read_pins
+pins = read_pins()
+assert pins is not None, 'the bundle carries no dictation pins'
+assert len(pins.engines) == 2, 'the pins name no engine pair'
+assert pins.sha256 and pins.url and pins.ffmpeg_configuration, \
+    'the pins are incomplete'
+print('   the dictation pins parse:', pins.url)
+"
 
 "${BARE[@]}" "$PY" -m msks.client.cli --help >/dev/null
 note "the CLI imports and renders help"

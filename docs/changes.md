@@ -16,6 +16,18 @@ tagged `vX.Y.Z`.
   `~/.local/bin` is not on the shell's `PATH`, the row prints
   the export line to add by hand; the shell profile stays the
   operator's own to edit.
+- **Voice dictation in the macOS app, without Homebrew (#1465).**
+  The bundled app's dictate pill downloads its two engines on
+  first use: a first click asks, showing what will land and
+  each license (whisper.cpp under MIT, FFmpeg under
+  LGPL-2.1-or-later built with `--disable-gpl`), then fetches
+  the release's own pinned tarball, verifies it against the
+  digest baked into the bundle, and installs it under
+  `~/Library/Application Support/msks/dictation/`. The binaries
+  are re-verified on every recording start. The About box
+  carries the downloaded engines' licenses. The engines ship
+  as a release asset built from pinned source by the app's
+  build script.
 - **The macOS app's first run is a window (#1457).**
   `msks.app` opens an onboarding flow when no daemon answers:
   a row per setup step with its streamed output, and the
