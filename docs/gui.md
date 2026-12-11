@@ -63,6 +63,16 @@ The list sits under a **Workspaces** heading, the shape the Images
 and Secrets pages use, so the first table of every tab starts at
 the same height.
 
+On a Mac, while a newer release of the app exists, a banner
+stands above the heading: `msks <version> is available`, with a
+**Download** button and a dismiss glyph. The banner appears
+when the launch check finds the release, and again after a
+manual check answers newer. The [Settings
+tab](#the-apps-own-update-check) carries the check's row and
+button; the [install
+chapter](installation.md#updating-the-app-from-the-app)
+documents the whole update.
+
 The list re-reads the daemon when the daemon publishes a websocket
 event: a workspace changed from another surface (the CLI, another
 operator) appears without a click, and a daemon at rest receives
@@ -804,15 +814,18 @@ A list-form value (`terminal_open_cmd`, `ssh_options`,
 you change saves the string form. A list you leave alone stays a
 list in the file.
 
-On a Mac the button row carries two more controls, right of the
-stretch and apart from the settings edits: **Update daemon…**
-(#1461) and **Remove msks from this Mac…**. The **Remove**
+On a Mac the button row carries three more controls, right of the
+stretch and apart from the settings edits: **Check for
+updates…** (#1462), **Update daemon…** (#1461), and **Remove
+msks from this Mac…**. The **Remove**
 button opens the removal window the [install chapter](installation.md#removing-the-apps-install-from-a-mac)
 documents. The button edits no setting and never reads the page's
 fields: the window it opens owns everything it touches. The
 **Update daemon…** button stands beside it; the version pair's
 row above the buttons carries both versions and the button's
-ground. Every platform's page carries the pair's row: the
+ground. The **Check for updates…** button re-runs the app's
+release check, and the row under the pair carries its answer.
+Every platform's page carries the pair's row: the
 direction the pair carries is the connection's own fact, whatever
 installs the client.
 
@@ -844,6 +857,38 @@ A daemon newer than the app shows the direction's words and no
 **Update** button: the update never downgrades the daemon. When
 the app itself is behind, a newer app release brings the pair
 level again.
+
+### The app's own update check
+
+The launch check asks GitHub for the latest release, off the
+window's thread, and compares its tag against the app's own
+version. On a Mac, inside the app bundle, a row under the
+version pair carries the answer, and **Check for updates…**
+re-runs the check. The row reads one of four lines:
+
+- `checking for a newer release…` while the read is out
+- `the check was unavailable` when the check could not answer
+  (offline, rate-limited, or an answer that is not the release
+  document)
+- `no newer release: the latest is <x>, this app runs <y>` when
+  nothing newer stands
+- `msks <x> is available` when a newer release stands
+
+A newer release stands the banner above the workspace list's
+heading. Its **Download** button fetches the release's app zip
+into your Downloads folder under a progress bar with Cancel and
+reveals it in Finder. The banner's note says what to do with
+it: drag it over the old `msks.app` in `/Applications`, and
+open the new bundle once through Gatekeeper's wall — every
+build carries a fresh ad-hoc signature. A failure names itself
+in a box and leaves the banner's button standing for another
+try. The dismiss glyph hides the banner until a manual check
+answers newer again.
+
+The check sends nothing but the one request to the GitHub
+releases API. A pip-installed client, or a window on any other
+platform, shows none of it: the row, the button, and the banner
+are the app bundle's own.
 
 ### Daemon aliases
 

@@ -146,13 +146,23 @@ config as the `msks` command.
 
 ## Updating the app
 
-A new release is a new zip. Drag the old `msks.app` to the Trash
-and put the new one in `/Applications`. The new version shows
-Gatekeeper's wall once. Pass it the same way as the first
-install. The login item keeps working across the swap: it
-resolves the app by its bundle identifier, never by its path.
-The shims keep working too, since they exec the same path inside
-the new bundle.
+The app tells you when a release stands above it. The launch
+check reads the latest release from GitHub, and a banner above
+the workspace list offers **Download** while a newer one
+stands. The Settings tab carries the check's row and a **Check
+for updates…** button. The [install
+chapter](installation.md#updating-the-app-from-the-app)
+documents the flow in full.
+
+The **Download** button fetches the release's zip into your
+Downloads folder and reveals it in Finder. A new release is a
+new zip either way: drag it over the old `msks.app` in
+`/Applications`. The new version shows Gatekeeper's wall once.
+Pass it the same way as the first install: every build carries
+a fresh ad-hoc signature. The login item keeps working across
+the swap: it resolves the app by its bundle identifier, never
+by its path. The shims keep working too, since they exec the
+same path inside the new bundle.
 
 ## Removing the app's install
 

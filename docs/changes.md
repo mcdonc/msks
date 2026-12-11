@@ -8,6 +8,18 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The app's own update check (#1462).** The macOS app now
+  checks the latest GitHub release on launch and from the
+  Settings tab's **Check for updates…** button. A newer release
+  stands a banner above the workspace list whose **Download**
+  button fetches the release's app zip into `~/Downloads` and
+  reveals it in Finder. Drag it over the old app, and pass
+  Gatekeeper's wall once as at the first install. Offline, the
+  Settings row says the check was unavailable and the window
+  opens normally. The check sends nothing but the one request
+  to the releases API. The [install
+  chapter](https://mcdonc.github.io/msks/installation/#updating-the-app-from-the-app)
+  documents the flow.
 - **The app's Update-daemon action (#1461).** The Settings
   page shows the daemon's version beside the app's own, and the
   connection picker's button carries a marker while the two
