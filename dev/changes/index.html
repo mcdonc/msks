@@ -278,6 +278,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../macos-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../doctor/" class="md-nav__link">
         
   
@@ -3697,6 +3723,66 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li>
+<p><strong>The macOS app chapter (#1454).</strong> The docs site carries the
+  app's install page: the release asset, the drag to
+  <code>/Applications</code>, the Gatekeeper step (passed once per version
+  through Privacy &amp; Security), the first run's onboarding, and
+  the terminal command beside the GUI. The <a href="https://mcdonc.github.io/msks/macos-app/">macOS app
+  chapter</a> walks a Mac
+  from the download to a finished first run. The site's nav, the
+  home page, and the install, GUI, and development chapters
+  link it.</p>
+</li>
+<li>
+<p><strong>The app's uninstall (#1460).</strong> The Settings page on a Mac
+  carries a <strong>Remove msks from this Mac…</strong> button that opens a
+  window listing every piece the app created before it deletes
+  it: the msksd VM, the login item, the app-support tree, and
+  the terminal command's shims. The VM's row requires typing
+  the VM's name, because every workspace's disk goes with it.
+  The client config under <code>~/.config/msks</code> is a separate
+  off-by-default checkbox. <code>/opt/msks</code>, the brew links, a
+  foreign <code>~/.local/bin/msks</code>, the workspaces' mounted folders,
+  and <code>msks.app</code> itself stay, each shown as kept. The <a href="https://mcdonc.github.io/msks/installation/#removing-the-apps-install-from-a-mac">install
+  chapter's removal
+  section</a>
+  documents the action.</p>
+</li>
+<li><strong>The app's login item (#1459).</strong> The onboarding's login-item
+  row writes a LaunchAgent that starts the msksd VM at every
+  login through the app itself: the plist launches <code>open</code> over
+  the bundle's identifier, and the app's new <code>--start-vm</code> arm
+  runs the bundled <code>limactl start</code> headless and exits. The
+  plist records no path to the app, so dragging <code>msks.app</code> out
+  of <code>/Applications</code>, renaming it, or a Gatekeeper-translocated
+  first launch never breaks the login boot. The
+  terminal-command row stands down on a translocated first run
+  rather than record its temporary path, and every login start
+  is recorded in <code>~/Library/Logs/msksd-vm-agent.log</code>, the file
+  a silent failure reads. The <a href="https://mcdonc.github.io/msks/installation/#the-apps-login-item">install chapter's login-item
+  section</a>
+  documents the behavior.</li>
+<li><strong>The app's optional terminal command (#1458).</strong> The first-run
+  window offers the <code>msks</code> terminal command with a checkbox, on
+  by default: two shims at <code>~/.local/bin</code> exec the app's own
+  entry points by absolute path, on ground the user already
+  owns. A foreign file at a shim path is kept and named. When
+  <code>~/.local/bin</code> is not on the shell's <code>PATH</code>, the row prints
+  the export line to add by hand; the shell profile stays the
+  operator's own to edit.</li>
+<li><strong>Voice dictation in the macOS app, without Homebrew (#1465).</strong>
+  The bundled app's dictate pill downloads its two engines on
+  first use: a first click asks, showing what will land and
+  each license (whisper.cpp under MIT, FFmpeg under
+  LGPL-2.1-or-later built with <code>--disable-gpl</code>), then fetches
+  the release's own pinned tarball, verifies it against the
+  digest baked into the bundle, and installs it under
+  <code>~/Library/Application Support/msks/dictation/</code>. The binaries
+  are re-verified on every recording start. The About box
+  carries the downloaded engines' licenses. The engines ship
+  as a release asset built from pinned source by the app's
+  build script.</li>
 <li><strong>The macOS app's first run is a window (#1457).</strong>
   <code>msks.app</code> opens an onboarding flow when no daemon answers:
   a row per setup step with its streamed output, and the
@@ -3704,11 +3790,12 @@ tagged <code>vX.Y.Z</code>.</p>
   from the window: the VM, the daemon inside it, and the
   client config land through the bundled <code>limactl</code> and wheel.
   The operator is never asked for a shell or a password.
-  The Start screen names the downloads it causes (the Debian
-  image, the daemon, and the workspace images that ship Claude
-  Code, pi, and herdr). A half-finished setup resumes where it
-  stopped, and the connection picker's <strong>Set up this Mac…</strong>
-  re-opens the flow when a working install later breaks.</li>
+  A half-finished setup resumes where it stopped, and the
+  connection picker's <strong>Set up this Mac…</strong> re-opens the flow
+  when a working install later breaks. The first run
+  downloads the Debian disk image the VM boots. The workspace
+  images created afterwards ship Claude Code, pi, and herdr;
+  the install chapter's macOS section lists their licenses.</li>
 <li><strong>The app bundle carries the phase-2 prerequisites (#1456).</strong>
   <code>msks-&lt;version&gt;-macos-arm64.app.zip</code> now ships a
   digest-pinned Lima 2.3.1 — <code>limactl</code> and the guest agent,
@@ -3746,6 +3833,22 @@ tagged <code>vX.Y.Z</code>.</p>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The first run's client config (#1477).</strong> The app's own
+  launch writes the first-run config template before the
+  onboarding window opens, and the setup's client-config phase
+  kept that placeholder as if it were the operator's file. The
+  managed daemon alias never landed, and the app could not
+  reach the daemon after the run. The phase now writes the
+  managed config over the generated template (any other
+  existing file still stays as it is).</li>
+<li><strong>The .app's application menu (#1479).</strong> The menu bar's
+  application menu said <code>About __main__.py</code>, <code>Hide
+__main__.py</code>, and <code>Quit __main__.py</code>. Python's <code>-m</code> rewrites
+  <code>sys.argv[0]</code> to the module's <code>__main__.py</code> path, and Qt
+  names those menu items from the argv the application is
+  constructed with. The window path constructs its
+  <code>QApplication</code> under the application's own name, and the
+  items read "msks".</li>
 <li><strong>The GUI on a Linux session that exports Qt plugin paths
   (#1472).</strong> A KDE session hands every child <code>QT_PLUGIN_PATH</code>
   pointing at the system's own Qt build. The client's Qt

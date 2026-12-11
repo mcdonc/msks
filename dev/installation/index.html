@@ -19,7 +19,7 @@
         <link rel="prev" href="./..">
       
       
-        <link rel="next" href="../doctor/">
+        <link rel="next" href="../macos-app/">
       
       
         
@@ -369,10 +369,54 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-two-macos-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two macOS install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-apps-login-item" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The app's login item
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-macos-apps-first-run-downloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the macOS app's first run downloads
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sizing-the-msksd-lima-vm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Sizing the msksd Lima VM
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removing-the-apps-install-from-a-mac" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing the app's install from a Mac
       </span>
     </span>
   </a>
@@ -449,6 +493,32 @@
   
 </nav>
       
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../macos-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1148,10 +1218,54 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-two-macos-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two macOS install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-apps-login-item" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The app's login item
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-macos-apps-first-run-downloads" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the macOS app's first run downloads
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#sizing-the-msksd-lima-vm" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
         Sizing the msksd Lima VM
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#removing-the-apps-install-from-a-mac" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing the app's install from a Mac
       </span>
     </span>
   </a>
@@ -1552,7 +1666,11 @@ removes the tree's contents as the installing user, then the
 emptied <code>/opt/msks</code> root through one sudo step.</p>
 <p>The run also writes the client config, <code>~/.config/msks/msks.yaml</code>,
 with a daemon alias that points a bare <code>msks</code> at the VM. The
-run's last line names that file. An existing file stays as it is.
+run's last line names that file. An existing file stays as it
+is. The one file written over is the first-run template the
+client generates on its first run. That placeholder is the
+client's own file, not the operator's edits: every line is a
+comment and nothing is set (#1477).
 When the kept file does not reach this daemon, the run prints
 the <code>MSKSC_URL</code>, <code>MSKSC_TOKEN</code>, and <code>MSKSC_CAFILE</code> exports beside
 the alias entry to paste into the file. Each export overrides its
@@ -1566,6 +1684,55 @@ Lima template is the host that shares Mac folders into workspaces.
 The VM mounts them under its reserved prefix and forwards each
 attached share to the workspace that asked for it; see the <a href="../mounts/#shares-on-a-macos-host">mounts
 chapter's macOS section</a>.</p>
+<h3 id="the-two-macos-install-shapes">The two macOS install shapes<a class="headerlink" href="#the-two-macos-install-shapes" title="Permanent link">&para;</a></h3>
+<p>The CLI tool's install and the app's are two shapes over one
+VM. The CLI tool creates <code>/opt/msks</code> (one sudo step) with the
+shared venv the brew-prefix links resolve through. Every
+account's bare <code>msks</code> runs the same install. The app never
+creates <code>/opt/msks</code>: its client is the bundle's own, its
+state root is <code>~/Library/Application Support/msks/</code>, and the
+optional terminal command (#1458) is a shim into
+<code>~/.local/bin</code> that execs the app's own entry point. An
+existing <code>/opt/msks</code> install is left alone by the app. Both
+shapes share the same <code>~/.config/msks/msks.yaml</code> and the same
+<code>~/.lima/msksd</code> VM. The app's own install steps are <a href="../macos-app/">the macOS
+app chapter</a>.</p>
+<h3 id="the-apps-login-item">The app's login item<a class="headerlink" href="#the-apps-login-item" title="Permanent link">&para;</a></h3>
+<p>The app keeps the VM coming back after a reboot. The
+onboarding's login-item row writes a LaunchAgent at
+<code>~/Library/LaunchAgents/com.msks.msksd-vm.plist</code>. launchd runs
+it at every login. The agent starts the VM through the app: it
+launches the app with <code>--start-vm</code>, and the app's start arm
+runs the bundled <code>limactl start</code> without opening a window. The
+process exits when the command does.</p>
+<p>The plist holds no path to the app. The agent asks
+LaunchServices to resolve the app by its bundle identifier, so
+dragging <code>msks.app</code> out of <code>/Applications</code>, or renaming it,
+leaves the login boot working. The start arm finds its own
+bundled <code>limactl</code> at run time, wherever the app was dragged.</p>
+<p>A first launch opened straight from the download can run from
+the temporary read-only location macOS makes for a quarantined
+app. That location dies with the process, so the app records
+it nowhere. The login item needs no change for this: its plist
+holds no path. The terminal command lands its shims only when
+the app runs from a persistent location. A first run from the
+temporary location tells you to move the app and run the setup
+again. The connection picker's <strong>Set up this Mac…</strong> entry
+re-opens the flow.</p>
+<p>Every login start writes a record to
+<code>~/Library/Logs/msksd-vm-agent.log</code>. That file is where a
+silent failure becomes readable: an app dragged to the Trash,
+for example, leaves the login agent failing with a named
+error there.</p>
+<h3 id="what-the-macos-apps-first-run-downloads">What the macOS app's first run downloads<a class="headerlink" href="#what-the-macos-apps-first-run-downloads" title="Permanent link">&para;</a></h3>
+<p>The macOS app bundle carries its own client, <code>limactl</code>, and the
+daemon's wheel. Nothing in the app's flow needs Homebrew or a
+shell. The app's first run still downloads the Debian disk image
+the msksd VM boots; the template pins that image. Every workspace
+created afterwards boots its own image. Those images ship Claude
+Code under Anthropic's commercial terms, the pi coding agent under
+MIT, and herdr under Apache-2.0. The <a href="../images/">images
+chapter</a> lists what they carry in full.</p>
 <h3 id="sizing-the-msksd-lima-vm">Sizing the msksd Lima VM<a class="headerlink" href="#sizing-the-msksd-lima-vm" title="Permanent link">&para;</a></h3>
 <p>The VM starts at the template's sizing — 4 CPUs, 8 GiB of memory, a
 60 GiB disk — and the sizing flags change it at creation and on every
@@ -1582,6 +1749,35 @@ floors are 2 CPUs, 4 GiB of memory, and 20 GiB of disk: the VM must
 hold the daemon and a workspace.</p>
 <p>When the VM's disk runs low, the daemon's storage warning and the 507
 refusal point at the same grow command. The fix is one re-run away.</p>
+<h3 id="removing-the-apps-install-from-a-mac">Removing the app's install from a Mac<a class="headerlink" href="#removing-the-apps-install-from-a-mac" title="Permanent link">&para;</a></h3>
+<p>The Settings page carries a <strong>Remove msks from this Mac…</strong> button. It
+opens a window that lists every piece the app created before it
+deletes anything: the msksd VM, the login item, the app's files under
+<code>~/Library/Application Support/msks/</code>, and the terminal command's two
+shims at <code>~/.local/bin</code>.</p>
+<p>The window lists each piece with its path and size. The VM row says
+what its removal means: the delete takes <code>~/.lima/msksd/</code> and every
+workspace's disk with it, so the workspace files under the VM's home
+are lost. You must type the VM's name, <code>msksd</code>, before the Remove
+button works.</p>
+<p>A checkbox offers the client config under <code>~/.config/msks/</code>
+(<code>msks.yaml</code>, the CA, and the token). It stands off by default,
+because the <code>msks</code> command on this Mac may still use it. With the
+checkbox on, the three files go and the directory goes with them when
+it holds nothing else. A file the app never wrote stays, and the row
+shows it.</p>
+<p>Each removal is a row with its result. A row that fails shows its
+piece and the run continues; the closing summary lists what remains
+to remove by hand. A bootout with no agent loaded never fails the
+login item's row. The row skips when no login item stands at all.
+Closing the window mid-removal stops the running command; the action
+is safe to open again.</p>
+<p>Three things stay on purpose. <code>/opt/msks</code> and the brew-prefix links
+of an earlier CLI install belong to the shell install;
+<code>msks-setup-macos-host --uninstall</code> removes them. A foreign
+<code>~/.local/bin/msks</code> stays with its bytes whole. And <code>msks.app</code> itself
+stays: drag it to the Trash to finish. The workspaces' mounted
+folders under your home keep their files, untouched by any of this.</p>
 <h2 id="linux-on-mac-hardware">Linux on Mac Hardware<a class="headerlink" href="#linux-on-mac-hardware" title="Permanent link">&para;</a></h2>
 <p>It doesn't work on Asahi. An Apple Silicon host whose kernel runs KVM
 in NV mode does not yet deliver guest interrupts

@@ -280,6 +280,32 @@
   
   
     <li class="md-nav__item">
+      <a href="../macos-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../doctor/" class="md-nav__link">
         
   
@@ -929,6 +955,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#building-the-macos-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Building the macOS app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1290,6 +1327,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#building-the-macos-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Building the macOS app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -1644,6 +1692,19 @@ rebuilds the wheel and re-runs the tool (every phase is idempotent,
 and the daemon restarts through its systemd unit). Use this path to
 verify a change end to end on the Mac itself; the Linux dev host
 above stays the faster inner loop.</p>
+<h3 id="building-the-macos-app">Building the macOS app<a class="headerlink" href="#building-the-macos-app" title="Permanent link">&para;</a></h3>
+<p><code>scripts/build-app.sh</code> builds the bundle the release publishes:
+<code>dist/msks.app</code> and <code>dist/msks.app.zip</code> from the tree in hand.
+Run it from the repo root inside the devenv shell. The first run
+fetches the pinned pieces (the interpreter, the Lima release,
+the dictation engine sources) and caches them under <code>vendor/</code>.
+<code>--release-name</code> gives the zip the release asset's name,
+<code>msks-&lt;version&gt;-macos-arm64.app.zip</code>. The macOS workflow's
+<code>build-app</code> job builds the bundle and runs the post-extract smoke
+(<code>scripts/smoke-app.sh</code>) whenever the Mac client surface changes.
+A broken bundle fails the lane before it fails a user. The
+<a href="../macos-app/">macOS app chapter</a> documents the user-facing
+install.</p>
 <h2 id="the-daemons-config-file">The daemon's config file<a class="headerlink" href="#the-daemons-config-file" title="Permanent link">&para;</a></h2>
 <p>The dev daemon runs bare: <code>scripts/dev-daemon.sh</code> points
 <code>MSKSD_CONFIG_DIR</code> at the devenv root. The daemon's durable
