@@ -45,7 +45,9 @@ note "codesign --verify --deep --strict: ok"
 
 # The Gatekeeper answer is part of the contract: an ad-hoc
 # build is the designed unidentified-developer shape — rejected
-# by spctl, opened once by the user's right-click → Open.
+# by spctl, passed by the user once per version through
+# Privacy & Security's Open Anyway (the bundle's floor is
+# macOS 15, which removed the right-click → Open route).
 GATEKEEPER="$(spctl -a -t exec -vv "$APP" 2>&1)" || true
 printf '%s\n' "$GATEKEEPER" | sed 's/^/   gatekeeper: /'
 case "$GATEKEEPER" in

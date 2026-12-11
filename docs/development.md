@@ -114,6 +114,21 @@ and the daemon restarts through its systemd unit). Use this path to
 verify a change end to end on the Mac itself; the Linux dev host
 above stays the faster inner loop.
 
+### Building the macOS app
+
+`scripts/build-app.sh` builds the bundle the release publishes:
+`dist/msks.app` and `dist/msks.app.zip` from the tree in hand.
+Run it from the repo root inside the devenv shell. The first run
+fetches the pinned pieces (the interpreter, the Lima release,
+the dictation engine sources) and caches them under `vendor/`.
+`--release-name` gives the zip the release asset's name,
+`msks-<version>-macos-arm64.app.zip`. The macOS workflow's
+`build-app` job builds the bundle and runs the post-extract smoke
+(`scripts/smoke-app.sh`) whenever the Mac client surface changes.
+A broken bundle fails the lane before it fails a user. The
+[macOS app chapter](macos-app.md) documents the user-facing
+install.
+
 ## The daemon's config file
 
 The dev daemon runs bare: `scripts/dev-daemon.sh` points

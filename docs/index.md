@@ -14,10 +14,14 @@ _msks_ runs on:
 
 - macOS on M3+ systems
 
+On a Mac, [the macOS app](macos-app.md) installs msks from one
+download.
+
 ## The reading order
 
 1. [**Installation**](installation.md): install the Python wheel, and the
-   commands that prepare hosts.
+   commands that prepare hosts. A Mac installs through
+   [**the macOS app**](macos-app.md) instead, from one download.
 2. [**The host doctor**](doctor.md): the command that
    checks the host for every tool the daemon and client executes,
    and suggests a fix for each problem found.
