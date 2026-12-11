@@ -3723,6 +3723,23 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The app's Update-daemon action (#1461).</strong> The Settings
+  page shows the daemon's version beside the app's own, and the
+  connection picker's button carries a marker while the two
+  differ: <code>⚠ update available</code> when the app is the newer side,
+  <code>⚠ the app wants updating</code> when the daemon is. On a Mac, while
+  the window is connected to the managed VM's daemon and the
+  app is the newer side, an <strong>Update daemon…</strong> button re-runs
+  the onboarding's bootstrap over the wheel the bundle carries
+  (never a PyPI release) and restarts the daemon's unit. The
+  running workspaces stop for the update and start again when
+  it finishes; a window confirms both before anything runs, and
+  an interrupted update records the workspaces it stopped so
+  the next run starts them. A newer daemon shows the direction's
+  words and no button, never a downgrade. The <a href="https://mcdonc.github.io/msks/installation/#updating-the-vms-daemon-from-the-app">install chapter's
+  update
+  section</a>
+  documents the action.</li>
 <li>
 <p><strong>The macOS app chapter (#1454).</strong> The docs site carries the
   app's install page: the release asset, the drag to

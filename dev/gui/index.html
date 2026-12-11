@@ -648,6 +648,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-daemons-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The daemon's version
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#daemon-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1494,6 +1505,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#the-daemons-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The daemon's version
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#daemon-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1632,6 +1654,13 @@ they carry an address.</p>
 current screens close and fresh ones open over the new
 connection. Shell sessions open on the old connection close with
 it.</p>
+<p>The picker's button carries the version-skew marker while the
+daemon's version and this app's differ. <code>⚠ update available</code>
+appends to the connection's name when the app is the newer
+side. <code>⚠ the app wants updating</code> appends when the daemon is the
+newer side. Hovering the button shows both versions. The <a href="#the-settings-tab">Settings
+tab</a> shows the pair and, on a Mac, carries the
+<strong>Update daemon…</strong> button the marker points at.</p>
 <h2 id="the-main-window">The main window<a class="headerlink" href="#the-main-window" title="Permanent link">&para;</a></h2>
 <p>The window opens on four top-level tabs: <strong>Workspaces</strong>,
 <strong>Images</strong>, <strong>Secrets</strong>, and <strong>Settings</strong>.</p>
@@ -2333,11 +2362,42 @@ A list-form value (<code>terminal_open_cmd</code>, <code>ssh_options</code>,
 <code>screenshot_command</code>) shows its string form, shell-joined. A field
 you change saves the string form. A list you leave alone stays a
 list in the file.</p>
-<p>On a Mac the button row carries one more control, right of the
-stretch and apart from the settings edits: <strong>Remove msks from
-this Mac…</strong>. It opens the removal window the <a href="../installation/#removing-the-apps-install-from-a-mac">install chapter</a>
+<p>On a Mac the button row carries two more controls, right of the
+stretch and apart from the settings edits: <strong>Update daemon…</strong>
+(#1461) and <strong>Remove msks from this Mac…</strong>. The <strong>Remove</strong>
+button opens the removal window the <a href="../installation/#removing-the-apps-install-from-a-mac">install chapter</a>
 documents. The button edits no setting and never reads the page's
-fields: the window it opens owns everything it touches.</p>
+fields: the window it opens owns everything it touches. The
+<strong>Update daemon…</strong> button stands beside it; the version pair's
+row above the buttons carries both versions and the button's
+ground. Every platform's page carries the pair's row: the
+direction the pair carries is the connection's own fact, whatever
+installs the client.</p>
+<h3 id="the-daemons-version">The daemon's version<a class="headerlink" href="#the-daemons-version" title="Permanent link">&para;</a></h3>
+<p>A row above the page's buttons shows the daemon's version
+beside this app's own. The row reads the daemon's <code>/health</code>
+word on every connection the events feed makes, so it follows
+the window the connection picker re-dials and the daemon the
+update restarts. While the pair agrees the row reads <code>this app
+and the daemon both run &lt;version&gt;</code>.</p>
+<p>When the pair disagrees the row carries the direction's own
+words: <code>update available</code> when the app is the newer side, <code>the
+app wants updating</code> when the daemon is. On a Mac the
+<strong>Update daemon…</strong> button stands while the app is the newer
+side, the app's bundle carries its wheel, and the window's
+connection is the managed VM's daemon (the one the update
+restarts). A window re-dialed to another daemon keeps the pair
+row's facts and holds no button. The update installs the
+carried wheel, restarts the VM's daemon, and stops the running
+workspaces, then starts them again when it finishes. The
+confirmation shows all of it before anything runs. The <a href="../installation/#updating-the-vms-daemon-from-the-app">install
+chapter's update
+section</a>
+documents the whole action.</p>
+<p>A daemon newer than the app shows the direction's words and no
+<strong>Update</strong> button: the update never downgrades the daemon. When
+the app itself is behind, a newer app release brings the pair
+level again.</p>
 <h3 id="daemon-aliases">Daemon aliases<a class="headerlink" href="#daemon-aliases" title="Permanent link">&para;</a></h3>
 <p>The <strong>Daemon aliases</strong> group on <strong>Connection</strong> lists the file's
 aliases with their addresses. <strong>Add…</strong> asks for a name and opens an
