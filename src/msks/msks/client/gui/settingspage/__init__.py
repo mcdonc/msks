@@ -13,11 +13,17 @@ launch, and only the dictation settings, which the running window
 re-resolves, apply for the session.
 
 On the one platform whose app owns the install, the button row
-carries one more control beside **Revert** (#1460): the
-**Remove msks from this Mac…** button, right of the stretch and
-apart from the settings edits. It opens the removal window
-(:mod:`..uninstall`) — a machine-level action that never reads
-or writes the page's fields.
+carries two more controls beside **Revert**, right of the
+stretch and apart from the settings edits: the **Update
+daemon…** button (#1461) and the **Remove msks from this
+Mac…** button (#1460). Above the row, the version pair's line
+names the daemon's version beside the app's own, and carries
+the direction's words when they disagree; **Update daemon…**
+stands only while the app is the newer side and a wheel is in
+hand, and opens the update window
+(:mod:`..updatedaemon`). The **Remove** button opens the
+removal window (:mod:`..uninstall`) — a machine-level action
+that never reads or writes the page's fields.
 
 The page shows the *effective* settings and seeds its fields from
 them: a key a shell export pins reads as the variable's value and
@@ -87,14 +93,17 @@ from ...config import (
     save_keys,
 )
 from ...dictate import download_model, list_sources
+from ...hostsetup_macos.update import RUNNING_STATES, UpdateFlow
 from ..connection import launchless
 from ..dictatekeys import DictateSettings, resolve
 from ..dictatepill import DictationPill, seat_pill
 from ..focuswalk import first_tab_stop
+from ..skew import APP_NEWER, READING, app_version, direction, pair_line
 from ..statusflash import StatusFlash
 from ..tabstyle import mark_active
 from ..tintedlabel import TintedLabel
 from ..uninstall import RemoveDialog
+from ..updatedaemon import UpdateDialog, start_through, wheel_in_hand
 from .connection import ConnectionPanel
 from .dictate import DictatePanel
 from .fields import Panel
@@ -154,6 +163,11 @@ NOTHING_TO_SAVE = "nothing to save: the fields stand as saved"
 #: page's one machine-level action, its own words.
 REMOVE_LABEL = "Remove msks from this Mac…"
 
+#: The Update-daemon button's label (#1461): the app's own
+#: action over the VM's daemon, its own words. It stands only
+#: while this app is the newer side and a wheel is in hand.
+UPDATE_LABEL = "Update daemon…"
+
 
 def session_document(operator: dict, values: dict) -> dict:
     """The document a session-only apply holds (#1224, #1226):
@@ -210,6 +224,16 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         self.daemon_down = False
         self.outage_text = ""
         self.dirty = False
+        # The version pair's row (#1461): the daemon's word as
+        # the last health answer landed it, the pair line it
+        # paints, and the update ground the tree's wiring seats
+        # — the listing whose rows name what runs, the bridge
+        # whose start route brings them back.
+        self.theirs: str | None = None
+        self.pair = QtWidgets.QLabel(READING, self)
+        self.pair.setWordWrap(True)
+        self.update_listing = None
+        self.update_bridge = None
         # The subtabs in the strip's order (#1226), each under its
         # own name for the tests and the docs chapter.
         self.connection = ConnectionPanel(self)
@@ -325,26 +349,38 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         on the one platform whose app owns the install, the
         removal button beside them (#1460): right of the
         stretch, apart from the settings edits, so the
-        destructive action never reads as one of them."""
+        destructive action never reads as one of them. The
+        Update-daemon button (#1461) joins it there: hidden
+        until a landed pair says this app is the newer side and
+        a wheel is in hand, so an agreeing install carries no
+        dead button."""
         self.apply_button = QtWidgets.QPushButton("Apply", self)
         self.apply_button.clicked.connect(self.apply)
         self.reload_button = QtWidgets.QPushButton("Revert", self)
         self.reload_button.clicked.connect(self.revert)
         self.remove_button: QtWidgets.QPushButton | None = None
+        self.update_button: QtWidgets.QPushButton | None = None
         if sys.platform == "darwin":
             self.remove_button = QtWidgets.QPushButton(REMOVE_LABEL, self)
             self.remove_button.clicked.connect(self.remove_from_mac)
+            self.update_button = QtWidgets.QPushButton(UPDATE_LABEL, self)
+            self.update_button.clicked.connect(self.update_daemon)
+            self.update_button.setVisible(False)
 
     def layout_page(self) -> None:
         """The page's rows (#1226): the strip, the panel, the
-        buttons, and the status line with the dictate pill."""
+        version pair's row (#1461), the buttons, and the status
+        line with the dictate pill."""
         page = QtWidgets.QVBoxLayout(self)
         page.addWidget(self.bar)
         page.addWidget(self.stack, stretch=1)
+        page.addWidget(self.pair)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
         buttons.addWidget(self.reload_button)
         buttons.addStretch(1)
+        if self.update_button is not None:
+            buttons.addWidget(self.update_button)
         if self.remove_button is not None:
             buttons.addWidget(self.remove_button)
         page.addLayout(buttons)
@@ -374,6 +410,88 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         key notice's answer, where the key files and **Create new
         key…** stand."""
         self.bar.setCurrentIndex(self.panels.index(self.identity))
+
+    @QtCore.Slot(str)
+    def land_pair(self, theirs: str) -> None:
+        """The version pair landed (#1461): both words on the
+        pair row with the direction's own words, and — on the
+        one platform whose app owns the update — the
+        Update-daemon button standing while this app is the
+        newer side and a wheel is in hand. A daemon newer than
+        the app never offers the button: the pair's words name
+        the app-update direction instead (#1462), never a
+        downgrade. The empty word never rides — the caller
+        lands a word the daemon answered."""
+        self.theirs = theirs
+        self.pair.setText(pair_line(theirs, app_version()))
+        if self.update_button is None:
+            return
+        ready = (
+            direction(theirs, app_version()) == APP_NEWER and wheel_in_hand()
+        )
+        self.update_button.setVisible(ready)
+        self.update_button.setEnabled(ready)
+
+    def seat_update(self, listing, bridge) -> None:
+        """The update action's ground (#1461): the listing whose
+        last answer names the rows that run, and the bridge
+        whose start route brings them back. Seated by the tree's
+        wiring at each landing; the page's own fields never ride
+        the action."""
+        self.update_listing = listing
+        self.update_bridge = bridge
+
+    def refresh_listing(self) -> None:
+        """The listing's refresh after a landed update (#1461):
+        the rows re-read — the workspaces' restarts and the
+        daemon's own version answer land together."""
+        if self.update_listing is not None:
+            self.update_listing.refresh()
+
+    def build_flow(self) -> UpdateFlow:
+        """The update flow over the seated ground: the running
+        rows from the listing's last answer, each workspace's
+        start through the bridge, and the defaults the flow's
+        own construction takes — the bundle's limactl, the
+        bundle's wheel, never a PyPI release."""
+        listing, bridge = self.update_listing, self.update_bridge
+
+        def running() -> list[str]:
+            rows = listing.daemon_rows if listing is not None else {}
+            return [
+                workspace
+                for workspace, row in rows.items()
+                if row.get("status") in RUNNING_STATES
+            ]
+
+        def restarter(workspace: str) -> str | None:
+            return start_through(bridge, workspace)
+
+        return UpdateFlow(running=running, restarter=restarter)
+
+    @QtCore.Slot()
+    def update_daemon(self) -> None:
+        """The update window (#1461) over the page's window: the
+        confirmation names the pair, the running workspaces that
+        stop and start again, and the wheel the update installs.
+        A successful run repaints the pair as agreeing — the
+        bootstrap's own coherence guard proved the installed
+        version equals this app's — and re-reads the listing so
+        the connection bar's marker clears from the daemon's own
+        answer."""
+        dialog = UpdateDialog(
+            self.window(), flow=self.build_flow(), theirs=self.theirs
+        )
+        try:
+            dialog.exec()
+            if dialog.succeeded:
+                self.land_pair(app_version())
+                self.refresh_listing()
+        finally:
+            # Repeated clicks never accumulate dead dialogs: the
+            # modal loop ends here and the dialog leaves with it
+            # (the removal window's own rule).
+            dialog.deleteLater()
 
     @QtCore.Slot()
     def remove_from_mac(self) -> None:

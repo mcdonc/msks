@@ -495,11 +495,23 @@ def wire_tree(
     listing and the other tabs never show under a hidden strip;
     the unlock follows the fresh tree, its outcome flashing on the
     listing and the offer of the daemon's locked rows going out at
-    once; and the tree remembers its bridge and shell."""
+    once; the version pair follows the fresh bridge, its answer
+    landing the connection bar's marker and the Settings page's
+    pair row with the Update button (#1461), the page seated
+    with the listing and bridge the update action drives; and
+    the tree remembers its bridge and shell."""
     shell.listing.host_presets(connections.presets())
     shell.listing.connection_picked.connect(reconnect)
     shell.detail.chrome_hidden.connect(tabs.set_bar_hidden)
     unlock.retarget(bridge, shell.listing, secrets)
+    pair = tree.get("pair")
+    if pair is not None:
+        pair.retarget(bridge)
+        pair.skew_landed.connect(shell.listing.connection.show_skew)
+        page = tree.get("settings")
+        if page is not None:
+            pair.skew_landed.connect(page.land_pair)
+            page.seat_update(shell.listing, bridge)
     offer = tree.get("onboarding")
     if offer is not None:
         offer(shell)
@@ -830,6 +842,18 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     from .onboarding import seat_app_onboarding
 
     seat_app_onboarding(window, conf, connections, landing, tree)
+    # The version pair (#1461): one controller over the window's
+    # whole life, standing past the strip's swaps the unlock flow
+    # does — each landing retargets it at its own bridge, and
+    # every health word it lands drives the connection bar's
+    # marker and the Settings page's pair row with the Update
+    # button. The controller rides the tree the landing wires.
+    # allow-deferred-import — the update window's module carries
+    # the screens' own contract: PySide6 at module scope there,
+    # loaded only on the window path.
+    from .updatedaemon import VersionPair
+
+    tree["pair"] = VersionPair()
     shell = landing.land()
     # allow-deferred-import — the terminal zoom (#976, #1425)
     # carries the screen modules' own contract: PySide6 at

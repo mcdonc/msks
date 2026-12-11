@@ -444,6 +444,36 @@ silent failure becomes readable: an app dragged to the Trash,
 for example, leaves the login agent failing with a named
 error there.
 
+### Updating the VM's daemon from the app
+
+The app keeps the VM's daemon at the app's own version. The
+connection picker's button carries the version-skew marker
+while the two differ, and the Settings tab's row names both
+versions. When the app is the newer side, the row carries the
+**Update daemon…** button.
+
+The button opens a confirmation window: it names both versions,
+the running workspaces that stop for the update, and the wheel
+the app carries that the update installs. **Update** runs the
+same bootstrap the first run ran — the carried wheel copied
+into the VM, the daemon's unit restarted — through the app's
+own bundled `limactl`, and shows a row per step with the
+commands' streamed output. The update never consults PyPI: the
+wheel it installs is the one in the app's bundle, at the app's
+version.
+
+The running workspaces stop when the daemon's unit restarts,
+and the update starts them again when it finishes. A workspace
+whose start refuses is named in the window and stays stopped;
+start it from the workspaces list. Closing the window mid-update
+stops the running command — the steps are idempotent, so opening
+the window again finishes what a close left standing.
+
+A daemon newer than the app shows the direction's words and no
+**Update** button: the update never downgrades the daemon. When
+the app itself is behind, a newer app release brings the pair
+level again.
+
 ### What the macOS app's first run downloads
 
 The macOS app bundle carries its own client, `limactl`, and the
