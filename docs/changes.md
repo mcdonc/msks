@@ -8,6 +8,23 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **`msks --version` (#1464).** Prints this client's version
+  word and exits — `msks 0.15.2`. The ask answers before any
+  config read or daemon contact, so it works on a broken
+  install too. On a Mac with the app bundle,
+  `msks.app/Contents/MacOS/msks --version` prints the same
+  word from inside the bundle.
+- **The release smoke on the macOS app (#1464).** The release
+  workflow's smoke on the built bundle now drives the app far
+  enough that a broken bundle fails the run instead of a user's
+  first launch: every launcher exec, the app's own `--version`
+  word, the bundled `limactl`'s answer, and the GUI built
+  offscreen and painted to a PNG beside a live terminal. The
+  PNGs and the Gatekeeper transcript attach to the workflow
+  run. A nightly run of the same workflow builds and smokes
+  the bundle from `main` between releases. A Qt bump or a
+  wheel change that breaks the bundle surfaces in the night's
+  run, before a tag.
 - **The app's own update check (#1462).** The macOS app checks
   the latest GitHub release on launch and from the Settings
   tab's **Check for updates…** button, sending nothing but the

@@ -292,7 +292,10 @@ identity = 2
 # #1462: the app-update leaf orders the release's tag against
 # the app's own word — the ordering rule the check's newer
 # question takes (module edge + the name).
-spec = 50
+# #1464: the CLI's root --version flag prints the client's own
+# word — the module edge beside the name, the same +2 the
+# skew notice's read took.
+spec = 52
 
 [snapshot.config]
 configio = 3
