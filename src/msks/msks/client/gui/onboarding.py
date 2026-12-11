@@ -54,6 +54,10 @@ WORDS = {
 #: The window's own title.
 TITLE = "Set up this Mac for msks"
 
+#: The terminal-command checkbox's label (#1458): the row's own
+#: offer, on by default.
+COMMAND_LABEL = "Also install the msks command for the terminal"
+
 #: How many lines the streamed detail keeps, the tail the window
 #: shows: the phases' lines are the CLI's own progress words,
 #: minutes-long in the VM phases — the tail proves the run is
@@ -170,6 +174,8 @@ class OnboardingDialog(QtWidgets.QDialog):
         self.worker: Worker | None = None
         self.succeeded = False
         self.rows = {name: Row(name, self) for name in PHASE_NAMES}
+        self.command = QtWidgets.QCheckBox(COMMAND_LABEL, self)
+        self.command.setChecked(True)
         self.detail = QtWidgets.QPlainTextEdit(self)
         self.detail.setReadOnly(True)
         self.detail.setMaximumBlockCount(DETAIL_LINES)
@@ -185,6 +191,7 @@ class OnboardingDialog(QtWidgets.QDialog):
         rows = QtWidgets.QVBoxLayout()
         for name in PHASE_NAMES:
             rows.addWidget(self.rows[name])
+        rows.addWidget(self.command)
         layout = QtWidgets.QVBoxLayout(self)
         layout.addLayout(rows)
         layout.addWidget(self.detail, stretch=1)
@@ -211,7 +218,10 @@ class OnboardingDialog(QtWidgets.QDialog):
         """Start (or resume) the flow on a worker thread: the
         runner's stop flag tied to this dialog's close, the
         events crossing as queued signals, and the buttons
-        standing down while it runs."""
+        standing down while it runs. The command checkbox rides
+        into the flow before the thread starts — the choice the
+        Terminal-command row reads (#1458)."""
+        self.flow.install_command = self.command.isChecked()
         self.start.setEnabled(False)
         self.detail.clear()
         self.worker = Worker()
