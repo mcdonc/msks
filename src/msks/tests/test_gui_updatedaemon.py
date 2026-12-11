@@ -844,6 +844,24 @@ def test_the_controller_lands_the_word_and_keeps_the_silence() -> None:
     assert bridge.calls == [(SKEW_KEY, "health", ())] * 2
 
 
+def test_the_controller_ignores_the_bridge_s_other_flights() -> None:
+    """The bridge's other answers are not the pair's (#1461): a
+    key that is not the pair's own crosses on_succeeded and
+    on_failed untouched — no landing, no re-read, the controller
+    answering only its own flight."""
+    pair = VersionPair()
+    bridge = StubBridge()
+    words: list[str] = []
+    pair.skew_landed.connect(words.append)
+    pair.retarget(bridge)
+    bridge.hub.succeeded.emit("workspaces-list", [{"id": "ws-1"}])
+    bridge.hub.failed.emit("workspaces-start", SimpleNamespace())
+    assert words == []
+    assert len(bridge.calls) == 1  # the retarget's read alone
+    bridge.hub.succeeded.emit(SKEW_KEY, {"version": "0.15.2"})
+    assert words == ["0.15.2"]
+
+
 def test_the_controller_follows_the_fresh_bridge_only() -> None:
     """The retarget's rule (#1461): a landed tree's answers land
     and the retired bridge's never — the late health answer of
