@@ -49,6 +49,7 @@ on:
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements
       - "scripts/smoke-app.sh" # the post-extract smoke (#1453)
+      - "scripts/smoke-app-gui.py" # its GUI pass (#1464)
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -74,6 +75,7 @@ on:
       - "scripts/build-app.sh" # the macOS app builder (#1452)
       - "scripts/app/**" # its launcher and entitlements
       - "scripts/smoke-app.sh" # the post-extract smoke (#1453)
+      - "scripts/smoke-app-gui.py" # its GUI pass (#1464)
       - "uv.lock" # a lock refresh can move the client closure
       - ".github/workflows/macos.yml"
       - "pyproject.toml"
@@ -208,11 +210,14 @@ jobs:
   # three launcher stubs with no Python on PATH — and the zip
   # roundtrip below adds the post-extract smoke the release
   # workflow runs (scripts/smoke-app.sh: the strict codesign
-  # verify, the Gatekeeper rejection, and the same execs after
+  # verify, the Gatekeeper rejection, the same execs, the
+  # stub's --version word, and the GUI pass (#1464 — the
+  # window painted offscreen over a stopped bridge) after
   # the bundle survived ditto's zip and unzip), so the release
   # lane's contract is proven per-PR, not only at a tag. The
   # double-click itself needs a GUI session the runner's
-  # environment does not provide. The artifact rides every PR
+  # environment does not provide. The bundle and the smoke's
+  # report (the PNGs and the spctl transcript) ride every PR
   # that touches the builder for a manual open.
   build-app:
     if: github.event_name != 'schedule'
@@ -235,7 +240,19 @@ jobs:
           set -- dist/msks-*-macos-arm64.app.zip
           [ "$#" -eq 1 ] || { echo "expected one app zip, found: $*"; exit 1; }
           ditto -x -k "$1" "$RUNNER_TEMP/app-smoke"
-          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
+          # --report (#1464): the smoke's PNGs and the spctl
+          # transcript attach beside the bundle below.
+          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app" \
+            --report "$RUNNER_TEMP/smoke-report"
+
+      - name: Attach the smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-smoke-report
+          path: ${{ runner.temp }}/smoke-report
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Stage the bundle
         uses: actions/upload-artifact@v4

@@ -7,6 +7,7 @@ Here's an overview of the common command set:
 
 ```bash
 msks                         # the GUI window
+msks --version               # this client's version word
 msks tui                     # the workspace tree TUI
 msks ls                      # what exists, and what state is it in
 msks create ws                # make a workspace
@@ -22,6 +23,12 @@ msks stop ws                  # power it off
 msks rm ws                    # delete it (and its data)
 msks agent-card               # print the agent reference card (#842)
 ```
+
+`msks --version` prints the client's own version word (`msks 0.15.2`) and
+exits. It reads no config file and dials no daemon, so it answers on a
+broken install too. On a Mac with the app bundle,
+`msks.app/Contents/MacOS/msks --version` prints the same word from inside
+the bundle.
 
 The client and the daemon ship in the same Python distribution, but they might
 be run from different installation directories, so daemon and client versions

@@ -10,6 +10,7 @@ commands.
 
 import typer
 
+from ...spec.version import __version__
 from ..agentcard import AGENT_CARD_MD
 from ..config import bootstrap
 from ..console import run_workspace_shell
@@ -112,31 +113,53 @@ def root(
         help="the client config file to read, or 'none' for "
         "environment only (#314)",
     ),
+    version: bool = typer.Option(
+        False,
+        "--version",
+        help="print this client's version and exit",
+    ),
 ) -> int:
     """A bare ``msks`` opens the GUI window (#1221); ``msks tui``
     is the workspace tree TUI (#309)."""
-    # The config bootstrap runs before every command body (#314):
-    # the file's and the flag's winners are in the environment by
-    # the time any reader looks — except on a help screen, where
-    # the operator is reading, not connecting, and a broken config
-    # file must not hide the help; and except on agent-card, whose
-    # reference text is read the same way (#842 review).
-    if not help_requested(cliapp.invocation_tokens) and not card_requested(
-        cliapp.invocation_tokens
-    ):
-        cliapp.invoked_conf = bootstrap(daemon, config)
-        # The version-skew notice (#706): one best-effort /health
-        # roundtrip per invocation, on the conditions
-        # :func:`skew_probe_wanted` names (an in-process transport
-        # is the tests' seam, the image group has an offline
-        # member, and --json keeps stderr one object, #841).
-        if skew_probe_wanted(cliapp.invocation_tokens, ctx):
-            notice_daemon_version_skew()
+    # The version word is offline text (#1464): the ask answers
+    # before the config bootstrap and the skew probe, the same
+    # exemption the help screens and the agent card carry — a
+    # broken config file must not hide it, and no daemon is
+    # dialed for a word the install alone knows. The word is the
+    # spec leaf's own, the same one the skew notice prints.
+    if version:
+        print(f"msks {__version__}")
+        return 0
+    cliapp.invoked_conf = bootstrap_for_the_body(daemon, config, ctx)
     if ctx.invoked_subcommand is None:
         # The decorator's edge, same as every command: a Ctrl-C in
         # the window is one line, not typer's silent 130.
         return one_line_interrupts(run_gui)(conf=cliapp.invoked_conf)
     return 0
+
+
+def bootstrap_for_the_body(daemon, config, ctx):
+    """The config bootstrap before every command body (#314),
+    answering the resolved config: the file's and the flag's
+    winners are in the environment by the time any reader looks.
+
+    Two exemptions — a help screen, where the operator is
+    reading, not connecting, and a broken config file must not
+    hide the help; and agent-card, whose reference text is read
+    the same way (#842 review). The version-skew notice (#706)
+    rides the same gate: one best-effort ``/health`` roundtrip
+    per invocation, on the conditions :func:`skew_probe_wanted`
+    names (an in-process transport is the tests' seam, the image
+    group has an offline member, and --json keeps stderr one
+    object, #841)."""
+    if help_requested(cliapp.invocation_tokens) or card_requested(
+        cliapp.invocation_tokens
+    ):
+        return None
+    conf = bootstrap(daemon, config)
+    if skew_probe_wanted(cliapp.invocation_tokens, ctx):
+        notice_daemon_version_skew()
+    return conf
 
 
 @app.command("ls")

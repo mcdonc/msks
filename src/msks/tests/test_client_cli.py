@@ -5275,6 +5275,41 @@ def test_help_exits_through_system_exit_zero(
     assert "one JSON document" in help_flat(capsys.readouterr().out)
 
 
+def test_the_version_flag_prints_the_word_and_dials_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``msks --version`` prints the spec leaf's word and exits 0
+    (#1464): offline text, the same exemption class the help
+    screens and the agent card carry — neither the config
+    bootstrap nor the skew probe runs, so no dial and no file
+    read stands between the ask and the answer."""
+    client_env(monkeypatch)
+
+    def refused(*args, **kwargs):
+        raise AssertionError("the version ask reached the network")
+
+    monkeypatch.setattr(workspaces.listing, "fetch_health", refused)
+    monkeypatch.setattr(cli.wscommands, "bootstrap", refused)
+    assert cli.main(["--version"]) == 0
+    assert capsys.readouterr().out == f"msks {client_version}\n"
+
+
+def test_the_version_flag_ignores_a_broken_config(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A malformed client config file does not hide ``--version``
+    (#1464): the word answers before the bootstrap that would
+    refuse, the same guarantee ``--help`` carries — the ask is
+    the install's own, not the daemon's."""
+    client_env(monkeypatch)
+    (tmp_path / "msks.yaml").write_text("daemons: [not, a, map]\n")
+    monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path))
+    assert cli.main(["--version"]) == 0
+    assert capsys.readouterr().out == f"msks {client_version}\n"
+
+
 def lab_config(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
     """The client environment over a config file with one alias,
     ``lab``, active: the resolved config a flagged or an ambient
