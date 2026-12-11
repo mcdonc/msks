@@ -30,8 +30,10 @@ spawned shells re-invoke the client through
 :func:`msks.client.reinvoke.module_argv` — ``sys.executable
 -m msks.client.cli`` — and inside the bundle ``sys.executable``
 is the bundled interpreter under ``Contents/Resources/Python``
-whose site-packages carry ``msks`` (the smoke's bundled
-interpreter arm pins the resolution live), so a shell the GUI
+whose site-packages carry ``msks`` (the smoke pins the stub's
+exec of that interpreter and its package set; the GUI's own
+door was verified live against the running VM's daemon), so a
+shell the GUI
 opens and a shim-opened CLI are the same client over the same
 config.
 """
@@ -91,9 +93,11 @@ def shim_body(contents: Path, command: str) -> str:
     """One shim's script: the bundle's entry point exec'd by
     absolute path — the GUI's own binary under ``--cli`` for
     ``msks``, the shipped bin stub for the popup. The path is
-    shell-quoted for every byte a bundle's location can carry
-    (a drag to a quoted or expanded name stays a literal exec,
-    never a syntax error or a command the path spells)."""
+    shell-quoted and byte-faithful for every path a bundle's
+    location can carry: quoted names stay a literal exec,
+    expanded names never spell a command, and non-UTF-8 bytes
+    land as the bytes they are (the write reads the read's
+    surrogateescape mirror)."""
     entry = (
         contents / "MacOS" / "msks"
         if command == "msks"
@@ -105,9 +109,11 @@ def shim_body(contents: Path, command: str) -> str:
 
 
 def local_bin_on_path() -> bool:
-    """Whether the shell's ``PATH`` carries ``~/.local/bin``:
-    each entry resolved beside the dir itself, the question
-    the row's PATH note answers."""
+    """Whether this process's ``PATH`` carries ``~/.local/bin``:
+    each entry compared after ``expanduser`` (a ``..``-carrying
+    or symlinked entry can miss — the note errs to printing).
+    The GUI process inherits launchd's PATH, which never
+    carries the dir; the note is advisory either way."""
     entries = [
         Path(entry).expanduser()
         for entry in os.environ.get("PATH", "").split(os.pathsep)
@@ -139,7 +145,13 @@ def land_one_shim(contents: Path, command: str, tell: Tell) -> str:
         return f"kept a foreign {command}"
     try:
         LOCAL_BIN.mkdir(parents=True, exist_ok=True)
-        path.write_text(shim_body(contents, command))
+        # surrogateescape on the write mirrors the read's: a
+        # bundle path carrying a non-UTF-8 byte (a shell mv's
+        # raw bytes; Finder cannot make one) lands those bytes
+        # in the shim as-is — /bin/sh is byte-oriented and execs
+        # the right path — never a UnicodeEncodeError climbing
+        # raw out of the flow.
+        path.write_text(shim_body(contents, command), errors="surrogateescape")
         path.chmod(0o755)
     except OSError as exc:
         raise MacSetupError(

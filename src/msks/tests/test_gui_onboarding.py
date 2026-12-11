@@ -1760,19 +1760,26 @@ def test_the_shim_body_is_shell_safe_for_every_legal_bundle_path(
 
     from msks.client.hostsetup_macos.shims import shim_body
 
-    wild = Path('/Applications/we"ird $HOME `id` dir/msks.app/Contents')
-    body = shim_body(wild, "msks")
-    # a shell parses the script whole: the quoted path is a
-    # literal exec, never a syntax error or an expansion
+    wild = tmp_path / 'we"ird $HOME `id` dir'
+    wild.mkdir()
+    entry = wild / "entry"
+    entry.write_text('#!/bin/sh\ntouch "$0.marker"\n')
+    entry.chmod(0o755)
+    # the shim over the wild-named dir: the body execs its entry
+    # by the literal path — a parse (sh -n) and a real execution
+    # both prove the quoting (an unquoted $ or ` would expand or
+    # explode; a broken quote would not parse)
+    body = shim_body(wild, "msks").replace(
+        str(wild / "MacOS" / "msks"), str(entry)
+    )
     script = tmp_path / "quote-check.sh"
     script.write_text(body)
+    script.chmod(0o755)
     done = subprocess.run(
-        ["/bin/sh", "-n", str(script)], capture_output=True, text=True
+        ["/bin/sh", str(script)], capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
-    # and the path stays literal: the quoted form carries every
-    # shell-active byte
-    assert '"' in body or "$" not in body
+    assert Path(f"{entry}.marker").exists()  # the exec ran, literally
 
 
 def test_the_opt_pin_expodes_the_venv_seams_directly(
