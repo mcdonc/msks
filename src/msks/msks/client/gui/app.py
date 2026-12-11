@@ -134,7 +134,9 @@ DEFAULT_HEIGHT = 720
 FONT_SCALE_ENV = "MSKSC_GUI_FONT_SCALE"
 
 #: The argv the window's ``QApplication`` is constructed with
-#: (#1479): one word, the application's own name. Python's
+#: (#1479): one word, the application's own name — the window
+#: title's own constant, so the menu items and the title's
+#: other homes cannot drift. Python's
 #: ``-m`` rewrites ``sys.argv[0]`` to the module's
 #: ``__main__.py`` path before the window path runs, and Qt
 #: takes the macOS application menu's items (About, Hide,
@@ -142,7 +144,7 @@ FONT_SCALE_ENV = "MSKSC_GUI_FONT_SCALE"
 #: covers the menu's title alone. A controlled argv keeps
 #: every item reading "msks"; the CLI's own arguments are
 #: Qt's never to parse, and none are passed through.
-APP_ARGV = ["msks"]
+APP_ARGV = [WINDOW_TITLE]
 
 #: The saved window geometry's file name, under the client
 #: state root (#939): the window opens where it last closed,

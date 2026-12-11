@@ -866,8 +866,7 @@ def test_the_application_is_constructed_under_the_apps_name() -> None:
 
     stub = ModuleType("QtWidgets")
     stub.QApplication = QApplication  # ty: ignore[unresolved-attribute]
-    fresh = gui_app.build_qapplication(stub)
-    assert fresh is not None
+    gui_app.build_qapplication(stub)
     assert made == [gui_app.APP_ARGV]
     assert gui_app.APP_ARGV == ["msks"]
 

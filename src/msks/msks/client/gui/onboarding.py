@@ -9,6 +9,13 @@ on them — driven through the #1455 seam by
 mid-phase sets the runner's stop flag and the phase cancels
 cleanly, the state remembering the row for the resume.
 
+The module also hosts the window path's onboarding hooks —
+:func:`offer_onboarding` (the dialog's open and the successful
+run's re-dial) and the two seating helpers that wire the first
+outage and the picker's menu entry — the wiring for the window
+this module owns (#1457's hooks, moved home when app.py
+crossed the lines ceiling).
+
 This module imports PySide6 at module scope — the screens' own
 contract: nothing imports it at CLI parse time, and the window
 path loads it beside its Qt-bearing siblings.
@@ -21,7 +28,7 @@ import threading
 
 from PySide6 import QtCore, QtWidgets
 
-from ..hostsetup_macos import MANAGED_ALIAS, Outcome
+from ..hostsetup_macos import MANAGED_ALIAS, Outcome, appflow
 from ..hostsetup_macos.appflow import PHASE_NAMES, AppFlow
 
 #: The status glyphs a row carries: the running arrow, the done
@@ -351,15 +358,6 @@ def seat_onboarding(window, conf, connections, landing, tree: dict) -> None:
     emission — and one at a time: a modal loop that re-entered
     the emission would stack itself on every failure that
     landed inside it."""
-    # allow-deferred-import — the timer the deferral arms; the
-    # window path already loaded the binding (run's guards
-    # answered absence).
-    from PySide6 import QtCore
-
-    # allow-deferred-import — Qt-free: the flow's own finished
-    # question, read on the window path only.
-    from ..hostsetup_macos import appflow
-
     opened: list[bool] = []
     standing: list[bool] = []
 

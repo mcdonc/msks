@@ -68,9 +68,9 @@ tagged `vX.Y.Z`.
   existing file still stays as it is).
 - **The .app's application menu (#1479).** The menu bar's
   application menu said `About __main__.py`, `Hide
-  __main__.py`, and `Quit __main__.py`. Python's `-m` rewrites
+__main__.py`, and `Quit __main__.py`. Python's `-m` rewrites
   `sys.argv[0]` to the module's `__main__.py` path, and Qt
-  takes those menu items' name from the argv the application is
+  names those menu items from the argv the application is
   constructed with. The window path constructs its
   `QApplication` under the application's own name, and the
   items read "msks".
