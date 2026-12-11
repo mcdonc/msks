@@ -1769,7 +1769,8 @@ def test_a_translocated_first_run_records_no_path_anywhere(
     landed = {name: outcome for name, outcome, _ in events.landed}
     assert landed["Login item"] == "done"  # the open shape, no path
     assert landed["Terminal command"] == "skipped"
-    assert any("temporary location" in line for line in events.lines)
+    note = [line for line in events.lines if "temporary location" in line]
+    assert note and "Set up this Mac" in note[0]  # the route back in
     assert not (Path(flow.home) / ".local").exists()  # no shim landed
     doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
     assert doc["ProgramArguments"][0] == "/usr/bin/open"
