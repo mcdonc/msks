@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from ..config import default_config_path, parse_config_doc
+from ..template import render_template
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS, MANAGED_HEADER
 from .base import TOOL, MacSetupError
 
@@ -125,7 +126,13 @@ def ensure_client_config(port: int) -> str:
     named refusal (never the missing arm's overwrite); an
     existing file stays exactly as it is (#730), and the status
     :func:`existing_config_status` builds names that choice for
-    the caller to say."""
+    the caller to say. The one file that is not an operator's
+    config: the first-run template the client's own bootstrap
+    generates at launch (every line commented, nothing set) —
+    the app's placeholder over the very path this phase owns
+    (#1477), written over rather than kept, so the flow's run
+    lands the managed alias a launch milliseconds earlier
+    pre-empted."""
     path = Path(default_config_path())
     body = client_config_body(port)
     try:
@@ -138,6 +145,12 @@ def ensure_client_config(port: int) -> str:
             f"the client config ({path}) cannot be read ({exc}); fix "
             "the file or remove it, then re-run"
         ) from None
+    if text == render_template():
+        # The launch's own placeholder (#1477): every line
+        # commented, nothing set — the app's first-run shape,
+        # not an operator's edits.
+        write_private(path, body)
+        return f"wrote the client config over the first-run template ({path})"
     return existing_config_status(text, body, port, path)
 
 

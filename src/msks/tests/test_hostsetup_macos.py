@@ -1968,11 +1968,14 @@ def test_the_config_write_policies(
     path.write_text(stale)
     assert mac.ensure_client_config(mac.PORT).startswith("kept")
     assert path.read_text() == stale
-    # The client's own first-run template is kept too: the file
-    # exists, and the policy keeps no exception for comments-only.
+    # The client's own first-run template is written over
+    # (#1477): the launch's placeholder — every line commented,
+    # nothing set — is the app's own ground, not an operator's
+    # edits; the app's first run lands the alias a launch
+    # milliseconds earlier pre-empted.
     path.write_text(render_template())
-    assert mac.ensure_client_config(mac.PORT).startswith("kept")
-    assert path.read_text() == render_template()
+    assert mac.ensure_client_config(mac.PORT).startswith("wrote")
+    assert path.read_text() == body
     path.write_text("# the operator's own config\nurl: https://elsewhere\n")
     assert mac.ensure_client_config(mac.PORT).startswith("kept")
     assert "elsewhere" in path.read_text()
