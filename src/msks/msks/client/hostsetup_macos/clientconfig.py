@@ -60,9 +60,10 @@ def client_config_body(port: int) -> str:
     with names the two keys a ``msks create`` reads, one uncomment
     away."""
     return (
-        f"{MANAGED_HEADER} (#689); this tool writes the file only\n"
-        "# when it is missing (#730) — edit it freely; a rerun\n"
-        "# keeps an existing file exactly as it is.\n"
+        f"{MANAGED_HEADER} (#689); this tool writes the file when\n"
+        "# it is missing, and over the client's own first-run\n"
+        "# template (#1477) — edit it freely; any other existing\n"
+        "# file a rerun keeps exactly as it is (#730).\n"
         + alias_stanza(port)
         + identity_examples()
     )

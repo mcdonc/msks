@@ -1971,8 +1971,8 @@ def test_the_config_write_policies(
     # The client's own first-run template is written over
     # (#1477): the launch's placeholder — every line commented,
     # nothing set — is the app's own ground, not an operator's
-    # edits; the app's first run lands the alias a launch
-    # milliseconds earlier pre-empted.
+    # edits; the app's first run lands the alias the launch's
+    # placeholder pre-empted.
     path.write_text(render_template())
     status = mac.ensure_client_config(mac.PORT)
     assert "over the first-run template" in status
