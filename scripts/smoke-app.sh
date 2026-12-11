@@ -163,6 +163,7 @@ for f in \
   "$CONT/Resources/share/lima/lima-guestagent.Linux-aarch64.gz" \
   "$CONT/Resources/share/lima/LICENSE" \
   "$CONT/Resources/guest/msksd-vm.yaml" \
+  "$CONT/Resources/dictation-pins.json" \
   "$CONT/Resources/wheels/"msks-*.whl; do
   [ -f "$f" ] || {
     echo "missing the phase-2 prerequisite: $f" >&2
@@ -170,6 +171,24 @@ for f in \
   }
 done
 note "the guest agent, its license, the template, and the daemon wheel ride the zip"
+
+# The dictation pins after the roundtrip (#1465): the file
+# the first-use download reads parses under the bundle's own
+# interpreter, and the shims the install lands are present in
+# the wheel the bundle carries — a bundle whose pins were
+# mangled at zip time fails here, not at the user's first
+# dictate.
+"${BARE[@]}" "$PY" -c "
+from msks.client.dictateengines import read_pins, shim_body
+pins = read_pins()
+assert pins is not None, 'the bundle carries no dictation pins'
+assert pins.sha256 and pins.url and pins.ffmpeg_configuration
+assert len(pins.engines) == 2
+for name in ('pw-record', 'pw-cat', 'notify-send'):
+    body = shim_body(name)
+    assert 'exec' in body, f'the {name} shim is empty'
+print('   the dictation pins parse, the shims ship in the wheel')
+"
 
 # The license rule after the roundtrip: no guest image bytes
 # under Resources/ — the build-side guard's own coverage (every

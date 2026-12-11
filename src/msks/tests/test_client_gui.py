@@ -1165,6 +1165,9 @@ def test_open_window_reuses_an_existing_app(
             self.cache_root = cache_root
             self.asks: list[object] = []
             self.shut = 0
+            # The engines wiring reads the controller's pins
+            # (#1465): None is the checkout shape the stub plays.
+            self.pins = None
 
         class _Ask:
             def __init__(self) -> None:
@@ -1621,6 +1624,9 @@ def test_open_window_keeps_a_user_style_choice(
 
         def __init__(self, settings: object, cache_root: object) -> None:
             self.settings = settings
+            # The engines wiring reads the controller's pins
+            # (#1465): None is the checkout shape the stub plays.
+            self.pins = None
 
         def shutdown(self) -> None:
             pass

@@ -338,6 +338,7 @@ def test_the_pill_wears_each_state(qt):
         DONE,
         FAILED,
         IDLE,
+        NOENGINES,
         NOMODEL,
         RECORDING,
         TRANSCRIBING,
@@ -382,6 +383,9 @@ def test_the_pill_wears_each_state(qt):
     assert face().text == "whisper-cli exited 1" and face().close is True
     held.show(NOMODEL)
     assert face().glyph == "download" and "settings" in face().tip
+    held.show(NOENGINES)
+    assert face().glyph == "download" and "one-time" in face().tip
+    assert face().text == ""  # the state carries no transient word
     assert pill.width() == width  # one width in every state
     held.show(IDLE)
     assert face().text == ""

@@ -21,9 +21,20 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import SimpleNamespace
 
 from ...spec.hosts import DEFAULT_CONFIG_PATH
+
+
+def app_support_root() -> Path:
+    """The app's per-user state root (#1457): the macOS
+    application-support tree — every user's own, beside their
+    own ``~/.lima`` VM and their own ``~/.config/msks``. The
+    same root #1458 formalizes for the shims and the dictation
+    engines' tree reads (#1465)."""
+    return Path.home() / "Library" / "Application Support" / "msks"
+
 
 TOOL = "msks-setup-macos-host"
 

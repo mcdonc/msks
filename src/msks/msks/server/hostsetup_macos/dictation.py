@@ -28,9 +28,9 @@ brew at all.
 from __future__ import annotations
 
 import shutil
-from importlib.resources import files
 from pathlib import Path
 
+from ...client.dictateengines import shim_body
 from ...client.hostsetup_macos import (
     TOOL,
     Lines,
@@ -109,14 +109,6 @@ def dictation_bin_dir(runner: Runner) -> str:
             "it)"
         )
     return f"{prefix}/bin"
-
-
-def shim_body(name: str) -> str:
-    """One shim's script, shipped in the wheel beside the Lima
-    template the VM phase renders (#671's own asset seam)."""
-    return (
-        files("msks.server").joinpath(f"assets/dictation/{name}").read_text()
-    )
 
 
 def is_ours(path: Path) -> bool:
