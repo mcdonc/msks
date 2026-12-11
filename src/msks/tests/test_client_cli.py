@@ -5292,6 +5292,13 @@ def test_the_version_flag_prints_the_word_and_dials_nothing(
     monkeypatch.setattr(cli.wscommands, "bootstrap", refused)
     assert cli.main(["--version"]) == 0
     assert capsys.readouterr().out == f"msks {client_version}\n"
+    # The exit stops the invocation, not just the callback: a
+    # trailing subcommand never runs (a bare ``return 0`` from
+    # the callback would let the card's bulk follow the word —
+    # the round-one review's finding, pinned here so a typer
+    # bump cannot quietly restore it).
+    assert cli.main(["--version", "agent-card"]) == 0
+    assert capsys.readouterr().out == f"msks {client_version}\n"
 
 
 def test_the_version_flag_ignores_a_broken_config(

@@ -211,7 +211,7 @@ def arm_watchdog(seconds: float) -> None:
         time.sleep(seconds)
         print(
             "smoke-app-gui: the pass never finished (a modal or a "
-            "hang the window path opened)",
+            "hang one of the passes opened)",
             file=sys.stderr,
         )
         os._exit(1)
