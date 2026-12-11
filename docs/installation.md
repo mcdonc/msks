@@ -401,13 +401,13 @@ chapter's macOS section](mounts.md#shares-on-a-macOS-host).
 
 The CLI tool's install and the app's are two shapes over one
 VM. The CLI tool creates `/opt/msks` (one sudo step) with the
-shared venv the brew-prefix links resolve through, so every
+shared venv the brew-prefix links resolve through. Every
 account's bare `msks` runs the same install. The app never
 creates `/opt/msks`: its client is the bundle's own, its
 state root is `~/Library/Application Support/msks/`, and the
 optional terminal command (#1458) is a shim into
 `~/.local/bin` that execs the app's own entry point. An
-existing `/opt/msks` install is left alone by the app; both
+existing `/opt/msks` install is left alone by the app. Both
 shapes share the same `~/.config/msks/msks.yaml` and the same
 `~/.lima/msksd` VM.
 

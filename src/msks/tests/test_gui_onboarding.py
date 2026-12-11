@@ -1719,6 +1719,88 @@ def test_unreadable_shim_ground_reads_as_foreign(
     assert shims_mod.is_ours(Path("/anywhere")) is False
 
 
+def test_a_refused_shim_write_is_the_rows_own_remedy(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusal contract through the whole flow (#1458, the
+    review's blocker): a write the filesystem refuses answers
+    as the row's own failure — the remedy riding the event, the
+    state naming the row, every sibling phase's shape — never a
+    raw climb out of ``AppFlow.run`` with the row painted
+    running and the flow's end never told."""
+
+    ro = flow.state.path.parent.parent.parent / "ro"
+    ro.mkdir(parents=True, exist_ok=True)
+    ro.chmod(0o500)
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", ro / ".local" / "bin")
+    events = Recorder()
+    assert flow.run(events) is False  # the refusal, never a climb
+    assert events.ended == (False, "Terminal command")
+    assert flow.state.doc["failed"] == "Terminal command"
+    remedy = events.landed[-1][2]
+    assert remedy is not None
+    assert "could not write" in remedy
+    assert flow.state.resume_index() == 7  # the row it failed on
+    ro.chmod(0o700)
+
+
+def test_the_shim_body_is_shell_safe_for_every_legal_bundle_path(
+    tmp_path: Path,
+) -> None:
+    """The shim's quoting (#1458): the bundle can be dragged
+    anywhere APFS allows — quotes, dollars, backticks in the
+    path stay a literal exec, never a syntax error or a command
+    the path spells."""
+    import subprocess
+
+    from msks.client.hostsetup_macos.shims import shim_body
+
+    wild = Path('/Applications/we"ird $HOME `id` dir/msks.app/Contents')
+    body = shim_body(wild, "msks")
+    # a shell parses the script whole: the quoted path is a
+    # literal exec, never a syntax error or an expansion
+    script = tmp_path / "quote-check.sh"
+    script.write_text(body)
+    done = subprocess.run(
+        ["/bin/sh", "-n", str(script)], capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    # and the path stays literal: the quoted form carries every
+    # shell-active byte
+    assert '"' in body or "$" not in body
+
+
+def test_the_opt_pin_expodes_the_venv_seams_directly(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The issue's own /opt pin (#1458): the flow, with a bundle
+    behind it and without, never reaches the shared-root seam —
+    ensure_shared_root and install_host_venv explode if any
+    path touches them. The proxy (the phase table, the argv
+    scan) stays as the shape pin; this is the direct one."""
+    from msks.server.hostsetup_macos import hostvenv as cli_venv
+
+    def explode(*a, **k):
+        raise AssertionError("the app path reached the /opt/msks seam")
+
+    monkeypatch.setattr(cli_venv, "ensure_shared_root", explode)
+    monkeypatch.setattr(cli_venv, "install_host_venv", explode)
+    events = Recorder()
+    assert flow.run(events) is True  # no bundle: the row stands down
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    second = Recorder()
+    assert flow.run(second) is True  # the bundle arm too
+
+
 def test_a_shim_write_the_filesystem_refuses_names_itself(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

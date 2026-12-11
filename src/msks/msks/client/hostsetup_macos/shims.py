@@ -39,17 +39,19 @@ config.
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 
 from .base import (
     Lines,
     MacSetupError,
+    Outcome,
     PhaseResult,
     Runner,
     Tell,
     phase_done,
+    phase_failed,
     phase_skipped,
-    tell_or_say,
 )
 
 #: The commands the link lands (#1458): the client's own pair,
@@ -78,7 +80,9 @@ def is_ours(path: Path) -> bool:
     unreadable ground reads as foreign, never as a claim (the
     dictation shims' own rule)."""
     try:
-        return path.exists() and SENTINEL in path.read_text()
+        return path.exists() and SENTINEL in path.read_text(
+            errors="surrogateescape"
+        )
     except OSError:
         return False
 
@@ -86,16 +90,18 @@ def is_ours(path: Path) -> bool:
 def shim_body(contents: Path, command: str) -> str:
     """One shim's script: the bundle's entry point exec'd by
     absolute path — the GUI's own binary under ``--cli`` for
-    ``msks``, the shipped bin stub for the popup — the app's
-    location-proofing the same way the login agent's plist
-    is."""
+    ``msks``, the shipped bin stub for the popup. The path is
+    shell-quoted for every byte a bundle's location can carry
+    (a drag to a quoted or expanded name stays a literal exec,
+    never a syntax error or a command the path spells)."""
     entry = (
         contents / "MacOS" / "msks"
         if command == "msks"
         else contents / "Resources" / "bin" / command
     )
     flags = " --cli" if command == "msks" else ""
-    return f'#!/bin/sh\n# {SENTINEL}\nexec "{entry}"{flags} "$@"\n'
+    quoted = shlex.quote(str(entry))
+    return f'#!/bin/sh\n# {SENTINEL}\nexec {quoted}{flags} "$@"\n'
 
 
 def local_bin_on_path() -> bool:
@@ -156,25 +162,50 @@ def cli_link(
     (nothing written), or when no bundle stands behind the flow
     (a checkout's terminal command is the CLI installer's own
     business). No command runs through the runner: the phase is
-    a pair of file writes on user-owned ground. The PATH note
-    rides the lines when the shell does not carry the dir."""
+    a pair of file writes on user-owned ground. A write the
+    filesystem refuses is the named refusal every sibling
+    phase answers with — the row's remedy, never a raw climb.
+    The PATH note rides the lines when this process's PATH does
+    not carry the dir."""
     lines = Lines(tell)
     start = len(runner.commands)
-    tell = tell_or_say(tell)
     if not install:
         return phase_skipped(runner, lines, start)
     if contents is None:
-        tell(
-            "no bundle behind this run; the terminal command is "
-            "the CLI installer's"
-        )
-        return phase_skipped(runner, lines, start)
-    notes = [
-        land_one_shim(contents, command, tell) for command in SHIM_COMMANDS
-    ]
-    if not local_bin_on_path():
-        tell(
-            f"~/.local/bin is not on this shell's PATH; add the "
-            f"line to the shell profile by hand: {path_line()}"
-        )
+        return stand_down(runner, lines, start)
+    try:
+        notes = [
+            land_one_shim(contents, command, lines)
+            for command in SHIM_COMMANDS
+        ]
+    except MacSetupError as exc:
+        return phase_failed(runner, lines, start, exc)
+    note_the_path(lines)
     return phase_done(runner, lines, start, payload="; ".join(notes))
+
+
+def stand_down(runner: Runner, lines: Lines, start: int) -> PhaseResult:
+    """The no-bundle arm (#1458): a stand-down that carries its
+    one note line — the phase's own vocabulary for "the row
+    left its step alone, and said why" (the plain phase_skipped
+    prints nothing; this arm's whole point is the note the
+    operator reads)."""
+    lines(
+        "no bundle behind this run; the terminal command is "
+        "the CLI installer's"
+    )
+    return PhaseResult(Outcome.SKIPPED, lines.lines)
+
+
+def note_the_path(lines: Lines) -> None:
+    """The PATH note (#1458): this process's PATH (launchd's
+    own, for a GUI launch) is not the terminal's — the note
+    says when the dir is missing here and names the line the
+    operator adds by hand where it belongs."""
+    if local_bin_on_path():
+        return
+    lines(
+        f"~/.local/bin is not on this process's PATH; when the "
+        f"terminal's PATH does not carry it, add the line to "
+        f"the shell profile by hand: {path_line()}"
+    )

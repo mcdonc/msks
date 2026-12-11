@@ -1,9 +1,10 @@
 """The app's caller (#1457): the flow the onboarding window drives.
 
 The #1455 seam's third caller beside the CLI's entry: the GUI's
-onboarding window runs the seven phases whose rows it shows
+onboarding window runs the eight phases whose rows it shows
 (host check, VM image, VM create, bootstrap, verify, client
-config, login item) over one runner pointed at the bundle's own
+config, login item, the terminal command #1458 offers) over one
+runner pointed at the bundle's own
 limactl (#1456) — brew off the install path, sudo never taken,
 the wheel the bundle carries. Qt-free by design: the window
 module adapts the events to signals; the suite drives this
@@ -50,9 +51,10 @@ from .vm import (
 )
 
 #: The onboarding rows' names, in the order the window shows
-#: them — the issue's phase order (#1457): the machine, the VM,
-#: the daemon inside it, the proof it answers, the client's
-#: files, the login item that brings it back after a reboot.
+#: them — the machine, the VM, the daemon inside it, the proof
+#: it answers, the client's files, the login item that brings
+#: it back after a reboot, and the terminal command the app
+#: offers (#1458).
 PHASE_NAMES = (
     "Host check",
     "VM image",
@@ -301,7 +303,7 @@ class FlowEvents:
 
 
 class AppFlow:
-    """The onboarding flow over the #1455 seam: the seven phases
+    """The onboarding flow over the #1455 seam: the eight phases
     in the window's row order, one runner, the app's own choices
     — brew never the install path, sudo never taken, the
     bundled limactl and wheel when a bundle holds them. The
