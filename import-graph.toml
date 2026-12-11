@@ -286,7 +286,10 @@ identity = 2
 # The app's caller (appflow) joins them: the dev-build refusal
 # it preflights before the phases, and nothing else — the
 # config read stays inside the client's own tree.
-spec = 45
+# #1461: the version-skew leaf joins the version pair — the
+# word beside its ordering rule, the GUI's own skew
+# vocabulary (module edge + the two names).
+spec = 48
 
 [snapshot.config]
 configio = 3

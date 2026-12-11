@@ -1191,11 +1191,20 @@ def test_open_window_reuses_an_existing_app(
     class FakeSettingsPage:
         """The settings page's stub (#1214): the window path lands
         it under the strip's fourth tab, over the controller and
-        the operator's file keys — the recording pins both."""
+        the operator's file keys — the recording pins both. The
+        version pair's wiring (#1461) reaches the page's
+        land/seat arms, no-ops here: the pair's own wiring pins
+        live in the update suite over real stubs."""
 
         def __init__(self, dictation: object, operator: dict) -> None:
             self.dictation = dictation
             settings_pages.append((dictation, operator))
+
+        def land_pair(self, theirs: str) -> None:
+            pass
+
+        def seat_update(self, listing, bridge) -> None:
+            pass
 
     monkeypatch.setattr(settings_mod, "SettingsPage", FakeSettingsPage)
 
@@ -1290,7 +1299,11 @@ def test_open_window_reuses_an_existing_app(
         def __init__(self) -> None:
             self.hosted: list[object] = []
             self.flashed: list[str] = []
-            self.connection = SimpleNamespace(setup_requested=PlainSignal())
+            self.skews: list[str] = []
+            self.connection = SimpleNamespace(
+                setup_requested=PlainSignal(),
+                show_skew=self.skews.append,
+            )
             listings.append(self)
 
         def host_presets(self, presets: object) -> None:
@@ -1637,6 +1650,12 @@ def test_open_window_keeps_a_user_style_choice(
         def __init__(self, dictation: object, operator: dict) -> None:
             pass
 
+        def land_pair(self, theirs: str) -> None:
+            pass
+
+        def seat_update(self, listing, bridge) -> None:
+            pass
+
     monkeypatch.setattr(settings_mod, "SettingsPage", FakeSettingsPage)
 
     # The pill host's stub (#1214): built over the stub app, its
@@ -1746,7 +1765,10 @@ def test_open_window_keeps_a_user_style_choice(
         def host_presets(self, presets: object) -> None:
             pass
 
-        connection = SimpleNamespace(setup_requested=FakeSignal())
+        connection = SimpleNamespace(
+            setup_requested=FakeSignal(),
+            show_skew=lambda theirs: None,
+        )
 
     class FakeDetail:
         """The detail page's stub (#1152): the terminal-only
