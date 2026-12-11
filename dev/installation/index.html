@@ -402,6 +402,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#updating-the-app-from-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Updating the app from the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-the-macos-apps-first-run-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1262,6 +1273,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#updating-the-app-from-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Updating the app from the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#what-the-macos-apps-first-run-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1776,6 +1798,26 @@ workspaces a close left behind.</p>
 <strong>Update</strong> button: the update never downgrades the daemon. When
 the app itself is behind, a newer app release brings the pair
 level again.</p>
+<h3 id="updating-the-app-from-the-app">Updating the app from the app<a class="headerlink" href="#updating-the-app-from-the-app" title="Permanent link">&para;</a></h3>
+<p>The app checks for its own updates the same way it checks the
+version pair: on launch, and from the Settings tab's <strong>Check
+for updates…</strong> button. The check reads the latest release from
+GitHub, off the window's thread, and sends nothing but the one
+request. The Settings tab's row under the version pair carries
+the answer. A Mac that is offline or rate-limited reads <code>the
+check was unavailable</code> there, and the window opens normally.</p>
+<p>While a newer release stands, a banner shows above the
+workspace list: <code>msks &lt;version&gt; is available</code>. Its <strong>Download</strong>
+button fetches the release's app zip into your <code>~/Downloads</code>
+folder under a progress bar with Cancel and reveals it in
+Finder. Drag it over the old <code>msks.app</code> in <code>/Applications</code>.
+The new bundle shows Gatekeeper's wall once, the same
+Open-once step as the first install: every build carries a
+fresh ad-hoc signature. The login item and the terminal
+command keep working across the swap, the way the <a href="../macos-app/#updating-the-app">app
+chapter</a> documents.</p>
+<p>The dismiss glyph hides the banner. <strong>Check for updates…</strong>
+brings it back when the answer is newer again.</p>
 <h3 id="what-the-macos-apps-first-run-downloads">What the macOS app's first run downloads<a class="headerlink" href="#what-the-macos-apps-first-run-downloads" title="Permanent link">&para;</a></h3>
 <p>The macOS app bundle carries its own client, <code>limactl</code>, and the
 daemon's wheel. Nothing in the app's flow needs Homebrew or a

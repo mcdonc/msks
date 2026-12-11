@@ -659,6 +659,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-apps-own-update-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The app's own update check
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#daemon-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1516,6 +1527,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-apps-own-update-check" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The app's own update check
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#daemon-aliases" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1684,6 +1706,15 @@ and a shell button close each row.</p>
 <p>The list sits under a <strong>Workspaces</strong> heading, the shape the Images
 and Secrets pages use, so the first table of every tab starts at
 the same height.</p>
+<p>On a Mac, while a newer release of the app exists, a banner
+stands above the heading: <code>msks &lt;version&gt; is available</code>, with a
+<strong>Download</strong> button and a dismiss glyph. The banner appears
+when the launch check finds the release, and again after a
+manual check answers newer. The <a href="#the-apps-own-update-check">Settings
+tab</a> carries the check's row and
+button; the <a href="../installation/#updating-the-app-from-the-app">install
+chapter</a>
+documents the whole update.</p>
 <p>The list re-reads the daemon when the daemon publishes a websocket
 event: a workspace changed from another surface (the CLI, another
 operator) appears without a click, and a daemon at rest receives
@@ -2362,15 +2393,18 @@ A list-form value (<code>terminal_open_cmd</code>, <code>ssh_options</code>,
 <code>screenshot_command</code>) shows its string form, shell-joined. A field
 you change saves the string form. A list you leave alone stays a
 list in the file.</p>
-<p>On a Mac the button row carries two more controls, right of the
-stretch and apart from the settings edits: <strong>Update daemon…</strong>
-(#1461) and <strong>Remove msks from this Mac…</strong>. The <strong>Remove</strong>
+<p>On a Mac the button row carries three more controls, right of the
+stretch and apart from the settings edits: <strong>Check for
+updates…</strong> (#1462), <strong>Update daemon…</strong> (#1461), and <strong>Remove
+msks from this Mac…</strong>. The <strong>Remove</strong>
 button opens the removal window the <a href="../installation/#removing-the-apps-install-from-a-mac">install chapter</a>
 documents. The button edits no setting and never reads the page's
 fields: the window it opens owns everything it touches. The
 <strong>Update daemon…</strong> button stands beside it; the version pair's
 row above the buttons carries both versions and the button's
-ground. Every platform's page carries the pair's row: the
+ground. The <strong>Check for updates…</strong> button re-runs the app's
+release check, and the row under the pair carries its answer.
+Every platform's page carries the pair's row: the
 direction the pair carries is the connection's own fact, whatever
 installs the client.</p>
 <h3 id="the-daemons-version">The daemon's version<a class="headerlink" href="#the-daemons-version" title="Permanent link">&para;</a></h3>
@@ -2398,6 +2432,35 @@ documents the whole action.</p>
 <strong>Update</strong> button: the update never downgrades the daemon. When
 the app itself is behind, a newer app release brings the pair
 level again.</p>
+<h3 id="the-apps-own-update-check">The app's own update check<a class="headerlink" href="#the-apps-own-update-check" title="Permanent link">&para;</a></h3>
+<p>The launch check asks GitHub for the latest release, off the
+window's thread, and compares its tag against the app's own
+version. On a Mac, inside the app bundle, a row under the
+version pair carries the answer, and <strong>Check for updates…</strong>
+re-runs the check. The row reads one of four lines:</p>
+<ul>
+<li><code>checking for a newer release…</code> while the read is out</li>
+<li><code>the check was unavailable</code> when the check could not answer
+  (offline, rate-limited, or an answer that is not the release
+  document)</li>
+<li><code>no newer release: the latest is &lt;x&gt;, this app runs &lt;y&gt;</code> when
+  nothing newer stands</li>
+<li><code>msks &lt;x&gt; is available</code> when a newer release stands</li>
+</ul>
+<p>A newer release stands the banner above the workspace list's
+heading. Its <strong>Download</strong> button fetches the release's app zip
+into your Downloads folder under a progress bar with Cancel and
+reveals it in Finder. The banner's note says what to do with
+it: drag it over the old <code>msks.app</code> in <code>/Applications</code>, and
+open the new bundle once through Gatekeeper's wall. Every
+build shows the wall again: each carries a fresh ad-hoc
+signature. A failure is shown in a box and leaves the
+banner's button standing for another try. The dismiss glyph
+hides the banner until a manual check answers newer again.</p>
+<p>The check sends nothing but the one request to the GitHub
+releases API. A pip-installed client, or a window on any other
+platform, shows none of it: the row, the button, and the banner
+are the app bundle's own.</p>
 <h3 id="daemon-aliases">Daemon aliases<a class="headerlink" href="#daemon-aliases" title="Permanent link">&para;</a></h3>
 <p>The <strong>Daemon aliases</strong> group on <strong>Connection</strong> lists the file's
 aliases with their addresses. <strong>Add…</strong> asks for a name and opens an

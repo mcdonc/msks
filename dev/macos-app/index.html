@@ -1294,13 +1294,22 @@ reachable through the bundle's own binary, without the shims:</p>
 <p>A terminal the GUI opens runs the same client over the same
 config as the <code>msks</code> command.</p>
 <h2 id="updating-the-app">Updating the app<a class="headerlink" href="#updating-the-app" title="Permanent link">&para;</a></h2>
-<p>A new release is a new zip. Drag the old <code>msks.app</code> to the Trash
-and put the new one in <code>/Applications</code>. The new version shows
-Gatekeeper's wall once. Pass it the same way as the first
-install. The login item keeps working across the swap: it
-resolves the app by its bundle identifier, never by its path.
-The shims keep working too, since they exec the same path inside
-the new bundle.</p>
+<p>The app tells you when a release stands above it. The launch
+check reads the latest release from GitHub, and a banner above
+the workspace list offers <strong>Download</strong> while a newer one
+stands. The Settings tab carries the check's row and a <strong>Check
+for updates…</strong> button. The <a href="../installation/#updating-the-app-from-the-app">install
+chapter</a>
+documents the flow in full.</p>
+<p>The <strong>Download</strong> button fetches the release's zip into your
+Downloads folder and reveals it in Finder. A new release is a
+new zip either way: drag it over the old <code>msks.app</code> in
+<code>/Applications</code>. The new version shows Gatekeeper's wall once.
+Pass it the same way as the first install: every build carries
+a fresh ad-hoc signature. The login item keeps working across
+the swap: it resolves the app by its bundle identifier, never
+by its path. The shims keep working too, since they exec the
+same path inside the new bundle.</p>
 <h2 id="removing-the-apps-install">Removing the app's install<a class="headerlink" href="#removing-the-apps-install" title="Permanent link">&para;</a></h2>
 <p>The Settings page carries a <strong>Remove msks from this Mac…</strong> button.
 It opens a window that lists every piece the app created, with

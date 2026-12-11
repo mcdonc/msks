@@ -3723,6 +3723,17 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The app's own update check (#1462).</strong> The macOS app checks
+  the latest GitHub release on launch and from the Settings
+  tab's <strong>Check for updates…</strong> button, sending nothing but the
+  one request. A newer release stands a banner above the
+  workspace list whose <strong>Download</strong> button fetches the
+  release's app zip into <code>~/Downloads</code> and reveals it in
+  Finder. Offline, the Settings row says the check was
+  unavailable and the window opens normally. The <a href="https://mcdonc.github.io/msks/installation/#updating-the-app-from-the-app">install
+  chapter</a>
+  documents the flow, including the drag over the old app and
+  the one-time Gatekeeper step.</li>
 <li><strong>The app's Update-daemon action (#1461).</strong> The Settings
   page shows the daemon's version beside the app's own, and the
   connection picker's button carries a marker while the two
