@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from msks.client import dictate
+from msks.client.dictateengines import Pins
 from msks.client.gui.dictatekeys import DictateSettings, resolve
 
 QUIET = array.array("h", [0] * dictate.FRAME_SAMPLES)
@@ -837,14 +838,16 @@ def test_a_transcriber_that_raises_anything_fails_the_recording(qt):
 # --- the no-engines state (#1465) ----------------------------------------
 
 
-class FakePins:
-    """The pins a bundled controller reads: a plain stand-in for
-    the leaf's frozen record — the state seam answers for the
-    digest pair, so only the pins' not-None-ness matters here."""
-
-    url = "https://example.invalid/engines.tar.gz"
-    sha256 = "0" * 64
-    ffmpeg_configuration = "--disable-gpl the-line"
+def fake_pins() -> Pins:
+    """The pins a bundled controller reads: a real record — the
+    state seam answers for the digest pair, so only the pins'
+    not-None-ness matters here."""
+    return Pins(
+        url="https://example.invalid/engines.tar.gz",
+        sha256="0" * 64,
+        ffmpeg_configuration="--disable-gpl the-line",
+        engines=(),
+    )
 
 
 def engines_controller(qt, pins, state):
@@ -882,7 +885,7 @@ def test_no_engines_wears_the_setup_state_and_the_click_asks(qt):
         return tuple(state)
 
     asked: list[bool] = []
-    controller = engines_controller(qt, FakePins(), seam)
+    controller = engines_controller(qt, fake_pins(), seam)
     controller.engines_requested.connect(lambda: asked.append(True))
     assert controller.state == NOENGINES
     controller.toggle()
@@ -911,7 +914,7 @@ def test_a_corrupt_tree_wears_the_state_with_the_reason(qt):
     from msks.client.gui.dictation import NOENGINES
 
     controller = engines_controller(
-        qt, FakePins(), lambda: ("bin/ffmpeg failed its digest check", True)
+        qt, fake_pins(), lambda: ("bin/ffmpeg failed its digest check", True)
     )
     assert controller.state == NOENGINES
     assert controller.note == "bin/ffmpeg failed its digest check"
@@ -938,7 +941,7 @@ def test_a_start_reverifies_and_arms_the_path(qt):
     controller = Dictation(
         DictateSettings(model="small"),
         qt.tmp / "cache" / "msks",
-        pins_reader=lambda: FakePins(),
+        pins_reader=lambda: fake_pins(),
         engines_state=lambda: tuple(state),
         path_armer=armer,
         command_for=fake.command,
@@ -979,7 +982,7 @@ def test_the_engines_states_hold_through_a_recording(qt):
     controller = Dictation(
         DictateSettings(model="small"),
         qt.tmp / "cache" / "msks",
-        pins_reader=lambda: FakePins(),
+        pins_reader=lambda: fake_pins(),
         engines_state=lambda: tuple(state),
         path_armer=lambda: None,
         command_for=fake.command,
@@ -997,3 +1000,39 @@ def test_the_engines_states_hold_through_a_recording(qt):
     assert controller.state == "recording"  # held mid-clip
     controller.toggle()
     spin(qt, 3000, until=lambda: fake.started.is_set())
+
+
+def test_the_default_engines_seam_reads_the_leaf(qt, monkeypatch):
+    """The production controller (#1465 review): no engines_state
+    seam injected — the default reads the leaf's own digest and
+    presence answers over the held pins. The bug the review
+    found: the default once answered a constant pair, and the
+    pill wore noengines forever after a real install."""
+    from msks.client.gui import dictation as dictation_gui
+    from msks.client.gui.dictation import IDLE, NOENGINES
+
+    monkeypatch.setattr(dictation_gui, "verify", lambda pins: None)
+    monkeypatch.setattr(dictation_gui, "installed", lambda pins: False)
+    controller = engines_controller(qt, fake_pins(), None)
+    assert controller.state == NOENGINES  # the leaf: absent
+    # the install's landing: the leaf answers standing now
+    monkeypatch.setattr(dictation_gui, "installed", lambda pins: True)
+    controller.engines_installed()
+    assert controller.state == IDLE
+    # a corruption between clicks: the leaf names the reason
+    monkeypatch.setattr(
+        dictation_gui, "verify", lambda pins: "bin/ffmpeg failed its digest"
+    )
+    controller.engines_installed()
+    assert controller.state == NOENGINES
+    assert controller.note == "bin/ffmpeg failed its digest"
+    # and a controller without pins never asks the leaf at all
+    seen: list = []
+    monkeypatch.setattr(
+        dictation_gui,
+        "verify",
+        lambda pins: seen.append(pins) or "never",
+    )
+    plain = engines_controller(qt, None, None)
+    assert plain.state == IDLE
+    assert seen == []  # the pins guard returned first

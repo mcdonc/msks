@@ -58,7 +58,13 @@ from ..dictate import (
     transcribe,
     write_wav,
 )
-from ..dictateengines import arm, read_pins
+from ..dictateengines import (
+    Pins,
+    arm,
+    installed,
+    read_pins,
+    verify,
+)
 from .dictatekeys import DictateSettings
 
 IDLE = "idle"
@@ -193,8 +199,8 @@ class Dictation(QtCore.QObject):
         tone: Callable[[int], None] | None = None,
         notifier: Callable[[str], bool | None] = notify,
         clipboard: Callable[[str], None] = copy_both,
-        pins_reader: Callable[[], object] = read_pins,
-        engines_state: Callable[[], tuple] = lambda: (None, False),
+        pins_reader: Callable[[], Pins | None] = read_pins,
+        engines_state: Callable[[], tuple] | None = None,
         path_armer: Callable[[], object] = lambda: arm(),
     ) -> None:
         super().__init__(parent)
@@ -211,12 +217,13 @@ class Dictation(QtCore.QObject):
         # bundle — a checkout or a wheel install keeps the PATH's
         # own tools, the CLI's brew landing among them — and the
         # click's setup flow only where the pins stand.
-        self.pins = pins_reader()
+        self.pins: Pins | None = pins_reader()
         #: The engines' state seam (#1465): the reason a digest
         # check refuses by (None when the tree answers) and
         # whether the tree stands — the leaf's own pair, a
-        # constructor seam the suite drives.
-        self.engines_state = engines_state
+        # constructor seam the suite drives, the leaf itself the
+        # default (the real controller reads the real tree).
+        self.engines_state = engines_state or self.read_leaf_engines
         #: The PATH arming seam (#1465).
         self.path_armer = path_armer
         self.state = IDLE
@@ -266,6 +273,17 @@ class Dictation(QtCore.QObject):
         if self.state == NOENGINES:
             return
         self.show(NOMODEL if not self.model_present() else IDLE)
+
+    def read_leaf_engines(self) -> tuple:
+        """The engines' state when the caller named no seam
+        (#1465): the leaf's own digest read and presence read
+        over the pins the controller holds — the real
+        controller's pair, in the shape the checks read. Outside
+        a bundle the pair never runs: the pins guard returns
+        first."""
+        if self.pins is None:
+            return (None, False)
+        return (verify(self.pins), installed(self.pins))
 
     def check_engines(self) -> None:
         """The no-engines state (#1465): a bundled app whose
