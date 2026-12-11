@@ -8,6 +8,14 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The app's optional terminal command (#1458).** The first-run
+  window offers the `msks` terminal command with a checkbox, on
+  by default: two shims at `~/.local/bin` exec the app's own
+  entry points by absolute path, on ground the user already
+  owns. A foreign file at a shim path is kept and named. When
+  `~/.local/bin` is not on the shell's `PATH`, the row prints
+  the export line to add by hand; the shell profile stays the
+  operator's own to edit.
 - **The macOS app's first run is a window (#1457).**
   `msks.app` opens an onboarding flow when no daemon answers:
   a row per setup step with its streamed output, and the
