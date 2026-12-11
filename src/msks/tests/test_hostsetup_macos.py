@@ -1947,10 +1947,10 @@ def test_the_config_write_policies(
     monkeypatch: pytest.MonkeyPatch, client_tree: Path
 ) -> None:
     """One policy per prior state: a missing file is written, the
-    current body is a no-op — and any other existing file stays
-    byte-for-byte (#730): the client's own empty template, a file
-    this tool wrote on an earlier run, an operator's own config.
-    The run names the choice."""
+    current body is a no-op; the client's own first-run
+    template is written over (#1477) — the launch's placeholder,
+    not the operator's edits; and any other existing file stays
+    byte-for-byte (#730). The run names the choice."""
     from msks.client.config import render_template
 
     path = Path(mac.default_config_path())
@@ -1968,11 +1968,15 @@ def test_the_config_write_policies(
     path.write_text(stale)
     assert mac.ensure_client_config(mac.PORT).startswith("kept")
     assert path.read_text() == stale
-    # The client's own first-run template is kept too: the file
-    # exists, and the policy keeps no exception for comments-only.
+    # The client's own first-run template is written over
+    # (#1477): the launch's placeholder — every line commented,
+    # nothing set — is the app's own ground, not an operator's
+    # edits; the app's first run lands the alias the launch's
+    # placeholder pre-empted.
     path.write_text(render_template())
-    assert mac.ensure_client_config(mac.PORT).startswith("kept")
-    assert path.read_text() == render_template()
+    status = mac.ensure_client_config(mac.PORT)
+    assert "over the first-run template" in status
+    assert path.read_text() == body
     path.write_text("# the operator's own config\nurl: https://elsewhere\n")
     assert mac.ensure_client_config(mac.PORT).startswith("kept")
     assert "elsewhere" in path.read_text()
