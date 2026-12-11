@@ -14,14 +14,15 @@ one to pick.
 
 ## The two install shapes
 
-A Mac installs msks one of two ways: the app, or the shell tool
-`msks-setup-macos-host`. The table puts them side by side.
+You install msks on a Mac one of two ways: the app, or the
+shell tool `msks-setup-macos-host`. The table puts them side by
+side.
 
 |                    | The app                                                 | The shell tool                                                          |
 | ------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------- |
 | You get it from    | the release page's `msks-<version>-macos-arm64.app.zip` | `uvx --python 3.14 --from msks msks-setup-macos-host`                   |
 | Homebrew           | not needed: the bundle carries its own `limactl`        | required: the tool installs Lima and the dictation engines through brew |
-| sudo               | never                                                   | once, to create `/opt/msks`                                             |
+| sudo at install    | never                                                   | once, to create `/opt/msks`                                             |
 | Where it lives     | `~/Library/Application Support/msks/`, per-user         | `/opt/msks/venv`, shared by every account                               |
 | The `msks` command | the onboarding's offer: two shims at `~/.local/bin`     | brew-prefix links into `/opt/msks/venv/bin`                             |
 
@@ -105,16 +106,16 @@ The [login-item
 section](installation.md#the-apps-login-item) documents its
 behavior, including the log file every login start writes.
 
-When the run finishes, the window closes and the app connects
-through the config it wrote: the workspace list opens. [Creating
-a workspace](gui.md#creating-a-workspace) in the GUI chapter is
-the next step.
-
 The first run also downloads the Debian disk image the VM boots,
 322 MiB. The [first-run downloads
 section](installation.md#what-the-macos-apps-first-run-downloads)
 lists what arrives then and what each later workspace image
 carries.
+
+When the run finishes, the window closes. The app connects
+through the config it wrote, and the workspace list opens.
+[Creating a workspace](gui.md#creating-a-workspace) in the GUI
+chapter is the next step.
 
 When a working install later breaks, the connection picker's
 **Set up this Mac…** entry re-opens the flow. See [the connection

@@ -48,9 +48,9 @@ back to this chapter; both refusals are the platform split
 working as designed, a broken devenv.nix they are not.
 
 The product install on a Mac is [the macOS app](macos-app.md).
-The shell tool `msks-setup-macos-host` is the development
-install: it puts a wheel built from this tree into the Lima
-VM. The app puts the release's wheel there instead.
+The shell tool `msks-setup-macos-host` serves the development
+path. The tool installs the PyPI release by default, and
+`--wheel` installs a build from this tree into the Lima VM.
 
 Two paths take a Mac to a live daemon.
 

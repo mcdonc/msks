@@ -36,7 +36,7 @@ tagged `vX.Y.Z`.
   update
   section](https://mcdonc.github.io/msks/installation/#updating-the-vms-daemon-from-the-app)
   documents the action.
-- **The macOS app (#1454).** The app is the supported install
+- **The macOS app (#1454).** The app is the install to pick
   on a Mac: `msks-<version>-macos-arm64.app.zip` from the
   release page carries the client, `limactl`, and the daemon's
   wheel, and the first run builds the msksd VM from them. The
