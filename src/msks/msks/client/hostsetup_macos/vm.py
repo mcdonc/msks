@@ -82,7 +82,9 @@ def instance_yaml(host_port: int, shape: dict | None = None) -> str:
     both loopbacks: the daemon serves the guest's 127.0.0.1 and
     the client dials the Mac's."""
     template = (
-        files("msks.server").joinpath("assets/msksd-vm.yaml").read_text()
+        files("msks.client")
+        .joinpath("hostsetup_macos/assets/msksd-vm.yaml")
+        .read_text()
     )
     for key, value in (shape or {}).items():
         unit = "" if key == "cpus" else "GiB"

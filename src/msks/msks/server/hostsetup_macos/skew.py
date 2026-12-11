@@ -12,27 +12,29 @@ import shlex
 import ssl
 import urllib.request
 
-from ...spec.version import ordering
-from ..doctor.checks import NFQ_LOAD_SOURCE
-from ..doctor.hints import install_hint
-from ..tls import CA_CERT
-from .agent import AGENT_LABEL, agent_loaded
-from .base import (
+from ...client.hostsetup_macos import (
+    AGENT_LABEL,
     TOOL,
     VM_NAME,
     VM_PREFIX,
     VM_STATE,
     MacSetupError,
     Runner,
+    agent_loaded,
+    client_config_row,
     fetch_vm_file,
+    require_lima,
+    verify_chain,
+    verify_daemon,
+    vm_entry,
+    vm_version,
 )
-from .bootstrap import vm_version
-from .clientconfig import client_config_row
+from ...spec.hosts import CA_CERT
+from ...spec.version import ordering
+from ..doctor.checks import NFQ_LOAD_SOURCE
+from ..doctor.hints import install_hint
 from .dictation import dictation_row
-from .hostcheck import require_lima
 from .links import client_link_row
-from .verify import verify_chain, verify_daemon
-from .vm import vm_entry
 
 
 def nested_marker(runner: Runner) -> str:

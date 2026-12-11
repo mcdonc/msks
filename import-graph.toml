@@ -87,6 +87,14 @@ facades = [
   # halves out; the command modules and the suites keep importing
   # those names through msks.client.ssh.
   "msks.client.ssh",
+  # #1457: the macOS host-setup phases moved into the client's
+  # package (the GUI's onboarding window drives them in-process);
+  # the server-side CLI modules (entry, skew, hostvenv, links,
+  # dictation) and the GUI's window import the phase surface
+  # through the package root — base's seam vocabulary sits at the
+  # fan-in ceiling, and the root is the one module every side
+  # already reaches.
+  "msks.client.hostsetup_macos",
   # #874 wave two: the secrets surfaces split into a package
   # (cells, screen, audit, mint, sentinel); the main screen keeps
   # importing SecretsScreen through the package root, and ui is
@@ -265,11 +273,24 @@ identity = 2
 # module reads the anchor the create route's 404 begins with
 # (edge + NO_SUCH_IMAGE), so the client's remediation hint never
 # branches on message prose.
-spec = 33
+# #1457: the macOS host-setup phases moved into the client's
+# package (the GUI drives them in-process): bootstrap reads the
+# shared pins and refusal from the spec leaf, verify the CA's
+# file name, and base the daemon's config path — ten statements
+# the server's tree always paid, now on this side of the move.
+# The app's caller (appflow) joins them: the dev-build refusal
+# it preflights before the phases, and nothing else — the
+# config read stays inside the client's own tree.
+spec = 45
 
 [snapshot.config]
 configio = 3
 settings = 2
+# #1457: the daemon's config-file path moved to the spec leaf the
+# setup tools share (spec.hosts) — this module keeps the name for
+# its own readers (default_config_path), imported from the module
+# that defines it.
+spec = 2
 
 [snapshot.conformance]
 app = 3
@@ -381,7 +402,15 @@ app = 2
 # names across its clientconfig and verify submodules plus the
 # package root — the coupling is the same pair, four import
 # statements deeper.
-client = 7
+# #1457: the phase modules moved into the client's package (the
+# GUI's onboarding window drives them in-process); the CLI-side
+# modules that stayed (entry, skew, hostvenv, links, dictation)
+# import the phase surface and the seam vocabulary through the
+# client package root — the facade the move declared, holding
+# base's fan-in at the ceiling. The old four statements are the
+# package root's own reads; the fifty-nine new ones are the five
+# stayed modules' phase imports.
+client = 66
 # #672: the set-time (checked_mounts) and start-time
 # (mount_state) host-share gates — the module and the
 # check entry.
@@ -402,7 +431,10 @@ hostshares = 2
 # statement — the target proof compares the helper's compiled
 # virtiofsd against the value the daemon's own settings load
 # will hold, so the proof reads the file the daemon reads.
-config = 12
+# #1457: the config path's statement went with the hoist —
+# configfile now reads the default path from the spec leaf and
+# keeps only the template renderer from this module.
+config = 11
 events = 4
 # #1102: the relay route reads the bridge manager's own refusal
 # class (rows' websocket resolver answers the model's ambiguity
@@ -544,7 +576,13 @@ secretcache = 4
 # NO_SUCH_IMAGE_DETAIL), and the client's workspace import matches
 # it: the shared wording one side cannot reword away from the
 # other.
-spec = 67
+# #1457: the host-setup vocabulary hoisted to the spec leaf
+# (spec.hosts) — the daemon's CA file name (tls), the uv pin and
+# the dev-build refusal (hostsetup/venv, hostsetup's root, and
+# the macOS host-venv phase), the daemon's config path
+# (hostsetup/configfile), and the macOS check rows' CA read
+# (skew) — the statements the phases' move left on this side.
+spec = 80
 # #773: the clone route reads the state-disk floor (create_refusal
 # beside the artifacts' allocated-cost file_cost) before any byte
 # copies.

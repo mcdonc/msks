@@ -6,21 +6,16 @@ IMAGE_HASH, CREATED) and the row-actions column. The screen
 holds no business logic: daemon rows arrive as row models
 (:mod:`msks.client.gui.rows`), the bridge
 (:mod:`msks.client.gui.bridge`) carries every call, and a
-refresh failure flashes the status line while the rows already
-on screen stand. The row's menu (#972) opens the editor
-(:mod:`msks.client.gui.edit`, #986) beside its other actions,
-and the page's bottom button row (#1011) — Add, Edit, Clone,
-Remove, the detail pages' Mounts and Proxies pattern — carries
-the create ask (the shell owns the dialog), the selected row's
-edit, clone (#1063, the name prompt the daemon's route needs),
-and delete.
-
+refresh failure flashes the status line while the rows on
+screen stand. The row's menu (#972) opens the editor, and the
+bottom button row carries the create, edit, clone, and delete.
 This module imports PySide6 at module scope. That is safe
 because nothing imports it at CLI parse time: the package init
 pins only the Qt-free ``.app``, ``.data``, and ``.rows``
 (#927), and ``.app``'s window path imports this module lazily,
 after its guards — the reachability the graph gate counts (the
-bridge's own docstring states the same contract).
+bridge's own docstring states the same contract). The outage
+affordances sit in :mod:`.outage` (#1457).
 """
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -55,6 +50,7 @@ from .listcells import (
 )
 from .listlayout import grouped, size_columns
 from .listtable import ListTable
+from .outage import OutageOffer
 from .rows import (
     WorkspaceRow,
     detail_text,
@@ -105,7 +101,7 @@ def action_reply(key: str, label: str, reply: object) -> str:
     return action_reply_text(label, reply)
 
 
-class WorkspaceList(StatusFlash, QtWidgets.QWidget):
+class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
     """The main window's central screen (#939): the table of row
     models, the Add / Edit / Clone / Remove button row at the
     page's bottom (#1011, the Mounts and Proxies pattern), and the
@@ -136,6 +132,9 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
     #: None when the page was built without a controller.
     pill: DictationPill | None
     footer_row: QtWidgets.QWidget
+
+    #: The connection picker the status row carries (#1009).
+    connection: ConnectionButton
 
     def __init__(self, bridge: Bridge, dictation=None) -> None:
         super().__init__()
@@ -315,8 +314,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         return seat_pill(self, self.dictation, self.detail)
 
     def host_presets(self, presets: list) -> None:
-        """The picker's menu from the presenter's rows (#1009),
-        delegated to the button the status row carries."""
+        """The picker's menu, delegated to the button."""
         self.connection.host(presets)
 
     @QtCore.Slot()
@@ -620,6 +618,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
         self.daemon_rows = {row.get("id"): row for row in rows}
         self.set_rows(workspace_rows(rows))
         self.recover(RECOVERY_TEXT)
+        self.resolve_outage()
         self.load_storage()
         self.serve_due()
 
@@ -658,6 +657,7 @@ class WorkspaceList(StatusFlash, QtWidgets.QWidget):
             return
         self.pending = False
         self.refuse(str(failure), reach=failure.reach)
+        self.note_outage(failure.reach)
         self.serve_due()
 
     @QtCore.Slot(QtCore.QModelIndex)

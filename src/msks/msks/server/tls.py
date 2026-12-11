@@ -25,7 +25,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-CA_CERT = "msks-ca.pem"
+from ..spec.hosts import CA_CERT
+
 CA_KEY = "msks-ca-key.pem"
 LEAF_CERT = "msks-cert.pem"
 LEAF_KEY = "msks-key.pem"

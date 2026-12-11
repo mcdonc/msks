@@ -42,8 +42,9 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
+from msks.client import hostsetup_macos as mac
 from msks.client.config import parse_config_doc
-from msks.server import hostsetup_macos as mac
+from msks.server import hostsetup_macos as cli
 from msks.server.tls import load_or_generate
 from test_hostsetup_macos import patch_phase
 
@@ -248,7 +249,7 @@ def test_the_verify_pass_holds_against_a_real_listener(
     remedy (a real handshake refusal, not a mock)."""
     mac.verify_daemon(daemon.port)
     mac.verify_chain(daemon.port, daemon.ca_pem)
-    assert mac.daemon_version(daemon.port) == mac.vm_version()
+    assert cli.daemon_version(daemon.port) == mac.vm_version()
     other = FakeDaemon(tmp_path / "other-state")
     try:
         with pytest.raises(mac.MacSetupError, match="--port"):
@@ -378,19 +379,19 @@ def test_the_client_links_claim_the_brew_prefix(
     fallback dirs (/usr/local/bin on an arm64 Mac migrated from
     Intel) can carry a real deployment's stale links, and a real
     deployment's links are never touched."""
-    for command in mac.CLIENT_COMMANDS:
+    for command in cli.CLIENT_COMMANDS:
         (tmp_path / command).write_text("#!/bin/sh\n")
     patch_phase(
         monkeypatch,
         "client_sibling",
         lambda command: str(tmp_path / command),
     )
-    prefix = mac.brewed_prefix(mac.Runner())
+    prefix = cli.brewed_prefix(mac.Runner())
     sweep = {
         path
-        for command in mac.CLIENT_COMMANDS
+        for command in cli.CLIENT_COMMANDS
         for path in ([f"{prefix}/bin/{command}"] if prefix else [])
-        + [f"{bin_}/{command}" for bin_ in mac.FALLBACK_BREW_BINS]
+        + [f"{bin_}/{command}" for bin_ in cli.FALLBACK_BREW_BINS]
     }
     held = [p for p in sweep if Path(p).is_symlink()]
     held += [p for p in sweep if Path(p).exists()]
@@ -401,18 +402,18 @@ def test_the_client_links_claim_the_brew_prefix(
         )
     sweep_note = ""
     try:
-        note = mac.link_client_mac(mac.Runner())
-        for command in mac.CLIENT_COMMANDS:
+        note = cli.link_client_mac(mac.Runner())
+        for command in cli.CLIENT_COMMANDS:
             assert f"{prefix}/bin/{command}" in note
-        row = mac.client_link_row(mac.Runner())
-        for command in mac.CLIENT_COMMANDS:
+        row = cli.client_link_row(mac.Runner())
+        for command in cli.CLIENT_COMMANDS:
             assert f"{command} answers at " in row
             link = Path(f"{prefix}/bin/{command}")
             assert link.is_symlink() and link.exists()
     finally:
-        sweep_note = mac.remove_client_link(mac.Runner())
+        sweep_note = cli.remove_client_link(mac.Runner())
     assert "are gone" in sweep_note
-    for command in mac.CLIENT_COMMANDS:
+    for command in cli.CLIENT_COMMANDS:
         assert not Path(f"{prefix}/bin/{command}").exists()
 
 
@@ -432,12 +433,12 @@ def test_the_dictation_shims_claim_the_brew_prefix(
     harness stands down when any file already holds a path — a
     real deployment's shims are never touched."""
     patch_phase(monkeypatch, "missing_engines", lambda: [])
-    prefix = mac.brewed_prefix(mac.Runner())
+    prefix = cli.brewed_prefix(mac.Runner())
     sweep = {
         path
-        for name in mac.SHIM_NAMES
+        for name in cli.SHIM_NAMES
         for path in ([f"{prefix}/bin/{name}"] if prefix else [])
-        + [f"{bin_}/{name}" for bin_ in mac.FALLBACK_BREW_BINS]
+        + [f"{bin_}/{name}" for bin_ in cli.FALLBACK_BREW_BINS]
     }
     held = [p for p in sweep if Path(p).is_symlink()]
     held += [p for p in sweep if Path(p).exists()]
@@ -448,17 +449,17 @@ def test_the_dictation_shims_claim_the_brew_prefix(
         )
     sweep_note = ""
     try:
-        note = mac.install_dictation(mac.Runner())
-        for name in mac.SHIM_NAMES:
+        note = cli.install_dictation(mac.Runner())
+        for name in cli.SHIM_NAMES:
             assert f"{prefix}/bin/{name}" in note
-        row = mac.dictation_row(mac.Runner())
+        row = cli.dictation_row(mac.Runner())
         assert "the shims at" in row
-        for name in mac.SHIM_NAMES:
+        for name in cli.SHIM_NAMES:
             path = Path(f"{prefix}/bin/{name}")
-            assert path.exists() and mac.SENTINEL in path.read_text()
+            assert path.exists() and cli.SENTINEL in path.read_text()
             assert path.stat().st_mode & 0o777 == 0o755
     finally:
-        sweep_note = mac.remove_dictation_shims(mac.Runner())
+        sweep_note = cli.remove_dictation_shims(mac.Runner())
     assert "are gone" in sweep_note
-    for name in mac.SHIM_NAMES:
+    for name in cli.SHIM_NAMES:
         assert not Path(f"{prefix}/bin/{name}").exists()

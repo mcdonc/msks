@@ -16,25 +16,31 @@ import os
 import sys
 from pathlib import Path
 
-from .agent import login_agent, remove_agent
-from .base import (
+from ...client.hostsetup_macos import (
     PORT,
     SHAPE_FLOORS,
     TOOL,
     VM_NAME,
     MacSetupError,
     Runner,
+    adopted_port,
+    bootstrap,
+    check_host,
+    client_config,
+    delete_vm,
     demand,
+    host_check,
+    login_agent,
+    remove_agent,
     say,
+    verify,
+    vm_create,
+    vm_image,
 )
-from .bootstrap import bootstrap
 from .dictation import dictation_prereqs, remove_dictation_shims
-from .hostcheck import check_host, host_check
 from .hostvenv import host_venv, remove_host_venv
 from .links import client_links, remove_client_link
 from .skew import check_rows
-from .verify import client_config, verify
-from .vm import adopted_port, delete_vm, vm_create, vm_image
 
 # --- the entry --------------------------------------------------------
 

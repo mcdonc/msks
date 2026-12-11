@@ -29,10 +29,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from msks.client.hostsetup_macos.base import CH_SHA256, CH_URL
 from msks.server.hostsetup.profile import DEBIAN_PROFILE
 from msks.server.hostsetup.venv import UV_PIN
 from msks.server.hostsetup_fedora import FEDORA_PROFILE
-from msks.server.hostsetup_macos.base import CH_SHA256, CH_URL
 
 ROOT = Path(__file__).resolve().parents[3]
 

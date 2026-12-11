@@ -13,9 +13,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from ...spec.hosts import UV_PIN
+from ...spec.hosts import refuse_dev_build as shared_refuse_dev_build
 from ...spec.version import __version__
-from ..hostsetup.venv import UV_PIN
-from ..hostsetup.venv import refuse_dev_build as shared_refuse_dev_build
 from .base import (
     CH_SHA256,
     CH_URL,

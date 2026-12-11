@@ -25,6 +25,12 @@ the daemon's layers speak to each other:
 - ``time`` — deadline predicates over naive-UTC stored deadlines
 - ``version`` — the daemon's version string, its single home
   since #407 moved it off the package root
+- ``hosts`` — the host-setup vocabulary (#1457): the daemon's
+  config-file path, the CA's file name in the state dir, the uv
+  pin, and the dev-build refusal — what the setup tools (the
+  client's macOS phases and the server's Linux tools) and the
+  daemon agree on, so the written and fetched paths cannot drift
+  from the read ones
 
 Layers above import from here; modules here import nothing from the
 daemon. ``src/msks/tests/test_layering.py`` holds the layering to

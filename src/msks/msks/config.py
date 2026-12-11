@@ -57,6 +57,7 @@ import yaml
 
 from .configio import UniqueKeyLoader, write_exclusive
 from .settings import Settings
+from .spec.hosts import DEFAULT_CONFIG_PATH as DEFAULT_CONFIG_PATH
 
 # The ``--config=none`` sentinel: env vars + built-in defaults only.
 NO_CONFIG = "none"
@@ -64,10 +65,13 @@ NO_CONFIG = "none"
 # The filename inside the config directory.
 CONFIG_FILENAME = "msksd.yaml"
 
-# The path a bare msksd reads when MSKSD_CONFIG_DIR is unset (#1227):
-# the one documented location, beside the client's /etc/msks/msks.yaml.
-# The host setup tools write it; the daemon never does.
-DEFAULT_CONFIG_PATH = "/etc/msks/msksd.yaml"
+# The path a bare msksd reads when MSKSD_CONFIG_DIR is unset
+# (#1227): the one documented location, beside the client's
+# /etc/msks/msks.yaml. The host setup tools write it; the daemon
+# never does. The constant's one home is the spec leaf the
+# setup tools share (#1457) — this module imports it from the
+# module that defines it, so the daemon's read and the tools'
+# write cannot drift.
 
 # Every settings variable (#46), grouped by the settings class that
 # reads it. The config-key form is derived by the one rule — strip
