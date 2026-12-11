@@ -141,7 +141,11 @@ def test_every_failure_answers_the_checks_own_silence(
     answers: list = []
     controller.landed.connect(answers.append)
     controller.check()
-    spin(qt, 2000, until=lambda: not controller.out)
+    # the outcome, not the out flag: the worker clears ``out``
+    # before its emit, and the queued signal delivers on the
+    # loop's turns — a loaded runner can exit the out-wait
+    # before the answer crosses (the CI flake this pinned).
+    spin(qt, 2000, until=lambda: answers == [None])
     assert controller.release is None
     assert answers == [None]
 
