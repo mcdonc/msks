@@ -165,6 +165,7 @@ import subprocess as subprocess
 import sys as sys
 from pathlib import Path as Path
 
+from ...spec.hosts import UV_PIN, refuse_dev_build
 from . import (
     configfile,
     helper,
@@ -347,7 +348,6 @@ from .venv import (
     PY_VERSION,
     PYTHON_INSTALL_DIR,
     UV_BIN,
-    UV_PIN,
     UV_PYTHON,
     UV_VENV,
     VENV_BIN,
@@ -366,7 +366,6 @@ from .venv import (
     landed_venv,
     python_word,
     refresh_venv,
-    refuse_dev_build,
     tool_version,
     uv_env,
     verify_installed,

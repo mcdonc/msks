@@ -23,6 +23,7 @@ from msks.server.hostsetup import (
     main,
 )
 from msks.server.hostsetup_fedora import FEDORA_PROFILE
+from msks.spec import hosts as spec_hosts
 
 
 def patch_phase(
@@ -1096,6 +1097,8 @@ def test_a_dev_build_without_a_wheel_refuses(
     to install, and the refusal names the flag before any side
     effect — the packages, the accounts, nothing else runs."""
     patch_phase(monkeypatch, "tool_version", lambda: "9.9.9.dev0")
+    # #1457: the shared refusal's own read — the spec leaf's seam
+    monkeypatch.setattr(spec_hosts, "tool_version", lambda: "9.9.9.dev0")
     assert main() == 1
     assert (
         "this tool is a development build (9.9.9.dev0); the venv "

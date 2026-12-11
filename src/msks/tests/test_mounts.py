@@ -1087,7 +1087,11 @@ def template_doc() -> dict:
 
     import yaml
 
-    text = files("msks.server").joinpath("assets/msksd-vm.yaml").read_text()
+    text = (
+        files("msks.client")
+        .joinpath("hostsetup_macos/assets/msksd-vm.yaml")
+        .read_text()
+    )
     doc = yaml.safe_load(text)
     doc["rendered_mounts"] = [
         {

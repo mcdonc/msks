@@ -17,8 +17,8 @@ import ssl
 import time
 import urllib.request
 
-from ...client.config import default_config_path
-from ..tls import CA_CERT
+from ...spec.hosts import CA_CERT
+from ..config import default_config_path
 from .agent import MAC_CA, MAC_TOKEN, MANAGED_ALIAS
 from .base import (
     VM_NAME,

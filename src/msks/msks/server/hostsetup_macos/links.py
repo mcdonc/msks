@@ -14,9 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-from ..hostsetup import claim_link
-from ..hostsetup.venv import VENV_BIN
-from .base import (
+from ...client.hostsetup_macos import (
     TOOL,
     Lines,
     MacSetupError,
@@ -26,6 +24,8 @@ from .base import (
     phase_done,
     phase_failed,
 )
+from ..hostsetup import claim_link
+from ..hostsetup.venv import VENV_BIN
 
 # --- phase 6: the client links (#719, #734) ------------------------------
 

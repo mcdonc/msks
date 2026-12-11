@@ -13,7 +13,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import cast
@@ -33,6 +33,36 @@ PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text())
 def dep_name(spec: str) -> str:
     """One dependency spec's bare package name, normalized."""
     return re.split(r"[><=~!;\[]", spec)[0].strip().lower()
+
+
+@pytest.fixture(autouse=True)
+def installed_machine(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[None]:
+    """#1457: the window-path tests run on a machine whose install
+    stands — the onboarding hook's state read answers finished, so
+    a failing refresh inside a test's loop never opens the flow's
+    modal dialog on it (the connection bar's menu entry is the
+    route such a machine offers instead). The suite's own
+    leftover windows close too: a retired window's late bridge
+    failure would otherwise carry its wiring into a later test's
+    event loop, the qt fixture's own closing rule applied here
+    because this file builds its windows over stubbed loops."""
+    from msks.client.hostsetup_macos import appflow as flow_module
+    from PySide6 import QtCore, QtWidgets
+
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: True)
+    yield None
+    app = QtWidgets.QApplication.instance()
+    if not isinstance(app, QtWidgets.QApplication):
+        return
+    for widget in app.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QtCore.QCoreApplication.sendPostedEvents(
+        None, QtCore.QEvent.Type.DeferredDelete
+    )
+    app.processEvents()
 
 
 def test_the_gui_command_hints_without_the_binding(
@@ -844,6 +874,15 @@ def test_open_window_reuses_an_existing_app(
     from msks.client.gui.secrets import tab as secrets_tab_mod
     from msks.client.gui.workspace import shell as workspace_mod
 
+    # #1457: the onboarding hook's state read is pinned finished —
+    # this machine's install stands, the auto-open never arms, and
+    # the real bridge's outage inside this stubbed loop can never
+    # open the flow's modal dialog on it.
+    from msks.client.hostsetup_macos import appflow as flow_module
+
+    monkeypatch.setattr(flow_module, "finished", lambda root=None: True)
+    monkeypatch.setattr(flow_module, "machine_configured", lambda: True)
+
     shown: list[str] = []
     stops: list[object] = []
     styles: list[str] = []
@@ -1183,19 +1222,31 @@ def test_open_window_reuses_an_existing_app(
         def connect(self, slot: Callable) -> None:
             self.slots.append(slot)
 
+    class PlainSignal:
+        """The onboarding hooks' pair (#1457): plain stubs, not
+        aboutToQuit hooks — the stops list the quit-path signal
+        records holds the quit path alone."""
+
+        def connect(self, slot: Callable) -> None:
+            pass
+
     listings: list[FakeListing] = []
 
     class FakeListing:
         """The shell's listing stub (#1009): the picker rides its
         status row — the presets host on it, the picks cross on
         its signal, a refused pick flashes its status line —
-        recording all three for the wiring pins."""
+        recording all three for the wiring pins — beside the
+        onboarding hooks' pair, the outage signal and the
+        picker's own setup ask."""
 
         connection_picked = PickedSignal()
+        daemon_outage = PlainSignal()
 
         def __init__(self) -> None:
             self.hosted: list[object] = []
             self.flashed: list[str] = []
+            self.connection = SimpleNamespace(setup_requested=PlainSignal())
             listings.append(self)
 
         def host_presets(self, presets: object) -> None:
@@ -1638,12 +1689,17 @@ def test_open_window_keeps_a_user_style_choice(
 
     class FakeListing:
         """The listing stub (#1009): the picker's row, its two
-        members the window path touches."""
+        members the window path touches — and the onboarding
+        hooks' pair (#1457): the outage signal and the picker's
+        setup ask."""
 
         connection_picked = FakeSignal()
+        daemon_outage = FakeSignal()
 
         def host_presets(self, presets: object) -> None:
             pass
+
+        connection = SimpleNamespace(setup_requested=FakeSignal())
 
     class FakeDetail:
         """The detail page's stub (#1152): the terminal-only

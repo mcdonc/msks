@@ -13,7 +13,8 @@ and an operator's settings survive the uninstall like
 
 from __future__ import annotations
 
-from ...config import DEFAULT_CONFIG_PATH, render_template
+from ...config import render_template
+from ...spec.hosts import DEFAULT_CONFIG_PATH
 from .util import file_exists, write_file
 
 #: Where the setup lands the template: the daemon's own default
