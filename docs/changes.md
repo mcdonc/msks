@@ -15,11 +15,12 @@ tagged `vX.Y.Z`.
   from the window: the VM, the daemon inside it, and the
   client config land through the bundled `limactl` and wheel.
   The operator is never asked for a shell or a password.
-  The Start screen names the downloads it causes (the Debian
-  image, the daemon, and the workspace images that ship Claude
-  Code, pi, and herdr). A half-finished setup resumes where it
-  stopped, and the connection picker's **Set up this Mac…**
-  re-opens the flow when a working install later breaks.
+  A half-finished setup resumes where it stopped, and the
+  connection picker's **Set up this Mac…** re-opens the flow
+  when a working install later breaks. The first run
+  downloads the Debian disk image the VM boots. The workspace
+  images created afterwards ship Claude Code, pi, and herdr;
+  the install chapter's macOS section lists their licenses.
 - **The app bundle carries the phase-2 prerequisites (#1456).**
   `msks-<version>-macos-arm64.app.zip` now ships a
   digest-pinned Lima 2.3.1 — `limactl` and the guest agent,
