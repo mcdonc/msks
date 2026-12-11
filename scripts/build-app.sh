@@ -405,11 +405,12 @@ command -v cmake >/dev/null || {
 
 step "the dictation engines: whisper.cpp and FFmpeg, from pinned source"
 ENGINES_CACHE="$ROOT/vendor/engines"
+mkdir -p "$ROOT/vendor" "$ENGINES_CACHE/bin"
 if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSION}+${FFMPEG_VERSION}" ] ||
   [ ! -x "$ENGINES_CACHE/bin/whisper-cli" ] ||
   [ ! -x "$ENGINES_CACHE/bin/ffmpeg" ]; then
   rm -rf "$ENGINES_CACHE"
-  mkdir -p "$ENGINES_CACHE/bin" "$ROOT/vendor/whisper-src" "$ROOT/vendor/ffmpeg-src"
+  mkdir -p "$ENGINES_CACHE/bin"
 
   # whisper.cpp: pinned source, static binary, Metal embedded.
   if [ ! -f "$ROOT/vendor/whisper-src.tar.gz" ]; then
@@ -422,6 +423,7 @@ if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSI
       exit 65
     }
   rm -rf "$ROOT/vendor/whisper-src"
+  mkdir -p "$ROOT/vendor/whisper-src"
   tar xzf "$ROOT/vendor/whisper-src.tar.gz" -C "$ROOT/vendor/whisper-src" --strip-components=1
   cmake -S "$ROOT/vendor/whisper-src" -B "$ROOT/vendor/whisper-src/build" \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
@@ -447,6 +449,7 @@ if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSI
       exit 65
     }
   rm -rf "$ROOT/vendor/ffmpeg-src"
+  mkdir -p "$ROOT/vendor/ffmpeg-src"
   tar xf "$ROOT/vendor/ffmpeg-src.tar.xz" -C "$ROOT/vendor/ffmpeg-src" --strip-components=1
   # The configure line's words are the flags, split on purpose
   # (shellcheck disable=SC2086).
