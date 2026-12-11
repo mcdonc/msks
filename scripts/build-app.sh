@@ -907,6 +907,40 @@ print('   the window icon loads')
 note "the app stub execs the bundled interpreter (gui)"
 "${BARE[@]}" "$CONT/MacOS/msks" --cli --help >/dev/null
 note "the app stub --cli runs the plain CLI"
+# The login arm (#1459): --start-vm maps to the startvm module
+# (launcher.c), which resolves the bundled limactl and runs
+# `limactl start msksd`. No VM stands on a build host, and a
+# missing instance would make limactl build a default-template
+# one (a multi-gigabyte download), so LIMA_HOME points at a
+# read-only dir: limactl refuses fast, the arm appends its
+# record to the login log under a throwaway HOME, and the exit
+# carries the refusal. The check proves the chain whole: the
+# stub's mapping, the module, the bundled binary, the log
+# write.
+ARM_HOME="$(mktemp -d "${TMPDIR:-/tmp}/msks-arm-home.XXXXXX")"
+ARM_LIMA="$(mktemp -d "${TMPDIR:-/tmp}/msks-arm-lima.XXXXXX")"
+chmod 555 "$ARM_LIMA"
+set +e
+env -i PATH=/usr/bin:/bin HOME="$ARM_HOME" LIMA_HOME="$ARM_LIMA" \
+  "$CONT/MacOS/msks" --start-vm >/dev/null 2>&1
+ARM_RC=$?
+set -e
+ARM_LOG="$ARM_HOME/Library/Logs/msksd-vm-agent.log"
+if [ ! -s "$ARM_LOG" ] || ! grep -q "limactl start msksd" "$ARM_LOG"; then
+  echo "the --start-vm arm did not reach the login log (the stub's" >&2
+  echo "mapping, the module, or the bundled limactl broke):" >&2
+  cat "$ARM_LOG" 2>/dev/null >&2
+  chmod 755 "$ARM_LIMA"
+  rm -rf "$ARM_HOME" "$ARM_LIMA"
+  exit 1
+fi
+chmod 755 "$ARM_LIMA"
+rm -rf "$ARM_HOME" "$ARM_LIMA"
+if [ "$ARM_RC" -eq 0 ]; then
+  echo "the --start-vm arm exited 0 against a read-only LIMA_HOME (limactl should have refused)" >&2
+  exit 1
+fi
+note "the app stub --start-vm runs the login arm (exit $ARM_RC: limactl's own refusal)"
 "${BARE[@]}" "$CONT/Resources/bin/msks" --help >/dev/null
 note "the CLI bin stub runs"
 # The term-popup stub runs with no arguments: the module's

@@ -21,11 +21,17 @@
  * first argument may be --cli: the stub then runs the plain
  * CLI with the rest of the arguments and no default
  * subcommand, so phase 2's optional terminal link can point
- * at the app binary itself. The two Resources/bin builds are
- * the CLI entry points the wheel's console scripts would have
- * provided (pip's wrappers are deleted: their shebangs name
- * the staging path); they exec the same bundled interpreter
- * over the same modules the entry points name —
+ * at the app binary itself. Its first argument may be
+ * --start-vm (#1459): the login agent's `open` hands the app
+ * that word, and the stub execs the start arm instead of the
+ * GUI — `python -m msks.client.hostsetup_macos.startvm`, the
+ * module that runs the bundled `limactl start` headless and
+ * exits. The word never reaches Python: the stub consumes it
+ * here, the same way --cli is consumed. The two Resources/bin
+ * builds are the CLI entry points the wheel's console scripts
+ * would have provided (pip's wrappers are deleted: their
+ * shebangs name the staging path); they exec the same bundled
+ * interpreter over the same modules the entry points name —
  * msks.client.cli and msks.client.term_popup.
  *
  * Every build scrubs the session's Python variables (a user
@@ -117,13 +123,22 @@ int main(int argc, char **argv) {
 #if defined(MSKS_MODE_GUI)
     snprintf(python_path, sizeof(python_path),
              "%s/../Resources/Python/bin/python3.14", stub_dir);
-    new_argv[n++] = "msks.client.cli";
     /* --cli as the first argument: the plain CLI, no default
-     * subcommand, everything after it passes through. */
-    if (argc > 1 && strcmp(argv[1], "--cli") == 0)
+     * subcommand, everything after it passes through.
+     * --start-vm as the first argument: the login arm (#1459)
+     * — the LaunchAgent's open hands the app that word, and
+     * the arm runs the bundled limactl start headless and
+     * exits, never a window. */
+    if (argc > 1 && strcmp(argv[1], "--cli") == 0) {
+        new_argv[n++] = "msks.client.cli";
         first = 2;
-    else
+    } else if (argc > 1 && strcmp(argv[1], "--start-vm") == 0) {
+        new_argv[n++] = "msks.client.hostsetup_macos.startvm";
+        first = 2;
+    } else {
+        new_argv[n++] = "msks.client.cli";
         new_argv[n++] = "gui";
+    }
 #elif defined(MSKS_MODE_CLI)
     snprintf(python_path, sizeof(python_path),
              "%s/../Python/bin/python3.14", stub_dir);

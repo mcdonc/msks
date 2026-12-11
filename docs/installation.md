@@ -411,6 +411,38 @@ existing `/opt/msks` install is left alone by the app. Both
 shapes share the same `~/.config/msks/msks.yaml` and the same
 `~/.lima/msksd` VM.
 
+### The app's login item
+
+The app keeps the VM coming back after a reboot. The
+onboarding's login-item row writes a LaunchAgent at
+`~/Library/LaunchAgents/com.msks.msksd-vm.plist`. launchd runs
+it at every login. The agent starts the VM through the app: it
+launches the app with `--start-vm`, and the app's start arm
+runs the bundled `limactl start` without opening a window. The
+process exits when the command does.
+
+The plist holds no path to the app. The agent asks
+LaunchServices to resolve the app by its bundle identifier, so
+dragging `msks.app` out of `/Applications`, or renaming it,
+leaves the login boot working. The start arm finds its own
+bundled `limactl` at run time, wherever the app was dragged.
+
+A first launch opened straight from the download can run from
+the temporary read-only location macOS makes for a quarantined
+app. That location dies with the process, so the app records
+it nowhere. The login item needs no change for this: its plist
+holds no path. The terminal command lands its shims only when
+the app runs from a persistent location. A first run from the
+temporary location tells you to move the app and run the setup
+again. The connection picker's **Set up this Mac…** entry
+re-opens the flow.
+
+Every login start writes a record to
+`~/Library/Logs/msksd-vm-agent.log`. That file is where a
+silent failure becomes readable: an app dragged to the Trash,
+for example, leaves the login agent failing with a named
+error there.
+
 ### What the macOS app's first run downloads
 
 The macOS app bundle carries its own client, `limactl`, and the
