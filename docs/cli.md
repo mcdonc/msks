@@ -25,7 +25,7 @@ msks agent-card               # print the agent reference card (#842)
 ```
 
 `msks --version` prints the client's own version word (`msks 0.15.2`) and
-exits. It reads no config file and dials no daemon, so it answers on a
+exits. It reads no config file and connects to no daemon, so it answers on a
 broken install too. On a Mac with the app bundle,
 `msks.app/Contents/MacOS/msks --version` prints the same word from inside
 the bundle.

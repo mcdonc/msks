@@ -10,8 +10,8 @@ tagged `vX.Y.Z`.
 
 - **`msks --version` (#1464).** Prints this client's version
   word and exits — `msks 0.15.2`. The ask answers before any
-  config read or daemon dial, so it works on a broken install
-  too. On a Mac with the app bundle,
+  config read or daemon contact, so it works on a broken
+  install too. On a Mac with the app bundle,
   `msks.app/Contents/MacOS/msks --version` prints the same
   word from inside the bundle.
 - **The release smoke on the macOS app (#1464).** The release

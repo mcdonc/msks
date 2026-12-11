@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 from types import ModuleType
@@ -61,6 +62,18 @@ CHILD_ARGV = [
 #: How many processEvents rounds the terminal pass gives the
 #: child's words to land (the suite's own settle shape).
 SETTLE_ROUNDS = 24
+
+#: How many rounds the window pass gives the opening settle
+#: (the content holds at zero opacity until the window's first
+#: paint stands and the bridge's first refreshes answer — the
+#: stopped bridge answers at once, and the settle's own cap is
+#: 1500 ms, so 40 rounds of 50 ms outrun it).
+WINDOW_ROUNDS = 40
+
+#: The watchdog's budget, seconds: the whole pass measured
+#: single-digit seconds on the runner, and a hang past this
+#: names itself instead of burning the job's timeout.
+WATCHDOG_S = 180.0
 
 
 def fail(message: str) -> NoReturn:
@@ -151,9 +164,9 @@ def window_pass(report: Path) -> None:
     if gui_app.open_window(wrapper) != 0:
         fail("the window path returned nonzero")
     application = standing_app()
-    for _ in range(4):
+    for _ in range(WINDOW_ROUNDS):
         application.processEvents()
-        time.sleep(0.02)
+        time.sleep(0.05)
     window = main_window(application)
     png = report / "gui-window.png"
     paint(window.grab(), png)
@@ -185,11 +198,33 @@ def terminal_pass(report: Path) -> None:
     note(f"the terminal painted its child's words ({png.name})")
 
 
+def arm_watchdog(seconds: float) -> None:
+    """The pass's own hang guard: a modal the window path opened
+    (a regression the offscreen suite cannot see) runs a nested
+    event loop no Python signal reaches, and an unattended
+    nightly would burn its whole job timeout on it — the
+    watchdog names the stage and fails the pass here instead.
+    A pass that finishes exits the process before the thread
+    fires."""
+
+    def expired() -> None:
+        time.sleep(seconds)
+        print(
+            "smoke-app-gui: the pass never finished (a modal or a "
+            "hang the window path opened)",
+            file=sys.stderr,
+        )
+        os._exit(1)
+
+    threading.Thread(target=expired, daemon=True).start()
+
+
 def main() -> int:
     if len(sys.argv) != 2:
         fail("usage: smoke-app-gui.py REPORT_DIR (smoke-app.sh drives it)")
     report = Path(sys.argv[1])
     report.mkdir(parents=True, exist_ok=True)
+    arm_watchdog(WATCHDOG_S)
     stop_the_bridge()
     window_pass(report)
     terminal_pass(report)

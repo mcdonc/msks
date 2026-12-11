@@ -129,7 +129,13 @@ def root(
     # spec leaf's own, the same one the skew notice prints.
     if version:
         print(f"msks {__version__}")
-        return 0
+        # The exit, not a return: a callback that only returns
+        # stops nothing — click still invokes a trailing
+        # subcommand (``msks --version tui`` would open the
+        # TUI), and typer's Exit is the one click answers in
+        # non-standalone mode by returning 0 with nothing else
+        # run.
+        raise typer.Exit()
     cliapp.invoked_conf = bootstrap_for_the_body(daemon, config, ctx)
     if ctx.invoked_subcommand is None:
         # The decorator's edge, same as every command: a Ctrl-C in

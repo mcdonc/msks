@@ -29,14 +29,13 @@ set -euo pipefail
 
 APP="${1:?usage: smoke-app.sh /path/to/msks.app [--report DIR]}"
 REPORT=""
-if [ "$#" -gt 1 ]; then
+case "$#" in
+1) ;;
+2)
   case "$2" in
   --report)
-    if [ "$#" -lt 3 ]; then
-      echo "--report needs a value" >&2
-      exit 64
-    fi
-    REPORT="$3"
+    echo "--report needs a value" >&2
+    exit 64
     ;;
   --report=*)
     REPORT="${2#--report=}"
@@ -46,7 +45,19 @@ if [ "$#" -gt 1 ]; then
     exit 64
     ;;
   esac
-fi
+  ;;
+3)
+  if [ "$2" != "--report" ]; then
+    echo "unknown argument: $2" >&2
+    exit 64
+  fi
+  REPORT="$3"
+  ;;
+*)
+  echo "too many arguments (usage: smoke-app.sh /path/to/msks.app [--report DIR])" >&2
+  exit 64
+  ;;
+esac
 if [ -z "$REPORT" ]; then
   REPORT="$(mktemp -d "${TMPDIR:-/tmp}/msks-smoke-report.XXXXXX")"
 fi
@@ -108,14 +119,15 @@ note "the app stub execs the bundled interpreter (gui)"
 # The CLI through the bundle's interpreter reaches typer's own
 # help (#1464): a bundle whose CLI import chain broke answers
 # the exec's exit code, and a launcher that lost its --cli arm
-# answers the GUI help instead — the Usage line names which one
-# ran.
+# answers the gui subcommand's help instead — the root's own
+# usage line (``msks [OPTIONS]``, not ``msks gui [OPTIONS]``)
+# names which one ran.
 CLI_HELP="$("${BARE[@]}" "$CONT/MacOS/msks" --cli --help 2>&1)" || {
   echo "the app stub --cli did not render help: $CLI_HELP" >&2
   exit 1
 }
 case "$CLI_HELP" in
-*"Usage: msks"*) ;;
+*"Usage: msks [OPTIONS]"*) ;;
 *)
   echo "the --cli help is not the CLI's own (the stub's arm or the" >&2
   echo "parse broke): $CLI_HELP" >&2
