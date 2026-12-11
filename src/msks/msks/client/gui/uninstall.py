@@ -53,6 +53,10 @@ WORDS = {
     Outcome.SKIPPED: "skipped",
 }
 
+#: The running row's word, the one state the outcomes table
+#: cannot carry (it is not an outcome).
+RUNNING_WORD = "running"
+
 #: The typed-name row's label: the VM's own name is the
 #: confirmation (#1460) — the workspace disks go with it.
 TYPED_LABEL = f"Type {VM_NAME} to confirm the VM's removal:"
@@ -69,6 +73,16 @@ CONFIG_NOTE = "off by default: the msks command on this Mac may still use it"
 #: Close after it lands.
 CANCEL_TEXT = "Cancel"
 CLOSE_TEXT = "Close"
+
+#: The confirmation's own verb, the button the typed field
+#: gates.
+REMOVE_TEXT = "Remove"
+
+#: How many lines the progress detail keeps, the tail the window
+#: shows — the same cap the onboarding window holds: the removal's
+#: lines are few, but a limactl that talks keeps the window's
+#: memory bounded the way every stream in the GUI stays.
+DETAIL_LINES = 200
 
 
 class Worker(QtCore.QObject):
@@ -114,11 +128,11 @@ class ResultRow(QtWidgets.QWidget):
 
     def __init__(self, name: str, parent=None) -> None:
         super().__init__(parent)
-        self.name_text = name
         self.glyph = QtWidgets.QLabel(PENDING)
         self.glyph.setFixedWidth(20)
         self.name = QtWidgets.QLabel(name)
         self.note = QtWidgets.QLabel(WORDS[None])
+        self.note.setWordWrap(True)
         layout = QtWidgets.QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.glyph)
@@ -136,9 +150,9 @@ class RemoveDialog(QtWidgets.QDialog):
     """The removal window (#1460): the confirmation page that
     names every item, and the progress page that drives them. A
     close mid-removal sets the flow's stop flag — the running
-    command terminates and the summary the flow already printed
-    stands; the next open re-runs the removal (every item is
-    idempotent)."""
+    command terminates and the rows after it never run. Every
+    item is idempotent, so the next open re-runs the removal
+    and lands what a close left standing."""
 
     def __init__(
         self,
@@ -201,15 +215,15 @@ class RemoveDialog(QtWidgets.QDialog):
         self.typed.textChanged.connect(self.on_typed)
         typed_row.addWidget(self.typed, stretch=1)
         rows.addLayout(typed_row)
-        self.remove = QtWidgets.QPushButton("Remove", confirm)
+        self.remove = QtWidgets.QPushButton(REMOVE_TEXT, confirm)
         self.remove.setEnabled(False)
         self.remove.clicked.connect(self.begin)
-        quit = QtWidgets.QPushButton(CANCEL_TEXT, confirm)
-        quit.setDefault(True)
-        quit.clicked.connect(self.reject)
+        cancel = QtWidgets.QPushButton(CANCEL_TEXT, confirm)
+        cancel.setDefault(True)
+        cancel.clicked.connect(self.reject)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addStretch(1)
-        buttons.addWidget(quit)
+        buttons.addWidget(cancel)
         buttons.addWidget(self.remove)
         rows.addLayout(buttons)
         return confirm
@@ -234,6 +248,7 @@ class RemoveDialog(QtWidgets.QDialog):
             rows.addWidget(self.rows[name])
         self.detail = QtWidgets.QPlainTextEdit(progress)
         self.detail.setReadOnly(True)
+        self.detail.setMaximumBlockCount(DETAIL_LINES)
         rows.addWidget(self.detail, stretch=1)
         self.action = QtWidgets.QPushButton(CANCEL_TEXT, progress)
         self.action.clicked.connect(self.on_action)
@@ -247,9 +262,12 @@ class RemoveDialog(QtWidgets.QDialog):
         """Run the removal on a worker thread: the checkbox's
         state into the flow before the thread starts, the
         runner's stop flag tied to this dialog's close, and the
-        events crossing as queued signals."""
-        self.flow.remove_config = self.config.isChecked()
-        self.flow.runner.stop = self.cancel.is_set
+        events crossing as queued signals. The typed-name gate
+        holds here too, the destructive invariant local to the
+        begin and not the button's enablement alone."""
+        assert self.typed.text() == VM_NAME  # the gated button is
+        # the only caller; the gate holds at the source
+        self.arm()
         self.stack.setCurrentIndex(1)
         self.worker = Worker()
         self.worker.item_started.connect(self.on_started)
@@ -260,6 +278,13 @@ class RemoveDialog(QtWidgets.QDialog):
             target=self._drive, daemon=True, name="msks-uninstall"
         )
         self.worker_thread.start()
+
+    def arm(self) -> None:
+        """The wiring the thread reads, landed before it starts:
+        the checkbox's state into the flow, the runner's stop
+        flag tied to this dialog's close."""
+        self.flow.remove_config = self.config.isChecked()
+        self.flow.runner.stop = self.cancel.is_set
 
     def _drive(self) -> None:
         """The worker thread's body: the flow over the signal
@@ -276,7 +301,7 @@ class RemoveDialog(QtWidgets.QDialog):
     def on_started(self, name: str) -> None:
         """One removal began: its row turns running, its note the
         running word."""
-        self.rows[name].paint_state(RUNNING, WORDS[None])
+        self.rows[name].paint_state(RUNNING, RUNNING_WORD)
 
     def on_done(self, name: str, outcome: Outcome, note: str) -> None:
         """One removal landed: its row's glyph and note — the

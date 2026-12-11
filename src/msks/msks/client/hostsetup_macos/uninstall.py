@@ -135,7 +135,10 @@ def foreign_shims() -> list[Path]:
 
 def tree_files(root: Path) -> Iterator[Path]:
     """Every file under the tree, the walk's own order — a
-    missing root answers nothing."""
+    missing root answers nothing, and a subdirectory the walk
+    cannot read drops from the inventory the same way (the
+    sizes are the advisory side of the window, never a
+    refusal)."""
     for dirpath, _dirs, files in root.walk():
         for name in files:
             yield Path(dirpath) / name
@@ -511,7 +514,8 @@ class UninstallFlow:
         except OSError as exc:
             return Outcome.FAILED, (
                 f"could not remove the login item ({exc}); remove "
-                f"{join_paths(stood)} by hand"
+                f"{join_paths([path for path in stood if path.exists()])} "
+                "by hand"
             )
         return Outcome.DONE, f"removed {join_paths(stood)}"
 
@@ -521,8 +525,9 @@ class UninstallFlow:
         behind the flow. A bundled limactl that has gone missing
         is the app's own refusal (re-install the app, or the
         by-hand removal of ``~/.lima/msksd``); a limactl that
-        answers nonzero is the runner's named refusal with the
-        same by-hand word. No VM standing is the skip."""
+        answers nonzero, or one the host refuses to exec, is the
+        runner's named refusal with the same by-hand word. No
+        VM standing is the skip."""
         if not vm_dir().exists():
             return Outcome.SKIPPED, "no VM stands"
         limactl = self.runner.limactl
@@ -534,7 +539,7 @@ class UninstallFlow:
             )
         try:
             delete_vm(self.runner, VM_NAME)
-        except MacSetupError as exc:
+        except (MacSetupError, OSError) as exc:
             return Outcome.FAILED, (
                 f"{exc}; the VM's files live under {vm_dir()} — "
                 "remove them by hand"
