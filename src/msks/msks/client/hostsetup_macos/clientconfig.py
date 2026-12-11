@@ -130,9 +130,8 @@ def ensure_client_config(port: int) -> str:
     config: the first-run template the client's own bootstrap
     generates at launch (every line commented, nothing set) —
     the app's placeholder over the very path this phase owns
-    (#1477), written over rather than kept, so the flow's run
-    lands the managed alias a launch milliseconds earlier
-    pre-empted."""
+    (#1477), written over rather than kept, so the flow lands
+    the managed alias the launch's placeholder pre-empted."""
     path = Path(default_config_path())
     body = client_config_body(port)
     try:
@@ -159,9 +158,9 @@ def existing_config_status(text: str, body: str, port: int, path: Path) -> str:
     current body is a no-op; a file whose active alias already
     dials this daemon is named as such — it needs no hand edit,
     whatever header prose a past release wrote into it; anything
-    else — the client's own first-run template, a file this tool
-    wrote on an earlier run, an operator's own file — stays
-    byte-for-byte (#730), with the hand path named in the status
+    else — a file this tool wrote on an earlier run, an
+    operator's own file — stays byte-for-byte (#730), with the
+    hand path named in the status
     and the alias block to paste or update riding the preset.
     A file that will not load takes the hand path too."""
     if text == body:

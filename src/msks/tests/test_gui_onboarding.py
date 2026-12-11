@@ -200,6 +200,9 @@ def test_the_flow_lands_the_alias_over_the_launchs_template(
     assert "msksd-vm" in text
     assert "active_daemon: msksd-vm" in text
     assert "https://127.0.0.1" in text  # the alias dials the VM
+    # the re-dial's own junction: the file the preset builder
+    # reads is the dial the phase landed
+    assert mac.config_is_the_dial(mac.PORT)
 
 
 def test_the_flow_runs_every_phase_to_done(flow: AppFlow) -> None:
