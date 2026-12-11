@@ -47,6 +47,11 @@ exits at once (`No 'processes' option defined`, then
 back to this chapter; both refusals are the platform split
 working as designed, a broken devenv.nix they are not.
 
+The product install on a Mac is [the macOS app](macos-app.md).
+The shell tool `msks-setup-macos-host` is the development
+install: it puts a wheel built from this tree into the Lima
+VM. The app puts the release's wheel there instead.
+
 Two paths take a Mac to a live daemon.
 
 ### The Linux dev host, from the Mac
@@ -94,7 +99,7 @@ Mac's own minted one, or point `MSKSC_IDENTITY_FILE` at the same
 personal key on both hosts (see [The dev
 identity](#the-dev-identity)).
 
-### The product Lima host, from a build in hand
+### The Lima host, from a build in hand
 
 `msks-setup-macos-host` (the [installation chapter's Apple Silicon
 section](installation.md#macos-on-apple-silicon-hosts)) runs msksd inside

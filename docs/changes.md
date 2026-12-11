@@ -36,15 +36,13 @@ tagged `vX.Y.Z`.
   update
   section](https://mcdonc.github.io/msks/installation/#updating-the-vms-daemon-from-the-app)
   documents the action.
-- **The macOS app chapter (#1454).** The docs site carries the
-  app's install page: the release asset, the drag to
-  `/Applications`, the Gatekeeper step (passed once per version
-  through Privacy & Security), the first run's onboarding, and
-  the terminal command beside the GUI. The [macOS app
-  chapter](https://mcdonc.github.io/msks/macos-app/) walks a Mac
-  from the download to a finished first run. The site's nav, the
-  home page, and the install, GUI, and development chapters
-  link it.
+- **The macOS app (#1454).** The app is the supported install
+  on a Mac: `msks-<version>-macos-arm64.app.zip` from the
+  release page carries the client, `limactl`, and the daemon's
+  wheel, and the first run builds the msksd VM from them. The
+  [macOS app chapter](https://mcdonc.github.io/msks/macos-app/)
+  documents the download, the Gatekeeper step, the two install
+  shapes, and the app's updates and removal.
 
 - **The app's uninstall (#1460).** The Settings page on a Mac
   carries a **Remove msks from this Mac…** button that opens a
