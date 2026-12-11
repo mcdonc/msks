@@ -21,7 +21,8 @@ Every release publishes the bundle beside the wheels. Open [the
 releases page](https://github.com/mcdonc/msks/releases) and take
 `msks-<version>-macos-arm64.app.zip` from the newest release's
 asset list. The same list carries `SHASUMS`, which holds the
-zip's sha256 line. Check the download against it from a terminal:
+zip's sha256 line. Check the download against it from a
+terminal, comparing the printed digest with the zip's line:
 
 ```console
 shasum -a 256 msks-<version>-macos-arm64.app.zip
@@ -36,22 +37,28 @@ Drag `msks.app` into `/Applications` before the first open. An
 app opened straight from the download folder can run from a
 read-only copy that macOS builds for it. That copy vanishes when
 the app quits, and the app records nothing from it. On such a run
-the terminal command's row stands down and prints the remedy:
-move the app and open it again. The drag to `/Applications` keeps
-every launch on persistent ground.
+the terminal command's row stands down. Its note prints the
+remedy: move the app to `/Applications`, then re-open the setup
+through [the connection
+picker](gui.md#the-connection-picker)'s **Set up this Mac…**
+entry. The shims arrive on that second run. The drag to
+`/Applications` keeps every launch on persistent ground.
 
 ## The Gatekeeper step
 
 The bundle is ad-hoc signed, without an Apple Developer account
 or notarization. Gatekeeper answers the first open with the
-unidentified-developer wall. The wall is passed once, by hand:
+unidentified-developer wall. Pass the wall once for this version,
+by hand:
 
-1. Right-click `msks.app` and choose **Open**. The dialog that
-   follows offers an **Open** button. Click it.
-2. Or open System Settings, then Privacy & Security. Scroll to
-   the notice about `msks.app` and click **Open Anyway**.
+1. Double-click `msks.app` once. macOS refuses the open with a
+   dialog about an unidentified developer. Close the dialog.
+2. Open System Settings, then Privacy & Security. Scroll to the
+   notice about `msks.app` and click **Open Anyway**.
 
-Every later open is a plain double-click.
+The same version then opens with a plain double-click. The wall
+returns once per version, since every release is a fresh
+download. See [Updating the app](#updating-the-app).
 
 ## The first run
 
@@ -61,22 +68,20 @@ each step's output streaming into its row. A failed step shows
 its remedy and a **Resume** button. A half-finished setup picks
 up where it stopped.
 
-The run stands the whole install. It creates the msksd VM through
-the bundled `limactl`, installs the daemon inside the VM from the
-bundle's own wheel, and writes the client config under
-`~/.config/msks/`. The app's own state goes under
-`~/Library/Application Support/msks/`. The operator is never
-asked for a shell or a password.
+The run does the whole install itself: the msksd VM through the
+bundled `limactl`, the daemon inside the VM from the bundle's
+own wheel, and the client config under `~/.config/msks/`. The
+app's own state goes under `~/Library/Application Support/msks/`.
 
-Two rows are offers with their own checkboxes:
-
-- **The terminal command**, on by default, writes two shims at
-  `~/.local/bin` that run the bundle's own CLI entry points. The
-  [terminal command](#the-terminal-command) section covers them.
-- **The login item** writes a LaunchAgent that starts the VM at
-  every login, through the app. The [login-item
-  section](installation.md#the-apps-login-item) documents its
-  behavior, including the log file a silent failure writes.
+One row is an offer with its own checkbox: **the terminal
+command**, on by default, writes two shims at `~/.local/bin`
+that run the bundle's own CLI entry points. The [terminal
+command](#the-terminal-command) section covers them. Another row
+is the **login item**, a step the run always takes: it writes a
+LaunchAgent that starts the VM at every login, through the app.
+The [login-item
+section](installation.md#the-apps-login-item) documents its
+behavior, including the log file every login start writes.
 
 The first run also downloads the Debian disk image the VM boots,
 322 MiB. The [first-run downloads
@@ -92,18 +97,17 @@ picker](gui.md#the-connection-picker) in the GUI chapter.
 
 The zip holds the client whole: the GUI, the CLI, and the
 term-popup, frozen with their dependencies over a bundled Python
-3.14. The bundled `limactl` (Lima 2.3.1, under Apache-2.0) stands
-beside its guest agent, the msksd VM template, and the daemon's
+3.14. The bundled `limactl` (Lima 2.3.1, under Apache-2.0) ships
+with its guest agent, the msksd VM template, and the daemon's
 own wheel.
 
 Three things arrive at first use rather than in the zip:
 
-- the Debian disk image the VM boots (322 MiB, pinned by the
-  template)
+- the Debian disk image the VM boots, pinned by the template
 - every workspace image created afterwards, whose contents and
   licenses the [images chapter](images.md) lists
-- the dictation engines, whose first recording asks before it
-  downloads anything ([dictation](gui.md#dictation))
+- the dictation engines, downloaded on the first recording after
+  the app asks ([dictation](gui.md#dictation))
 
 ## The terminal command
 
@@ -116,11 +120,13 @@ runs the app's client against the app's daemon:
 msks ls
 ```
 
-A file already standing at a shim path that the app did not write
-is kept and shown as kept. The app never overwrites it.
+A file the app did not write stays at a shim path untouched.
+The row shows it as kept, and the `msks` command stays whatever
+it was.
 
-When `~/.local/bin` is not on the shell's `PATH`, the offer's row
-prints the line to paste into the shell profile:
+The offer's row also prints a line for a shell whose `PATH` lacks
+`~/.local/bin`. A GUI process never carries the directory, and
+the row prints the line on every launch:
 
 ```console
 export PATH="$HOME/.local/bin:$PATH"
@@ -141,10 +147,12 @@ config as the `msks` command.
 ## Updating the app
 
 A new release is a new zip. Drag the old `msks.app` to the Trash
-and put the new one in `/Applications`. The login item keeps
-working across the swap: it resolves the app by its bundle
-identifier, never by its path. The shims keep working too, since
-they exec the same path inside the new bundle.
+and put the new one in `/Applications`. The new version shows
+Gatekeeper's wall once; pass it the same way as the first
+install. The login item keeps working across the swap: it
+resolves the app by its bundle identifier, never by its path.
+The shims keep working too, since they exec the same path inside
+the new bundle.
 
 ## Removing the app's install
 
