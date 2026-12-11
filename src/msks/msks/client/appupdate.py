@@ -30,6 +30,7 @@ suite's headless tests among them.
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.request
 from collections.abc import Callable
@@ -82,10 +83,12 @@ def latest() -> Release | None:
     try:
         with urllib.request.urlopen(LATEST_URL, timeout=TIMEOUT_S) as response:
             body = response.read()
-    except OSError, ValueError:
+    except OSError, ValueError, http.client.HTTPException:
         # URLError and the socket errors are OSError; the API's
         # own refusals (no releases yet, a rate limit) ride
-        # HTTPError, an OSError too.
+        # HTTPError, an OSError too; a body torn mid-read raises
+        # IncompleteRead, an HTTPException — the model
+        # download's own arms.
         return None
     return parse_release(body)
 
@@ -146,9 +149,11 @@ def one_asset_zip(name, url) -> str | None:
 
 def release_word(tag: str) -> str:
     """The release's display word (#1462): the tag with its
-    leading ``v`` dropped — ``v0.16.0`` reads as ``0.16.0``,
-    the word the banner and the Settings row carry."""
-    return tag[1:] if tag.startswith("v") else tag
+    leading ``v`` dropped and its control codes gone — the same
+    treatment the version pair's word takes (#852): the API's
+    junk string cannot push escape codes into a label."""
+    word = tag[1:] if tag.startswith("v") else tag
+    return "".join(ch for ch in word if ch.isprintable())
 
 
 def newer(tag: str, mine: str) -> bool:
@@ -221,21 +226,24 @@ def download_asset(
     release asset's name)."""
     name = urlparse(url).path.rsplit("/", 1)[-1] or "msks.app.zip"
     dest = folder / name
-    dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_name(dest.name + ".part")
     try:
+        dest.parent.mkdir(parents=True, exist_ok=True)
         with urllib.request.urlopen(url, timeout=60) as response:
             stream_asset(response, part, progress, cancel)
+        part.replace(dest)
     except UpdateFailure:
         part.unlink(missing_ok=True)
         raise
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         # The transport's own failures — URLError and the socket
-        # errors are OSError — name themselves through the
+        # errors are OSError, a body torn mid-read an
+        # HTTPException — and a replace onto a name the URL
+        # misnames (a directory) an OSError: each takes the
+        # partial file with it and names itself through the
         # check's failure class.
         part.unlink(missing_ok=True)
         raise UpdateFailure(f"download failed: {exc}") from exc
-    part.replace(dest)
     return dest
 
 

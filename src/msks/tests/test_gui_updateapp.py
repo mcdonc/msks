@@ -773,3 +773,79 @@ def test_a_seat_without_a_settings_page_seats_the_banner_alone(
     assert banner is not None
     assert banner is seat.banner
     assert not banner.isHidden()
+
+
+def test_a_second_click_while_one_flight_flies_starts_nothing(
+    qt, monkeypatch: pytest.MonkeyPatch, pin_version
+) -> None:
+    """The route's one-flight hold (#1462 review): a second
+    Download click — the impatient double-click among them —
+    starts no second flight over the same ``.part`` file (two
+    workers would corrupt the zip and report success). The
+    button disarms for the span and re-arms when the flight
+    ends, a failure leaving the retry standing; a fresh banner
+    over a standing flight reads the hold."""
+    pin_version("0.15.2")
+    gate = threading.Event()
+    asks: list[str] = []
+    folder = qt.tmp / "Downloads"
+    monkeypatch.setattr(updateapp, "downloads_root", lambda: folder)
+    monkeypatch.setattr(updateapp, "reveal", lambda path: None)
+
+    def gated(
+        url: str,
+        where: Path,
+        progress: Callable[[int, int], None] | None = None,
+        cancel: Callable[[], bool] | None = None,
+    ) -> Path:
+        asks.append(url)
+        gate.wait(5)
+        where.mkdir(parents=True, exist_ok=True)
+        path = where / "msks-0.16.0-macos-arm64.app.zip"
+        path.write_bytes(b"zip")
+        return path
+
+    monkeypatch.setattr(updateapp, "download_asset", gated)
+    seat = updateapp.AppUpdate()
+    seat.release = RECORD
+    banner = updateapp.UpdateBanner(seat)
+    assert banner.download.isEnabled()
+    banner.ask_download()
+    assert not banner.download.isEnabled()  # the click disarmed it
+    banner.ask_download()  # the double-click's second half
+    assert seat.fetching
+    fresh = updateapp.UpdateBanner(seat)  # a re-dial's banner mid-flight
+    assert not fresh.download.isEnabled()
+    gate.set()
+    spin(qt, 2000, until=lambda: seat.fetched is not None)
+    assert asks == ["https://x/msks-0.16.0-macos-arm64.app.zip"]
+    assert not seat.fetching
+    assert banner.download.isEnabled()  # the landing re-armed it
+
+
+def test_a_failed_flight_releases_the_hold(
+    qt, monkeypatch: pytest.MonkeyPatch, pin_version, boxes
+) -> None:
+    """The hold's release on a refusal (#1462 review): a
+    flight that fails ends the hold too — the banner's retry
+    button re-arms beside the box that names the failure."""
+    pin_version("0.15.2")
+    monkeypatch.setattr(updateapp, "downloads_root", lambda: qt.tmp)
+    from msks.client.appupdate import UpdateFailure
+
+    def broken(
+        url: str,
+        where: Path,
+        progress: Callable[[int, int], None] | None = None,
+        cancel: Callable[[], bool] | None = None,
+    ) -> Path:
+        raise UpdateFailure("download failed: no route")
+
+    monkeypatch.setattr(updateapp, "download_asset", broken)
+    seat = updateapp.AppUpdate()
+    seat.release = RECORD
+    banner = updateapp.UpdateBanner(seat)
+    banner.ask_download()
+    spin(qt, 2000, until=lambda: boxes)
+    assert not seat.fetching
+    assert banner.download.isEnabled()

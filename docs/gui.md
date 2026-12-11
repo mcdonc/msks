@@ -879,11 +879,11 @@ heading. Its **Download** button fetches the release's app zip
 into your Downloads folder under a progress bar with Cancel and
 reveals it in Finder. The banner's note says what to do with
 it: drag it over the old `msks.app` in `/Applications`, and
-open the new bundle once through Gatekeeper's wall — every
-build carries a fresh ad-hoc signature. A failure names itself
-in a box and leaves the banner's button standing for another
-try. The dismiss glyph hides the banner until a manual check
-answers newer again.
+open the new bundle once through Gatekeeper's wall, which
+every build shows again because each carries a fresh ad-hoc
+signature. A failure is shown in a box and leaves the
+banner's button standing for another try. The dismiss glyph
+hides the banner until a manual check answers newer again.
 
 The check sends nothing but the one request to the GitHub
 releases API. A pip-installed client, or a window on any other

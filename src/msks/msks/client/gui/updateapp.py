@@ -110,8 +110,19 @@ class AppUpdate(QtCore.QObject):
     #: The download landed (#1462): the zip's path.
     downloaded = QtCore.Signal(object)
 
+    #: The download route's state crossed (#1462): True while a
+    #: flight stands, False when it ends either way — the banner
+    #: disarms its button for the span, so a second click (an
+    #: impatient double-click among them) starts no second
+    #: flight over the same ``.part`` file.
+    downloading = QtCore.Signal(bool)
+
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
+        #: Whether the download route's flight stands (#1462):
+        #: one flight over the zip at a time, the hold surviving
+        #: a re-dial's fresh banner.
+        self.fetching = False
         #: The standing record (#1462): None before the first
         #: answer and for every silent one.
         self.release: Release | None = None
@@ -123,9 +134,6 @@ class AppUpdate(QtCore.QObject):
         #: Where a finished download landed (#1462): the banner's
         #: note names it; a record whose tag moved clears it.
         self.fetched: Path | None = None
-        #: The live worker thread, or None between flights. The
-        #: name avoids QObject's own ``thread``.
-        self.worker: threading.Thread | None = None
         #: The seated tree's banner (#1462): each landing builds
         #: a fresh one; the tree's destruction takes it and
         #: severs its connections.
@@ -136,14 +144,15 @@ class AppUpdate(QtCore.QObject):
         the Settings button's manual one — a manual check clears
         the dismissal, so its fresh answer stands the banner
         again. A flight already out starts nothing: the one
-        answer lands for both asks."""
-        if self.out:
-            return
+        answer lands for both asks — and a manual ask clears the
+        dismissal even then, its in-flight answer standing the
+        banner again."""
         if manual:
             self.dismissed = False
+        if self.out:
+            return
         self.out = True
-        self.worker = threading.Thread(target=self.read, daemon=True)
-        self.worker.start()
+        threading.Thread(target=self.read, daemon=True).start()
 
     def read(self) -> None:
         """The worker's body (#1462): the leaf's read, the answer
@@ -216,6 +225,7 @@ class UpdateBanner(QtWidgets.QWidget):
         page.addWidget(self.note)
         controller.landed.connect(self.paint)
         controller.downloaded.connect(self.paint)
+        controller.downloading.connect(self.flight_state)
         self.paint()
 
     def paint(self) -> None:
@@ -236,11 +246,20 @@ class UpdateBanner(QtWidgets.QWidget):
             return
         self.line.setText(available_line(record.tag))
         self.download.setVisible(record.asset is not None)
+        self.download.setEnabled(not self.controller.fetching)
         fetched = self.controller.fetched
         if fetched is not None:
             self.note.setText(FETCHED_NOTE.format(name=fetched.name))
         else:
             self.note.setText(NOTE)
+
+    @QtCore.Slot(bool)
+    def flight_state(self, active: bool) -> None:
+        """The download route's state (#1462): the button disarms
+        while a flight stands — two flights over one ``.part``
+        file would corrupt the zip — and re-arms when it ends,
+        a failure leaving the retry standing."""
+        self.download.setEnabled(not active)
 
     @QtCore.Slot()
     def dismissed(self) -> None:
@@ -356,11 +375,21 @@ def run_download(parent, controller: AppUpdate, record: Release) -> None:
     button standing for another try."""
     asset = record.asset
     assert asset is not None  # the banner's own gate
+    if controller.fetching:
+        # One flight over the zip at a time (#1462): a second
+        # click while one stands (the double-click among them)
+        # starts nothing — two workers truncating one ``.part``
+        # would land a corrupt zip as a success.
+        return
+    controller.fetching = True
+    controller.downloading.emit(True)
     flight = AssetFlight(parent)
     bar = seat_bar(parent, flight, TITLE, PROGRESS_LINE)
 
     def landed(ok: bool, error: str) -> None:
         close_bar(flight, bar)
+        controller.fetching = False
+        controller.downloading.emit(False)
         if ok:
             path = flight.dest
             assert path is not None  # the flight's own landing

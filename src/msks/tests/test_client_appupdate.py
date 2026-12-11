@@ -16,6 +16,7 @@ cancel both refused with the partial file gone.
 from __future__ import annotations
 
 import email.message
+import http.client
 import io
 import json
 import urllib.error
@@ -62,6 +63,24 @@ class FakeResponse(io.BytesIO):
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
+        return None
+
+
+class TornResponse:
+    """A response whose body tears mid-read (#1462 review): the
+    stream's read raises ``IncompleteRead``, an HTTPException
+    neither OSError nor ValueError — the arm the model
+    download's own catch carries."""
+
+    headers: dict = {}
+
+    def read(self, size=-1):
+        raise http.client.IncompleteRead(b"torn")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
         return None
 
 
@@ -308,4 +327,66 @@ def test_malformed_asset_entries_read_no_app_zip() -> None:
             "https://x/msks-1.0-macos-arm64.app.zip",
         )
         == "https://x/msks-1.0-macos-arm64.app.zip"
+    )
+
+
+def test_a_body_torn_mid_read_answers_the_checks_own_silence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The read's silence for a torn body (#1462 review): a
+    response that raises ``IncompleteRead`` — an
+    ``HTTPException``, neither OSError nor ValueError — answers
+    None like every other failure, the arms the model
+    download's own catch carries."""
+
+    monkeypatch.setattr(
+        appupdate.urllib.request, "urlopen", lambda *a, **k: TornResponse()
+    )
+    assert appupdate.latest() is None
+
+
+def test_a_torn_chunked_body_refuses_and_takes_the_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fetch's refusal for a torn chunked body (#1462
+    review): ``IncompleteRead`` out of the stream's read
+    answers the named failure — not the raw exception — and
+    takes the partial file with it."""
+
+    monkeypatch.setattr(
+        appupdate.urllib.request, "urlopen", lambda *a, **k: TornResponse()
+    )
+    with pytest.raises(appupdate.UpdateFailure, match="IncompleteRead"):
+        appupdate.download_asset(
+            "https://x/msks.app.zip", tmp_path, cancel=lambda: False
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_url_with_no_name_lands_the_fallback_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fetch's name fallback (#1462 review): a URL whose
+    path ends in a slash — no basename to take — lands the
+    fixed name, never an empty one."""
+
+    def fake_urlopen(url: str, timeout: float):
+        return FakeResponse(b"zip")
+
+    monkeypatch.setattr(appupdate.urllib.request, "urlopen", fake_urlopen)
+    path = appupdate.download_asset(
+        "https://x/", tmp_path, cancel=lambda: False
+    )
+    assert path == tmp_path / "msks.app.zip"
+    assert path.read_bytes() == b"zip"
+
+
+def test_the_release_word_drops_control_codes() -> None:
+    """The display word's treatment (#1462 review): the tag's
+    control codes drop — the API's junk string cannot push
+    escape codes into a label, the same rule the version
+    pair's word takes."""
+    assert appupdate.release_word("v0.16\x1b.0") == "0.16.0"
+    assert (
+        appupdate.available_line("v0.1\x1b6.0") == "msks 0.16.0 is available"
     )
