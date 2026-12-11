@@ -795,6 +795,12 @@ A list-form value (`terminal_open_cmd`, `ssh_options`,
 you change saves the string form. A list you leave alone stays a
 list in the file.
 
+On a Mac the button row carries one more control, right of the
+stretch and apart from the settings edits: **Remove msks from
+this Mac…**. It opens the removal window the [install chapter](installation.md#removing-the-apps-install-from-a-mac)
+documents. The button edits no setting and never reads the page's
+fields: the window it opens owns everything it touches.
+
 ### Daemon aliases
 
 The **Daemon aliases** group on **Connection** lists the file's
