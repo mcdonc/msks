@@ -696,10 +696,10 @@ def qapp() -> QtWidgets.QApplication:
     return app
 
 
-def test_the_dialog_paints_its_rows_and_the_confirmation(qapp, flow) -> None:
-    """The window's own shape: the title, the confirmation
-    paragraph, one row per phase pending, the Start and Quit
-    buttons standing."""
+def test_the_dialog_opens_onto_the_phase_rows(qapp, flow) -> None:
+    """The window's own shape: the title, one row per phase
+    pending with no glyph, the Start and Quit buttons standing —
+    and no paragraph above the rows (#1475)."""
     dialog = OnboardingDialog(flow=flow)
     assert dialog.windowTitle() == TITLE
     # no paragraph above the rows (#1475): the window opens

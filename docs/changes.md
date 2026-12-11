@@ -17,11 +17,10 @@ tagged `vX.Y.Z`.
   The operator is never asked for a shell or a password.
   A half-finished setup resumes where it stopped, and the
   connection picker's **Set up this Mac…** re-opens the flow
-  when a working install later breaks. The first run causes
-  the downloads the docs' install chapter names: the Debian
-  image the VM boots, the daemon it runs, and the workspace
-  images that ship Claude Code under Anthropic's terms with
-  pi and herdr under MIT.
+  when a working install later breaks. The first run
+  downloads the Debian disk image the VM boots; the workspace
+  images created afterwards ship Claude Code, pi, and herdr
+  under the licenses the images chapter names.
 - **The app bundle carries the phase-2 prerequisites (#1456).**
   `msks-<version>-macos-arm64.app.zip` now ships a
   digest-pinned Lima 2.3.1 — `limactl` and the guest agent,
