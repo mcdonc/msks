@@ -12,6 +12,13 @@ words. The running rows are read ahead through the caller's
 workspace at a time; the GUI crosses the bridge's start route
 over both, and the suite crosses fakes.
 
+The read-ahead is recorded under the app-support root before
+the bootstrap runs and shrunk as each start lands, so a close
+mid-update leaves the workspaces it stopped in the record and
+the next open starts them again — the promise survives its own
+interruption. A record the run completes (every start
+attempted, the refusals named) is cleared.
+
 Qt-free by design, the onboarding flow's own shape: the update
 window adapts the events to signals; the suite drives this
 module with a fake runner and faked ground.
@@ -19,6 +26,7 @@ module with a fake runner and faked ground.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 
@@ -36,6 +44,7 @@ from . import (
     Runner,
     SetupCancelled,
     Tell,
+    app_support_root,
     appflow,
     phase_done,
     phase_failed,
@@ -79,6 +88,12 @@ RESTORE_REFUSED = (
     "start again — start {each} from the workspaces list"
 )
 
+#: The interrupted update's record, under the app-support root:
+#: the workspaces an update read ahead and has not started back
+#: yet (#1461). A close mid-update leaves them here; the next
+#: open unions them with the fresh read and starts them again.
+RECORD_FILE = "update.json"
+
 #: One workspace's start through the caller's seam: None when
 #: the start landed, the refusal's own text otherwise.
 Restarter = Callable[[str], str | None]
@@ -103,7 +118,11 @@ class UpdateFlow:
         home: str | None = None,
         running: Running | None = None,
         restarter: Restarter | None = None,
+        state_root: Path | None = None,
     ) -> None:
+        #: The record's root — the app-support tree, or the
+        #: caller's own (the suite's relocated tree).
+        self.state_root = state_root
         #: The runner the bootstrap runs through: the bundle's
         #: own limactl (#1456) — PATH's own outside a bundle,
         #: the CLI's own way.
@@ -127,17 +146,24 @@ class UpdateFlow:
     def run(self, events) -> bool:
         """Drive the update's rows in order, telling the caller
         as each lands; the answer is whether the update finished.
-        The running rows are read before the bootstrap runs and
-        started back after the verify pass. A stop flag's answer
+        The running rows are read before the bootstrap runs —
+        the standing record's interrupted workspaces unioned with
+        the fresh read, the union recorded before anything stops
+        — and started back after the verify pass, the record
+        shrinking as each start lands. A stop flag's answer
         mid-command — or between one workspace's start and the
         next — cancels cleanly, the row it stopped on named in
-        the flow's end. The spawned commands' output streams to
-        the caller while they run. The no-wheel refusal lands on
-        the bootstrap's row before anything runs."""
+        the flow's end, the record holding the un-started rows
+        for the next open. The spawned commands' output streams
+        to the caller while they run. The no-wheel refusal lands
+        on the bootstrap's row before anything runs, the
+        standing record untouched for a later run that can
+        finish it."""
         refusal = self.preflight()
         if refusal is not None:
             return self.refused(events, refusal)
-        workspaces = self.running()
+        workspaces = self.planned()
+        self.write_record(workspaces)
         rows = (
             (BOOTSTRAP_ROW, self.bootstrap_row),
             (VERIFY_ROW, self.verify_row),
@@ -195,6 +221,58 @@ class UpdateFlow:
         same port the client config dials."""
         return resolved_port(None, forward_host_port(VM_NAME))
 
+    def planned(self) -> list[str]:
+        """The workspaces the restore row will start (#1461):
+        the standing record's interrupted rows unioned with the
+        fresh read, the record's own order first — the promise
+        an interrupted update left, ahead of what runs now."""
+        pending = self.read_record()
+        fresh = [row for row in self.running() if row not in pending]
+        return [*pending, *fresh]
+
+    def record_path(self) -> Path:
+        """The record's path under the flow's state root."""
+        base = (
+            self.state_root
+            if self.state_root is not None
+            else (app_support_root())
+        )
+        return base / RECORD_FILE
+
+    def read_record(self) -> list[str]:
+        """The interrupted update's un-started rows, or none: a
+        missing or unreadable file reads as no record — the
+        promise is lost, not the run (the phases re-run
+        idempotently either way)."""
+        try:
+            doc = json.loads(self.record_path().read_text())
+        except OSError, ValueError:
+            return []
+        return record_rows(doc)
+
+    def write_record(self, workspaces: list[str]) -> None:
+        """The record written, atomically — a write the state
+        root refuses (read-only, unwritable) is the flow's own
+        silent loss, the onboarding state's own rule: the phases
+        stay idempotent, and a lost record costs the re-run's
+        restore alone."""
+        part = self.record_path().with_suffix(".json.part")
+        try:
+            self.record_path().parent.mkdir(parents=True, exist_ok=True)
+            part.write_text(json.dumps({"workspaces": workspaces}, indent=2))
+            part.replace(self.record_path())
+        except OSError:
+            pass
+
+    def clear_record(self) -> None:
+        """The record a completed run leaves behind: gone, so
+        the next open reads a clean promise. Best-effort, the
+        write's own rule."""
+        try:
+            self.record_path().unlink(missing_ok=True)
+        except OSError:
+            pass
+
     # --- the rows -------------------------------------------------------
 
     def bootstrap_row(self, tell: Tell) -> PhaseResult:
@@ -224,19 +302,30 @@ class UpdateFlow:
         start = len(self.runner.commands)
         if not workspaces:
             lines("no running workspaces to bring back")
+            self.clear_record()
             return phase_skipped(self.runner, lines, start)
         refused: list[str] = []
+        remaining = list(workspaces)
         for workspace in workspaces:
             self.runner.guard_stop(
                 f"the update stopped before {workspace} started again"
             )
             lines(f"starting {workspace} again")
             note = self.restarter(workspace)
+            remaining.remove(workspace)
+            # The record shrinks as each start lands (#1461): a
+            # close between starts leaves the un-started rows
+            # standing for the next open.
+            self.write_record(remaining)
             if note is None:
                 lines(f"{workspace} started again")
             else:
                 lines(f"{workspace} did not start: {note}")
                 refused.append(workspace)
+        # The row's landing ends the promise either way: every
+        # start was attempted, the refusals named for the
+        # by-hand starts the remedy carries.
+        self.clear_record()
         if refused:
             return phase_failed(
                 self.runner,
@@ -253,3 +342,17 @@ def restore_refusal(refused: list[str]) -> str:
     names = ", ".join(refused)
     each = "it" if len(refused) == 1 else "them"
     return RESTORE_REFUSED.format(names=names, each=each)
+
+
+def record_rows(doc: object) -> list[str]:
+    """One parsed record document's rows (#1461): the
+    workspaces list's string rows. A document that is not the
+    record's shape (another file's JSON, a hand-edited word)
+    answers no rows — the honest fallback, never a refusal: the
+    phases re-run idempotently either way."""
+    if not isinstance(doc, dict):
+        return []
+    rows = doc.get("workspaces")
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, str)]

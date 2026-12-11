@@ -23,12 +23,15 @@ path loads it beside its Qt-bearing siblings.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
+from ..hostsetup_macos import VM_NAME
 from ..hostsetup_macos.appflow import bundled_wheel
 from ..hostsetup_macos.update import PHASE_NAMES, UpdateFlow
+from ..hostsetup_macos.vm import forward_host_port, resolved_port
 from . import skew
 from .flowdialog import FlowDialog
 from .onboarding import PhaseSlots, Row, SignalSink, Worker
@@ -44,9 +47,11 @@ SKEW_KEY = "version-skew"
 RESTORE_KEY = "update-restore"
 
 #: How long the restore row waits on one workspace's start
-#: (#1461): the start route's own read budget is 120s, and the
-#: wait clears past it so the route's own refusal lands first.
-START_TIMEOUT_S = 180.0
+#: (#1461): the start route makes two sequential requests (the
+#: boot's POST, then the proxies' GET), each with the shared
+#: 120s read budget, so the wait clears past both — the route's
+#: own refusal lands first, never the wait's own timeout.
+START_TIMEOUT_S = 300.0
 
 #: The window's own title (#1461).
 TITLE = "Update the daemon"
@@ -94,12 +99,33 @@ CANCEL_TEXT = "Cancel"
 CLOSE_TEXT = "Close"
 
 
-def wheel_in_hand() -> bool:
-    """Whether the app's bundle carries a wheel (#1461): the
-    update installs it, so the Settings page's button stands up
-    only when one does — a pip-installed client outside a bundle
-    never offers the action."""
-    return bundled_wheel() is not None
+def managed_url() -> str:
+    """The managed VM's own dial (#1461): the forward's URL,
+    ``https://127.0.0.1:<port>`` — the daemon the update's
+    bootstrap restarts and the restore row starts through."""
+    port = resolved_port(None, forward_host_port(VM_NAME))
+    return f"https://127.0.0.1:{port}"
+
+
+def standing_dial() -> str:
+    """The window's standing dial as the environment holds it
+    (#1461): the URL a launch materialized or a picker pick
+    wrote, trimmed the way the client's own env seam trims it.
+    Read directly (the env module sits at the fan-in ceiling),
+    the connection presenter's own precedent."""
+    return (os.environ.get("MSKSC_URL", "") or "").rstrip("/")
+
+
+def update_ground() -> bool:
+    """Whether the update's ground stands (#1461): a wheel in
+    hand, and the window's standing dial the managed VM's own
+    forward — the one daemon the bootstrap updates, the verify
+    pass waits for, and the restore row starts through. A
+    window re-dialed to another daemon keeps the pair row's own
+    facts and never offers this VM's update: the action would
+    stop this VM's workspaces while reading and starting
+    another daemon's rows."""
+    return bundled_wheel() is not None and standing_dial() == managed_url()
 
 
 def start_through(bridge, workspace: str) -> str | None:
@@ -114,6 +140,10 @@ def start_through(bridge, workspace: str) -> str | None:
         return "the GUI's bridge is stopped"
     try:
         future.result(timeout=START_TIMEOUT_S)
+    except TimeoutError:
+        # The empty word of the builtin's own str() names nothing
+        # (#1461 review): the wait's timeout carries its own.
+        return f"the start did not answer within {START_TIMEOUT_S:.0f}s"
     except Exception as exc:
         return str(exc)
     return None
@@ -212,7 +242,7 @@ def pair_lines(theirs: str | None, flow: UpdateFlow) -> list[str]:
         lines.append(PAIR_FROM_LINE.format(theirs=theirs, mine=mine))
     else:
         lines.append(PAIR_LINE.format(mine=mine))
-    lines.append(workspaces_line(len(flow.running())))
+    lines.append(workspaces_line(len(flow.planned())))
     if flow.wheel:
         lines.append(WHEEL_LINE.format(name=Path(flow.wheel).name))
     return lines

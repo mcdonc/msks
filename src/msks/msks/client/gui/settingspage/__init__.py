@@ -103,7 +103,7 @@ from ..statusflash import StatusFlash
 from ..tabstyle import mark_active
 from ..tintedlabel import TintedLabel
 from ..uninstall import RemoveDialog
-from ..updatedaemon import UpdateDialog, start_through, wheel_in_hand
+from ..updatedaemon import UpdateDialog, start_through, update_ground
 from .connection import ConnectionPanel
 from .dictate import DictatePanel
 from .fields import Panel
@@ -417,17 +417,18 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         pair row with the direction's own words, and — on the
         one platform whose app owns the update — the
         Update-daemon button standing while this app is the
-        newer side and a wheel is in hand. A daemon newer than
-        the app never offers the button: the pair's words name
-        the app-update direction instead (#1462), never a
-        downgrade. The empty word never rides — the caller
-        lands a word the daemon answered."""
+        newer side and the update's ground holds (a wheel in
+        hand, the standing dial the managed VM's own forward).
+        A daemon newer than the app never offers the button: the
+        pair's words name the app-update direction instead
+        (#1462), never a downgrade. The empty word never rides —
+        the caller lands a word the daemon answered."""
         self.theirs = theirs
         self.pair.setText(pair_line(theirs, app_version()))
         if self.update_button is None:
             return
-        ready = (
-            direction(theirs, app_version()) == APP_NEWER and wheel_in_hand()
+        ready = direction(theirs, app_version()) == APP_NEWER and (
+            update_ground()
         )
         self.update_button.setVisible(ready)
         self.update_button.setEnabled(ready)
@@ -476,9 +477,11 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         stop and start again, and the wheel the update installs.
         A successful run repaints the pair as agreeing — the
         bootstrap's own coherence guard proved the installed
-        version equals this app's — and re-reads the listing so
-        the connection bar's marker clears from the daemon's own
-        answer."""
+        version equals this app's — and re-reads the listing for
+        the rows the restore started; the connection bar's
+        marker clears when the events feed reconnects to the
+        restarted daemon and the pair controller re-reads its
+        word."""
         dialog = UpdateDialog(
             self.window(), flow=self.build_flow(), theirs=self.theirs
         )

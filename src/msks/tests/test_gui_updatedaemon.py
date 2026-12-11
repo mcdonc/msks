@@ -113,6 +113,14 @@ def ground(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return home
 
 
+def state_root(home: Path) -> Path:
+    """The record's relocated tree: the ground fixture's own
+    home, so no test run touches the operator's."""
+    root = home / "state"
+    root.mkdir(exist_ok=True)
+    return root
+
+
 def flow_over(
     home: Path,
     *,
@@ -120,14 +128,17 @@ def flow_over(
     running=None,
     restarter=None,
     runner: FakeRunner | None = None,
+    root: Path | None = None,
 ) -> UpdateFlow:
-    """One flow over the fake runner, the caller's own seams."""
+    """One flow over the fake runner, the caller's own seams and
+    record tree."""
     return UpdateFlow(
         runner=runner or FakeRunner(),
         wheel=wheel,
         home=str(home),
         running=running,
         restarter=restarter,
+        state_root=root if root is not None else state_root(home),
     )
 
 
@@ -337,6 +348,10 @@ def test_a_stop_between_starts_stands_the_rest_down(
     assert started == ["ws-1"]
     assert RESTORE_ROW in events.started
     assert RESTORE_ROW not in [row[0] for row in events.landed]
+    # The record holds the un-started remainder (#1461): the
+    # workspaces the interrupted update stopped and has not
+    # started back.
+    assert flow.read_record() == ["ws-2"]
 
 
 def test_a_daemon_that_never_answers_fails_the_verify_row(
@@ -392,6 +407,148 @@ def test_the_verify_talks_through_the_vm_forward(
     assert seen == [9661]
 
 
+def test_the_completed_run_clears_its_record(ground: Path) -> None:
+    """The record's life (#1461): written ahead of the
+    bootstrap, shrunk as each start lands, and cleared when the
+    restore row lands — the promise is kept, the file is gone."""
+    root = state_root(ground)
+    flow = flow_over(ground, running=lambda: ["ws-1", "ws-2"], root=root)
+    started: list[str] = []
+
+    def restarter(workspace: str) -> None:
+        started.append(workspace)
+        return None
+
+    flow.restarter = restarter
+    assert flow.run(Recorder()) is True
+    assert started == ["ws-1", "ws-2"]
+    assert flow.read_record() == []
+
+
+def test_an_interrupted_run_restores_its_recorded_rows(
+    ground: Path,
+) -> None:
+    """The promise survives its own interruption (#1461): a run
+    stopped between starts leaves the un-started rows recorded,
+    and the next open unions them with the fresh read — the
+    stranded rows first, ahead of what runs now."""
+    root = state_root(ground)
+    interrupted = flow_over(ground, running=lambda: ["ws-1"], root=root)
+    interrupted.restarter = lambda _workspace: "the daemon was down"
+    interrupted.run(Recorder())  # the restore refused; the record cleared
+    stranded = UpdateFlow(
+        runner=FakeRunner(),
+        wheel="/builds/wheel.whl",
+        home=str(ground),
+        running=lambda: [],
+        restarter=lambda _workspace: None,
+        state_root=root,
+    )
+    stranded.write_record(["ws-9"])  # a close left them standing
+    flow = flow_over(ground, running=lambda: ["ws-1"], root=root)
+    assert flow.planned() == ["ws-9", "ws-1"]
+    assert flow.run(Recorder()) is True
+    assert flow.read_record() == []
+
+
+def test_the_record_reads_nothing_from_a_broken_file(
+    ground: Path,
+) -> None:
+    """The record's honest fallbacks (#1461): no file, an
+    unparseable one, or a shape that is not the record's reads
+    as no record — the run proceeds, the phases idempotent."""
+    root = state_root(ground)
+    flow = flow_over(ground, root=root)
+    assert flow.read_record() == []
+    flow.record_path().write_text("{not json")
+    assert flow.read_record() == []
+    flow.record_path().write_text('["not", "the", "record"]')
+    assert flow.read_record() == []  # a parsed document that is no dict
+    flow.record_path().write_text('{"workspaces": "no"}')
+    assert flow.read_record() == []
+    flow.record_path().write_text('{"workspaces": [1, null]}')
+    assert flow.read_record() == []
+
+
+def test_the_record_writes_are_best_effort(ground: Path) -> None:
+    """The record's own rule (#1461): a state root that refuses
+    the write (read-only, unwritable) is the flow's silent loss
+    — the run proceeds, the phases idempotent, and the read
+    answers what stands."""
+    root = state_root(ground)
+    flow = flow_over(ground, root=root)
+    flow.write_record(["ws-1"])
+    assert flow.read_record() == ["ws-1"]
+    flow.record_path().chmod(0o500)
+    root.chmod(0o500)
+    try:
+        flow.write_record(["ws-1", "ws-2"])  # the refusal is absorbed
+        flow.clear_record()
+    finally:
+        root.chmod(0o700)
+        flow.record_path().chmod(0o600)
+    assert flow.read_record() == ["ws-1"]
+    flow.clear_record()
+    assert flow.read_record() == []
+
+
+def test_the_pre_run_refusal_leaves_a_standing_record(
+    ground: Path,
+) -> None:
+    """The refusal arm (#1461): a caller with no wheel hears the
+    refusal before anything runs, and a record a close left
+    stands untouched — the run that can finish it comes
+    later."""
+    root = state_root(ground)
+    flow = flow_over(ground, running=lambda: ["ws-1"], root=root)
+    flow.wheel = None
+    assert flow.run(Recorder()) is False
+    flow.write_record(["ws-9"])
+    refused = flow_over(ground, wheel=None, root=root)
+    assert refused.run(Recorder()) is False
+    assert refused.read_record() == ["ws-9"]
+
+
+def test_the_confirmation_counts_the_planned_rows(
+    ground: Path, pin_version
+) -> None:
+    """The confirmation's preview (#1461): the count the window
+    confirms is the union the run will take — a standing
+    record's stranded rows included, not the fresh read
+    alone."""
+    from msks.client.gui.updatedaemon import pair_lines
+
+    pin_version("0.16.0")
+    flow = flow_over(ground, running=lambda: ["ws-1"])
+    flow.write_record(["ws-9"])
+    lines = pair_lines("0.15.2", flow)
+    assert "2 running workspaces stop" in lines[1]
+    assert flow.planned() == ["ws-9", "ws-1"]
+
+
+def test_the_standing_dial_reads_the_materialized_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The standing dial (#1461): the URL the launch materialized
+    or a pick wrote, trimmed the way the client's env seam trims
+    it; unset or socket-dialed reads empty."""
+    monkeypatch.delenv("MSKSC_URL", raising=False)
+    assert updatedaemon.standing_dial() == ""
+    monkeypatch.setenv("MSKSC_URL", "https://127.0.0.1:8660/")
+    assert updatedaemon.standing_dial() == "https://127.0.0.1:8660"
+
+
+def test_the_timed_out_start_carries_its_own_word() -> None:
+    """The timeout's own word (#1461 review): the builtin's str
+    is empty, so the wait catches it apart and answers its own
+    named reason — never a refusal line with nothing in it."""
+    hung = concurrent.futures.Future()
+    hung.set_exception(TimeoutError())
+    bridge = SimpleNamespace(call=lambda key, method, *args: hung)
+    word = updatedaemon.start_through(bridge, "ws-1")
+    assert word == f"the start did not answer within {START_TIMEOUT_S:.0f}s"
+
+
 # --- the window -------------------------------------------------------
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -406,7 +563,7 @@ from msks.client.gui.updatedaemon import (  # noqa: E402
     UPDATE_TEXT,
     UpdateDialog,
     VersionPair,
-    wheel_in_hand,
+    update_ground,
 )
 from PySide6 import QtWidgets  # noqa: E402
 from test_gui_dictatepill import controller, launched  # noqa: E402
@@ -737,25 +894,41 @@ def test_one_workspace_start_through_the_bridge() -> None:
     )
 
 
-def test_the_wheel_gate_reads_the_bundle(
+def test_the_ground_requires_the_wheel_and_the_managed_dial(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The wheel gate (#1461): the bundle's own wheel — the one
-    the update installs — answers the gate; a client outside a
-    bundle answers none."""
+    """The ground gate (#1461): the bundle's own wheel and the
+    standing dial the managed VM's own forward — the one daemon
+    the bootstrap restarts and the restore starts through. A
+    window without a wheel (a pip-installed client), or one
+    re-dialed to another daemon or a local socket, holds no
+    ground and never offers this VM's update."""
+    url = updatedaemon.managed_url()
+    assert url.startswith("https://127.0.0.1:")
     monkeypatch.setattr(
         updatedaemon, "bundled_wheel", lambda: "/bundle/wheels/msks.whl"
     )
-    assert wheel_in_hand() is True
+    monkeypatch.setattr(updatedaemon, "standing_dial", lambda: url)
+    assert update_ground() is True
     monkeypatch.setattr(updatedaemon, "bundled_wheel", lambda: None)
-    assert wheel_in_hand() is False
+    assert update_ground() is False
+    monkeypatch.setattr(
+        updatedaemon, "bundled_wheel", lambda: "/bundle/wheels/msks.whl"
+    )
+    monkeypatch.setattr(
+        updatedaemon, "standing_dial", lambda: "https://10.0.0.9:9660"
+    )
+    assert update_ground() is False
+    monkeypatch.setattr(updatedaemon, "standing_dial", lambda: "")
+    assert update_ground() is False  # a socket dial is not the VM
 
 
 def test_the_start_wait_clears_the_route_budget() -> None:
-    """The wait's own budget (#1461): the start route's read
-    budget is 120s, and the wait clears past it so the route's
-    own refusal lands first — never the wait's own timeout."""
-    assert START_TIMEOUT_S > 120.0
+    """The wait's own budget (#1461): the start route makes two
+    sequential requests, each with the shared 120s read budget,
+    and the wait clears past both — the route's own refusal
+    lands first, never the wait's own timeout."""
+    assert START_TIMEOUT_S > 2 * 120.0
 
 
 # --- the connection bar's marker -------------------------------------
@@ -810,7 +983,7 @@ def page(qt, monkeypatch: pytest.MonkeyPatch, pin_version):
 
     pin_version("0.16.0")
     monkeypatch.setattr(sys, "platform", "darwin")
-    monkeypatch.setattr(settingspage, "wheel_in_hand", lambda: True)
+    monkeypatch.setattr(settingspage, "update_ground", lambda: True)
     conf = launched(qt)
     held, _fake = controller(qt, conf.doc)
     return settingspage.SettingsPage(held, conf)
@@ -856,8 +1029,8 @@ def test_the_update_button_stands_only_for_the_newer_app(
     page.land_pair("0.17.0")  # the daemon is newer: no button
     assert page.update_button.isHidden()
     page.land_pair("0.15.2")
-    monkeypatch.setattr(settingspage, "wheel_in_hand", lambda: False)
-    page.land_pair("0.15.2")  # no wheel: the re-land re-reads the gate
+    monkeypatch.setattr(settingspage, "update_ground", lambda: False)
+    page.land_pair("0.15.2")  # no ground: the re-land re-reads the gate
     assert page.update_button.isHidden()
 
 

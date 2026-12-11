@@ -1192,20 +1192,19 @@ def test_open_window_reuses_an_existing_app(
         """The settings page's stub (#1214): the window path lands
         it under the strip's fourth tab, over the controller and
         the operator's file keys — the recording pins both. The
-        version pair's wiring (#1461) reaches its land/seat
-        arms, both recorded for the wiring pins."""
+        version pair's wiring (#1461) reaches the page's
+        land/seat arms, no-ops here: the pair's own wiring pins
+        live in the update suite over real stubs."""
 
         def __init__(self, dictation: object, operator: dict) -> None:
             self.dictation = dictation
             settings_pages.append((dictation, operator))
-            self.landed_pairs: list[str] = []
-            self.seated: list[tuple[object, object]] = []
 
         def land_pair(self, theirs: str) -> None:
-            self.landed_pairs.append(theirs)
+            pass
 
         def seat_update(self, listing, bridge) -> None:
-            self.seated.append((listing, bridge))
+            pass
 
     monkeypatch.setattr(settings_mod, "SettingsPage", FakeSettingsPage)
 

@@ -29,7 +29,7 @@ The picker's button carries the version-skew marker while the
 daemon's version and this app's differ. `⚠ update available`
 appends to the connection's name when the app is the newer
 side. `⚠ the app wants updating` appends when the daemon is the
-newer side. Hovering the button names both versions. The [Settings
+newer side. Hovering the button shows both versions. The [Settings
 tab](#the-settings-tab) shows the pair and, on a Mac, carries the
 **Update daemon…** button the marker points at.
 
@@ -813,27 +813,30 @@ fields: the window it opens owns everything it touches. The
 **Update daemon…** button stands beside it; the version pair's
 row above the buttons carries both versions and the button's
 ground. Every platform's page carries the pair's row: the
-direction the pair names is the connection's own fact, whatever
+direction the pair carries is the connection's own fact, whatever
 installs the client.
 
 ### The daemon's version
 
-A row above the page's buttons names the daemon's version beside
-this app's own. The row reads the daemon's `/health` word on
-every connection the events feed makes, so it follows the window
-the connection picker re-dials and the daemon the update
-restarts. While the pair agrees the row reads `this app and the
-daemon both run <version>`.
+A row above the page's buttons shows the daemon's version
+beside this app's own. The row reads the daemon's `/health`
+word on every connection the events feed makes, so it follows
+the window the connection picker re-dials and the daemon the
+update restarts. While the pair agrees the row reads `this app
+and the daemon both run <version>`.
 
 When the pair disagrees the row carries the direction's own
 words: `update available` when the app is the newer side, `the
 app wants updating` when the daemon is. On a Mac the
-**Update daemon…** button stands while the app is the newer side
-and the app's bundle carries its wheel. The update installs that
-carried wheel and restarts the VM's daemon, which stops the
-running workspaces and starts them again when the update
-finishes — the confirmation names all of it before anything
-runs. The [install chapter's update
+**Update daemon…** button stands while the app is the newer
+side, the app's bundle carries its wheel, and the window's
+connection is the managed VM's daemon (the one the update
+restarts). A window re-dialed to another daemon keeps the pair
+row's facts and holds no button. The update installs the
+carried wheel, restarts the VM's daemon, and stops the running
+workspaces, then starts them again when it finishes. The
+confirmation shows all of it before anything runs. The [install
+chapter's update
 section](installation.md#updating-the-vms-daemon-from-the-app)
 documents the whole action.
 

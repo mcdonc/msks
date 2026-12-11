@@ -12,14 +12,17 @@ tagged `vX.Y.Z`.
   page shows the daemon's version beside the app's own, and the
   connection picker's button carries a marker while the two
   differ: `⚠ update available` when the app is the newer side,
-  `⚠ the app wants updating` when the daemon is. On a Mac, a
-  newer app side stands an **Update daemon…** button that
-  re-runs the onboarding's bootstrap over the wheel the bundle
-  carries — never a PyPI release — and restarts the daemon's
-  unit; the running workspaces stop for the update and start
-  again when it finishes, a window confirming both before
-  anything runs. A newer daemon shows the direction's words and
-  no button, never a downgrade. The [install chapter's update
+  `⚠ the app wants updating` when the daemon is. On a Mac, while
+  the window is connected to the managed VM's daemon and the
+  app is the newer side, an **Update daemon…** button re-runs
+  the onboarding's bootstrap over the wheel the bundle carries
+  (never a PyPI release) and restarts the daemon's unit. The
+  running workspaces stop for the update and start again when
+  it finishes; a window confirms both before anything runs, and
+  an interrupted update records the workspaces it stopped so
+  the next run starts them. A newer daemon shows the direction's
+  words and no button, never a downgrade. The [install chapter's
+  update
   section](https://mcdonc.github.io/msks/installation/#updating-the-vms-daemon-from-the-app)
   documents the action.
 - **The macOS app chapter (#1454).** The docs site carries the
@@ -31,6 +34,7 @@ tagged `vX.Y.Z`.
   from the download to a finished first run. The site's nav, the
   home page, and the install, GUI, and development chapters
   link it.
+
 - **The app's uninstall (#1460).** The Settings page on a Mac
   carries a **Remove msks from this Mac…** button that opens a
   window listing every piece the app created before it deletes
