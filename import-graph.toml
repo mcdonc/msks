@@ -34,6 +34,11 @@ entry_points = [
   # #874 wave two: the CLI became a package; python -m msks.client.cli
   # resolves through its own __main__ beside the console script.
   "msks.client.cli.__main__",
+  # #1459: the app's login arm — the bundle's launcher stub
+  # execs it through python -m, the term_popup shape (the
+  # package root imports it for no one: an import there would
+  # double-execute the module under -m).
+  "msks.client.hostsetup_macos.startvm",
 ]
 
 # Re-export surfaces: modules whose re-exported names may be

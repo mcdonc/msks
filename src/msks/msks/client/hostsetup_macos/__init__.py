@@ -48,7 +48,9 @@ The phases this package holds — the app's onboarding rows
 5. **The client config** — the CA, the token, and the managed
    ``msks.yaml`` alias under ``~/.config/msks``.
 6. **The login agent** — the LaunchAgent that starts the VM at
-   login, its plist naming the limactl the runner runs.
+   login, its plist naming the caller's program: ``open`` over
+   the bundle's identifier when the app drives the flow
+   (#1459), the limactl the runner runs otherwise.
 
 Every phase is idempotent: re-run any time; a rerun preserves
 the token, the CA, and the daemon's state. The package root
@@ -92,11 +94,15 @@ from .agent import (
     MAC_TOKEN,
     MANAGED_ALIAS,
     MANAGED_HEADER,
+    START_VM,
     agent_loaded,
     agent_plist,
+    bundle_identifier,
     ensure_agent,
     limactl_path,
     login_agent,
+    login_program,
+    open_program,
     remove_agent,
     unload_agent,
 )
@@ -164,9 +170,11 @@ from .shims import (
     LOCAL_BIN,
     SENTINEL,
     SHIM_COMMANDS,
+    TRANSLOCATION_MARK,
     cli_link,
     local_bin_on_path,
     path_line,
+    translocated,
 )
 from .verify import (
     client_config,
@@ -196,7 +204,11 @@ from .vm import (
 #: The package's own modules, the patch walker's list (#1455's
 #: suite patches a name on every submodule that carries it;
 #: the phase names shadow two module names, so the walker's
-#: entries take the aliases).
+#: entries take the aliases). :mod:`.startvm` stays out: the
+#: launcher execs it as ``python -m`` (#1459, the
+#: :mod:`msks.client.term_popup` shape), and a package-import
+#: would double-execute it under ``-m`` — the runpy warning
+#: every login boot would read.
 SUBMODULES = (
     base,
     hostcheck,
@@ -230,7 +242,9 @@ __all__ = [
     "SHAPE_FLOORS",
     "SHIM_COMMANDS",
     "SetupCancelled",
+    "START_VM",
     "TOOL",
+    "TRANSLOCATION_MARK",
     "Tell",
     "VM_CONF",
     "VM_NAME",
@@ -250,6 +264,7 @@ __all__ = [
     "bootstrap",
     "bootstrap_script",
     "bootstrap_vm",
+    "bundle_identifier",
     "check_chip_class",
     "check_host",
     "client_config",
@@ -283,6 +298,8 @@ __all__ = [
     "listing_entries",
     "Lines",
     "login_agent",
+    "login_program",
+    "open_program",
     "phase_done",
     "phase_failed",
     "phase_skipped",
@@ -297,6 +314,7 @@ __all__ = [
     "say",
     "shims",
     "tell_or_say",
+    "translocated",
     "verify",
     "verify_chain",
     "verify_daemon",

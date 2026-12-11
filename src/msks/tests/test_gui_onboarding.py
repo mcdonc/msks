@@ -146,7 +146,7 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
     monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path / "config"))
     agents = home / "Library" / "LaunchAgents" / "agent.plist"
     logs = home / "Library" / "Logs" / "agent.log"
-    for sub in mac.SUBMODULES:
+    for sub in (*mac.SUBMODULES, mac):
         monkeypatch.setattr(
             sub, "MAC_CA", tmp_path / "config" / "ca.pem", raising=False
         )
@@ -1593,11 +1593,8 @@ def test_the_cli_link_lands_the_shims_over_the_bundle(
     the runner: the phase is file writes on user-owned ground."""
 
     local = Path(flow.home) / ".local" / "bin"
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    contents = fake_bundle(Path(flow.home))
+    monkeypatch.setattr(flow, "contents", contents)
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     events = Recorder()
     assert flow.run(events) is True
@@ -1606,7 +1603,7 @@ def test_the_cli_link_lands_the_shims_over_the_bundle(
     for command in ("msks", "msks-term-popup"):
         body = (local / command).read_text()
         assert mac.SENTINEL in body
-        assert str(fake_contents) in body
+        assert str(contents) in body
         assert (local / command).stat().st_mode & 0o111
 
 
@@ -1636,11 +1633,7 @@ def test_a_foreign_shim_is_kept_and_named(
     local = Path(flow.home) / ".local" / "bin"
     local.mkdir(parents=True)
     (local / "msks").write_text("#!/bin/sh\n# someone else's\n")
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     events = Recorder()
     assert flow.run(events) is True
@@ -1656,11 +1649,7 @@ def test_the_rerun_refreshes_the_apps_own_shims(
     own shim refreshes it (the bundle may have moved — the
     rewritten body execs the fresh path), never a refusal."""
     local = Path(flow.home) / ".local" / "bin"
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     assert flow.run(Recorder()) is True
     first = (local / "msks").read_text()
@@ -1678,11 +1667,7 @@ def test_the_path_note_prints_when_the_bin_dir_is_not_on_the_path(
     import os as os_module
 
     local = Path(flow.home) / ".local" / "bin"
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     monkeypatch.setattr(os_module, "environ", {"PATH": "/usr/bin:/bin"})
     monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: False)
@@ -1701,6 +1686,206 @@ def test_no_bundle_stands_the_row_stands_down(flow: AppFlow) -> None:
     assert flow.run(events) is True
     assert events.landed[-1][1] == "skipped"
     assert any("CLI installer" in line for line in events.lines)
+
+
+def fake_bundle(home: Path, *, root: Path | None = None) -> Path:
+    """A bundle behind the flow: the Contents dir with the
+    Info.plist the login item reads and the two entry points the
+    shims exec — rooted at the given dir (the AppTranslocation
+    tree the translocation rule probes) or the home."""
+    import plistlib
+
+    base = home if root is None else root
+    contents = base / "msks.app" / "Contents"
+    (contents / "Info.plist").parent.mkdir(parents=True, exist_ok=True)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "sh.msks.client"})
+    )
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (contents / rel).write_text("#!/bin/sh\n")
+    return contents
+
+
+def test_the_login_item_writes_the_open_program_over_the_bundle(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The app's login item (#1459): with a bundle behind the
+    flow, the plist launches ``open`` over the bundle's
+    identifier — LaunchServices resolves the app at every login
+    wherever the operator dragged it, and the plist records no
+    path for a later move to strand. The kickstart still rides
+    the run: the row's commands carry the load triple in
+    order."""
+    import plistlib
+
+    contents = fake_bundle(Path(flow.home))
+    monkeypatch.setattr(flow, "contents", contents)
+    monkeypatch.setattr(
+        mac.shims, "LOCAL_BIN", Path(flow.home) / ".local" / "bin"
+    )
+    events = Recorder()
+    assert flow.run(events) is True
+    landed = {name: outcome for name, outcome, _ in events.landed}
+    assert landed["Login item"] == "done"
+    doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+    assert doc["ProgramArguments"] == [
+        "/usr/bin/open",
+        "-n",
+        "-g",
+        "-b",
+        "sh.msks.client",
+        "--args",
+        mac.START_VM,
+    ]
+    assert doc["RunAtLoad"] is True
+    argvs = [" ".join(c.argv) for c in flow.runner.commands]
+    kickstarts = [a for a in argvs if "kickstart" in a]
+    assert len(kickstarts) == 1
+    assert kickstarts[0].endswith(mac.AGENT_LABEL)
+
+
+def test_a_translocated_first_run_records_no_path_anywhere(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The translocation rule (#1459): the bundle running from
+    Gatekeeper's randomized read-only mount
+    (…/AppTranslocation/<uuid>/d/) lands no shim — the mount
+    dies with the run, and the row stands down with the
+    move-and-rerun note — while the login item still lands, its
+    open program naming no path. The criterion's own shape: no
+    file the flow wrote under the relocated home carries the
+    mount's name."""
+    import plistlib
+
+    mount = Path(flow.home) / "AppTranslocation" / "d4c1-uuid" / "d"
+    contents = fake_bundle(Path(flow.home), root=mount)
+    monkeypatch.setattr(flow, "contents", contents)
+    monkeypatch.setattr(
+        mac.shims, "LOCAL_BIN", Path(flow.home) / ".local" / "bin"
+    )
+    events = Recorder()
+    assert flow.run(events) is True
+    landed = {name: outcome for name, outcome, _ in events.landed}
+    assert landed["Login item"] == "done"  # the open shape, no path
+    assert landed["Terminal command"] == "skipped"
+    note = [line for line in events.lines if "temporary location" in line]
+    assert note and "Set up this Mac" in note[0]  # the route back in
+    assert not (Path(flow.home) / ".local").exists()  # no shim landed
+    doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+    assert doc["ProgramArguments"][0] == "/usr/bin/open"
+    # nothing the app persisted names the mount
+    persisted = [
+        path
+        for path in Path(flow.home).rglob("*")
+        if path.is_file()
+        and "AppTranslocation" in path.read_text(errors="ignore")
+    ]
+    assert persisted == []
+
+
+# --- the login arm (#1459) ---------------------------------------------
+
+
+def test_the_start_arm_runs_the_bundled_limactl_and_logs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The login arm's contract: the bundled limactl runs
+    ``limactl start msksd`` headless, the run's record lands in
+    the login log (the arm's own header carries no path — the
+    translocation rule), and the arm answers the command's exit.
+    The stream pin is non-vacuous: limactl's own output rides
+    verbatim, so a stream carrying the VM's ``~/.lima`` path
+    lands while the bundle's location never does."""
+    from types import SimpleNamespace
+
+    from msks.client.hostsetup_macos import startvm
+
+    log = tmp_path / "Logs" / "agent.log"
+    monkeypatch.setattr(startvm, "AGENT_LOG", log)
+    calls: list[list[str]] = []
+
+    def fake_run(command, **_kwargs):
+        calls.append(command)
+        return SimpleNamespace(
+            returncode=0,
+            stdout="the VM is running at ~/.lima/msksd\n",
+            stderr="",
+        )
+
+    monkeypatch.setattr(startvm.subprocess, "run", fake_run)
+    assert startvm.start_vm(limactl="/bundle/limactl") == 0
+    assert calls == [["/bundle/limactl", "start", "msksd"]]
+    text = log.read_text()
+    assert "the login arm ran: limactl start msksd" in text
+    assert "~/.lima/msksd" in text  # the command's streams ride
+    assert "exit 0" in text
+    assert "/bundle" not in text  # the arm added no path of its own
+
+
+def test_the_start_arm_carries_the_commands_streams_and_exit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The record the arm leaves: the command's captured output
+    and its own exit — a failed login start names itself in the
+    log, and the arm answers the nonzero exit."""
+    from types import SimpleNamespace
+
+    from msks.client.hostsetup_macos import startvm
+
+    log = tmp_path / "Logs" / "agent.log"
+    monkeypatch.setattr(startvm, "AGENT_LOG", log)
+
+    def fake_run(command, **_kwargs):
+        return SimpleNamespace(
+            returncode=3, stdout="", stderr="the VM said no\n"
+        )
+
+    monkeypatch.setattr(startvm.subprocess, "run", fake_run)
+    assert startvm.start_vm(limactl="/bundle/limactl") == 3
+    text = log.read_text()
+    assert "the VM said no" in text
+    assert "exit 3" in text
+
+
+def test_the_start_arm_refuses_without_a_bundle(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """The arm's own refusal: no bundle behind the run (a
+    checkout, a wheel install) names itself on stderr and exits
+    nonzero — the shape a developer's hand-run of the door
+    reads, never a login boot."""
+    from msks.client.hostsetup_macos import startvm
+
+    monkeypatch.setattr(startvm, "bundled_limactl", lambda: None)
+    assert startvm.start_vm() == 1
+    assert "no bundle" in capsys.readouterr().err
+
+
+def test_a_log_the_home_refuses_never_stops_the_vm(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    """The best-effort log: a home that refuses the write still
+    gets its VM started — the arm's answer is the command's exit
+    — and the refusal is visible, named on stderr (the one place
+    a hand run reads it)."""
+    from types import SimpleNamespace
+
+    from msks.client.hostsetup_macos import startvm
+
+    blocked = tmp_path / "a-file"
+    blocked.write_text("")
+    monkeypatch.setattr(startvm, "AGENT_LOG", blocked / "Logs" / "agent.log")
+
+    def fake_run(command, **_kwargs):
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(startvm.subprocess, "run", fake_run)
+    assert startvm.start_vm(limactl="/bundle/limactl") == 0
+    err = capsys.readouterr().err
+    assert "login log could not be written" in err
 
 
 def test_unreadable_shim_ground_reads_as_foreign(
@@ -1732,11 +1917,7 @@ def test_a_refused_shim_write_is_the_rows_own_remedy(
     ro = flow.state.path.parent.parent.parent / "ro"
     ro.mkdir(parents=True, exist_ok=True)
     ro.chmod(0o500)
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", ro / ".local" / "bin")
     events = Recorder()
     assert flow.run(events) is False  # the refusal, never a climb
@@ -1799,11 +1980,7 @@ def test_the_opt_pin_expodes_the_venv_seams_directly(
     monkeypatch.setattr(cli_venv, "install_host_venv", explode)
     events = Recorder()
     assert flow.run(events) is True  # no bundle: the row stands down
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     second = Recorder()
     assert flow.run(second) is True  # the bundle arm too
 
@@ -1836,11 +2013,7 @@ def test_the_path_note_stays_silent_when_the_dir_is_on_the_path(
     carries ``~/.local/bin`` prints no export line — the row
     lands the shims and says nothing about the PATH."""
     local = Path(flow.home) / ".local" / "bin"
-    fake_contents = Path(flow.home) / "msks.app" / "Contents"
-    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
-        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
-        (fake_contents / rel).write_text("#!/bin/sh\n")
-    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: True)
     events = Recorder()
@@ -1858,3 +2031,27 @@ def test_the_state_file_lands_the_json_record(tmp_path: Path) -> None:
     assert doc["phases"] == {"Host check": "done"}
     assert doc["failed"] is None
     assert doc["finished"] is False
+
+
+def test_the_module_entry_runs_the_arm(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+) -> None:
+    """The launcher's door: the module's entry block runs the
+    arm and raises its exit code — the same exec-in-a-fresh-
+    namespace shape the CLI's own entry pins. No bundle stands
+    behind this run (a checkout), so the arm's refusal is the
+    deterministic answer."""
+    from msks.client.hostsetup_macos import startvm
+
+    monkeypatch.setattr(startvm, "bundled_limactl", lambda: None)
+    entry = Path(startvm.__file__)
+    with pytest.raises(SystemExit) as landed:
+        exec(
+            compile(entry.read_text(), str(entry), "exec"),
+            {
+                "__name__": "__main__",
+                "__package__": "msks.client.hostsetup_macos",
+            },
+        )
+    assert landed.value.code == 1
+    assert "no bundle" in capsys.readouterr().err
