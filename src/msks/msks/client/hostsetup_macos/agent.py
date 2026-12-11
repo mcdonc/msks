@@ -3,9 +3,15 @@
 The LaunchAgent that starts the VM at login, and the CA and
 token paths under ``~/.config/msks`` the preset pins. The #1455
 callable: :func:`login_agent` — the plist written and the agent
-loaded over the caller's runner, the plist naming the limactl
-the runner runs (the app's bundled absolute path, #1459; the
-CLI's PATH lookup).
+loaded over the caller's runner. The program the plist names is
+the caller's own (#1459): the app's caller hands the bundle's
+``Contents`` dir and the plist launches ``open`` over the
+bundle's identifier, so LaunchServices resolves the app at
+every login wherever the operator dragged it; the CLI's caller
+(no bundle) names the limactl the runner runs, the PATH
+lookup's absolute answer. The #1459 spike record
+(``spikes/macos-app/login-item.md``) holds the open-vs-rewrite
+decision and the live probes behind it.
 
 """
 
@@ -15,6 +21,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 
 from .base import (
@@ -46,39 +53,60 @@ MANAGED_ALIAS = "msksd-vm"
 #: (#730 — a rerun keeps any existing file, marker or not).
 MANAGED_HEADER = "# Written by msks-setup-macos-host"
 
-#: The login agent (launchd): ``RunAtLoad`` runs ``limactl start``
-#: at login, so the VM — and with it the daemon — answers after
-#: a reboot with no manual step. The plist lives in the user's own
-#: LaunchAgents: a user agent, no root, matching the VM it owns.
+#: The login agent (launchd): ``RunAtLoad`` runs the login
+#: program at login, so the VM — and with it the daemon —
+#: answers after a reboot with no manual step. The plist lives
+#: in the user's own LaunchAgents: a user agent, no root,
+#: matching the VM it owns.
 AGENT_LABEL = "com.msks.msksd-vm"
 
 AGENT_PLIST = Path(f"~/Library/LaunchAgents/{AGENT_LABEL}.plist").expanduser()
 
 AGENT_LOG = Path("~/Library/Logs/msksd-vm-agent.log").expanduser()
 
+#: The argument ``open --args`` hands the app binary (#1459):
+#: the launcher's GUI stub (``scripts/app/launcher.c``) maps
+#: this first argument to
+#: ``python -m msks.client.hostsetup_macos.startvm``, the arm
+#: that runs the bundled ``limactl start`` headless and exits.
+#: The same literal appears in the launcher's C source and in
+#: ``scripts/smoke-app.sh``'s arm check; the three must agree,
+#: and the kickstart at install time proves the whole chain.
+START_VM = "--start-vm"
 
-def login_agent(runner: Runner, *, tell: Tell | None = None) -> PhaseResult:
+
+def login_agent(
+    runner: Runner,
+    *,
+    contents: Path | None = None,
+    tell: Tell | None = None,
+) -> PhaseResult:
     """The login-agent phase callable (#1455): the plist written
     and the agent loaded, kickstarted, through the caller's
-    runner — the plist naming the limactl the runner runs, so the
-    app's agent survives a PATH that carries no brew prefix
-    (#1459)."""
+    runner. ``contents`` names the running bundle when the app
+    drives the flow: the plist then launches ``open`` over the
+    bundle's identifier (#1459) — LaunchServices resolves the
+    app at every login, so a Mac whose app was dragged out of
+    ``/Applications`` still boots the VM — while a flow without
+    a bundle (the CLI's entry) names the limactl the runner
+    runs, so a PATH that carries no brew prefix never matters
+    at login either."""
     lines = Lines(tell)
     start = len(runner.commands)
     try:
-        ensure_agent(runner, tell=lines)
+        ensure_agent(runner, contents=contents, tell=lines)
     except MacSetupError as exc:
         return phase_failed(runner, lines, start, exc)
     return phase_done(runner, lines, start)
 
 
 def limactl_path(runner: Runner) -> str:
-    """The absolute limactl path the agent names — launchd's own
-    environment carries none of the brew prefixes, so the agent
-    cannot look the binary up by name at run time. The runner's
-    own limactl stands first (the app's bundled binary, #1459);
-    a PATH runner falls back to the lookup, refusing by name
-    when PATH answers nothing."""
+    """The absolute limactl path the CLI's plist names —
+    launchd's own environment carries none of the brew
+    prefixes, so the agent cannot look the binary up by name at
+    run time. The runner's own limactl stands first (a caller
+    that points at one); a PATH runner falls back to the
+    lookup, refusing by name when PATH answers nothing."""
     if runner.limactl is not None:
         return runner.limactl
     found = shutil.which("limactl")
@@ -90,16 +118,80 @@ def limactl_path(runner: Runner) -> str:
     return found
 
 
-def agent_plist(limactl: str) -> bytes:
-    """The agent's plist: ``RunAtLoad`` brings the VM up at login
-    (``limactl start`` on an already-running VM is a quick no-op,
-    so a login into a live session costs one command). Both
-    streams land in one log under ~/Library/Logs — the file a
-    silent login failure reads."""
+def bundle_identifier(contents: Path) -> str:
+    """The bundle's own ``CFBundleIdentifier`` — the name the
+    login program's ``open`` resolves the app by (#1459). Read
+    from the bundle in hand (``scripts/build-app.sh`` writes
+    the key), never from a second copy of the build's constant,
+    so the plist the app writes and the bundle it is cannot
+    drift apart. A bundle whose identifier cannot be read is
+    the named refusal; the row's remedy names the reinstall."""
+    try:
+        doc = plistlib.loads((contents / "Info.plist").read_bytes())
+    except (OSError, ValueError) as exc:
+        raise MacSetupError(
+            f"could not read the bundle's Info.plist ({exc}); "
+            "re-install the app and run the setup again"
+        ) from None
+    ident = doc.get("CFBundleIdentifier") if isinstance(doc, dict) else None
+    if not isinstance(ident, str) or not ident:
+        raise MacSetupError(
+            "the bundle's Info.plist carries no CFBundleIdentifier; "
+            "re-install the app and run the setup again"
+        )
+    return ident
+
+
+def open_program(contents: Path) -> list[str]:
+    """The app's login program (#1459): ``open -n -g -b <id>
+    --args --start-vm``. ``-b`` resolves the app by bundle
+    identifier — LaunchServices follows the app wherever it is
+    dragged or renamed, and never records a path the move would
+    strand. ``-n`` launches a fresh instance: without it
+    ``--args`` reach nothing while the GUI is running, and the
+    install-time kickstart (which runs while the onboarding
+    window stands) would prove nothing. ``-g`` keeps the launch
+    in the background: the start arm never opens a window, and
+    the login boot must not steal focus from whatever the
+    operator is doing. ``open``'s own output lands in the
+    plist's stream paths — the log a resolution failure reads
+    (a deleted app answers ``open`` with a named error, exit 1,
+    both logged)."""
+    return [
+        "/usr/bin/open",
+        "-n",
+        "-g",
+        "-b",
+        bundle_identifier(contents),
+        "--args",
+        START_VM,
+    ]
+
+
+def login_program(runner: Runner, contents: Path | None = None) -> list[str]:
+    """The program the plist runs at login: the app's ``open``
+    launch when a bundle stands behind the run (#1459), the
+    runner's own limactl otherwise (the CLI's shape — the brew
+    prefix never moves, and launchd's environment carries no
+    PATH to look a name up in)."""
+    if contents is not None:
+        return open_program(contents)
+    return [limactl_path(runner), "start", VM_NAME]
+
+
+def agent_plist(program: Sequence[str]) -> bytes:
+    """The agent's plist over the caller's program:
+    ``RunAtLoad`` brings the VM up at login — the app's shape
+    starts the arm, which runs the bundled ``limactl start``;
+    the CLI's shape runs ``limactl start`` itself (on an
+    already-running VM that is a quick no-op, so a login into
+    a live session costs one command). Both streams land in one
+    log under ~/Library/Logs — the file a silent login failure
+    reads."""
     return plistlib.dumps(
         {
             "Label": AGENT_LABEL,
-            "ProgramArguments": [limactl, "start", VM_NAME],
+            "ProgramArguments": list(program),
             "RunAtLoad": True,
             "StandardOutPath": str(AGENT_LOG),
             "StandardErrorPath": str(AGENT_LOG),
@@ -127,21 +219,28 @@ def agent_loaded() -> bool:
     return done.returncode == 0
 
 
-def ensure_agent(runner: Runner, tell: Tell | None = None) -> None:
+def ensure_agent(
+    runner: Runner,
+    *,
+    contents: Path | None = None,
+    tell: Tell | None = None,
+) -> None:
     """Install and load the login agent, idempotently: the plist
     is rewritten every run (the agent is updated, never
     duplicated — one label, one file), the old service boots out,
     and the new one bootstraps in loaded. The kickstart that
-    follows runs the agent's job immediately — the same
-    ``limactl start`` every login runs — so the VM starts through
-    the agent now, and a green install has already proven the
-    login path instead of discovering a broken one at the next
-    login."""
+    follows runs the agent's job immediately — the same program
+    every login runs — so the VM starts through the agent now
+    (the app's shape: the ``open`` launch spawns the start arm
+    beside the running window, a second instance that runs the
+    bundled limactl headless and exits), and a green install
+    has already proven the login path instead of discovering a
+    broken one at the next login."""
     tell = tell_or_say(tell)
-    limactl = limactl_path(runner)
+    program = login_program(runner, contents)
     AGENT_LOG.parent.mkdir(parents=True, exist_ok=True)
     AGENT_PLIST.parent.mkdir(parents=True, exist_ok=True)
-    AGENT_PLIST.write_bytes(agent_plist(limactl))
+    AGENT_PLIST.write_bytes(agent_plist(program))
     unload_agent()
     runner.run(
         ["launchctl", "bootstrap", f"gui/{os.getuid()}", str(AGENT_PLIST)]

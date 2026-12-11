@@ -8,6 +8,20 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The app's login item (#1459).** The onboarding's login-item
+  row writes a LaunchAgent that starts the msksd VM at every
+  login through the app itself: the plist launches `open` over
+  the bundle's identifier, and the app's new `--start-vm` arm
+  runs the bundled `limactl start` headless and exits. The
+  plist records no path to the app, so dragging `msks.app` out
+  of `/Applications`, renaming it, or a Gatekeeper-translocated
+  first launch never breaks the login boot. The
+  terminal-command row stands down on a translocated first run
+  rather than record its temporary path. Every login start is
+  recorded in `~/Library/Logs/msksd-vm-agent.log`, the file a
+  silent failure reads. The [install chapter's login-item
+  section](https://mcdonc.github.io/msks/installation/#the-apps-login-item)
+  documents the behavior.
 - **The app's optional terminal command (#1458).** The first-run
   window offers the `msks` terminal command with a checkbox, on
   by default: two shims at `~/.local/bin` exec the app's own

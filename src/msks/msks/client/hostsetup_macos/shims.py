@@ -25,6 +25,17 @@ The PATH is the operator's own (the Homebrew shape, decided in
 ``~/.local/bin`` is not on the shell's ``PATH``, the row's
 line prints the export line to add by hand.
 
+The translocation rule (#1459): a first launch opened through
+the Gatekeeper wall may run the app from the randomized
+read-only mount macOS builds for it (a path under
+``…/AppTranslocation/<uuid>/d/`` that dies with the process).
+A shim written from that run would exec a dead path, and the
+criterion is stricter — the translocated path appears in
+nothing the app persists — so the row stands down while the
+bundle runs translocated, its note naming the move-and-rerun
+remedy. The login item needs no such guard: its plist names
+``open``, never a path.
+
 The CLI's identity holds through both doors: the GUI's
 spawned shells re-invoke the client through
 :func:`msks.client.reinvoke.module_argv` — ``sys.executable
@@ -70,6 +81,22 @@ SENTINEL = "Landed by the msks app"
 #: The shims' ground (#1458): the per-user bin dir the FHS
 #: convention names, user-writable, created if missing.
 LOCAL_BIN = Path("~/.local/bin").expanduser()
+
+#: The path segment Gatekeeper's randomized mount carries
+#: (#1459): a quarantined app opened through the right-click →
+#: Open wall may run from
+#: ``/private/var/folders/…/AppTranslocation/<uuid>/d/msks.app``,
+#: a read-only copy that vanishes when the app quits. Nothing
+#: the app persists may name it.
+TRANSLOCATION_MARK = "AppTranslocation"
+
+
+def translocated(contents: Path | None) -> bool:
+    """Whether the bundle runs from Gatekeeper's randomized
+    read-only mount (#1459) — the translocation rule's own
+    question, asked before the shims land: a path recorded
+    from the mount is dead by the next launch."""
+    return contents is not None and TRANSLOCATION_MARK in str(contents)
 
 
 def shim_path(command: str) -> Path:
@@ -161,30 +188,24 @@ def land_one_shim(contents: Path, command: str, tell: Tell) -> str:
     return f"landed {path}"
 
 
-def cli_link(
-    runner: Runner,
-    *,
-    contents: Path | None,
-    install: bool = True,
-    tell: Tell | None = None,
+def land_the_link(
+    runner: Runner, lines: Lines, start: int, contents: Path | None
 ) -> PhaseResult:
-    """The CLI-link phase callable (#1458): the two shims
-    offered by the onboarding's checkbox, landed at
-    ``~/.local/bin`` — or stood down when the checkbox is off
-    (nothing written), or when no bundle stands behind the flow
-    (a checkout's terminal command is the CLI installer's own
-    business). No command runs through the runner: the phase is
-    a pair of file writes on user-owned ground. A write the
-    filesystem refuses is the named refusal every sibling
-    phase answers with — the row's remedy, never a raw climb.
-    The PATH note rides the lines when this process's PATH does
-    not carry the dir."""
-    lines = Lines(tell)
-    start = len(runner.commands)
-    if not install:
-        return phase_skipped(runner, lines, start)
+    """The row's body after the checkbox arm (#1458, #1459):
+    the shims land over the bundle — or the row stands down
+    when no bundle stands behind the flow (a checkout's
+    terminal command is the CLI installer's own business) or
+    the bundle runs translocated (#1459: the mount dies with
+    the run, and its path is recorded nowhere). No command runs
+    through the runner: the phase is a pair of file writes on
+    user-owned ground. A write the filesystem refuses is the
+    named refusal every sibling phase answers with. The PATH
+    note rides the lines when this process's PATH does not
+    carry the dir."""
     if contents is None:
         return stand_down(runner, lines, start)
+    if translocated(contents):
+        return stand_down_translocated(runner, lines, start)
     try:
         notes = [
             land_one_shim(contents, command, lines)
@@ -196,6 +217,28 @@ def cli_link(
     return phase_done(runner, lines, start, payload="; ".join(notes))
 
 
+def cli_link(
+    runner: Runner,
+    *,
+    contents: Path | None,
+    install: bool = True,
+    tell: Tell | None = None,
+) -> PhaseResult:
+    """The CLI-link phase callable (#1458): the two shims
+    offered by the onboarding's checkbox, landed at
+    ``~/.local/bin`` — or stood down when the checkbox is off
+    (nothing written), when no bundle stands behind the flow
+    (a checkout's terminal command is the CLI installer's own
+    business), or when the bundle runs translocated (#1459:
+    the mount dies with the run, and its path is recorded
+    nowhere)."""
+    lines = Lines(tell)
+    start = len(runner.commands)
+    if not install:
+        return phase_skipped(runner, lines, start)
+    return land_the_link(runner, lines, start, contents)
+
+
 def stand_down(runner: Runner, lines: Lines, start: int) -> PhaseResult:
     """The no-bundle arm (#1458): a stand-down that carries its
     one note line — the phase's own vocabulary for "the row
@@ -205,6 +248,26 @@ def stand_down(runner: Runner, lines: Lines, start: int) -> PhaseResult:
     lines(
         "no bundle behind this run; the terminal command is "
         "the CLI installer's"
+    )
+    return PhaseResult(Outcome.SKIPPED, lines.lines)
+
+
+def stand_down_translocated(
+    runner: Runner, lines: Lines, start: int
+) -> PhaseResult:
+    """The translocated arm (#1459): the row stands down rather
+    than land a shim whose exec path dies with the randomized
+    read-only mount a Gatekeeper first launch runs from — the
+    translocated path is recorded nowhere the app persists.
+    The note names the remedy: the drag to ``/Applications``
+    (a Finder move ends translocation), then the setup again
+    — the connection picker's **Set up this Mac…** entry
+    re-opens the flow — lands the shims from the app's real
+    home."""
+    lines(
+        "the app runs from the temporary location macOS gives a "
+        "first launch; move it to /Applications, then run this "
+        "setup again for the terminal command"
     )
     return PhaseResult(Outcome.SKIPPED, lines.lines)
 

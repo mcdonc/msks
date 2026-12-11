@@ -2116,12 +2116,19 @@ def test_a_kept_config_rides_the_entry_beside_the_exports(
     assert "lab" in path.read_text()
 
 
-def test_the_agent_plist_names_the_absolute_limactl(
+def test_the_agent_plist_wraps_the_callers_program(
     client_tree: Path,
 ) -> None:
+    """The plist's own contract (#1459): the caller's program
+    rides whole as ``ProgramArguments`` — the CLI's limactl
+    argv, the app's open argv — with ``RunAtLoad`` on and both
+    streams in one log under ~/Library/Logs, the file a silent
+    login failure reads."""
     import plistlib
 
-    doc = plistlib.loads(mac.agent_plist("/opt/homebrew/bin/limactl"))
+    doc = plistlib.loads(
+        mac.agent_plist(["/opt/homebrew/bin/limactl", "start", mac.VM_NAME])
+    )
     assert doc["Label"] == mac.AGENT_LABEL
     assert doc["ProgramArguments"] == [
         "/opt/homebrew/bin/limactl",
@@ -2131,6 +2138,94 @@ def test_the_agent_plist_names_the_absolute_limactl(
     assert doc["RunAtLoad"] is True
     assert doc["StandardOutPath"] == str(mac.AGENT_LOG)
     assert doc["StandardErrorPath"] == str(mac.AGENT_LOG)
+
+
+def test_the_open_program_resolves_the_bundle_identifier(
+    tmp_path: Path,
+) -> None:
+    """The app's login program (#1459): ``open -n -g -b <id>
+    --args --start-vm`` over the bundle's own identifier, read
+    from the Info.plist in hand (never a second copy of the
+    build's constant, so plist and bundle cannot drift apart).
+    The flags are the spike's pinned set: ``-n`` — without it
+    ``--args`` reach nothing while the app is running, and the
+    install-time kickstart would prove nothing — and ``-g``,
+    the background launch a login boot must take."""
+    import plistlib
+
+    contents = tmp_path / "msks.app" / "Contents"
+    (contents / "Info.plist").parent.mkdir(parents=True)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "sh.msks.client"})
+    )
+    assert mac.open_program(contents) == [
+        "/usr/bin/open",
+        "-n",
+        "-g",
+        "-b",
+        "sh.msks.client",
+        "--args",
+        mac.START_VM,
+    ]
+
+
+def test_a_bundle_without_an_identifier_refuses(
+    tmp_path: Path,
+) -> None:
+    """The identifier read's refusals: a bundle whose
+    Info.plist cannot be read, cannot be parsed, parses to a
+    non-dictionary, or carries no CFBundleIdentifier is the
+    named MacSetupError — the row's remedy, never a raw climb
+    out of the phase."""
+    import plistlib
+
+    contents = tmp_path / "msks.app" / "Contents"
+    contents.mkdir(parents=True)
+    with pytest.raises(mac.MacSetupError, match="Info.plist"):
+        mac.bundle_identifier(contents)
+    (contents / "Info.plist").write_text("not a plist at all")
+    with pytest.raises(mac.MacSetupError, match="Info.plist"):
+        mac.bundle_identifier(contents)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleName": "msks"})
+    )
+    with pytest.raises(mac.MacSetupError, match="CFBundleIdentifier"):
+        mac.bundle_identifier(contents)
+    (contents / "Info.plist").write_bytes(plistlib.dumps(["a list"]))
+    with pytest.raises(mac.MacSetupError, match="CFBundleIdentifier"):
+        mac.bundle_identifier(contents)
+
+
+def test_login_program_prefers_the_bundle_over_the_path_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+    procs: FakeProcesses,
+    tmp_path: Path,
+) -> None:
+    """The program the login runs (#1459): a bundle standing
+    behind the run names open's LaunchServices resolution — no
+    path anywhere, the app-move-proof shape — and no bundle
+    names the limactl the runner runs (the PATH lookup the CLI's
+    own flow takes, never the agent's run-time lookup)."""
+    import plistlib
+
+    contents = tmp_path / "msks.app" / "Contents"
+    (contents / "Info.plist").parent.mkdir(parents=True)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "sh.msks.client"})
+    )
+    program = mac.login_program(
+        mac.Runner(limactl="/bundle/limactl"), contents
+    )
+    assert program[0] == "/usr/bin/open"
+    assert "AppTranslocation" not in " ".join(program)
+    monkeypatch.setattr(
+        mac.shutil, "which", lambda name: "/opt/homebrew/bin/limactl"
+    )
+    assert mac.login_program(mac.Runner()) == [
+        "/opt/homebrew/bin/limactl",
+        "start",
+        mac.VM_NAME,
+    ]
 
 
 def test_ensure_agent_rewrites_reloads_and_creates_the_log_dir(
@@ -3644,16 +3739,20 @@ def test_the_client_config_phase_carries_the_preset(
     )
 
 
-def test_the_login_agent_phase_names_the_runners_limactl(
+def test_the_login_agent_phase_names_the_callers_program(
     monkeypatch: pytest.MonkeyPatch,
     procs: FakeProcesses,
     client_tree: Path,
+    tmp_path: Path,
 ) -> None:
-    """The callable's contract: the plist names the limactl the
-    runner runs — PATH's own for the CLI (a lookup the test pins,
-    never the host's real PATH), the caller's bundled absolute
-    path for the app (#1459's need), never a PATH lookup the
-    agent could not resolve at login."""
+    """The callable's contract (#1459): the plist names the
+    program the caller brings — open's LaunchServices resolution
+    when a bundle stands behind the run (the app's shape: the
+    app-move-proof login, no path recorded), the runner's
+    limactl otherwise (the CLI's shape: PATH's own for a PATH
+    runner — a lookup the test pins, never the host's real PATH
+    — or the bundled absolute path a caller points at), never a
+    PATH lookup the agent could not resolve at login."""
     import plistlib
 
     monkeypatch.setattr(
@@ -3661,11 +3760,38 @@ def test_the_login_agent_phase_names_the_runners_limactl(
     )
     runner = mac.Runner()
     assert mac.login_agent(runner).outcome is mac.Outcome.DONE
+    doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+    assert doc["ProgramArguments"] == [
+        "/opt/homebrew/bin/limactl",
+        "start",
+        mac.VM_NAME,
+    ]
     bundled = client_tree / "Resources" / "bin" / "limactl"
     result = mac.login_agent(mac.Runner(limactl=str(bundled)))
     assert result.outcome is mac.Outcome.DONE
     doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
     assert doc["ProgramArguments"] == [str(bundled), "start", mac.VM_NAME]
+    # The app's arm: a bundle behind the run swaps the program
+    # for open's resolution — the plist records no path.
+    contents = tmp_path / "msks.app" / "Contents"
+    (contents / "Info.plist").parent.mkdir(parents=True)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": "sh.msks.client"})
+    )
+    result = mac.login_agent(
+        mac.Runner(limactl=str(bundled)), contents=contents
+    )
+    assert result.outcome is mac.Outcome.DONE
+    doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+    assert doc["ProgramArguments"] == [
+        "/usr/bin/open",
+        "-n",
+        "-g",
+        "-b",
+        "sh.msks.client",
+        "--args",
+        mac.START_VM,
+    ]
 
 
 def test_the_host_venv_phase_never_escalates_when_the_caller_refuses(

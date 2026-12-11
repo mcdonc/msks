@@ -38,6 +38,7 @@ import ssl
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Generator
 from pathlib import Path
 
@@ -63,6 +64,20 @@ pytestmark = [
 #: The harness's own launchd label: the real tool's label stays
 #: untouched on any host that carries a real agent.
 AGENT_TEST_LABEL = "com.msks.acceptance"
+
+#: The open-mechanics test's own label, beside the one above.
+OPEN_TEST_LABEL = "com.msks.acceptance.open"
+
+#: The throwaway app's bundle identifier — the name the open
+#: program resolves by, never the real app's.
+THROWN_ID = "sh.msks.acceptance.thrown"
+
+#: LaunchServices' registration tool, by its long path (no
+#: shorter alias ships on the stock macOS).
+LSREGISTER = (
+    "/System/Library/Frameworks/CoreServices.framework/"
+    "Frameworks/LaunchServices.framework/Support/lsregister"
+)
 
 
 class HealthHandler(http.server.BaseHTTPRequestHandler):
@@ -360,6 +375,121 @@ def test_the_login_agent_loads_and_unloads_through_launchd(
         ]
     finally:
         mac.remove_agent()
+    assert not mac.agent_loaded()
+    assert not mac.AGENT_PLIST.exists()
+
+
+def build_thrown_app(app: Path, log: Path) -> None:
+    """The throwaway app the open-mechanics test resolves: a
+    script main executable that records its argv and its own
+    path (the two facts the test asserts — the argument
+    arrived, and the app ran from the location LaunchServices
+    resolved), the Info.plist naming the harness's own bundle
+    identifier, and nothing else."""
+    exe = app / "Contents" / "MacOS" / "thrown"
+    exe.parent.mkdir(parents=True)
+    exe.write_text(f'#!/bin/sh\necho "argv=[$*] exe=$0" >> "{log}"\n')
+    exe.chmod(0o755)
+    (app / "Contents" / "Info.plist").write_bytes(
+        plistlib.dumps(
+            {
+                "CFBundleExecutable": "thrown",
+                "CFBundleIdentifier": THROWN_ID,
+                "CFBundleName": "Thrown",
+                "CFBundlePackageType": "APPL",
+            }
+        )
+    )
+
+
+def wait_for_log(log: Path, needle: str, *, seconds: float = 30.0) -> bool:
+    """Poll the throwaway app's record: LaunchServices resolves
+    and launches asynchronously past `open`'s own return, and
+    its database updates land on their own schedule after a
+    registration or a move — the poll is the wait, not a
+    sleep's guess."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if log.exists() and needle in log.read_text(errors="ignore"):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def test_the_open_launch_resolves_follows_the_app_and_unloads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The app's login mechanics on the real OS (#1459): the
+    plist the shipped code writes — `open -n -g -b <id> --args
+    --start-vm` over the throwaway app's identifier — loads
+    through the real launchd, and the kickstart runs the job:
+    the app's record answers with the argument in its argv.
+    The app then moves (renamed and relocated — LaunchServices
+    follows both a Finder drag and a shell move, the spike's
+    own finding), a second kickstart resolves the new home, and
+    the uninstall mirror boots the agent out. The label is the
+    harness's own, never the real tool's; the app lives under
+    the user's Applications — a location LaunchServices scans —
+    and leaves with the test."""
+    applications = Path.home() / "Applications"
+    applications.mkdir(parents=True, exist_ok=True)
+    app = applications / "Thrown.app"
+    log = tmp_path / "thrown.log"
+    moved = applications / "Moved" / "Renamed.app"
+    patch_phase(monkeypatch, "AGENT_LABEL", OPEN_TEST_LABEL)
+    patch_phase(
+        monkeypatch, "AGENT_PLIST", tmp_path / "LaunchAgents" / "open.plist"
+    )
+    patch_phase(monkeypatch, "AGENT_LOG", tmp_path / "Logs" / "open.log")
+    try:
+        build_thrown_app(app, log)
+        # Registration plus one launch by path: the executable's
+        # own sanity run, and the app in the database the -b
+        # lookup reads.
+        subprocess.run(
+            [LSREGISTER, "-f", str(app)], capture_output=True, check=True
+        )
+        subprocess.run(
+            ["/usr/bin/open", str(app)], capture_output=True, check=True
+        )
+        assert wait_for_log(log, "argv=[] exe=")
+        mac.ensure_agent(mac.Runner(), contents=app / "Contents")
+        try:
+            assert mac.agent_loaded()
+            doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
+            assert doc["ProgramArguments"] == [
+                "/usr/bin/open",
+                "-n",
+                "-g",
+                "-b",
+                THROWN_ID,
+                "--args",
+                mac.START_VM,
+            ]
+            # The kickstart's job: the argument reached the app.
+            assert wait_for_log(log, "argv=[--start-vm]")
+            # The move: the app renamed and relocated, the same
+            # drag a user takes out of /Applications — and the
+            # resolution still finds it from the identifier.
+            moved.parent.mkdir(parents=True, exist_ok=True)
+            app.rename(moved)
+            mac.ensure_agent(mac.Runner(), contents=moved / "Contents")
+            assert wait_for_log(log, "Renamed.app")
+            line = [
+                text
+                for text in log.read_text().splitlines()
+                if "Renamed.app" in text
+            ][-1]
+            assert "argv=[--start-vm]" in line
+        finally:
+            mac.remove_agent()
+    finally:
+        shutil.rmtree(app, ignore_errors=True)
+        shutil.rmtree(moved, ignore_errors=True)
+        shutil.rmtree(applications / "Moved", ignore_errors=True)
+        log.unlink(missing_ok=True)
+        subprocess.run([LSREGISTER, "-u", str(app)], capture_output=True)
+        subprocess.run([LSREGISTER, "-u", str(moved)], capture_output=True)
     assert not mac.agent_loaded()
     assert not mac.AGENT_PLIST.exists()
 

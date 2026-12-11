@@ -6,9 +6,11 @@ onboarding window runs the eight phases whose rows it shows
 config, login item, the terminal command #1458 offers) over one
 runner pointed at the bundle's own
 limactl (#1456) — brew off the install path, sudo never taken,
-the wheel the bundle carries. Qt-free by design: the window
-module adapts the events to signals; the suite drives this
-module with a fake runner and nothing Qt-bound.
+the wheel the bundle carries. The login item's plist launches
+``open`` over the bundle's identifier (#1459), so the login
+boot survives the app's later moves. Qt-free by design: the
+window module adapts the events to signals; the suite drives
+this module with a fake runner and nothing Qt-bound.
 
 The resume contract (#1457): the flow records how far the last
 run got — one JSON file under the app-support tree
@@ -345,7 +347,11 @@ class AppFlow:
         #: entry points, and off leaves nothing written.
         self.install_command = install_command
         #: The bundle the shims exec (#1456's Contents dir), or
-        #: None outside one (the row stands down).
+        #: None outside one (the row stands down). The login
+        #: item's row reads it too (#1459): with a bundle the
+        #: plist launches ``open`` over the bundle's identifier
+        #: — the app-move-proof shape — and without one it names
+        #: the limactl the runner runs, the CLI's own shape.
         self.contents = bundle_contents()
 
     def phase_callables(self) -> list:
@@ -375,7 +381,7 @@ class AppFlow:
             return client_config(runner, port=port, tell=sink)
 
         def login_agent_row(sink, runner, port):
-            return login_agent(runner, tell=sink)
+            return login_agent(runner, contents=self.contents, tell=sink)
 
         def cli_link_row(sink, runner, port):
             return cli_link(
