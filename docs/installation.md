@@ -480,6 +480,30 @@ A daemon newer than the app shows the direction's words and no
 the app itself is behind, a newer app release brings the pair
 level again.
 
+### Updating the app from the app
+
+The app checks for its own updates the same way it checks the
+version pair: on launch, and from the Settings tab's **Check
+for updates…** button. The check reads the latest release from
+GitHub, off the window's thread, and sends nothing but the one
+request. The Settings tab's row under the version pair carries
+the answer. A Mac that is offline or rate-limited reads `the
+check was unavailable` there, and the window opens normally.
+
+While a newer release stands, a banner shows above the
+workspace list: `msks <version> is available`. Its **Download**
+button fetches the release's app zip into your `~/Downloads`
+folder under a progress bar with Cancel and reveals it in
+Finder. Drag it over the old `msks.app` in `/Applications`.
+The new bundle shows Gatekeeper's wall once, the same
+Open-once step as the first install: every build carries a
+fresh ad-hoc signature. The login item and the terminal
+command keep working across the swap, the way the [app
+chapter](macos-app.md#updating-the-app) documents.
+
+The dismiss glyph hides the banner. **Check for updates…**
+brings it back when the answer is newer again.
+
 ### What the macOS app's first run downloads
 
 The macOS app bundle carries its own client, `limactl`, and the

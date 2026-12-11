@@ -289,7 +289,10 @@ identity = 2
 # #1461: the version-skew leaf joins the version pair — the
 # word beside its ordering rule, the GUI's own skew
 # vocabulary (module edge + the two names).
-spec = 48
+# #1462: the app-update leaf orders the release's tag against
+# the app's own word — the ordering rule the check's newer
+# question takes (module edge + the name).
+spec = 50
 
 [snapshot.config]
 configio = 3

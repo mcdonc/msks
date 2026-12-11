@@ -13,14 +13,19 @@ launch, and only the dictation settings, which the running window
 re-resolves, apply for the session.
 
 On the one platform whose app owns the install, the button row
-carries two more controls beside **Revert**, right of the
-stretch and apart from the settings edits: the **Update
-daemon…** button (#1461) and the **Remove msks from this
-Mac…** button (#1460). Above the row, the version pair's line
-names the daemon's version beside the app's own, and carries
-the direction's words when they disagree; **Update daemon…**
-stands only while the app is the newer side and a wheel is in
-hand, and opens the update window
+carries three more controls beside **Revert**, right of the
+stretch and apart from the settings edits: the **Check for
+updates…** button (#1462), the **Update daemon…** button
+(#1461), and the **Remove msks from this Mac…** button
+(#1460). Above the row, the version pair's line names the
+daemon's version beside the app's own, and carries the
+direction's words when they disagree; the app's own release
+row under it (#1462, the bundle's window path alone) carries
+the update check's answer — the checking word while a read is
+out, the unavailable word when the check could not answer,
+the current pair or the available line for a record.
+**Update daemon…** stands only while the app is the newer side
+and a wheel is in hand, and opens the update window
 (:mod:`..updatedaemon`). The **Remove** button opens the
 removal window (:mod:`..uninstall`) — a machine-level action
 that never reads or writes the page's fields.
@@ -82,6 +87,7 @@ from pathlib import Path
 
 from PySide6 import QtCore, QtWidgets
 
+from ...appupdate import CHECKING, row_word
 from ...config import (
     NO_CONFIG,
     REMATERIALIZABLE_KEYS,
@@ -168,6 +174,11 @@ REMOVE_LABEL = "Remove msks from this Mac…"
 #: while this app is the newer side and a wheel is in hand.
 UPDATE_LABEL = "Update daemon…"
 
+#: The Check-for-updates button's label (#1462): the app's own
+#: release check, re-run on demand — the launch check already
+#: ran when the window opened.
+CHECK_LABEL = "Check for updates…"
+
 
 def session_document(operator: dict, values: dict) -> dict:
     """The document a session-only apply holds (#1224, #1226):
@@ -234,6 +245,19 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         self.pair.setWordWrap(True)
         self.update_listing = None
         self.update_bridge = None
+        # The app's own release row (#1462): the update check's
+        # answer under the version pair — macOS alone, seated
+        # with the controller the bundle's window path lands.
+        # The row stays hidden elsewhere: a pip-installed client
+        # updates through pip, and a Linux window has no app
+        # update to check for.
+        self.release: QtWidgets.QLabel | None = None
+        self.check_button: QtWidgets.QPushButton | None = None
+        self.release_controller = None
+        if sys.platform == "darwin":
+            self.release = QtWidgets.QLabel("", self)
+            self.release.setWordWrap(True)
+            self.release.setVisible(False)
         # The subtabs in the strip's order (#1226), each under its
         # own name for the tests and the docs chapter.
         self.connection = ConnectionPanel(self)
@@ -360,7 +384,11 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         self.reload_button.clicked.connect(self.revert)
         self.remove_button: QtWidgets.QPushButton | None = None
         self.update_button: QtWidgets.QPushButton | None = None
+        self.check_button: QtWidgets.QPushButton | None = None
         if sys.platform == "darwin":
+            self.check_button = QtWidgets.QPushButton(CHECK_LABEL, self)
+            self.check_button.clicked.connect(self.check_release)
+            self.check_button.setVisible(False)
             self.remove_button = QtWidgets.QPushButton(REMOVE_LABEL, self)
             self.remove_button.clicked.connect(self.remove_from_mac)
             self.update_button = QtWidgets.QPushButton(UPDATE_LABEL, self)
@@ -369,16 +397,21 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
 
     def layout_page(self) -> None:
         """The page's rows (#1226): the strip, the panel, the
-        version pair's row (#1461), the buttons, and the status
-        line with the dictate pill."""
+        version pair's row (#1461), the release row under it
+        (#1462, macOS alone), the buttons, and the status line
+        with the dictate pill."""
         page = QtWidgets.QVBoxLayout(self)
         page.addWidget(self.bar)
         page.addWidget(self.stack, stretch=1)
         page.addWidget(self.pair)
+        if self.release is not None:
+            page.addWidget(self.release)
         buttons = QtWidgets.QHBoxLayout()
         buttons.addWidget(self.apply_button)
         buttons.addWidget(self.reload_button)
         buttons.addStretch(1)
+        if self.check_button is not None:
+            buttons.addWidget(self.check_button)
         if self.update_button is not None:
             buttons.addWidget(self.update_button)
         if self.remove_button is not None:
@@ -441,6 +474,47 @@ class SettingsPage(StatusFlash, QtWidgets.QWidget):
         the action."""
         self.update_listing = listing
         self.update_bridge = bridge
+
+    def seat_release(self, controller) -> None:
+        """The release check's seat (#1462): the row and its
+        Check button stand — the controller's own gate already
+        said the bundle owns them — painted from the standing
+        state, and every answer the controller lands repaints
+        the row. The row's words: the checking word while a read
+        is out, the unavailable word when the check could not
+        answer (offline, refused, an answer that is not the
+        release document), the current pair when no newer
+        release stands, the available line when one does."""
+        self.release_controller = controller
+        assert self.release is not None and self.check_button is not None
+        self.release.setVisible(True)
+        self.check_button.setVisible(True)
+        controller.landed.connect(self.land_release)
+        self.land_release(controller.release)
+
+    @QtCore.Slot(object)
+    def land_release(self, record) -> None:
+        """The check's answer on the row (#1462): the checking
+        word while a read is out, the unavailable word for the
+        check's silence, the current pair or the available line
+        for a record — the row the one surface that names the
+        silent sides."""
+        assert self.release is not None
+        assert self.release_controller is not None
+        self.release.setText(
+            row_word(record, self.release_controller.out, app_version())
+        )
+
+    @QtCore.Slot()
+    def check_release(self) -> None:
+        """The Check button (#1462): the row takes its checking
+        word at once and the controller re-runs the read — a
+        manual check clears a dismissal, so a newer answer
+        stands the banner again."""
+        assert self.release_controller is not None
+        assert self.release is not None
+        self.release.setText(CHECKING)
+        self.release_controller.check(manual=True)
 
     def refresh_listing(self) -> None:
         """The listing's refresh after a landed update (#1461):

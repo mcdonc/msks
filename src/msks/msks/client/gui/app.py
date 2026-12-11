@@ -498,7 +498,9 @@ def wire_tree(
     once; the version pair follows the fresh bridge, its answer
     landing the connection bar's marker and the Settings page's
     pair row with the Update button (#1461), the page seated
-    with the listing and bridge the update action drives; and
+    with the listing and bridge the update action drives; the
+    app's own update check seats the banner at the listing's
+    top and the Settings page's release row (#1462); and
     the tree remembers its bridge and shell."""
     shell.listing.host_presets(connections.presets())
     shell.listing.connection_picked.connect(reconnect)
@@ -515,6 +517,9 @@ def wire_tree(
     offer = tree.get("onboarding")
     if offer is not None:
         offer(shell)
+    release = tree.get("release")
+    if release is not None:
+        release.seat(shell, tree)
     tree["bridge"] = bridge
     tree["shell"] = shell
 
@@ -842,6 +847,19 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     from .onboarding import seat_app_onboarding
 
     seat_app_onboarding(window, conf, connections, landing, tree)
+    # The app's own update check (#1462): the controller over
+    # the window's whole life, its launch check out before the
+    # first tree lands — each landing seats its surfaces (the
+    # listing's banner and the Settings page's release row)
+    # through the tree's wiring. The macOS app bundle alone:
+    # the module's own gate, a pip-installed client updating
+    # through pip.
+    # allow-deferred-import — the update surfaces carry the
+    # screens' own contract: PySide6 at module scope there,
+    # loaded only on the window path.
+    from .updateapp import seat_app_update
+
+    seat_app_update(window, tree)
     # The version pair (#1461): one controller over the window's
     # whole life, standing past the strip's swaps the unlock flow
     # does — each landing retargets it at its own bridge, and
