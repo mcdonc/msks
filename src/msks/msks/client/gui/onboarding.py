@@ -9,6 +9,13 @@ on them — driven through the #1455 seam by
 mid-phase sets the runner's stop flag and the phase cancels
 cleanly, the state remembering the row for the resume.
 
+The module also hosts the window path's onboarding hooks —
+:func:`offer_onboarding` (the dialog's open and the successful
+run's re-dial) and the two seating helpers that wire the first
+outage and the picker's menu entry — the wiring for the window
+this module owns (#1457's hooks, moved home when app.py
+crossed the lines ceiling).
+
 This module imports PySide6 at module scope — the screens' own
 contract: nothing imports it at CLI parse time, and the window
 path loads it beside its Qt-bearing siblings.
@@ -16,11 +23,12 @@ path loads it beside its Qt-bearing siblings.
 
 from __future__ import annotations
 
+import sys
 import threading
 
 from PySide6 import QtCore, QtWidgets
 
-from ..hostsetup_macos import Outcome
+from ..hostsetup_macos import MANAGED_ALIAS, Outcome, appflow
 from ..hostsetup_macos.appflow import PHASE_NAMES, AppFlow
 
 #: The status glyphs a row carries: the running arrow, the done
@@ -280,3 +288,115 @@ class OnboardingDialog(QtWidgets.QDialog):
         it."""
         self.cancel.set()
         super().reject()
+
+
+def offer_onboarding(window, connections, landing) -> None:
+    """Open the onboarding window (#1457) over the main window:
+    the modal flow the first run takes — a row per phase, the
+    streamed lines, Resume from a refusal — and a successful
+    run re-dials over the config it wrote: the managed alias
+    the flow landed is the connection the fresh tree dials,
+    exactly the pick the operator could make by hand. A run
+    that ended any other way leaves the standing tree alone —
+    the outage it showed stands, and the picker's menu entry
+    stays as the route back in."""
+    dialog = OnboardingDialog(window)
+    try:
+        dialog.exec()
+        if dialog.succeeded:
+            redial_managed(window, connections, landing)
+    finally:
+        # Repeated opens never accumulate dead dialogs: the
+        # modal loop ends here and the dialog leaves with it
+        # (the window's own close takes whatever stands).
+        dialog.deleteLater()
+
+
+def redial_managed(window, connections, landing) -> None:
+    """The successful run's re-dial (#1457): the managed alias
+    the client-config phase landed — the connection the fresh
+    tree dials, exactly the pick the operator could make by
+    hand. A config that landed no alias the menu can name (the
+    phase's own kept-config arm) flashes the listing instead,
+    the operator told to relaunch rather than left on a dead
+    tree."""
+    for row in connections.presets():
+        if row.name == MANAGED_ALIAS:
+            landing.reconnect(row)
+            return
+    listing = landing.tree.get("shell")
+    if listing is not None:
+        listing.flash(
+            "the setup finished, but the connection menu carries no "
+            "msksd-vm entry to dial — relaunch the app"
+        )
+
+
+def seat_app_onboarding(window, conf, connections, landing, tree) -> None:
+    """The onboarding hooks (#1457) on the one platform whose
+    app owns the setup: the macOS app alone — every other
+    platform's window keeps its listing plain."""
+    if sys.platform == "darwin":
+        seat_onboarding(window, conf, connections, landing, tree)
+
+
+def seat_onboarding(window, conf, connections, landing, tree: dict) -> None:
+    """The onboarding hooks the window path takes (#1457): the
+    first unanswered refresh opens the flow when no finished
+    install stands — the app opens so the refusal it may end in
+    reads — and the picker's **Set up this Mac…** entry re-opens
+    it any time after. The startup hook fires once per window;
+    a finished install never sees it again while the daemon
+    answers, the outage that breaks later answered by the menu
+    entry alone.
+
+    The wiring rides every landing: the opener lands in
+    ``tree["onboarding"]`` and :func:`wire_tree` applies it to
+    each fresh tree, so a re-dial's new listing carries the
+    offer too. The dialog itself opens deferred — a
+    zero-interval timer, never inside the failure's own
+    emission — and one at a time: a modal loop that re-entered
+    the emission would stack itself on every failure that
+    landed inside it."""
+    opened: list[bool] = []
+    standing: list[bool] = []
+
+    def offer() -> None:
+        if standing:
+            return
+        standing.append(True)
+        try:
+            offer_onboarding(window, connections, landing)
+        finally:
+            standing.clear()
+
+    def on_outage() -> None:
+        if opened:
+            return
+        opened.append(True)
+        if appflow.finished():
+            # A working install broke: the menu entry is the
+            # route, never the auto-open.
+            return
+        if appflow.machine_configured() and not (
+            appflow.state_stands_unfinished()
+        ):
+            # A machine that names a daemon — the CLI's own
+            # install, an onboarding that wrote its config and
+            # finished — keeps the main window plain (#1457's
+            # present-config acceptance); the half-finished
+            # state beside the config is the resume's own
+            # marker, and it auto-opens.
+            return
+        # The timer is the window's own (#1457): scoped to the
+        # parent, a destroyed window severs the pending open the
+        # way every window-scoped callback is severed — a retired
+        # tree's late outage cannot open a dialog over a window
+        # that is gone.
+        QtCore.QTimer.singleShot(0, window, offer)
+
+    def wire(shell) -> None:
+        shell.listing.daemon_outage.connect(on_outage)
+        shell.listing.connection.setup_requested.connect(offer)
+
+    tree["onboarding"] = wire

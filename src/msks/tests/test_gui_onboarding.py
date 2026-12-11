@@ -876,7 +876,7 @@ def test_offer_onboarding_names_a_missing_alias(
     config landed no alias the menu can name — the phase's own
     kept-config arm — flashes the listing instead, the operator
     told to relaunch rather than left on a dead tree."""
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
 
     class StubDialog:
         succeeded = True
@@ -904,7 +904,7 @@ def test_offer_onboarding_names_a_missing_alias(
         def reconnect(self, row):
             raise AssertionError("no row to dial")
 
-    gui_app.offer_onboarding(None, Connections(), Landing())
+    hooks_mod.offer_onboarding(None, Connections(), Landing())
     assert flashed and "relaunch" in flashed[0]
 
 
@@ -915,7 +915,7 @@ def test_offer_onboarding_redials_the_managed_alias(
     path opens, on success, dials the managed alias the flow's
     config landed — the same pick the operator could make by
     hand — and a run that ended any other way touches nothing."""
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
 
     class StubDialog:
         succeeded = True
@@ -946,12 +946,12 @@ def test_offer_onboarding_redials_the_managed_alias(
         def reconnect(self, row):
             reconnected.append(row)
 
-    gui_app.offer_onboarding(None, Connections(), Landing())
+    hooks_mod.offer_onboarding(None, Connections(), Landing())
     assert [row.name for row in reconnected] == ["msksd-vm"]
 
     stub_dialog.succeeded = False
     reconnected.clear()
-    gui_app.offer_onboarding(None, Connections(), Landing())
+    hooks_mod.offer_onboarding(None, Connections(), Landing())
     assert reconnected == []
 
 
@@ -965,7 +965,7 @@ def test_seat_onboarding_wires_the_trees_and_opens_once(
     deferred, window-scoped open firing on the loop's next turn),
     later outages never auto-open again, and a finished
     install's break leaves the opening to the menu entry alone."""
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
     from msks.client.hostsetup_macos import appflow as flow_module
     from PySide6 import QtWidgets
 
@@ -975,7 +975,7 @@ def test_seat_onboarding_wires_the_trees_and_opens_once(
     monkeypatch.setattr(flow_module, "machine_configured", lambda: False)
     opened: list[bool] = []
     monkeypatch.setattr(
-        gui_app, "offer_onboarding", lambda *a: opened.append(True)
+        hooks_mod, "offer_onboarding", lambda *a: opened.append(True)
     )
     monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
 
@@ -996,7 +996,7 @@ def test_seat_onboarding_wires_the_trees_and_opens_once(
     hooks: dict[str, Callable] = {}
     tree: dict = {}
     window = QtWidgets.QWidget()
-    gui_app.seat_onboarding(window, None, None, None, tree)
+    hooks_mod.seat_onboarding(window, None, None, None, tree)
     assert "onboarding" in tree
     tree["onboarding"](make_listing(hooks))
     hooks["outage"]()
@@ -1017,7 +1017,7 @@ def test_seat_onboarding_wires_the_trees_and_opens_once(
     monkeypatch.setattr(flow_module, "finished", lambda root=None: True)
     hooks.clear()
     tree2: dict = {}
-    gui_app.seat_onboarding(window, None, None, None, tree2)
+    hooks_mod.seat_onboarding(window, None, None, None, tree2)
     tree2["onboarding"](make_listing(hooks))
     hooks["outage"]()
     qapp.processEvents()
@@ -1031,7 +1031,7 @@ def test_the_second_offer_while_one_stands_is_refused(
     modal flow stands is refused — the standing one answers the
     operator; a stacked pair would answer nothing."""
 
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
     from msks.client.hostsetup_macos import appflow as flow_module
 
     # the machine holds neither a finished install nor a config
@@ -1042,7 +1042,7 @@ def test_the_second_offer_while_one_stands_is_refused(
     def slow_open(*a):
         opens.append(True)
 
-    monkeypatch.setattr(gui_app, "offer_onboarding", slow_open)
+    monkeypatch.setattr(hooks_mod, "offer_onboarding", slow_open)
 
     class Signal:
         def __init__(self):
@@ -1057,7 +1057,7 @@ def test_the_second_offer_while_one_stands_is_refused(
     )
     tree: dict = {}
     window = QtWidgets.QWidget()
-    gui_app.seat_onboarding(window, None, None, None, tree)
+    hooks_mod.seat_onboarding(window, None, None, None, tree)
     tree["onboarding"](SimpleNamespace(listing=listing))
 
     # Fire the deferred open; the once-per-window guard stands
@@ -1103,19 +1103,19 @@ def test_the_onboarding_hooks_seat_only_on_darwin(
     pinned by the platform the test names, so a Linux CI host
     covers the darwin arm the host itself can never run."""
 
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
 
     calls: list[bool] = []
     monkeypatch.setattr(
-        gui_app, "seat_onboarding", lambda *a: calls.append(True)
+        hooks_mod, "seat_onboarding", lambda *a: calls.append(True)
     )
     monkeypatch.setattr(sys, "platform", "darwin")
     tree: dict = {}
-    gui_app.seat_app_onboarding(None, None, None, None, tree)
+    hooks_mod.seat_app_onboarding(None, None, None, None, tree)
     assert calls == [True]
     monkeypatch.setattr(sys, "platform", "linux")
     tree2: dict = {}
-    gui_app.seat_app_onboarding(None, None, None, None, tree2)
+    hooks_mod.seat_app_onboarding(None, None, None, None, tree2)
     assert calls == [True]
     assert "onboarding" not in tree2
 
@@ -1194,7 +1194,7 @@ def test_a_reentrant_ask_inside_the_modal_loop_is_refused(
     nothing until it closes. The reconnect loop's continue arm
     rides the same loop (rows before the alias)."""
 
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
     from msks.client.hostsetup_macos import appflow as flow_module
 
     # the machine holds neither a finished install nor a config:
@@ -1252,7 +1252,7 @@ def test_a_reentrant_ask_inside_the_modal_loop_is_refused(
     # capture the picker's ask through the tree's wiring
     tree: dict = {}
     window = QtWidgets.QWidget()
-    gui_app.seat_onboarding(window, None, Connections(), Landing(), tree)
+    hooks_mod.seat_onboarding(window, None, Connections(), Landing(), tree)
     wire = tree["onboarding"]
     wire(SimpleNamespace(listing=listing))
     # the ask the stub re-enters, captured by the wiring
@@ -1280,7 +1280,7 @@ def test_a_landing_without_a_shell_flash_for_nothing(
     """The fallback's own tail (#1457): a tree that carries no
     shell — the wiring's own state mid-swap — flashes nothing;
     the offer ends and the operator's next action is their own."""
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
 
     class StubDialog:
         succeeded = True
@@ -1312,7 +1312,7 @@ def test_a_landing_without_a_shell_flash_for_nothing(
     # landing anywhere — the wiring's own mid-swap state. The
     # offer's own return proves the path walked (the crash the
     # old shape hid was the AttributeError).
-    assert gui_app.offer_onboarding(None, Connections(), Landing()) is None
+    assert hooks_mod.offer_onboarding(None, Connections(), Landing()) is None
 
 
 def test_a_resume_past_the_vm_row_keeps_the_daemon_port(
@@ -1460,13 +1460,13 @@ def test_a_machine_with_a_config_never_auto_opens_the_window(
     configured holds a client config and no onboarding state —
     its outage never auto-opens the window (the main window
     stays plain), the picker's menu entry the route back in."""
-    from msks.client.gui import app as gui_app
+    from msks.client.gui import onboarding as hooks_mod
     from msks.client.hostsetup_macos import appflow as flow_module
     from PySide6 import QtWidgets
 
     opened: list[bool] = []
     monkeypatch.setattr(
-        gui_app, "offer_onboarding", lambda *a: opened.append(True)
+        hooks_mod, "offer_onboarding", lambda *a: opened.append(True)
     )
     monkeypatch.setattr(flow_module, "finished", lambda root=None: False)
     monkeypatch.setattr(flow_module, "machine_configured", lambda: True)
@@ -1489,7 +1489,7 @@ def test_a_machine_with_a_config_never_auto_opens_the_window(
     )
     tree: dict = {}
     window = QtWidgets.QWidget()
-    gui_app.seat_onboarding(window, None, None, None, tree)
+    hooks_mod.seat_onboarding(window, None, None, None, tree)
     tree["onboarding"](SimpleNamespace(listing=listing))
     hooks["outage"]()
     qapp.processEvents()
@@ -1508,7 +1508,7 @@ def test_a_machine_with_a_config_never_auto_opens_the_window(
     )
     hooks.clear()
     tree2: dict = {}
-    gui_app.seat_onboarding(window, None, None, None, tree2)
+    hooks_mod.seat_onboarding(window, None, None, None, tree2)
     tree2["onboarding"](SimpleNamespace(listing=listing))
     hooks["outage"]()
     qapp.processEvents()

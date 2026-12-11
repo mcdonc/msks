@@ -133,6 +133,19 @@ DEFAULT_HEIGHT = 720
 #: geometry or the fixed default above.
 FONT_SCALE_ENV = "MSKSC_GUI_FONT_SCALE"
 
+#: The argv the window's ``QApplication`` is constructed with
+#: (#1479): one word, the application's own name — the window
+#: title's own constant, so the menu items and the title's
+#: other homes cannot drift. Python's
+#: ``-m`` rewrites ``sys.argv[0]`` to the module's
+#: ``__main__.py`` path before the window path runs, and Qt
+#: takes the macOS application menu's items (About, Hide,
+#: Quit) from the argv's basename — the bundle's CFBundleName
+#: covers the menu's title alone. A controlled argv keeps
+#: every item reading "msks"; the CLI's own arguments are
+#: Qt's never to parse, and none are passed through.
+APP_ARGV = [WINDOW_TITLE]
+
 #: The saved window geometry's file name, under the client
 #: state root (#939): the window opens where it last closed,
 #: and the fixed default applies only until the first close
@@ -494,136 +507,6 @@ def wire_tree(
     tree["shell"] = shell
 
 
-def offer_onboarding(window, connections, landing) -> None:
-    """Open the onboarding window (#1457) over the main window:
-    the modal flow the first run takes — a row per phase, the
-    streamed lines, Resume from a refusal — and a successful
-    run re-dials over the config it wrote: the managed alias
-    the flow landed is the connection the fresh tree dials,
-    exactly the pick the operator could make by hand. A run
-    that ended any other way leaves the standing tree alone —
-    the outage it showed stands, and the picker's menu entry
-    stays as the route back in."""
-    # allow-deferred-import — the dialog carries the screens'
-    # own contract (PySide6 at module scope there); the window
-    # path loads it here, and the CLI's parse path never does.
-    from .onboarding import OnboardingDialog
-
-    dialog = OnboardingDialog(window)
-    try:
-        dialog.exec()
-        if dialog.succeeded:
-            redial_managed(window, connections, landing)
-    finally:
-        # Repeated opens never accumulate dead dialogs: the
-        # modal loop ends here and the dialog leaves with it
-        # (the window's own close takes whatever stands).
-        dialog.deleteLater()
-
-
-def redial_managed(window, connections, landing) -> None:
-    """The successful run's re-dial (#1457): the managed alias
-    the client-config phase landed — the connection the fresh
-    tree dials, exactly the pick the operator could make by
-    hand. A config that landed no alias the menu can name (the
-    phase's own kept-config arm) flashes the listing instead,
-    the operator told to relaunch rather than left on a dead
-    tree."""
-    # allow-deferred-import — the managed alias the client-config
-    # phase lands, from the phase package the window path owns.
-    from ..hostsetup_macos import MANAGED_ALIAS
-
-    for row in connections.presets():
-        if row.name == MANAGED_ALIAS:
-            landing.reconnect(row)
-            return
-    listing = landing.tree.get("shell")
-    if listing is not None:
-        listing.flash(
-            "the setup finished, but the connection menu carries no "
-            "msksd-vm entry to dial — relaunch the app"
-        )
-
-
-def seat_app_onboarding(window, conf, connections, landing, tree) -> None:
-    """The onboarding hooks (#1457) on the one platform whose
-    app owns the setup: the macOS app alone — every other
-    platform's window keeps its listing plain."""
-    if sys.platform == "darwin":
-        seat_onboarding(window, conf, connections, landing, tree)
-
-
-def seat_onboarding(window, conf, connections, landing, tree: dict) -> None:
-    """The onboarding hooks the window path takes (#1457): the
-    first unanswered refresh opens the flow when no finished
-    install stands — the app opens so the refusal it may end in
-    reads — and the picker's **Set up this Mac…** entry re-opens
-    it any time after. The startup hook fires once per window;
-    a finished install never sees it again while the daemon
-    answers, the outage that breaks later answered by the menu
-    entry alone.
-
-    The wiring rides every landing: the opener lands in
-    ``tree["onboarding"]`` and :func:`wire_tree` applies it to
-    each fresh tree, so a re-dial's new listing carries the
-    offer too. The dialog itself opens deferred — a
-    zero-interval timer, never inside the failure's own
-    emission — and one at a time: a modal loop that re-entered
-    the emission would stack itself on every failure that
-    landed inside it."""
-    # allow-deferred-import — the timer the deferral arms; the
-    # window path already loaded the binding (run's guards
-    # answered absence).
-    from PySide6 import QtCore
-
-    # allow-deferred-import — Qt-free: the flow's own finished
-    # question, read on the window path only.
-    from ..hostsetup_macos import appflow
-
-    opened: list[bool] = []
-    standing: list[bool] = []
-
-    def offer() -> None:
-        if standing:
-            return
-        standing.append(True)
-        try:
-            offer_onboarding(window, connections, landing)
-        finally:
-            standing.clear()
-
-    def on_outage() -> None:
-        if opened:
-            return
-        opened.append(True)
-        if appflow.finished():
-            # A working install broke: the menu entry is the
-            # route, never the auto-open.
-            return
-        if appflow.machine_configured() and not (
-            appflow.state_stands_unfinished()
-        ):
-            # A machine that names a daemon — the CLI's own
-            # install, an onboarding that wrote its config and
-            # finished — keeps the main window plain (#1457's
-            # present-config acceptance); the half-finished
-            # state beside the config is the resume's own
-            # marker, and it auto-opens.
-            return
-        # The timer is the window's own (#1457): scoped to the
-        # parent, a destroyed window severs the pending open the
-        # way every window-scoped callback is severed — a retired
-        # tree's late outage cannot open a dialog over a window
-        # that is gone.
-        QtCore.QTimer.singleShot(0, window, offer)
-
-    def wire(shell) -> None:
-        shell.listing.daemon_outage.connect(on_outage)
-        shell.listing.connection.setup_requested.connect(offer)
-
-    tree["onboarding"] = wire
-
-
 class Landing:
     """The window's content tree builder (#962, #1009): one call
     lands the shell under the strip — the bridge behind it, the
@@ -783,6 +666,20 @@ def open_identity_settings(window, tree: dict, listing) -> None:
     show_settings_page(window, tree, "identity")
 
 
+def build_qapplication(QtWidgets: ModuleType):
+    """The window's ``QApplication``: the standing instance if
+    one owns the process (Qt wants one per process), else a new
+    one constructed under the application's own argv (#1479) —
+    never ``sys.argv``, whose ``[0]`` Python's ``-m`` rewrites
+    to the module's ``__main__.py`` path. Qt's macOS
+    application-menu items (About, Hide, Quit) take the argv's
+    basename, and the bundle's CFBundleName covers the menu's
+    title alone."""
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication(
+        APP_ARGV
+    )
+
+
 def open_window(QtWidgets: ModuleType, conf=None) -> int:
     """Show the main-window shell and run the event loop.
 
@@ -825,9 +722,7 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     mine = os.environ.get("QT_STYLE_OVERRIDE") is None
     if mine:
         os.environ["QT_STYLE_OVERRIDE"] = FUSION_STYLE
-    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(
-        sys.argv[:1]
-    )
+    app = build_qapplication(QtWidgets)
     if mine:
         app.setStyle(FUSION_STYLE)
     # allow-deferred-import — the terminal faces (#952) carry
@@ -918,7 +813,13 @@ def open_window(QtWidgets: ModuleType, conf=None) -> int:
     landing = Landing(window, app, conf, connections, unlock, dictation, tree)
     # The onboarding hooks (#1457) land in the tree before the
     # first landing builds it: the wiring rides every tree the
-    # landing grows — the first and each re-dial's.
+    # landing grows — the first and each re-dial's. The hooks
+    # live in the onboarding window's own module, loaded here on
+    # the window path (its PySide6-at-module-scope contract).
+    # allow-deferred-import — the window path alone loads the
+    # dialog module; the CLI's parse path never does.
+    from .onboarding import seat_app_onboarding
+
     seat_app_onboarding(window, conf, connections, landing, tree)
     shell = landing.land()
     # allow-deferred-import — the terminal zoom (#976, #1425)
