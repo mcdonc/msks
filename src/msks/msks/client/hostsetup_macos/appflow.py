@@ -39,6 +39,7 @@ from .base import (
 )
 from .bootstrap import bootstrap
 from .hostcheck import host_check
+from .shims import cli_link
 from .verify import client_config, verify
 from .vm import (
     forward_host_port,
@@ -60,6 +61,7 @@ PHASE_NAMES = (
     "Verify",
     "Client config",
     "Login item",
+    "Terminal command",
 )
 
 #: The phase callables the rows drive, by the name this module
@@ -73,6 +75,7 @@ PHASE_CALLABLES = (
     "verify",
     "client_config",
     "login_agent",
+    "cli_link",
 )
 
 #: The onboarding state's file name under the app-support root.
@@ -314,6 +317,7 @@ class AppFlow:
         state_root: Path | None = None,
         state: OnboardingState | None = None,
         port_picker=None,
+        install_command: bool = True,
     ) -> None:
         #: The runner the phases share: the caller's own (the
         #: suite's fake, a stop-flagged real one), or one over
@@ -333,6 +337,14 @@ class AppFlow:
         #: The fresh-creation port pick (the suite's stub): the
         #: both-loopback probe by default.
         self.port_picker = port_picker or free_host_port
+        #: Whether the onboarding offers the terminal command
+        #: (#1458): the window's checkbox, on by default — the
+        #: shims land at ``~/.local/bin`` over the bundle's own
+        #: entry points, and off leaves nothing written.
+        self.install_command = install_command
+        #: The bundle the shims exec (#1456's Contents dir), or
+        #: None outside one (the row stands down).
+        self.contents = bundle_contents()
 
     def phase_callables(self) -> list:
         """The rows' callables, each one taking the phase's line
@@ -363,6 +375,14 @@ class AppFlow:
         def login_agent_row(sink, runner, port):
             return login_agent(runner, tell=sink)
 
+        def cli_link_row(sink, runner, port):
+            return cli_link(
+                runner,
+                contents=self.contents,
+                install=self.install_command,
+                tell=sink,
+            )
+
         return [
             host_check_row,
             vm_image_row,
@@ -371,6 +391,7 @@ class AppFlow:
             verify_row,
             client_config_row,
             login_agent_row,
+            cli_link_row,
         ]
 
     def _fresh_port(self) -> int | None:

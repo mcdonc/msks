@@ -206,11 +206,14 @@ def test_the_flow_lands_the_alias_over_the_launchs_template(
 
 
 def test_the_flow_runs_every_phase_to_done(flow: AppFlow) -> None:
-    """The contract whole: the seven rows run in the window's own
+    """The contract whole: the rows run in the window's own
     order, the VM image stands down (limactl downloads at
-    creation), every other row lands done, the flow answers
-    True, and the state it leaves says finished — the question
-    the next open asks before it shows the window again."""
+    creation), every other row lands done — the terminal-command
+    row too: the flow has no bundle behind it in this suite, and
+    that row's note names the CLI installer while it stands
+    down — the flow answers True, and the state it leaves says
+    finished — the question the next open asks before it shows
+    the window again."""
     events = Recorder()
     assert flow.run(events) is True
     assert events.started == list(PHASE_NAMES)
@@ -221,6 +224,23 @@ def test_the_flow_runs_every_phase_to_done(flow: AppFlow) -> None:
     assert appflow.finished(
         Path(flow.home) / "Library" / "Application Support" / "msks"
     )
+
+
+def test_the_app_path_never_reaches_the_shared_root(flow: AppFlow) -> None:
+    """The /opt retirement (#1458): the app's caller runs no
+    host-venv phase and no shared-root step — ``/opt/msks`` is
+    never created by the app. The CLI's caller keeps it (the
+    shell user's shared install, #1118), and an install that
+    already stands is left alone (the flow never touches it).
+    The pin reads the flow's own phase table: the venv phase
+    never joins it, and the commands the run formed name no
+    /opt path."""
+    from msks.client.hostsetup_macos import appflow as flow_module
+
+    assert "host_venv" not in flow_module.PHASE_CALLABLES
+    flow.run(Recorder())
+    for command in flow.runner.commands:
+        assert "/opt" not in " ".join(command.argv)
 
 
 def test_no_phase_ever_forms_a_sudo_or_brew_argv(flow: AppFlow) -> None:
@@ -1561,6 +1581,182 @@ def test_a_streamed_command_forwards_its_lines_as_they_arrive() -> None:
     )
     assert lines == ["one", "two"]
     assert "one" in out
+
+
+def test_the_cli_link_lands_the_shims_over_the_bundle(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The link's whole arc (#1458): the checkbox on lands both
+    shims at ``~/.local/bin`` — exec'ing the bundle's own entry
+    points by absolute path, the sentinel riding in the body —
+    and the flow records the row done. No command runs through
+    the runner: the phase is file writes on user-owned ground."""
+
+    local = Path(flow.home) / ".local" / "bin"
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    events = Recorder()
+    assert flow.run(events) is True
+    assert events.landed[-1][0] == "Terminal command"
+    assert events.landed[-1][1] == "done"
+    for command in ("msks", "msks-term-popup"):
+        body = (local / command).read_text()
+        assert mac.SENTINEL in body
+        assert str(fake_contents) in body
+        assert (local / command).stat().st_mode & 0o111
+
+
+def test_the_cli_link_off_writes_nothing(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checkbox off (#1458): the row stands down and
+    nothing is written to ``~/.local/bin`` — the dir itself
+    never appears."""
+    local = Path(flow.home) / ".local" / "bin"
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    flow.install_command = False
+    events = Recorder()
+    assert flow.run(events) is True
+    assert events.landed[-1][0] == "Terminal command"
+    assert events.landed[-1][1] == "skipped"
+    assert not local.exists()
+
+
+def test_a_foreign_shim_is_kept_and_named(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The foreign file (#1458): a ``~/.local/bin/msks`` that is
+    not the app's own is kept and named, never overwritten; the
+    terminal command stays whatever it was. The popup — no
+    foreign file there — still lands."""
+    local = Path(flow.home) / ".local" / "bin"
+    local.mkdir(parents=True)
+    (local / "msks").write_text("#!/bin/sh\n# someone else's\n")
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    events = Recorder()
+    assert flow.run(events) is True
+    assert (local / "msks").read_text() == "#!/bin/sh\n# someone else's\n"
+    assert mac.SENTINEL in (local / "msks-term-popup").read_text()
+    assert any("foreign" in line for line in events.lines)
+
+
+def test_the_rerun_refreshes_the_apps_own_shims(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The sentinel's own rule (#1458): a re-run over the app's
+    own shim refreshes it (the bundle may have moved — the
+    rewritten body execs the fresh path), never a refusal."""
+    local = Path(flow.home) / ".local" / "bin"
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    assert flow.run(Recorder()) is True
+    first = (local / "msks").read_text()
+    assert flow.run(Recorder()) is True
+    assert (local / "msks").read_text() == first  # idempotent
+
+
+def test_the_path_note_prints_when_the_bin_dir_is_not_on_the_path(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The PATH note (#1458): the row prints the export line when
+    the shell's PATH does not carry ``~/.local/bin`` — the
+    profile stays the operator's own to edit (the Homebrew
+    shape)."""
+    import os as os_module
+
+    local = Path(flow.home) / ".local" / "bin"
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    monkeypatch.setattr(os_module, "environ", {"PATH": "/usr/bin:/bin"})
+    monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: False)
+    events = Recorder()
+    assert flow.run(events) is True
+    assert any("export PATH" in line for line in events.lines)
+
+
+def test_no_bundle_stands_the_row_stands_down(flow: AppFlow) -> None:
+    """The checkout arm (#1458): no bundle behind the flow (a
+    wheel or checkout install) leaves the row standing down with
+    its note — the terminal command is the CLI installer's own
+    business there."""
+    flow.contents = None
+    events = Recorder()
+    assert flow.run(events) is True
+    assert events.landed[-1][1] == "skipped"
+    assert any("CLI installer" in line for line in events.lines)
+
+
+def test_unreadable_shim_ground_reads_as_foreign(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The sentinel rule's OSError arm (#1458): unreadable
+    ground reads as foreign, never as a claim — the dictation
+    shims' own rule."""
+    from msks.client.hostsetup_macos import shims as shims_mod
+
+    def raise_oserror(self, *a, **k):
+        raise OSError("unreadable")
+
+    monkeypatch.setattr(Path, "read_text", raise_oserror)
+    monkeypatch.setattr(Path, "exists", raise_oserror)
+    assert shims_mod.is_ours(Path("/anywhere")) is False
+
+
+def test_a_shim_write_the_filesystem_refuses_names_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refused write (#1458): a ``~/.local/bin`` whose
+    parent refuses the write is the named refusal, never a raw
+    traceback — the fix-the-path remedy the CLI's own refusals
+    carry."""
+    import pytest as _pytest
+    from msks.client.hostsetup_macos import shims as shims_mod
+
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    ro.chmod(0o500)
+    told: list[str] = []
+    monkeypatch.setattr(shims_mod, "LOCAL_BIN", ro / ".local" / "bin")
+    with _pytest.raises(mac.MacSetupError, match="could not write"):
+        shims_mod.land_one_shim(Path("/x"), "msks", told.append)
+    assert told == []
+    ro.chmod(0o700)
+
+
+def test_the_path_note_stays_silent_when_the_dir_is_on_the_path(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The PATH note's quiet arm (#1458): a shell whose PATH
+    carries ``~/.local/bin`` prints no export line — the row
+    lands the shims and says nothing about the PATH."""
+    local = Path(flow.home) / ".local" / "bin"
+    fake_contents = Path(flow.home) / "msks.app" / "Contents"
+    for rel in ("MacOS/msks", "Resources/bin/msks-term-popup"):
+        (fake_contents / rel).parent.mkdir(parents=True, exist_ok=True)
+        (fake_contents / rel).write_text("#!/bin/sh\n")
+    monkeypatch.setattr(flow, "contents", fake_contents)
+    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
+    monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: True)
+    events = Recorder()
+    assert flow.run(events) is True
+    assert not any("export PATH" in line for line in events.lines)
 
 
 def test_the_state_file_lands_the_json_record(tmp_path: Path) -> None:

@@ -75,6 +75,7 @@ from . import (
     base,
     clientconfig,
     hostcheck,
+    shims,
     vm,
 )
 from . import (
@@ -159,6 +160,14 @@ from .hostcheck import (
     lima_version_tuple,
     require_lima,
 )
+from .shims import (
+    LOCAL_BIN,
+    SENTINEL,
+    SHIM_COMMANDS,
+    cli_link,
+    local_bin_on_path,
+    path_line,
+)
 from .verify import (
     client_config,
     client_preset,
@@ -196,6 +205,7 @@ SUBMODULES = (
     verify_module,
     clientconfig,
     agent,
+    shims,
 )
 
 __all__ = [
@@ -214,8 +224,11 @@ __all__ = [
     "Outcome",
     "PORT",
     "PhaseResult",
+    "LOCAL_BIN",
     "Runner",
+    "SENTINEL",
     "SHAPE_FLOORS",
+    "SHIM_COMMANDS",
     "SetupCancelled",
     "TOOL",
     "Tell",
@@ -278,7 +291,11 @@ __all__ = [
     "remove_agent",
     "require_lima",
     "resolved_port",
+    "cli_link",
+    "local_bin_on_path",
+    "path_line",
     "say",
+    "shims",
     "tell_or_say",
     "verify",
     "verify_chain",
