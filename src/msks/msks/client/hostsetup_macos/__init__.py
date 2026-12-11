@@ -78,7 +78,6 @@ from . import (
     clientconfig,
     hostcheck,
     shims,
-    startvm,
     vm,
 )
 from . import (
@@ -205,7 +204,11 @@ from .vm import (
 #: The package's own modules, the patch walker's list (#1455's
 #: suite patches a name on every submodule that carries it;
 #: the phase names shadow two module names, so the walker's
-#: entries take the aliases).
+#: entries take the aliases). :mod:`.startvm` stays out: the
+#: launcher execs it as ``python -m`` (#1459, the
+#: :mod:`msks.client.term_popup` shape), and a package-import
+#: would double-execute it under ``-m`` — the runpy warning
+#: every login boot would read.
 SUBMODULES = (
     base,
     hostcheck,
@@ -215,7 +218,6 @@ SUBMODULES = (
     clientconfig,
     agent,
     shims,
-    startvm,
 )
 
 __all__ = [
@@ -311,7 +313,6 @@ __all__ = [
     "path_line",
     "say",
     "shims",
-    "startvm",
     "tell_or_say",
     "translocated",
     "verify",

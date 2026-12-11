@@ -1791,9 +1791,11 @@ def test_the_start_arm_runs_the_bundled_limactl_and_logs(
 ) -> None:
     """The login arm's contract: the bundled limactl runs
     ``limactl start msksd`` headless, the run's record lands in
-    the login log (the header names the command, never the
-    binary's location — the translocation rule), and the arm
-    answers the command's exit."""
+    the login log (the arm's own header carries no path — the
+    translocation rule), and the arm answers the command's exit.
+    The stream pin is non-vacuous: limactl's own output rides
+    verbatim, so a stream carrying the VM's ``~/.lima`` path
+    lands while the bundle's location never does."""
     from types import SimpleNamespace
 
     from msks.client.hostsetup_macos import startvm
@@ -1804,15 +1806,20 @@ def test_the_start_arm_runs_the_bundled_limactl_and_logs(
 
     def fake_run(command, **_kwargs):
         calls.append(command)
-        return SimpleNamespace(returncode=0, stdout="", stderr="")
+        return SimpleNamespace(
+            returncode=0,
+            stdout="the VM is running at ~/.lima/msksd\n",
+            stderr="",
+        )
 
     monkeypatch.setattr(startvm.subprocess, "run", fake_run)
     assert startvm.start_vm(limactl="/bundle/limactl") == 0
     assert calls == [["/bundle/limactl", "start", "msksd"]]
     text = log.read_text()
     assert "the login arm ran: limactl start msksd" in text
+    assert "~/.lima/msksd" in text  # the command's streams ride
     assert "exit 0" in text
-    assert "/bundle" not in text  # no path in the record
+    assert "/bundle" not in text  # the arm added no path of its own
 
 
 def test_the_start_arm_carries_the_commands_streams_and_exit(

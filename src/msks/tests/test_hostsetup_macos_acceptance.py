@@ -453,8 +453,8 @@ def test_the_open_launch_resolves_follows_the_app_and_unloads(
             ["/usr/bin/open", str(app)], capture_output=True, check=True
         )
         assert wait_for_log(log, "argv=[] exe=")
-        mac.ensure_agent(mac.Runner(), contents=app / "Contents")
         try:
+            mac.ensure_agent(mac.Runner(), contents=app / "Contents")
             assert mac.agent_loaded()
             doc = plistlib.loads(mac.AGENT_PLIST.read_bytes())
             assert doc["ProgramArguments"] == [

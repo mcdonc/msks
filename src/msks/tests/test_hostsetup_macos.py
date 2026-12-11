@@ -2174,9 +2174,9 @@ def test_a_bundle_without_an_identifier_refuses(
 ) -> None:
     """The identifier read's refusals: a bundle whose
     Info.plist cannot be read, cannot be parsed, parses to a
-    non-dictionary, or carries no CFBundleIdentifier is the
-    named MacSetupError — the row's remedy, never a raw climb
-    out of the phase."""
+    non-dictionary, carries no CFBundleIdentifier, or carries
+    an empty one is the named MacSetupError — the row's
+    remedy, never a raw climb out of the phase."""
     import plistlib
 
     contents = tmp_path / "msks.app" / "Contents"
@@ -2188,6 +2188,11 @@ def test_a_bundle_without_an_identifier_refuses(
         mac.bundle_identifier(contents)
     (contents / "Info.plist").write_bytes(
         plistlib.dumps({"CFBundleName": "msks"})
+    )
+    with pytest.raises(mac.MacSetupError, match="CFBundleIdentifier"):
+        mac.bundle_identifier(contents)
+    (contents / "Info.plist").write_bytes(
+        plistlib.dumps({"CFBundleIdentifier": ""})
     )
     with pytest.raises(mac.MacSetupError, match="CFBundleIdentifier"):
         mac.bundle_identifier(contents)

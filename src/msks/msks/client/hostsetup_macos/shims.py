@@ -259,15 +259,16 @@ def stand_down_translocated(
     than land a shim whose exec path dies with the randomized
     read-only mount a Gatekeeper first launch runs from — the
     translocated path is recorded nowhere the app persists.
-    The note names the remedy: the drag to ``/Applications``
-    (a Finder move ends translocation), then the setup again
-    — the connection picker's **Set up this Mac…** entry
-    re-opens the flow — lands the shims from the app's real
-    home."""
+    The note names the remedy whole: the drag to
+    ``/Applications`` (a Finder move ends translocation), then
+    the connection picker's **Set up this Mac…** entry — the
+    one route back into a finished flow — lands the shims from
+    the app's real home."""
     lines(
         "the app runs from the temporary location macOS gives a "
-        "first launch; move it to /Applications, then run this "
-        "setup again for the terminal command"
+        "first launch; move it to /Applications, then choose Set "
+        "up this Mac… in the connection picker and run the setup "
+        "again for the terminal command"
     )
     return PhaseResult(Outcome.SKIPPED, lines.lines)
 

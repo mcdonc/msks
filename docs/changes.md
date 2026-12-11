@@ -17,9 +17,9 @@ tagged `vX.Y.Z`.
   of `/Applications`, renaming it, or a Gatekeeper-translocated
   first launch never breaks the login boot. The
   terminal-command row stands down on a translocated first run
-  rather than record its temporary path. Every login start is
-  recorded in `~/Library/Logs/msksd-vm-agent.log`, the file a
-  silent failure reads. The [install chapter's login-item
+  rather than record its temporary path, and every login start
+  is recorded in `~/Library/Logs/msksd-vm-agent.log`, the file
+  a silent failure reads. The [install chapter's login-item
   section](https://mcdonc.github.io/msks/installation/#the-apps-login-item)
   documents the behavior.
 - **The app's optional terminal command (#1458).** The first-run

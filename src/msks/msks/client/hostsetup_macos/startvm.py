@@ -18,16 +18,22 @@ The arm is the app's alone. The CLI's login item runs
 to run, so a run without a bundle refuses by name on stderr and
 exits nonzero — the shape a developer's hand-run of the door
 reads, never a login boot (the plist is only written from the
-app's own flow).
+app's own flow). The package root imports this module for no
+one — :mod:`msks.client.term_popup`'s own shape — because the
+launcher's ``python -m`` is the only door, and a package
+import would double-execute the module under ``-m`` (runpy's
+own warning, on every login boot).
 
 The run's record lands in the login log
 (:data:`~msks.client.hostsetup_macos.agent.AGENT_LOG`) — the
 same file the plist's own stream paths write ``open``'s output
-to. The record names the command and its exit, never the
-binary's location: a first launch that Gatekeeper translocates
+to. The record's header carries the command and its exit, no
+path of the arm's own; the command's captured streams ride
+verbatim (limactl prints the VM's ``~/.lima`` paths, never the
+bundle's location). A first launch that Gatekeeper translocates
 runs from a randomized read-only mount that dies with the
 process, and the translocated path appears in nothing the app
-persists (#1459).
+itself persists (#1459).
 """
 
 from __future__ import annotations
@@ -67,11 +73,11 @@ def start_vm(limactl: str | None = None) -> int:
 
 def login_record(returncode: int, out: str, err: str) -> str:
     """The block the arm appends to the login log: a timestamped
-    header naming the command, the command's captured streams,
-    and its exit — the record a silent login failure reads. The
-    header names the command, never the binary's location: the
-    translocation rule (#1459) keeps every persisted path out
-    of the app's records."""
+    header, the command's captured streams verbatim, and its
+    exit — the record a silent login failure reads. The arm's
+    own header carries no path; the streams ride as limactl
+    wrote them (the VM's ``~/.lima`` paths, never the bundle's
+    location — the translocation rule, #1459)."""
     parts = [
         f"{datetime.now().isoformat(timespec='seconds')} "
         f"the login arm ran: limactl start {VM_NAME}\n"
