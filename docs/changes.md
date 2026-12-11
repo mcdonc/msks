@@ -15,7 +15,7 @@ tagged `vX.Y.Z`.
   the terminal command's shims. The VM's row requires typing
   the VM's name, because every workspace's disk goes with it.
   The client config under `~/.config/msks` is a separate
-  off-by-default checkbox, and `/opt/msks`, the brew links, a
+  off-by-default checkbox. `/opt/msks`, the brew links, a
   foreign `~/.local/bin/msks`, the workspaces' mounted folders,
   and `msks.app` itself stay, each shown as kept. The [install
   chapter's removal
