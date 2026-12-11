@@ -21,8 +21,7 @@ download.
 
 1. [**Installation**](installation.md): install the Python wheel, and the
    commands that prepare hosts. A Mac installs through
-   [**the macOS app**](macos-app.md) instead: one download, no
-   shell.
+   [**the macOS app**](macos-app.md) instead, from one download.
 2. [**The host doctor**](doctor.md): the command that
    checks the host for every tool the daemon and client executes,
    and suggests a fix for each problem found.

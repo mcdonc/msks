@@ -6,10 +6,9 @@ create the daemon's VM. The app needs an Apple Silicon Mac (M3
 or newer) with macOS 15 or newer. The first run's host check
 refuses an older chip and prints the one it found.
 
-The app installs msks by itself. The first run needs no terminal,
-no Homebrew, and no password. The bundle carries every piece the
-setup runs: its own `limactl`, the VM template, and the daemon's
-wheel. An existing shell install (`msks-setup-macos-host`) stays
+The app installs msks by itself. The bundle carries every piece
+the setup runs: its own `limactl`, the VM template, and the
+daemon's wheel. An existing shell install (`msks-setup-macos-host`) stays
 beside it. The two shapes share the same VM and the same client
 config. The [installation
 chapter](installation.md#macos-on-apple-silicon-hosts) documents
@@ -72,6 +71,7 @@ The run does the whole install itself: the msksd VM through the
 bundled `limactl`, the daemon inside the VM from the bundle's
 own wheel, and the client config under `~/.config/msks/`. The
 app's own state goes under `~/Library/Application Support/msks/`.
+The operator is never asked for a shell or a password.
 
 One row is an offer with its own checkbox: **the terminal
 command**, on by default, writes two shims at `~/.local/bin`
@@ -126,7 +126,7 @@ it was.
 
 The offer's row also prints a line for a shell whose `PATH` lacks
 `~/.local/bin`. A GUI process never carries the directory, and
-the row prints the line on every launch:
+the row prints the line on every run of the setup:
 
 ```console
 export PATH="$HOME/.local/bin:$PATH"
@@ -148,7 +148,7 @@ config as the `msks` command.
 
 A new release is a new zip. Drag the old `msks.app` to the Trash
 and put the new one in `/Applications`. The new version shows
-Gatekeeper's wall once; pass it the same way as the first
+Gatekeeper's wall once. Pass it the same way as the first
 install. The login item keeps working across the swap: it
 resolves the app by its bundle identifier, never by its path.
 The shims keep working too, since they exec the same path inside
