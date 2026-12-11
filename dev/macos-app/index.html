@@ -339,6 +339,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#the-two-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#getting-the-app" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1073,6 +1084,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#the-two-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#getting-the-app" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1188,11 +1210,58 @@ or newer) with macOS 15 or newer. The first run's host check
 refuses an older chip and prints the one it found.</p>
 <p>The app installs msks by itself. The bundle carries every piece
 the setup runs: its own <code>limactl</code>, the VM template, and the
-daemon's wheel. An existing shell install (<code>msks-setup-macos-host</code>) stays
-beside it. The two shapes share the same VM and the same client
-config. The <a href="../installation/#macos-on-apple-silicon-hosts">installation
-chapter</a> documents
-the shell path.</p>
+daemon's wheel. The <a href="#the-two-install-shapes">two install shapes</a>
+section below puts the app beside the shell tool and says which
+one to pick.</p>
+<h2 id="the-two-install-shapes">The two install shapes<a class="headerlink" href="#the-two-install-shapes" title="Permanent link">&para;</a></h2>
+<p>You install msks on a Mac one of two ways: the app, or the
+shell tool <code>msks-setup-macos-host</code>. The table puts them side by
+side.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>The app</th>
+<th>The shell tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You get it from</td>
+<td>the release page's <code>msks-&lt;version&gt;-macos-arm64.app.zip</code></td>
+<td><code>uvx --python 3.14 --from msks msks-setup-macos-host</code></td>
+</tr>
+<tr>
+<td>Homebrew</td>
+<td>not needed: the bundle carries its own <code>limactl</code></td>
+<td>required: the tool installs Lima and the dictation engines through brew</td>
+</tr>
+<tr>
+<td>sudo at install</td>
+<td>never</td>
+<td>once, to create <code>/opt/msks</code></td>
+</tr>
+<tr>
+<td>Where it lives</td>
+<td><code>~/Library/Application Support/msks/</code>, per-user</td>
+<td><code>/opt/msks/venv</code>, shared by every account</td>
+</tr>
+<tr>
+<td>The <code>msks</code> command</td>
+<td>the onboarding's offer: two shims at <code>~/.local/bin</code></td>
+<td>brew-prefix links into <code>/opt/msks/venv/bin</code></td>
+</tr>
+</tbody>
+</table>
+<p>Pick the app to run msks on your own Mac: the download is the
+whole install. Pick the shell tool to share one install across
+accounts, or to script the setup.</p>
+<p>The two shapes share one msksd VM (<code>~/.lima/msksd</code>) and one
+client config (<code>~/.config/msks/msks.yaml</code>). An existing shell
+install stays as it is: the app never touches <code>/opt/msks</code>. The
+<a href="../installation/#macos-on-apple-silicon-hosts">installation
+chapter</a>
+documents the shell path in full.</p>
 <h2 id="getting-the-app">Getting the app<a class="headerlink" href="#getting-the-app" title="Permanent link">&para;</a></h2>
 <p>Every release publishes the bundle beside the wheels. Open <a href="https://github.com/mcdonc/msks/releases">the
 releases page</a> and take
@@ -1254,6 +1323,10 @@ behavior, including the log file every login start writes.</p>
 section</a>
 lists what arrives then and what each later workspace image
 carries.</p>
+<p>When the run finishes, the window closes. The app connects
+through the config it wrote, and the workspace list opens.
+<a href="../gui/#creating-a-workspace">Creating a workspace</a> in the GUI
+chapter is the next step.</p>
 <p>When a working install later breaks, the connection picker's
 <strong>Set up this Mac…</strong> entry re-opens the flow. See <a href="../gui/#the-connection-picker">the connection
 picker</a> in the GUI chapter.</p>

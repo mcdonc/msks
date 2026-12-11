@@ -945,10 +945,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#the-product-lima-host-from-a-build-in-hand" class="md-nav__link">
+  <a href="#the-lima-host-from-a-build-in-hand" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The product Lima host, from a build in hand
+        The Lima host, from a build in hand
       </span>
     </span>
   </a>
@@ -1317,10 +1317,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#the-product-lima-host-from-a-build-in-hand" class="md-nav__link">
+  <a href="#the-lima-host-from-a-build-in-hand" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The product Lima host, from a build in hand
+        The Lima host, from a build in hand
       </span>
     </span>
   </a>
@@ -1641,6 +1641,10 @@ exits at once (<code>No 'processes' option defined</code>, then
 <code>No processes defined</code>), and <code>msks-dev</code> refuses with a pointer
 back to this chapter; both refusals are the platform split
 working as designed, a broken devenv.nix they are not.</p>
+<p>The product install on a Mac is <a href="../macos-app/">the macOS app</a>.
+The shell tool <code>msks-setup-macos-host</code> serves the development
+path. The tool installs the PyPI release by default, and
+<code>--wheel</code> installs a build from this tree into the Lima VM.</p>
 <p>Two paths take a Mac to a live daemon.</p>
 <h3 id="the-linux-dev-host-from-the-mac">The Linux dev host, from the Mac<a class="headerlink" href="#the-linux-dev-host-from-the-mac" title="Permanent link">&para;</a></h3>
 <p>The daemon runs under this chapter's dev-daemon workflow on a
@@ -1677,7 +1681,7 @@ tree's <code>.devenv/state/msksc/identity</code>. Copy that file over the
 Mac's own minted one, or point <code>MSKSC_IDENTITY_FILE</code> at the same
 personal key on both hosts (see <a href="#the-dev-identity">The dev
 identity</a>).</p>
-<h3 id="the-product-lima-host-from-a-build-in-hand">The product Lima host, from a build in hand<a class="headerlink" href="#the-product-lima-host-from-a-build-in-hand" title="Permanent link">&para;</a></h3>
+<h3 id="the-lima-host-from-a-build-in-hand">The Lima host, from a build in hand<a class="headerlink" href="#the-lima-host-from-a-build-in-hand" title="Permanent link">&para;</a></h3>
 <p><code>msks-setup-macos-host</code> (the <a href="../installation/#macos-on-apple-silicon-hosts">installation chapter's Apple Silicon
 section</a>) runs msksd inside
 its own Lima VM on the Mac and writes the client config: an
