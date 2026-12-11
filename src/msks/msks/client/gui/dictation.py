@@ -4,7 +4,7 @@ transcription, and the delivery to the clipboard — with every
 pill on every window reading the same state.
 
 The states are ``idle``, ``recording``, ``transcribing``, ``done``,
-``failed``, and ``nomodel``; the machine the issue draws is
+``failed``, ``nomodel``, and ``noengines``; the machine the issue draws is
 ``idle -> recording -> transcribing -> done``. The pill is a
 toggle: one click starts a recording, a second click finishes it.
 Nothing ends a recording on the operator's behalf — the gate's
@@ -14,7 +14,9 @@ nobody stopped. A click in transcribing abandons the pending
 transcript and starts again; Discard cancels from recording or
 transcribing. ``done`` shows ``copied`` for two seconds and
 ``failed`` shows the failure for four, each then back to idle;
-``nomodel`` stands until the model downloads.
+``nomodel`` stands until the model downloads, and ``noengines``
+(#1465) until the bundled app's first-use download installs the
+dictation engines.
 
 Capture is the spike's own (#1212): ``pw-record`` writes raw 16 kHz
 mono s16 to a pipe, here a QProcess whose stdout feeds the
@@ -56,6 +58,7 @@ from ..dictate import (
     transcribe,
     write_wav,
 )
+from ..dictateengines import arm, read_pins
 from .dictatekeys import DictateSettings
 
 IDLE = "idle"
@@ -64,6 +67,10 @@ TRANSCRIBING = "transcribing"
 DONE = "done"
 FAILED = "failed"
 NOMODEL = "nomodel"
+#: The engines-absent state (#1465): the bundled app before its
+#: first-use download — the download glyph until the engines
+#: land, the click the consent ask.
+NOENGINES = "noengines"
 
 #: How long ``done`` and ``failed`` stand before idle (#1214).
 COPIED_MS = 2000
@@ -164,12 +171,15 @@ class Dictation(QtCore.QObject):
     """The one recording (#1214). ``changed`` names the state,
     the recording's elapsed seconds, and the note the transient
     states carry; ``settings_requested`` asks the window for the
-    settings page — the no-model click's answer. The seams take
-    the suite's fakes: the capture command, the transcriber, the
-    tone player, the notifier, and the clipboard."""
+    settings page — the no-model click's answer — and
+    ``engines_requested`` asks for the engines' first-use setup
+    (#1465): the no-engines click's. The seams take the suite's
+    fakes: the capture command, the transcriber, the tone
+    player, the notifier, and the clipboard."""
 
     changed = QtCore.Signal(str, float, str)
     settings_requested = QtCore.Signal()
+    engines_requested = QtCore.Signal()
     landed = QtCore.Signal(int, str, str)
 
     def __init__(
@@ -183,6 +193,9 @@ class Dictation(QtCore.QObject):
         tone: Callable[[int], None] | None = None,
         notifier: Callable[[str], bool | None] = notify,
         clipboard: Callable[[str], None] = copy_both,
+        pins_reader: Callable[[], object] = read_pins,
+        engines_state: Callable[[], tuple] = lambda: (None, False),
+        path_armer: Callable[[], object] = lambda: arm(),
     ) -> None:
         super().__init__(parent)
         self.settings = settings
@@ -194,6 +207,18 @@ class Dictation(QtCore.QObject):
         self.tone = tone or (lambda hz: play(tone_file(hz, self.cache_root)))
         self.notifier = notifier
         self.clipboard = clipboard
+        #: The bundle's engines pins (#1465): None outside a
+        # bundle — a checkout or a wheel install keeps the PATH's
+        # own tools, the CLI's brew landing among them — and the
+        # click's setup flow only where the pins stand.
+        self.pins = pins_reader()
+        #: The engines' state seam (#1465): the reason a digest
+        # check refuses by (None when the tree answers) and
+        # whether the tree stands — the leaf's own pair, a
+        # constructor seam the suite drives.
+        self.engines_state = engines_state
+        #: The PATH arming seam (#1465).
+        self.path_armer = path_armer
         self.state = IDLE
         self.note = ""
         self.elapsed = 0.0
@@ -214,6 +239,7 @@ class Dictation(QtCore.QObject):
         self.settle.setSingleShot(True)
         self.settle.timeout.connect(self.settled)
         self.landed.connect(self.delivered)
+        self.check_engines()
         self.check_model()
 
     # --- the state ------------------------------------------------------
@@ -237,12 +263,45 @@ class Dictation(QtCore.QObject):
         settings change, and after a download."""
         if self.state in (RECORDING, TRANSCRIBING):
             return
+        if self.state == NOENGINES:
+            return
         self.show(NOMODEL if not self.model_present() else IDLE)
+
+    def check_engines(self) -> None:
+        """The no-engines state (#1465): a bundled app whose
+        engines have not landed — or whose tree stopped answering
+        its digests — wears the download glyph until the
+        first-use download installs them, the click the consent
+        ask, never a recording. The digest read here is the same
+        one every start re-runs; an app outside a bundle (no
+        pins) never wears it."""
+        if self.state in (RECORDING, TRANSCRIBING):
+            return
+        if self.pins is None:
+            return
+        reason, standing = self.engines_state()
+        if reason is not None:
+            self.show(NOENGINES, reason)
+            return
+        if not standing:
+            self.show(NOENGINES, "")
 
     def reload(self, settings: DictateSettings) -> None:
         """New settings from the page (#1214): the next recording
         takes them, and the model's presence is read again."""
         self.settings = settings
+        self.check_engines()
+        self.check_model()
+
+    def engines_installed(self) -> None:
+        """The setup flow's landing (#1465): the engines stood (or
+        were removed) — the state is read again, and an armed
+        recording finds the new binaries on the next PATH
+        lookup."""
+        if self.state in (RECORDING, TRANSCRIBING):
+            return
+        self.show(IDLE)
+        self.check_engines()
         self.check_model()
 
     def show(self, state: str, note: str = "") -> None:
@@ -255,7 +314,8 @@ class Dictation(QtCore.QObject):
         """The click (#1214): the toggle — start in idle and in
         the transient states, finish in recording — and in
         transcribing abandon the pending transcript and start
-        again; in nomodel open the settings."""
+        again; in nomodel open the settings; in noengines ask
+        for the engines' first-use download (#1465)."""
         if self.state == RECORDING:
             self.finish()
         elif self.state == TRANSCRIBING:
@@ -263,15 +323,28 @@ class Dictation(QtCore.QObject):
             self.start()
         elif self.state == NOMODEL:
             self.settings_requested.emit()
+        elif self.state == NOENGINES:
+            self.engines_requested.emit()
         else:
             self.start()
 
     def start(self) -> None:
         """Begin a recording (#1214): the start tone, a fresh
         gate, and the capture child; the timer runs from zero. The
-        model was checked by the caller's state."""
+        model was checked by the caller's state. A bundled app
+        re-verifies the engines' digests here (#1465's per-use
+        contract): a tree that answers arms the PATH — so the
+        capture command's bare names find the app's binaries —
+        and one that does not wears the no-engines state with
+        the refusal named, the ask the remedy."""
         self.settle.stop()
         self.finishing = False
+        if self.pins is not None:
+            reason, _standing = self.engines_state()
+            if reason is not None:
+                self.show(NOENGINES, reason)
+                return
+            self.path_armer()
         if self.stream is not None:
             self.stream.stop()
             self.release_stream()

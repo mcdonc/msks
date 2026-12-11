@@ -26,12 +26,37 @@ from .rows import WINDOW_TITLE
 ABOUT_TEXT = f"{WINDOW_TITLE} {__version__}"
 
 
+def engine_notices() -> list[tuple[str, str]]:
+    """The installed engines' license lines (#1465), empty when
+    no tree stands: the leaf's own read of the install
+    inventory — the Qt-free import lands here so nothing the
+    menu bar would carry reaches the parse-time path."""
+    # allow-deferred-import — the engines notices leaf (Qt-free)
+    from ..dictateengines import notices
+
+    return notices()
+
+
+def about_text() -> str:
+    """The About box's full text (#1007, #1465): the name and
+    version, plus the engines' downloaded-on-demand notice when
+    their tree stands — each engine named with its license, the
+    notices contract #1465 asks for. A Mac that never ran the
+    download names nothing."""
+    lines = engine_notices()
+    if not lines:
+        return ABOUT_TEXT
+    parts = [ABOUT_TEXT, "", "Dictation engines (downloaded on demand):"]
+    parts += [f"  {source} — {word}" for source, word in lines]
+    return "\n".join(parts)
+
+
 def show_about(window) -> None:
     """The About role's ask (#1007): the client's name and
     version in the house dialog shape — a box built over the
-    window and centered on it (#1014), under its own modal
-    loop."""
-    about_box(window, f"About {WINDOW_TITLE}", ABOUT_TEXT).exec()
+    window and centered on it (#1014), under its own modal loop
+    — with the engines' notice (#1465) when a tree stands."""
+    about_box(window, f"About {WINDOW_TITLE}", about_text()).exec()
 
 
 def install_bar(window: QtWidgets.QMainWindow) -> None:

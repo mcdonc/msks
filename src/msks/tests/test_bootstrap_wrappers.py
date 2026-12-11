@@ -92,13 +92,16 @@ RECORD_STEP = "Record the checksums"
 
 #: A cut release's dist/ in miniature: the pure wheel, the
 #: manylinux wheels, one per architecture, the sdist, and the
-#: macOS app bundle (#1453).
+#: macOS app bundle (#1453) and its dictation-engines release
+#: asset (#1465): the tarball the bundled app downloads at the
+#: pill's first click, hashed beside the wheels the same way.
 STAGED_ASSETS = (
     "msks-0.0.0-py3-none-any.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_x86_64.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_aarch64.whl",
     "msks-0.0.0.tar.gz",
     "msks-0.0.0-macos-arm64.app.zip",
+    "dictation-engines-0.0.0-macos-arm64.tar.gz",
 )
 
 #: The release job hashes on its Linux runner; a macOS host

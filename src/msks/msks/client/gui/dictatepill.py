@@ -23,6 +23,9 @@ The states and their faces (#1214):
   seconds, the desktop notification carrying it too.
 - no model yet: the download glyph; a click opens the settings
   page.
+- no engines yet (#1465): the download glyph; a click asks for
+  the one-time engines download — the bundled app before its
+  first dictate.
 
 The pill keeps one width in every state — its recording shape —
 so a recording's timer never moves the pill under the pointer
@@ -41,6 +44,7 @@ from .dictation import (
     DONE,
     FAILED,
     IDLE,
+    NOENGINES,
     NOMODEL,
     RECORDING,
     TRANSCRIBING,
@@ -355,7 +359,7 @@ class DictationPill(QtWidgets.QFrame):
     def refresh(self, state: str, elapsed: float, note: str) -> None:
         """Wear the state (#1214): the glyph's shape and tint, the
         text, the discard button, and the tooltip."""
-        self.glyph.shape = DOWNLOAD if state == NOMODEL else MIC
+        self.glyph.shape = DOWNLOAD if state in (NOMODEL, NOENGINES) else MIC
         self.glyph.kind = {
             RECORDING: ERROR,
             TRANSCRIBING: WARN,
@@ -386,6 +390,11 @@ class DictationPill(QtWidgets.QFrame):
         and where the no-model click goes."""
         if state == NOMODEL:
             return "Download the speech model on the settings page"
+        if state == NOENGINES:
+            return (
+                "Dictation: click to download the engines "
+                "(a one-time download)"
+            )
         return {
             IDLE: "Dictate: click to start recording",
             RECORDING: "Click to finish recording",

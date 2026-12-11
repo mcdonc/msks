@@ -410,7 +410,12 @@ app = 2
 # base's fan-in at the ceiling. The old four statements are the
 # package root's own reads; the fifty-nine new ones are the five
 # stayed modules' phase imports.
-client = 66
+# #1465: the dictation phase's shims moved to the client's
+# dictation-engines leaf (the bundled app lands the same bytes
+# at first use) — the phase's read of shim_body is two import
+# statements deeper, the moved-in import one fewer through the
+# facade, net +2.
+client = 68
 # #672: the set-time (checked_mounts) and start-time
 # (mount_state) host-share gates — the module and the
 # check entry.

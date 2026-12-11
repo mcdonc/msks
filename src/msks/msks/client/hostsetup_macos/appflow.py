@@ -37,6 +37,7 @@ from .base import (
     Outcome,
     Runner,
     SetupCancelled,
+    app_support_root,
 )
 from .bootstrap import bootstrap
 from .hostcheck import host_check
@@ -82,14 +83,6 @@ PHASE_CALLABLES = (
 
 #: The onboarding state's file name under the app-support root.
 STATE_FILE = "onboarding.json"
-
-
-def app_support_root() -> Path:
-    """The app's per-user state root (#1457): the macOS
-    application-support tree — every user's own, beside their
-    own ``~/.lima`` VM and their own ``~/.config/msks``. The
-    same root #1458 formalizes for the shims."""
-    return Path.home() / "Library" / "Application Support" / "msks"
 
 
 def state_path(root: Path | None = None) -> Path:

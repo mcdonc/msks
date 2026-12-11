@@ -832,3 +832,168 @@ def test_a_transcriber_that_raises_anything_fails_the_recording(qt):
     work = fake.transcribed[0].parent
     spin(qt, 2000, until=lambda: not work.exists())
     assert not work.exists()
+
+
+# --- the no-engines state (#1465) ----------------------------------------
+
+
+class FakePins:
+    """The pins a bundled controller reads: a plain stand-in for
+    the leaf's frozen record — the state seam answers for the
+    digest pair, so only the pins' not-None-ness matters here."""
+
+    url = "https://example.invalid/engines.tar.gz"
+    sha256 = "0" * 64
+    ffmpeg_configuration = "--disable-gpl the-line"
+
+
+def engines_controller(qt, pins, state):
+    """A controller over a present model (the engines states are
+    what these tests read) with the pins and the engines' state
+    as the constructor seams they are."""
+    from msks.client.gui.dictation import Dictation
+
+    model = qt.tmp / "cache" / "msks" / "whisper" / "ggml-small.bin"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_bytes(b"ggml")
+    return Dictation(
+        DictateSettings(model="small"),
+        qt.tmp / "cache" / "msks",
+        pins_reader=lambda: pins,
+        engines_state=state,
+        path_armer=lambda: None,
+        transcriber=lambda wav, s: "x",
+        tone=lambda hz: None,
+        notifier=lambda text: None,
+        clipboard=lambda text: None,
+    )
+
+
+def test_no_engines_wears_the_setup_state_and_the_click_asks(qt):
+    """A bundled app without its engines (#1465): the controller
+    stands in noengines, the click asks for the setup flow —
+    never a recording — and the install's landing (the state
+    seam flipping) reads it again into idle."""
+    from msks.client.gui.dictation import IDLE, NOENGINES
+
+    state = [None, False]  # (digest reason, standing)
+
+    def seam():
+        return tuple(state)
+
+    asked: list[bool] = []
+    controller = engines_controller(qt, FakePins(), seam)
+    controller.engines_requested.connect(lambda: asked.append(True))
+    assert controller.state == NOENGINES
+    controller.toggle()
+    assert asked == [True]
+    assert controller.state == NOENGINES
+    # the install's landing: the engines stand, the state reads again
+    state[:] = [None, True]
+    controller.engines_installed()
+    assert controller.state == IDLE
+
+
+def test_no_pins_outside_a_bundle_never_wears_the_state(qt):
+    """A checkout or wheel install (no pins) keeps the plain
+    states (#1465): the engines flow stands down, and a missing
+    model alone wears nomodel."""
+    from msks.client.gui.dictation import IDLE
+
+    controller = engines_controller(qt, None, lambda: (None, False))
+    assert controller.state == IDLE
+
+
+def test_a_corrupt_tree_wears_the_state_with_the_reason(qt):
+    """A tree that stands but fails its digests (#1465): the pill
+    wears noengines with the refusal carried as the note, the
+    setup flow the remedy."""
+    from msks.client.gui.dictation import NOENGINES
+
+    controller = engines_controller(
+        qt, FakePins(), lambda: ("bin/ffmpeg failed its digest check", True)
+    )
+    assert controller.state == NOENGINES
+    assert controller.note == "bin/ffmpeg failed its digest check"
+
+
+def test_a_start_reverifies_and_arms_the_path(qt):
+    """Every recording start re-verifies the digests (#1465): a
+    standing, answering tree arms the PATH, and a tree that
+    stops answering between clicks refuses by name — the state
+    worn, the click the remedy, nothing recorded."""
+    from msks.client.gui.dictation import IDLE, NOENGINES
+
+    state = [None, True]
+    armed: list[bool] = []
+    model = qt.tmp / "cache" / "msks" / "whisper" / "ggml-small.bin"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_bytes(b"ggml")
+    fake = Fake(spec(qt, "q10 l40 q*"))
+    from msks.client.gui.dictation import Dictation
+
+    def armer():
+        armed.append(True)
+
+    controller = Dictation(
+        DictateSettings(model="small"),
+        qt.tmp / "cache" / "msks",
+        pins_reader=lambda: FakePins(),
+        engines_state=lambda: tuple(state),
+        path_armer=armer,
+        command_for=fake.command,
+        transcriber=fake.transcribe,
+        tone=fake.tone,
+        notifier=fake.notify,
+        clipboard=fake.clipboard,
+    )
+    assert controller.state == IDLE
+    # the tree answers: the start arms and records
+    controller.toggle()
+    assert armed == [True]
+    assert controller.state == "recording"
+    controller.toggle()
+    spin(qt, 3000, until=lambda: fake.started.is_set())
+    controller.discard()
+    # the tree stops answering: the next start refuses by name
+    state[:] = ["bin/whisper-cli failed its digest check", True]
+    controller.toggle()
+    assert controller.state == NOENGINES
+    assert controller.note == "bin/whisper-cli failed its digest check"
+    # and nothing was recorded: no stream, no second arm
+    assert controller.stream is None
+    assert armed == [True]
+
+
+def test_the_engines_states_hold_through_a_recording(qt):
+    """The guards (#1465): a recording in flight holds its state
+    through a reload and an install's landing — the check reads
+    nothing mid-clip; the next idle read takes the new truth."""
+    from msks.client.gui.dictation import Dictation
+
+    model = qt.tmp / "cache" / "msks" / "whisper" / "ggml-small.bin"
+    model.parent.mkdir(parents=True, exist_ok=True)
+    model.write_bytes(b"ggml")
+    state = [None, True]
+    fake = Fake(spec(qt, "q10 l40 q*"))
+    controller = Dictation(
+        DictateSettings(model="small"),
+        qt.tmp / "cache" / "msks",
+        pins_reader=lambda: FakePins(),
+        engines_state=lambda: tuple(state),
+        path_armer=lambda: None,
+        command_for=fake.command,
+        transcriber=fake.transcribe,
+        tone=fake.tone,
+        notifier=fake.notify,
+        clipboard=fake.clipboard,
+    )
+    controller.toggle()
+    spin(qt, 2000, until=lambda: controller.state == "recording")
+    assert controller.state == "recording"
+    controller.reload(DictateSettings(model="small"))
+    assert controller.state == "recording"  # held mid-clip
+    controller.engines_installed()
+    assert controller.state == "recording"  # held mid-clip
+    controller.toggle()
+    spin(qt, 3000, until=lambda: fake.started.is_set())
