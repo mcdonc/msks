@@ -38,6 +38,15 @@ SLEEPER = textwrap.dedent(
 #: default prints the bare default or nothing at all.
 PIPED = "trap -p PIPE; echo probe-done"
 
+#: The SIGINT twin of the PIPED probe (#1504): the parent ignores
+#: the signal the way a shell's background-command setup does, and
+#: a terminal's child must not keep the ignore — the pty's line
+#: discipline delivers ^C as SIGINT, and an ignored SIGINT can
+#: never interrupt the child. POSIX-mode sh prints
+#: ``trap -- '' INT`` for an inherited ignore; the restored
+#: default prints nothing at all.
+INTERRUPTIBLE = "trap -p INT; echo probe-done"
+
 #: A child that reads its terminal size and prints it: the
 #: resize pin reads the child's own view of the window.
 SIZER = textwrap.dedent(
@@ -190,6 +199,25 @@ def test_the_child_regains_default_sigpipe() -> None:
         assert b"'' PIPE" not in out  # no ignored disposition left
     finally:
         session.close()
+
+
+def test_the_child_regains_default_sigint() -> None:
+    """The child's dispositions (#1504): a parent that runs SIGINT
+    ignored hands the ignore to every child it execs, and the
+    setting survives exec — the session restores the default the
+    way real terminals do, or the pty's ^C never interrupts the
+    child. The background pre-flight suite ran exactly this shape:
+    bash starts background commands with SIGINT ignored."""
+    was = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        session = ts.PtySession(["sh", "-c", INTERRUPTIBLE])
+        try:
+            out = drain_until(session, b"probe-done")
+            assert b"'' INT" not in out  # no ignored disposition left
+        finally:
+            session.close()
+    finally:
+        signal.signal(signal.SIGINT, was)
 
 
 def test_a_resize_after_close_answers_nothing() -> None:

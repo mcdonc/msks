@@ -32,6 +32,18 @@ tagged `vX.Y.Z`.
   xdist fails the run with a crash report instead of wedging the
   controller.
 
+### Fixed
+
+- **Terminal tabs answer `^C` whatever the parent's SIGINT (#1504).**
+  A pty session's child inherited the parent's SIGINT and SIGQUIT
+  dispositions through fork and exec, so a parent that ran the
+  signal ignored (a shell's background-command setup, a
+  supervisor) produced terminal children `^C` and `^\` could never
+  interrupt: the line discipline delivered the signal and the
+  child ignored it. The session restores both to their defaults
+  before the exec, beside the SIGPIPE restore — the disposition a
+  real terminal's child has.
+
 ## \[v0.16.2] - 2026-12-12
 
 ### Fixed

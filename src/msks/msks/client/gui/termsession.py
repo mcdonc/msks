@@ -107,6 +107,18 @@ class PtySession:
                 # survives exec — real terminals restore it, or a
                 # pipeline's reader gets EPIPE-less writes.
                 signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+                # SIGINT and SIGQUIT carry the same inheritance: a
+                # parent that runs them ignored (a shell's
+                # background-command disposition, a supervisor that
+                # opted out) hands the ignore to every child it
+                # execs, and an ignored signal survives exec. The
+                # pty's line discipline delivers ^C as SIGINT and
+                # ^\ as SIGQUIT to this child, and a child that
+                # kept the ignore can never be interrupted from
+                # the terminal. Real terminals' children answer
+                # both; the session restores the defaults (#1504).
+                signal.signal(signal.SIGINT, signal.SIG_DFL)
+                signal.signal(signal.SIGQUIT, signal.SIG_DFL)
                 os.setsid()
                 fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
                 os.dup2(slave, 0)
