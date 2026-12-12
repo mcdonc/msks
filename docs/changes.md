@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.16.1] - 2026-12-12
+
 ### Fixed
 
 - **macOS app: spawned clients and shells (#1496).** The app
