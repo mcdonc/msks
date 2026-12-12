@@ -107,7 +107,7 @@ jobs:
               "xdist controller waiting on dead workers, #1509). " \
               "Healthy runs finish in about five minutes. The log " \
               "tail above shows the last reported test; re-run once " \
-              "to rule out a one-off." >&2
+              "to rule out a one-off."
           fi
           exit "$rc"
 
