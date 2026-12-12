@@ -7,11 +7,11 @@ own, not a branch this module carries; the offscreen build
 pins everything the client owns. The About path's per-user
 reads run on the suite's own ground (#1499): the autouse home
 swap keeps the operator's real dictation inventory out of the
-box's text — the environ swap #1495 made for the client
-config, carried to the dictation tree."""
+box's text, one variable swapped the way the suite's per-user
+isolations carry it (#1495 pinned that a wholesale environ
+replacement wipes them)."""
 
 import importlib.util
-import json
 import os
 import sys
 from pathlib import Path
@@ -35,17 +35,22 @@ from PySide6 import QtWidgets  # noqa: E402
 @pytest.fixture(autouse=True)
 def engines_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The dictation engines' per-user tree, relocated to the
-    suite's own home (#1499): the environ swap #1495 made for
-    the client config, carried to the dictation tree, so the
-    About's engines read answers the test's own empty tree
-    — an operator whose host has run the dictation
-    download keeps a green suite. Every test in the module
-    runs under the swap; the engines test writes its fake
-    inventory at the root the About itself reads."""
+    suite's own home (#1499): ``HOME`` alone is swapped — the
+    one-variable shape the suite's per-user isolations carry,
+    #1495's own lesson that a wholesale environ replacement
+    wipes them — so the About's engines read answers the
+    test's own empty tree, and an operator whose host has run
+    the dictation download keeps a green suite. Every test in
+    the module runs under the swap. The guard on the returned
+    root fails a defeated swap at setup: a root outside the
+    home would send the engines test's fake inventory into
+    the operator's real tree."""
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
-    return dictateengines.engines_root()
+    root = dictateengines.engines_root()
+    assert root.is_relative_to(home)
+    return root
 
 
 @pytest.fixture()
@@ -229,23 +234,35 @@ def test_about_names_the_installed_engines(engines_tree: Path) -> None:
     the engines' install inventory stands, each engine is named
     with its license; a Mac without the tree names nothing and
     the text stays the plain name-and-version word. The tree is
-    the test's own ground (#1499) — a fake inventory the leaf's
-    real read answers, not a stubbed seam — so the pin holds
-    whatever the operator's host carries."""
+    the test's own ground (#1499): the inventory is landed by
+    the install's own writer and read back by the About's own
+    read, the write-to-about contract pinned whole — so the pin
+    holds whatever the operator's host carries."""
     assert menubar_mod.about_text() == menubar_mod.ABOUT_TEXT
     engines_tree.mkdir(parents=True)
-    (engines_tree / "inventory.json").write_text(
-        json.dumps(
+    dictateengines.write_inventory(
+        dictateengines.pins_record(
             {
+                "url": "https://example.invalid/msks-engines.tar.gz",
+                "sha256": "0" * 64,
+                "ffmpeg_configuration": "--disable-gpl the-test-line",
                 "engines": [
-                    {"source": "whisper.cpp v1.9.6", "license": "MIT"},
                     {
-                        "source": "FFmpeg 8.1.2",
-                        "license": "LGPL-2.1-or-later",
+                        "file": "bin/whisper-cli",
+                        "sha256": "1" * 64,
+                        "license": "MIT",
+                        "source": "whisper.cpp v1.9.6",
                     },
-                ]
+                    {
+                        "file": "bin/ffmpeg",
+                        "sha256": "2" * 64,
+                        "license": "LGPL-2.1-or-later",
+                        "source": "FFmpeg 8.1.2",
+                    },
+                ],
             }
-        )
+        ),
+        engines_tree,
     )
     assert menubar_mod.about_text() == "\n".join(
         [
