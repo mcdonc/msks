@@ -43,8 +43,8 @@ spawned shells re-invoke the client through
 is the bundled interpreter under ``Contents/Resources/Python``
 whose site-packages carry ``msks`` (the launcher execs the
 interpreter with its own path as ``argv[0]``, so
-``sys.executable`` resolves to it, and the build's smoke pins
-that exec argv, #1496; the GUI's own door was verified live
+``sys.executable`` resolves to it, and the build pins that
+exec argv, #1496; the GUI's own door was verified live
 against the running VM's daemon), so a
 shell the GUI
 opens and a shim-opened CLI are the same client over the same

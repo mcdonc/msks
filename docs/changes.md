@@ -11,12 +11,12 @@ tagged `vX.Y.Z`.
 - **macOS app: spawned clients and shells (#1496).** The app
   bundle's launcher exec'd the bundled Python with the
   launcher's own path as `argv[0]`, so `sys.executable`
-  resolved to the launcher and every client child the app
-  spawned — a GUI shell tab, the TUI's shell windows, the ssh
-  forward, the consent decider — re-exec'd the launcher with
-  `-m`, which the CLI refused with `msks: No such option:
--m`. The launcher now passes the interpreter's own path as
-  `argv[0]`, and the bundle build pins the exec argv.
+  resolved to the launcher. Every client child the app spawned
+  — a GUI shell tab, the ssh forward, the consent decider —
+  re-exec'd the launcher with `-m`, which the CLI refused with
+  `msks: No such option: -m`. The launcher now passes the
+  interpreter's own path as `argv[0]`, and the bundle build
+  pins the exec argv.
 
 ## \[v0.16.0] - 2026-12-12
 

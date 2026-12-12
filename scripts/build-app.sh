@@ -161,10 +161,11 @@ PREFIX="$CONT/Resources/Python"
 PY="$PREFIX/bin/python3.14"
 T_START=$(date +%s)
 # A failing build leaves no scratch behind: the requirements
-# temp file is the one artifact the build creates outside
-# dist/ and vendor/.
+# temp file and the exec-argv pin's scratch tree are the only
+# artifacts the build creates outside dist/ and vendor/.
 REQ="$(mktemp "${TMPDIR:-/tmp}/msks-client-requirements.XXXXXX")"
-trap 'rm -f "$REQ"' EXIT
+ARGV_TREE=""
+trap 'rm -f "$REQ"; rm -rf "${ARGV_TREE:-}"' EXIT
 
 step() { printf '\n== %s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
@@ -715,13 +716,16 @@ note "Contents/MacOS/msks (gui), Contents/Resources/bin/{msks,msks-term-popup}"
 # launcher that passed its own stub path here made those
 # children exec the stub again, whose default branch prepends
 # its own module and leaves the CLI refusing `msks: No such
-# option: -m`. The pin copies the two just-built stubs into a
+# option: -m`. The pin copies the three just-built stubs into a
 # scratch tree whose interpreter path holds a tiny observer the
 # stubs exec directly: the stubs derive the interpreter from
 # their own directories, so the observer stands at exactly the
 # path each stub computes, and it prints the exec argv verbatim
 # — argv[0] included, which a shebang script would lose (the
-# kernel rewrites argv when it execs a script).
+# kernel rewrites argv when it execs a script). argv[0] is
+# asserted by suffix, not equality, because the stub passes the
+# `..`-carrying spelling it built — the exact args carry the
+# precision; the failure paths leave the tree to the EXIT trap.
 ARGV_TREE="$(mktemp -d "${TMPDIR:-/tmp}/msks-launcher-argv.XXXXXX")"
 mkdir -p "$ARGV_TREE/MacOS" \
   "$ARGV_TREE/Resources/Python/bin" "$ARGV_TREE/Resources/bin"
@@ -736,6 +740,8 @@ clang "${LAUNCH_FLAGS[@]}" \
   -o "$ARGV_TREE/Resources/Python/bin/python3.14" "$ARGV_TREE/observer.c"
 cp "$CONT/MacOS/msks" "$ARGV_TREE/MacOS/msks"
 cp "$CONT/Resources/bin/msks" "$ARGV_TREE/Resources/bin/msks"
+cp "$CONT/Resources/bin/msks-term-popup" \
+  "$ARGV_TREE/Resources/bin/msks-term-popup"
 # The app stub: --cli is consumed, everything after it passes
 # through; argv[0] is the interpreter's path (the suffix names
 # it — both layouts end in /Python/bin/python3.14, and the stub
@@ -748,13 +754,11 @@ case "$GUI_ARGV0" in
 *)
   echo "the app stub's exec argv[0] is not the interpreter's" >&2
   echo "path (#1496): $GUI_ARGV0" >&2
-  rm -rf "$ARGV_TREE"
   exit 1
   ;;
 esac
 if [ "$GUI_REST" != "$(printf '%s\n' -m msks.client.cli alpha beta)" ]; then
   echo "the app stub's exec argv is wrong (#1496): $GUI_ARGV" >&2
-  rm -rf "$ARGV_TREE"
   exit 1
 fi
 # The bin stub: no first-argument door, every argument passes
@@ -767,13 +771,28 @@ case "$BIN_ARGV0" in
 *)
   echo "the bin stub's exec argv[0] is not the interpreter's" >&2
   echo "path (#1496): $BIN_ARGV0" >&2
-  rm -rf "$ARGV_TREE"
   exit 1
   ;;
 esac
 if [ "$BIN_REST" != "$(printf '%s\n' -m msks.client.cli alpha beta)" ]; then
   echo "the bin stub's exec argv is wrong (#1496): $BIN_ARGV" >&2
-  rm -rf "$ARGV_TREE"
+  exit 1
+fi
+# The term-popup stub: the same shape with its own module and
+# no arguments.
+POPUP_ARGV="$("$ARGV_TREE/Resources/bin/msks-term-popup")"
+POPUP_ARGV0="$(printf '%s\n' "$POPUP_ARGV" | head -n 1)"
+POPUP_REST="$(printf '%s\n' "$POPUP_ARGV" | tail -n +2)"
+case "$POPUP_ARGV0" in
+*"/Python/bin/python3.14") ;;
+*)
+  echo "the term-popup stub's exec argv[0] is not the" >&2
+  echo "interpreter's path (#1496): $POPUP_ARGV0" >&2
+  exit 1
+  ;;
+esac
+if [ "$POPUP_REST" != "$(printf '%s\n' -m msks.client.term_popup)" ]; then
+  echo "the term-popup stub's exec argv is wrong (#1496): $POPUP_ARGV" >&2
   exit 1
 fi
 rm -rf "$ARGV_TREE"
