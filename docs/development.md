@@ -130,7 +130,27 @@ the dictation engine sources) and caches them under `vendor/`.
 `msks-<version>-macos-arm64.app.zip`. The macOS workflow's
 `build-app` job builds the bundle and runs the post-extract smoke
 (`scripts/smoke-app.sh`) whenever the Mac client surface changes.
-A broken bundle fails the lane before it fails a user. The
+A broken bundle fails the lane before it fails a user.
+
+The smoke checks the unzipped bundle the way a user's download
+lands: the strict codesign verify, the Gatekeeper rejection,
+every launcher exec, and the app's own `--version` word. The
+GUI pass (`scripts/smoke-app-gui.py`) builds the main window
+offscreen over a stopped bridge and paints it to a PNG, then
+builds one terminal and proves it parsed its child's words.
+Run it by hand on a built zip:
+
+```bash
+devenv --quiet shell -- ditto -x -k dist/msks-*-macos-arm64.app.zip /tmp/app-smoke
+devenv --quiet shell -- scripts/smoke-app.sh /tmp/app-smoke/msks.app --report /tmp/smoke-report
+```
+
+The `--report` dir holds the smoke's inspection artifacts: the
+Gatekeeper transcript and the GUI pass's PNGs. The release
+workflow attaches the same report to its run. A nightly
+scheduled run of the same workflow builds and smokes the bundle
+from `main` between releases. A Qt bump or a wheel change that
+breaks the bundle surfaces in the nightly run, before a tag. The
 [macOS app chapter](macos-app.md) documents the user-facing
 install.
 

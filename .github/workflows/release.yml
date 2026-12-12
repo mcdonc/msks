@@ -33,11 +33,18 @@
 #              daemon and the release's wheel are one artifact
 #              by construction, no second build of the same
 #              tree) — and the zip roundtrip smoke runs on the
-#              unzipped artifact. On a workflow_dispatch dry
-#              run (the wheel job skipped) this job runs alone
-#              and the builder builds its own wheel, as a local
-#              build does: the bundle attaches to the run and
-#              nothing publishes.
+#              unzipped artifact: the strict codesign verify,
+#              the Gatekeeper rejection, every launcher exec,
+#              the stub's --version word, and the GUI pass
+#              (#1464) — the window built offscreen over a
+#              stopped bridge and painted to PNGs, plus one
+#              terminal parsing its child's words, the PNGs
+#              and the spctl transcript attached to the run.
+#              On a workflow_dispatch dry run or the nightly
+#              schedule (the wheel job skipped) this job runs
+#              alone and the builder builds its own wheel, as
+#              a local build does: the bundle and the smoke
+#              report attach to the run and nothing publishes.
 # 5. pypi    — publish every wheel and the sdist through the
 #              registered trusted publisher (the pending
 #              publisher names this file and the `pypi`
@@ -92,6 +99,16 @@ on:
   # github.event_name == 'push'`), so no release, no PyPI,
   # no images. Run it with: gh workflow run Release --ref main
   workflow_dispatch:
+  # The nightly (#1464): the same dry-run shape on a schedule
+  # — every publish-shaped job stays tag-push-only, so the
+  # run is the build-app job alone, building and smoking the
+  # bundle from main. A Qt minor bump, a wheel change, or a
+  # prune regression that breaks the bundle surfaces in the
+  # night's run instead of at the next tag. Runs on the
+  # default branch only (a scheduled event fires nowhere
+  # else).
+  schedule:
+    - cron: "23 5 * * *"
 
 permissions:
   contents: read
@@ -99,7 +116,7 @@ permissions:
 jobs:
   # Builds and stages; talks to no registry (#896) — the pypi
   # job owns the publish, behind the harness. Tag-push-only:
-  # a workflow_dispatch dry run runs the build-app job alone.
+  # a dry run or the nightly runs the build-app job alone.
   wheel:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -420,16 +437,22 @@ jobs:
   # are sha-pinned). On a tag push it waits for the wheel job
   # and installs its artifact as the daemon the bundle carries
   # (#1456: the app's daemon and the release's wheel are one
-  # artifact by construction); on the dispatch dry run it runs
-  # alone and builds its own wheel. The zip-roundtrip smoke
-  # (scripts/smoke-app.sh) runs on the unzipped artifact — the
-  # strict codesign verify, the Gatekeeper rejection, and
-  # every launcher exec — so a bundle that lost a framework at
-  # zip time fails the job, not the user's first launch. This
-  # job is also the whole of a workflow_dispatch dry run
-  # (every publish-shaped job is tag-push-only): the artifact
-  # attaches to the run for inspection without cutting a
-  # release.
+  # artifact by construction); on the dispatch dry run and the
+  # nightly schedule it runs alone and builds its own wheel.
+  # The zip-roundtrip smoke (scripts/smoke-app.sh) runs on the
+  # unzipped artifact — the strict codesign verify, the
+  # Gatekeeper rejection, every launcher exec, the stub's
+  # --version word, and the GUI pass (#1464: the window built
+  # offscreen over a stopped bridge and painted to a PNG, one
+  # terminal parsing its child's words, pyghostty and the
+  # offscreen platform plugin through their real loads) — so a
+  # bundle that lost a framework, a plugin, or a version word
+  # at zip time fails the job, not the user's first launch,
+  # and the smoke's report (the PNGs and the spctl transcript)
+  # attaches to the run. This job is also the whole of a
+  # workflow_dispatch dry run and the nightly schedule (every
+  # publish-shaped job is tag-push-only): the artifacts attach
+  # to the run for inspection without cutting a release.
   #
   # The runner is pinned to macos-15 (GitHub's arm64 M-class
   # label; macos-15-large is the Intel one). The build measured
@@ -439,7 +462,7 @@ jobs:
   # timeout clock does not count).
   build-app:
     # The wheel job's artifact is the app's daemon payload on a
-    # tag push; on the dispatch dry run the wheel job is
+    # tag push; on a dry run or the nightly the wheel job is
     # skipped and this job runs alone (building its own wheel
     # the way a local build does) — the run-if below keeps both
     # shapes while refusing to run after a failed wheel build.
@@ -478,9 +501,9 @@ jobs:
           # MSKS_WHEEL on a tag push (#1456): the exact bytes
           # the wheel job publishes — the app's daemon and the
           # release's wheel are one artifact by construction,
-          # and no bootstrap step reaches PyPI for msks. On the
-          # dry run no wheel job ran; the builder builds its
-          # own, as a local build does.
+          # and no bootstrap step reaches PyPI for msks. On a
+          # dry run or the nightly no wheel job ran; the builder
+          # builds its own, as a local build does.
           if [ "${{ needs.wheel.result }}" = "success" ]; then
             set -- dist/msks-*-py3-none-any.whl
             [ "$#" -eq 1 ] && [ -f "$1" ] || {
@@ -494,7 +517,28 @@ jobs:
           set -- dist/msks-*-macos-arm64.app.zip
           [ "$#" -eq 1 ] || { echo "expected one app zip, found: $*"; exit 1; }
           ditto -x -k "$1" "$RUNNER_TEMP/app-smoke"
-          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app"
+          # --report (#1464): the Gatekeeper transcript and the
+          # GUI pass's PNGs land in the smoke's report dir; the
+          # step below attaches them to this run.
+          scripts/smoke-app.sh "$RUNNER_TEMP/app-smoke/msks.app" \
+            --report "$RUNNER_TEMP/smoke-report"
+
+      # The smoke's own artifact (#1464): the spctl transcript
+      # and the GUI pass's PNGs — the window the bundle would
+      # have opened, painted offscreen over a stopped bridge,
+      # and a terminal with its child's words on it. A red
+      # smoke answers with the log alone; a green one carries
+      # its own proof. `if: always()` keeps the report on a red
+      # run too (a half-written PNG names the stage that broke;
+      # a build that died before the smoke ships no report).
+      - name: Attach the smoke report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-smoke-report
+          path: ${{ runner.temp }}/smoke-report
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Stage the bundle for the release
         uses: actions/upload-artifact@v4
