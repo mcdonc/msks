@@ -4,11 +4,17 @@ the platform patched to darwin for the build, the other
 platforms' windows pinned barless. The host-specific drawing
 (the global bar the desktop itself shows) is the platform's
 own, not a branch this module carries; the offscreen build
-pins everything the client owns."""
+pins everything the client owns. The About path's per-user
+reads run on the suite's own ground (#1499): the autouse home
+swap keeps the operator's real dictation inventory out of the
+box's text, one variable swapped the way the suite's per-user
+isolations carry it (#1495 pinned that a wholesale environ
+replacement wipes them)."""
 
 import importlib.util
 import os
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -19,10 +25,32 @@ if importlib.util.find_spec("PySide6") is None:
         allow_module_level=True,
     )
 
+from msks.client import dictateengines  # noqa: E402
 from msks.client.gui import menubar as menubar_mod  # noqa: E402
 from msks.client.gui.rows import WINDOW_TITLE  # noqa: E402
 from msks.spec.version import __version__  # noqa: E402
 from PySide6 import QtWidgets  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def engines_tree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The dictation engines' per-user tree, relocated to the
+    suite's own home (#1499): ``HOME`` alone is swapped — the
+    one-variable shape the suite's per-user isolations carry,
+    #1495's own lesson that a wholesale environ replacement
+    wipes them — so the About's engines read answers the
+    test's own empty tree, and an operator whose host has run
+    the dictation download keeps a green suite. Every test in
+    the module runs under the swap. The guard on the returned
+    root fails a defeated swap at setup: a root outside the
+    home would send the engines test's fake inventory into
+    the operator's real tree."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    root = dictateengines.engines_root()
+    assert root.is_relative_to(home)
+    return root
 
 
 @pytest.fixture()
@@ -201,23 +229,47 @@ def test_other_platforms_build_no_bar(
     assert window.findChildren(qt.QtWidgets.QMenuBar) == []
 
 
-def test_about_names_the_installed_engines(
-    qt, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_about_names_the_installed_engines(engines_tree: Path) -> None:
     """The About box's downloaded-on-demand section (#1465): when
     the engines' install inventory stands, each engine is named
     with its license; a Mac without the tree names nothing and
-    the text stays the plain name-and-version word."""
-    from msks.client.gui import menubar as menubar_mod
-
+    the text stays the plain name-and-version word. The tree is
+    the test's own ground (#1499): the inventory is landed by
+    the install's own writer and read back by the About's own
+    read, the write-to-about contract pinned whole — so the pin
+    holds whatever the operator's host carries."""
     assert menubar_mod.about_text() == menubar_mod.ABOUT_TEXT
-    lines = [
-        ("whisper.cpp v1.9.6", "MIT"),
-        ("FFmpeg 8.1.2", "LGPL-2.1-or-later"),
-    ]
-    monkeypatch.setattr(menubar_mod, "engine_notices", lambda: lines)
-    text = menubar_mod.about_text()
-    assert "Dictation engines (downloaded on demand):" in text
-    assert "  whisper.cpp v1.9.6 — MIT" in text
-    assert "  FFmpeg 8.1.2 — LGPL-2.1-or-later" in text
-    assert menubar_mod.ABOUT_TEXT in text
+    engines_tree.mkdir(parents=True)
+    dictateengines.write_inventory(
+        dictateengines.pins_record(
+            {
+                "url": "https://example.invalid/msks-engines.tar.gz",
+                "sha256": "0" * 64,
+                "ffmpeg_configuration": "--disable-gpl the-test-line",
+                "engines": [
+                    {
+                        "file": "bin/whisper-cli",
+                        "sha256": "1" * 64,
+                        "license": "MIT",
+                        "source": "whisper.cpp v1.9.6",
+                    },
+                    {
+                        "file": "bin/ffmpeg",
+                        "sha256": "2" * 64,
+                        "license": "LGPL-2.1-or-later",
+                        "source": "FFmpeg 8.1.2",
+                    },
+                ],
+            }
+        ),
+        engines_tree,
+    )
+    assert menubar_mod.about_text() == "\n".join(
+        [
+            menubar_mod.ABOUT_TEXT,
+            "",
+            "Dictation engines (downloaded on demand):",
+            "  whisper.cpp v1.9.6 — MIT",
+            "  FFmpeg 8.1.2 — LGPL-2.1-or-later",
+        ]
+    )
