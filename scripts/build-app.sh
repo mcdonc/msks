@@ -516,10 +516,26 @@ fi
 # warm one alike — so the tarball never ships a binary the
 # host's libraries leaked into. otool -L's first line is the
 # binary's own name; every line after it is a dependency, and
-# each must sit under /System or /usr/lib.
+# each must sit under /System or /usr/lib. The tag is written
+# before the guard runs, so a refused retry takes the warm path
+# and fails here again — the remedy is removing vendor/engines,
+# not only the host's leaking keg (the cached binary keeps the
+# link either way).
 for engine in whisper-cli ffmpeg; do
+  bin="$ENGINES_CACHE/bin/$engine"
+  libraries="$(otool -L "$bin")"
+  # otool answers a non-object file with a one-line "is not an
+  # object file" notice on stdout and exit 0 — a mutated cache
+  # file must not pass for an engine it never was, so the
+  # answer's first line is the binary's own name exactly, and
+  # a refusal names what otool said.
+  if [ "$(printf '%s\n' "$libraries" | sed -n 1p)" != "$bin:" ]; then
+    echo "otool cannot read the engines' $engine as a binary:" >&2
+    printf '%s\n' "$libraries" >&2
+    exit 65
+  fi
   leak="$(
-    otool -L "$ENGINES_CACHE/bin/$engine" |
+    printf '%s\n' "$libraries" |
       sed -n '2,$p' | grep -Ev '^[[:space:]]+(/System/|/usr/lib/)' || true
   )"
   if [ -n "$leak" ]; then
