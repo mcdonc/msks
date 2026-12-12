@@ -1,0 +1,1459 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Microvm workspaces for AI coding agents">
+      
+      
+        <meta name="author" content="Chris McDonough">
+      
+      
+        <link rel="canonical" href="https://mcdonc.github.io/msks/0.16.1/macos-app/">
+      
+      
+      
+        <link rel="prev" href="../installation/">
+      
+      
+        <link rel="next" href="../doctor/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.0.71">
+    
+    
+      
+        <title>The macOS app - msks</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.e442bf79.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="msks" class="md-header__button md-logo" aria-label="msks" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            msks
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The macOS app
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="green"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/mcdonc/msks" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    mcdonc/msks
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="msks" class="md-nav__button md-logo" aria-label="msks" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    msks
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/mcdonc/msks" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    mcdonc/msks
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Installation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-two-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#getting-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Getting the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-drag-to-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The drag to Applications
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-gatekeeper-step" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The Gatekeeper step
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-first-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The first run
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-bundle-carries" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the bundle carries
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-terminal-command" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The terminal command
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updating-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Updating the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#removing-the-apps-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing the app's install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The host doctor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../first-run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  First run
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ssh-key/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your ssh key
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The GUI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The TUI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Host Share Mounts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../networking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guest Networking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Workspace Proxies
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../screenshot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The Screenshot Pipe
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../egress-consent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Egress Consent
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  LLM Proxy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../secrets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Secrets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cloning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cloning Workspaces
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving a Workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The CLI Client
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Agent Reference Card
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Daemon Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../nixos/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The NixOS module
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Workspace Images
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Storage
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The HTTP API
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#the-two-install-shapes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The two install shapes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#getting-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Getting the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-drag-to-applications" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The drag to Applications
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-gatekeeper-step" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The Gatekeeper step
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-first-run" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The first run
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#what-the-bundle-carries" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        What the bundle carries
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-terminal-command" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The terminal command
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#updating-the-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Updating the app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#removing-the-apps-install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Removing the app's install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="the-macos-app">The macOS app<a class="headerlink" href="#the-macos-app" title="Permanent link">&para;</a></h1>
+<p>The macOS app carries the whole client in one download: the GUI
+window, the <code>msks</code> CLI, and everything the first run needs to
+create the daemon's VM. The app needs an Apple Silicon Mac (M3
+or newer) with macOS 15 or newer. The first run's host check
+refuses an older chip and prints the one it found.</p>
+<p>The app installs msks by itself. The bundle carries every piece
+the setup runs: its own <code>limactl</code>, the VM template, and the
+daemon's wheel. The <a href="#the-two-install-shapes">two install shapes</a>
+section below puts the app beside the shell tool and says which
+one to pick.</p>
+<h2 id="the-two-install-shapes">The two install shapes<a class="headerlink" href="#the-two-install-shapes" title="Permanent link">&para;</a></h2>
+<p>You install msks on a Mac one of two ways: the app, or the
+shell tool <code>msks-setup-macos-host</code>. The table puts them side by
+side.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>The app</th>
+<th>The shell tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You get it from</td>
+<td>the release page's <code>msks-&lt;version&gt;-macos-arm64.app.zip</code></td>
+<td><code>uvx --python 3.14 --from msks msks-setup-macos-host</code></td>
+</tr>
+<tr>
+<td>Homebrew</td>
+<td>not needed: the bundle carries its own <code>limactl</code></td>
+<td>required: the tool installs Lima and the dictation engines through brew</td>
+</tr>
+<tr>
+<td>sudo at install</td>
+<td>never</td>
+<td>once, to create <code>/opt/msks</code></td>
+</tr>
+<tr>
+<td>Where it lives</td>
+<td><code>~/Library/Application Support/msks/</code>, per-user</td>
+<td><code>/opt/msks/venv</code>, shared by every account</td>
+</tr>
+<tr>
+<td>The <code>msks</code> command</td>
+<td>the onboarding's offer: two shims at <code>~/.local/bin</code></td>
+<td>brew-prefix links into <code>/opt/msks/venv/bin</code></td>
+</tr>
+</tbody>
+</table>
+<p>Pick the app to run msks on your own Mac: the download is the
+whole install. Pick the shell tool to share one install across
+accounts, or to script the setup.</p>
+<p>The two shapes share one msksd VM (<code>~/.lima/msksd</code>) and one
+client config (<code>~/.config/msks/msks.yaml</code>). An existing shell
+install stays as it is: the app never touches <code>/opt/msks</code>. The
+<a href="../installation/#macos-on-apple-silicon-hosts">installation
+chapter</a>
+documents the shell path in full.</p>
+<h2 id="getting-the-app">Getting the app<a class="headerlink" href="#getting-the-app" title="Permanent link">&para;</a></h2>
+<p>Every release publishes the bundle beside the wheels. Open <a href="https://github.com/mcdonc/msks/releases">the
+releases page</a> and take
+<code>msks-&lt;version&gt;-macos-arm64.app.zip</code> from the newest release's
+asset list. The same list carries <code>SHASUMS</code>, which holds the
+zip's sha256 line. Check the download against it from a
+terminal, comparing the printed digest with the zip's line:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="go">shasum -a 256 msks-&lt;version&gt;-macos-arm64.app.zip</span>
+</span></code></pre></div>
+<p>Unzip the file. The zip holds <code>msks.app</code> at its root and is about
+97 MB.</p>
+<h2 id="the-drag-to-applications">The drag to Applications<a class="headerlink" href="#the-drag-to-applications" title="Permanent link">&para;</a></h2>
+<p>Drag <code>msks.app</code> into <code>/Applications</code> before the first open. An
+app opened straight from the download folder can run from a
+read-only copy that macOS builds for it. That copy vanishes when
+the app quits, and the app records nothing from it. On such a run
+the terminal command's row stands down. Its note prints the
+remedy: move the app to <code>/Applications</code>, then re-open the setup
+through <a href="../gui/#the-connection-picker">the connection
+picker</a>'s <strong>Set up this Mac…</strong>
+entry. The shims arrive on that second run. The drag to
+<code>/Applications</code> keeps every launch on persistent ground.</p>
+<h2 id="the-gatekeeper-step">The Gatekeeper step<a class="headerlink" href="#the-gatekeeper-step" title="Permanent link">&para;</a></h2>
+<p>The bundle is ad-hoc signed, without an Apple Developer account
+or notarization. Gatekeeper answers the first open with the
+unidentified-developer wall. Pass the wall once for this version,
+by hand:</p>
+<ol>
+<li>Double-click <code>msks.app</code> once. macOS refuses the open with a
+   dialog about an unidentified developer. Close the dialog.</li>
+<li>Open System Settings, then Privacy &amp; Security. Scroll to the
+   notice about <code>msks.app</code> and click <strong>Open Anyway</strong>.</li>
+</ol>
+<p>The same version then opens with a plain double-click. The wall
+returns once per version, since every release is a fresh
+download. See <a href="#updating-the-app">Updating the app</a>.</p>
+<h2 id="the-first-run">The first run<a class="headerlink" href="#the-first-run" title="Permanent link">&para;</a></h2>
+<p>Open <code>msks.app</code> from <code>/Applications</code>. When no daemon answers,
+the app opens an onboarding window: one row per setup step, with
+each step's output streaming into its row. A failed step shows
+its remedy and a <strong>Resume</strong> button. A half-finished setup picks
+up where it stopped.</p>
+<p>The run does the whole install itself: the msksd VM through the
+bundled <code>limactl</code>, the daemon inside the VM from the bundle's
+own wheel, and the client config under <code>~/.config/msks/</code>. The
+app's own state goes under <code>~/Library/Application Support/msks/</code>.
+The operator is never asked for a shell or a password.</p>
+<p>One row is an offer with its own checkbox: <strong>the terminal
+command</strong>, on by default, writes two shims at <code>~/.local/bin</code>
+that run the bundle's own CLI entry points. The <a href="#the-terminal-command">terminal
+command</a> section covers them. Another row
+is the <strong>login item</strong>, a step the run always takes: it writes a
+LaunchAgent that starts the VM at every login, through the app.
+The <a href="../installation/#the-apps-login-item">login-item
+section</a> documents its
+behavior, including the log file every login start writes.</p>
+<p>The first run also downloads the Debian disk image the VM boots,
+322 MiB. The <a href="../installation/#what-the-macos-apps-first-run-downloads">first-run downloads
+section</a>
+lists what arrives then and what each later workspace image
+carries.</p>
+<p>When the run finishes, the window closes. The app connects
+through the config it wrote, and the workspace list opens.
+<a href="../gui/#creating-a-workspace">Creating a workspace</a> in the GUI
+chapter is the next step.</p>
+<p>When a working install later breaks, the connection picker's
+<strong>Set up this Mac…</strong> entry re-opens the flow. See <a href="../gui/#the-connection-picker">the connection
+picker</a> in the GUI chapter.</p>
+<h2 id="what-the-bundle-carries">What the bundle carries<a class="headerlink" href="#what-the-bundle-carries" title="Permanent link">&para;</a></h2>
+<p>The zip holds the client whole: the GUI, the CLI, and the
+term-popup, frozen with their dependencies over a bundled Python
+3.14. The bundled <code>limactl</code> (Lima 2.3.1, under Apache-2.0) ships
+with its guest agent, the msksd VM template, and the daemon's
+own wheel.</p>
+<p>Three things arrive at first use rather than in the zip:</p>
+<ul>
+<li>the Debian disk image the VM boots, pinned by the template</li>
+<li>every workspace image created afterwards, whose contents and
+  licenses the <a href="../images/">images chapter</a> lists</li>
+<li>the dictation engines, downloaded on the first recording after
+  the app asks (<a href="../gui/#dictation">dictation</a>)</li>
+</ul>
+<h2 id="the-terminal-command">The terminal command<a class="headerlink" href="#the-terminal-command" title="Permanent link">&para;</a></h2>
+<p>The onboarding's offer writes two shims, <code>~/.local/bin/msks</code> and
+<code>~/.local/bin/msks-term-popup</code>, each of which execs the bundle's
+own entry point by absolute path. A bare <code>msks</code> in any shell then
+runs the app's client against the app's daemon:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="go">msks ls</span>
+</span></code></pre></div>
+<p>A file the app did not write stays at a shim path untouched.
+The row shows it as kept, and the <code>msks</code> command stays whatever
+it was.</p>
+<p>The offer's row also prints a line for a shell whose <code>PATH</code> lacks
+<code>~/.local/bin</code>. A GUI process never carries the directory, and
+the row prints the line on every run of the setup:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="go">export PATH="$HOME/.local/bin:$PATH"</span>
+</span></code></pre></div>
+<p>The app never edits the profile itself.</p>
+<p>The GUI is self-sufficient without the command. The CLI is also
+reachable through the bundle's own binary, without the shims:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="go">/Applications/msks.app/Contents/MacOS/msks --cli ls</span>
+</span></code></pre></div>
+<p>A terminal the GUI opens runs the same client over the same
+config as the <code>msks</code> command.</p>
+<h2 id="updating-the-app">Updating the app<a class="headerlink" href="#updating-the-app" title="Permanent link">&para;</a></h2>
+<p>The app tells you when a release stands above it. The launch
+check reads the latest release from GitHub, and a banner above
+the workspace list offers <strong>Download</strong> while a newer one
+stands. The Settings tab carries the check's row and a <strong>Check
+for updates…</strong> button. The <a href="../installation/#updating-the-app-from-the-app">install
+chapter</a>
+documents the flow in full.</p>
+<p>The <strong>Download</strong> button fetches the release's zip into your
+Downloads folder and reveals it in Finder. A new release is a
+new zip either way: drag it over the old <code>msks.app</code> in
+<code>/Applications</code>. The new version shows Gatekeeper's wall once.
+Pass it the same way as the first install: every build carries
+a fresh ad-hoc signature. The login item keeps working across
+the swap: it resolves the app by its bundle identifier, never
+by its path. The shims keep working too, since they exec the
+same path inside the new bundle.</p>
+<h2 id="removing-the-apps-install">Removing the app's install<a class="headerlink" href="#removing-the-apps-install" title="Permanent link">&para;</a></h2>
+<p>The Settings page carries a <strong>Remove msks from this Mac…</strong> button.
+It opens a window that lists every piece the app created, with
+its path and size, before it deletes anything. The <a href="../installation/#removing-the-apps-install-from-a-mac">removal
+section</a>
+documents the action in full. <code>msks.app</code> itself stays: drag it to
+the Trash to finish.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 Chris McDonough
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":[],"redirect":null,"search":"../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a2388154.min.js"></script>
+      
+    
+  </body>
+</html>
