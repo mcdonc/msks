@@ -6,10 +6,12 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.16.0] - 2026-12-12
+
 ### Added
 
 - **`msks --version` (#1464).** Prints this client's version
-  word and exits — `msks 0.15.2`. The ask answers before any
+  word and exits — `msks 0.16.0`. The ask answers before any
   config read or daemon contact, so it works on a broken
   install too. On a Mac with the app bundle,
   `msks.app/Contents/MacOS/msks --version` prints the same
