@@ -137,6 +137,10 @@ Three things arrive at first use rather than in the zip:
 - the dictation engines, downloaded on the first recording after
   the app asks ([dictation](gui.md#dictation))
 
+The first recording asks macOS for the microphone too. The
+prompt shows msks's name, and the recording captures once the
+microphone is granted.
+
 ## The terminal command
 
 The onboarding's offer writes two shims, `~/.local/bin/msks` and

@@ -6,6 +6,17 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **macOS app: dictation never transcribed (#1505).** The app's
+  hardened-runtime signature carried no microphone entitlement.
+  macOS denied the microphone with no prompt at all, and a
+  recording held no speech: the start tone played, but nothing
+  reached the clipboard. The bundle now signs with
+  `com.apple.security.device.audio-input`, and the build refuses
+  a bundle whose signature lost the key. Update the app, then
+  click record and allow the microphone.
+
 ## \[v0.16.2] - 2026-12-12
 
 ### Fixed
