@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.16.3] - 2026-12-12
+
 ### Changed
 
 - **`msks-preflight` finishes in minutes, every run (#1504).** The
