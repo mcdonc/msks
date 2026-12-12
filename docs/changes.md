@@ -27,12 +27,11 @@ tagged `vX.Y.Z`.
   report.
 
 - **CI's unit job carries an eight-minute suite budget (#1509).**
-  The `unit-tests` step runs under `timeout`, so a wedged run fails
-  the job at the budget with an error message that points at the
-  log tail, instead of sitting silent until the job's own timeout
-  expires. A healthy run finishes the suite in about five minutes.
-  The job's timeout drops from 60 minutes to 12 as the backstop for
-  a stall outside the tests step.
+  The `unit-tests` step runs under `timeout`. A wedged run fails
+  the job at the budget, and the step's error message points at
+  the log tail. A healthy run finishes the suite in about five
+  minutes. The job's timeout drops from 60 minutes to 12 as the
+  backstop for a stall outside the tests step.
 
 ### Fixed
 
