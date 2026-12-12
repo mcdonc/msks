@@ -1166,7 +1166,25 @@ codesign --force --sign - --timestamp=none \
   "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | sed 's/^/   /'
 note "runtime entitlements:"
-codesign -d --entitlements - "$CONT/MacOS/msks" 2>&1 | sed 's/^/     /' || true
+ENTITLEMENTS="$(codesign -d --entitlements - "$CONT/MacOS/msks" 2>&1)" || true
+printf '%s\n' "$ENTITLEMENTS" | sed 's/^/     /'
+# The microphone key is part of the signing contract (#1505):
+# under the hardened runtime tccd refuses to prompt for
+# kTCCServiceMicrophone unless the responsible app's signature
+# carries com.apple.security.device.audio-input, and denies the
+# request outright. The dictate pill's capture child (the
+# pw-record shim's ffmpeg) then records nothing while the start
+# tone still plays. A bundle whose signature lost the key fails
+# here rather than shipping a muted dictation.
+case "$ENTITLEMENTS" in
+*com.apple.security.device.audio-input*) ;;
+*)
+  echo "the bundle's entitlements carry no microphone key" \
+    "(com.apple.security.device.audio-input):" >&2
+  echo "   $ENTITLEMENTS" >&2
+  exit 65
+  ;;
+esac
 
 # The Gatekeeper answer is part of the contract: an ad-hoc
 # build is the designed unidentified-developer shape —

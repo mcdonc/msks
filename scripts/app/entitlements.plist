@@ -26,5 +26,16 @@
 	     error. It costs nothing under ad-hoc signing. -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
+	<!-- audio-input: under the hardened runtime, tccd refuses to
+	     show the microphone prompt unless the responsible app's
+	     signature carries this key. It denies the request
+	     outright, and the dictate pill's capture child (the
+	     pw-record shim's ffmpeg) records nothing while the start
+	     tone still plays (#1505, read off tccd's own log on
+	     macOS 27.2, arm64). NSMicrophoneUsageDescription in
+	     Info.plist names the prompt's text; this key is what
+	     lets the prompt appear at all. -->
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
 </dict>
 </plist>
