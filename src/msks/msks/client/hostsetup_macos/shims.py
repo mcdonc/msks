@@ -45,9 +45,8 @@ whose site-packages carry ``msks`` (the launcher execs the
 interpreter with its own path as ``argv[0]``, so
 ``sys.executable`` resolves to it, and the build pins that
 exec argv, #1496; the GUI's own door was verified live
-against the running VM's daemon), so a
-shell the GUI
-opens and a shim-opened CLI are the same client over the same
+against the running VM's daemon), so a shell the GUI opens
+and a shim-opened CLI are the same client over the same
 config.
 """
 

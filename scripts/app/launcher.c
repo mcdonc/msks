@@ -135,11 +135,11 @@ int main(int argc, char **argv) {
      * prepends its own module — the CLI answered `msks: No such
      * option: -m` and no shell opened. Python replaces
      * sys.argv[0] for -m itself, and the app's identity is
-     * untouched: AppKit's bundle association follows the
-     * process LaunchServices started, and the interpreter's
-     * path — the argv[0] the exec carries — stays inside the
-     * .app tree, so a mainBundle lookup by argv[0]'s
-     * ancestors still resolves to this bundle. */
+     * untouched: argv[0] feeds nothing the app reads — bundle
+     * lookups follow the exec'd executable's path (the
+     * interpreter, which this change does not touch), and the
+     * Dock and menu-bar identity follows the process
+     * LaunchServices started. */
     char *new_argv[argc + 6];
     int n = 0;
     int first = 1;

@@ -161,11 +161,15 @@ PREFIX="$CONT/Resources/Python"
 PY="$PREFIX/bin/python3.14"
 T_START=$(date +%s)
 # A failing build leaves no scratch behind: the requirements
-# temp file and the exec-argv pin's scratch tree are the only
-# artifacts the build creates outside dist/ and vendor/.
+# temp file, the exec-argv pin's scratch tree, and the
+# --start-vm arm's two probe trees are the only artifacts the
+# build creates outside dist/ and vendor/, and the EXIT trap
+# owns them all.
 REQ="$(mktemp "${TMPDIR:-/tmp}/msks-client-requirements.XXXXXX")"
 ARGV_TREE=""
-trap 'rm -f "$REQ"; rm -rf "${ARGV_TREE:-}"' EXIT
+ARM_HOME=""
+ARM_LIMA=""
+trap 'rm -f "$REQ"; rm -rf "${ARGV_TREE:-}" "${ARM_HOME:-}" "${ARM_LIMA:-}"' EXIT
 
 step() { printf '\n== %s\n' "$*"; }
 note() { printf '   %s\n' "$*"; }
@@ -1035,7 +1039,7 @@ ARM_LOG="$ARM_HOME/Library/Logs/msksd-vm-agent.log"
 if [ ! -s "$ARM_LOG" ] || ! grep -q "limactl start msksd" "$ARM_LOG"; then
   echo "the --start-vm arm did not reach the login log (the stub's" >&2
   echo "mapping, the module, or the bundled limactl broke):" >&2
-  cat "$ARM_LOG" 2>/dev/null >&2
+  cat "$ARM_LOG" >&2 2>/dev/null || true
   chmod 755 "$ARM_LIMA"
   rm -rf "$ARM_HOME" "$ARM_LIMA"
   exit 1
