@@ -132,8 +132,9 @@ def build_flow(home: Path) -> AppFlow:
 def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
     """The app's caller over the fake runner, every host shape
     faked: darwin on arm64, the home relocated, the client's
-    config tree relocated, the direct probes (the chip-class
-    sysctl read, the agent's launchctl) answered from a table —
+    config tree relocated, the shims' ground relocated with it
+    (#1497), the direct probes (the chip-class sysctl read,
+    the agent's launchctl) answered from a table —
     a test run never touches the host's own launchd — and the
     listener probe stubbed reachable, so the flow runs its real
     phase bodies against canned answers alone."""
@@ -146,6 +147,12 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
     monkeypatch.setenv("MSKSC_CONFIG_DIR", str(tmp_path / "config"))
     agents = home / "Library" / "LaunchAgents" / "agent.plist"
     logs = home / "Library" / "Logs" / "agent.log"
+    # The shims' ground (#1497) joins the walked names: LOCAL_BIN
+    # expands the real HOME at import, so the home relocation
+    # above leaves it aimed at the operator's own ~/.local/bin.
+    # Walked onto every binding that carries it (shims' own and
+    # the package's re-export), a test that forgets its own
+    # patch cannot write the operator's real shims.
     for sub in (*mac.SUBMODULES, mac):
         monkeypatch.setattr(
             sub, "MAC_CA", tmp_path / "config" / "ca.pem", raising=False
@@ -155,6 +162,9 @@ def flow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AppFlow:
         )
         monkeypatch.setattr(sub, "AGENT_PLIST", agents, raising=False)
         monkeypatch.setattr(sub, "AGENT_LOG", logs, raising=False)
+        monkeypatch.setattr(
+            sub, "LOCAL_BIN", home / ".local" / "bin", raising=False
+        )
         monkeypatch.setattr(
             sub,
             "verify_daemon",
@@ -258,15 +268,24 @@ def test_no_phase_ever_forms_a_sudo_or_brew_argv(flow: AppFlow) -> None:
         assert "brew " not in " ".join(command.argv)
 
 
-def test_the_writes_stay_inside_the_per_user_roots(flow: AppFlow) -> None:
+def test_the_writes_stay_inside_the_per_user_roots(
+    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The writes-tree contract (#1457): the only trees the flow
     writes under the relocated home are the per-user roots the
     phases own — the app's own state root, the VM's ``~/.lima``,
     the client's ``~/.config/msks``, the LaunchAgents and the
-    Logs the login item lands; nothing else appears."""
+    Logs the login item lands — and, with a bundle behind the
+    flow (#1497), the shims' ``~/.local/bin`` (planted outside
+    the home, so the scan grades the flow's own writes alone).
+    The pair's presence under the relocated home pins the
+    fixture's ground relocation: a dropped relocation fails
+    here loudly, the pair missing under the home. Nothing else
+    appears."""
+    monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home).parent))
     flow.run(Recorder())
     home = Path(flow.home)
-    roots = {".lima", ".config"}
+    roots = {".lima", ".config", ".local"}
     library = {"Application Support", "LaunchAgents", "Logs"}
     for path in home.rglob("*"):
         rel = path.relative_to(home)
@@ -279,6 +298,13 @@ def test_the_writes_stay_inside_the_per_user_roots(flow: AppFlow) -> None:
     # the app's own tree carries the onboarding state alone
     support = home / "Library" / "Application Support" / "msks"
     assert [p.name for p in support.iterdir()] == ["onboarding.json"]
+    # the shims' pair is the .local tree's whole content: it
+    # stands under the relocated home (the fixture's ground,
+    # #1497), never on the operator's real ~/.local/bin — a
+    # dropped relocation answers the empty pair here, loudly
+    assert [p.name for p in (home / ".local").glob("*")] == ["bin"]
+    pair = sorted(p.name for p in (home / ".local" / "bin").glob("*"))
+    assert pair == ["msks", "msks-term-popup"]
 
 
 def test_a_failure_at_the_bootstrap_surfaces_the_remedy_and_resumes(
@@ -1595,7 +1621,6 @@ def test_the_cli_link_lands_the_shims_over_the_bundle(
     local = Path(flow.home) / ".local" / "bin"
     contents = fake_bundle(Path(flow.home))
     monkeypatch.setattr(flow, "contents", contents)
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     events = Recorder()
     assert flow.run(events) is True
     assert events.landed[-1][0] == "Terminal command"
@@ -1614,7 +1639,6 @@ def test_the_cli_link_off_writes_nothing(
     nothing is written to ``~/.local/bin`` — the dir itself
     never appears."""
     local = Path(flow.home) / ".local" / "bin"
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     flow.install_command = False
     events = Recorder()
     assert flow.run(events) is True
@@ -1634,7 +1658,6 @@ def test_a_foreign_shim_is_kept_and_named(
     local.mkdir(parents=True)
     (local / "msks").write_text("#!/bin/sh\n# someone else's\n")
     monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     events = Recorder()
     assert flow.run(events) is True
     assert (local / "msks").read_text() == "#!/bin/sh\n# someone else's\n"
@@ -1650,7 +1673,6 @@ def test_the_rerun_refreshes_the_apps_own_shims(
     rewritten body execs the fresh path), never a refusal."""
     local = Path(flow.home) / ".local" / "bin"
     monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     assert flow.run(Recorder()) is True
     first = (local / "msks").read_text()
     assert flow.run(Recorder()) is True
@@ -1664,9 +1686,7 @@ def test_the_path_note_prints_when_the_bin_dir_is_not_on_the_path(
     the shell's PATH does not carry ``~/.local/bin`` — the
     profile stays the operator's own to edit (the Homebrew
     shape)."""
-    local = Path(flow.home) / ".local" / "bin"
     monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: False)
     events = Recorder()
@@ -1726,9 +1746,6 @@ def test_the_login_item_writes_the_open_program_over_the_bundle(
 
     contents = fake_bundle(Path(flow.home))
     monkeypatch.setattr(flow, "contents", contents)
-    monkeypatch.setattr(
-        mac.shims, "LOCAL_BIN", Path(flow.home) / ".local" / "bin"
-    )
     events = Recorder()
     assert flow.run(events) is True
     landed = {name: outcome for name, outcome, _ in events.landed}
@@ -1766,9 +1783,6 @@ def test_a_translocated_first_run_records_no_path_anywhere(
     mount = Path(flow.home) / "AppTranslocation" / "d4c1-uuid" / "d"
     contents = fake_bundle(Path(flow.home), root=mount)
     monkeypatch.setattr(flow, "contents", contents)
-    monkeypatch.setattr(
-        mac.shims, "LOCAL_BIN", Path(flow.home) / ".local" / "bin"
-    )
     events = Recorder()
     assert flow.run(events) is True
     landed = {name: outcome for name, outcome, _ in events.landed}
@@ -2017,9 +2031,7 @@ def test_the_path_note_stays_silent_when_the_dir_is_on_the_path(
     """The PATH note's quiet arm (#1458): a shell whose PATH
     carries ``~/.local/bin`` prints no export line — the row
     lands the shims and says nothing about the PATH."""
-    local = Path(flow.home) / ".local" / "bin"
     monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
-    monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
     monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: True)
     events = Recorder()
     assert flow.run(events) is True
