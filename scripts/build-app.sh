@@ -91,7 +91,12 @@ FFMPEG_SHA256=464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c
 # encoder, the file and pipe protocols, the aresample filter
 # chain, and the decoders the device can hand over. Nothing
 # else — no network, no muxers beyond the one, no GPL anywhere.
-FFMPEG_CONFIGURE="--disable-gpl --disable-nonfree --disable-version3 --disable-doc --disable-programs --enable-ffmpeg --disable-ffprobe --disable-ffplay --disable-everything --enable-avdevice --enable-indev=avfoundation --enable-muxer=pcm_s16le --enable-encoder=pcm_s16le --enable-protocol=file,pipe --enable-filter=aresample,aformat,anull,abuffer,buffer --enable-decoder=aac,pcm_s16le,pcm_f32le --enable-swresample --arch=arm64"
+# The xlib/libxcb/libdrm kills keep the build host's X libraries
+# out of the link: configure autodetects a Homebrew libX11 and
+# adds it to the binary's libraries wholesale (#1502), and the
+# engines must run on a Mac with no Homebrew. The linkage guard
+# below enforces the same contract on whatever the host carried.
+FFMPEG_CONFIGURE="--disable-gpl --disable-nonfree --disable-version3 --disable-doc --disable-programs --enable-ffmpeg --disable-ffprobe --disable-ffplay --disable-everything --enable-avdevice --enable-indev=avfoundation --enable-muxer=pcm_s16le --enable-encoder=pcm_s16le --enable-protocol=file,pipe --enable-filter=aresample,aformat,anull,abuffer,buffer --enable-decoder=aac,pcm_s16le,pcm_f32le --enable-swresample --arch=arm64 --disable-xlib --disable-libxcb --disable-libdrm"
 
 # --- arguments ----------------------------------------------------
 
@@ -410,8 +415,13 @@ command -v cmake >/dev/null || {
 
 step "the dictation engines: whisper.cpp and FFmpeg, from pinned source"
 ENGINES_CACHE="$ROOT/vendor/engines"
+# The cache's key: the pinned versions AND the ffmpeg configure
+# line — a configure change over the same versions must rebuild,
+# or a warm cache keeps shipping the old binary (#1502: the fix
+# would never have landed with the versions alone as the key).
+ENGINES_TAG="${WHISPER_VERSION}+${FFMPEG_VERSION}+$(printf '%s' "$FFMPEG_CONFIGURE" | shasum -a 256 | cut -d' ' -f1)"
 mkdir -p "$ROOT/vendor" "$ENGINES_CACHE/bin"
-if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSION}+${FFMPEG_VERSION}" ] ||
+if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "$ENGINES_TAG" ] ||
   [ ! -x "$ENGINES_CACHE/bin/whisper-cli" ] ||
   [ ! -x "$ENGINES_CACHE/bin/ffmpeg" ]; then
   rm -rf "$ENGINES_CACHE"
@@ -441,9 +451,12 @@ if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSI
 
   # FFmpeg: pinned source, the minimal LGPL configuration the
   # pins and SOURCE.txt record. --disable-everything keeps the
-  # closure to the named components; the build needs no
-  # third-party library, so the binary links system frameworks
-  # alone (verified: otool -L answers only /System and /usr/lib).
+  # closure to the named components; the xlib/libxcb/libdrm
+  # kills keep the build host's X libraries out of the link
+  # (#1502 — configure autodetects a Homebrew libX11 and adds it
+  # to the binary's libraries wholesale), and the linkage guard
+  # below refuses whatever else the host offered: the binary
+  # must name system frameworks alone.
   if [ ! -f "$ROOT/vendor/ffmpeg-src.tar.xz" ]; then
     curl -sL -o "$ROOT/vendor/ffmpeg-src.tar.xz.part" "$FFMPEG_URL"
     mv "$ROOT/vendor/ffmpeg-src.tar.xz.part" "$ROOT/vendor/ffmpeg-src.tar.xz"
@@ -476,7 +489,29 @@ if [ "$(cat "$ROOT/vendor/engines.tag" 2>/dev/null || true)" != "${WHISPER_VERSI
     echo "configure line must name it" >&2
     exit 65
   }
-  echo "${WHISPER_VERSION}+${FFMPEG_VERSION}" >"$ROOT/vendor/engines.tag"
+
+  # The linkage guard (#1502): every library the engines name
+  # must be the system's own. A build host's autodetected X11 —
+  # a Homebrew libX11 landing in the binary's libraries
+  # wholesale — dyld-aborts the engine at the user's first
+  # recording on any Mac without that keg, Homebrew machines
+  # included. otool -L's first line is the binary's own name;
+  # every line after it is a dependency, and each must sit
+  # under /System or /usr/lib.
+  for engine in whisper-cli ffmpeg; do
+    leak="$(
+      otool -L "$ENGINES_CACHE/bin/$engine" |
+        sed -n '2,$p' | grep -Ev '^[[:space:]]+(/System/|/usr/lib/)' || true
+    )"
+    if [ -n "$leak" ]; then
+      echo "the built $engine links a library outside the system:" >&2
+      printf '%s\n' "$leak" >&2
+      echo "the engines must run on a Mac with no Homebrew (#1502);" >&2
+      echo "the configure line must disable the host's X libraries" >&2
+      exit 65
+    fi
+  done
+  echo "$ENGINES_TAG" >"$ROOT/vendor/engines.tag"
 fi
 note "vendor/engines/bin: whisper-cli $(
   du -sh "$ENGINES_CACHE/bin/whisper-cli" | cut -f1

@@ -6,6 +6,21 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **macOS app: dictation capture on a fresh install (#1502).**
+  The 0.16.1 engines tarball's `ffmpeg` linked the build
+  host's Homebrew libX11 at an absolute path, so the capture
+  engine died at launch
+  (`dyld: Library not loaded: /opt/homebrew/opt/libx11/...`)
+  on every Mac without that keg — Homebrew Macs included. The
+  ffmpeg configure now disables xlib, libxcb, and libdrm, and
+  the app build refuses any engine binary that links a library
+  outside the system. The fixed engines ship with the next
+  release; a 0.16.1 install heals by updating the app — the
+  first recording re-verifies the tree against the new pins and
+  downloads the fixed engines.
+
 ## \[v0.16.1] - 2026-12-12
 
 ### Fixed
