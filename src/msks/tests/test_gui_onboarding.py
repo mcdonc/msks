@@ -302,6 +302,7 @@ def test_the_writes_stay_inside_the_per_user_roots(
     # stands under the relocated home (the fixture's ground,
     # #1497), never on the operator's real ~/.local/bin — a
     # dropped relocation answers the empty pair here, loudly
+    assert [p.name for p in (home / ".local").glob("*")] == ["bin"]
     pair = sorted(p.name for p in (home / ".local" / "bin").glob("*"))
     assert pair == ["msks", "msks-term-popup"]
 
