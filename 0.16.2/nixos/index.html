@@ -1,0 +1,1882 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Microvm workspaces for AI coding agents">
+      
+      
+        <meta name="author" content="Chris McDonough">
+      
+      
+        <link rel="canonical" href="https://mcdonc.github.io/msks/0.16.2/nixos/">
+      
+      
+      
+        <link rel="prev" href="../config/">
+      
+      
+        <link rel="next" href="../images/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.0.71">
+    
+    
+      
+        <title>The NixOS module - msks</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.e442bf79.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="msks" class="md-header__button md-logo" aria-label="msks" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            msks
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              The NixOS module
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="green"  aria-hidden="true"  type="radio" name="__palette" id="__palette_0">
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/mcdonc/msks" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    mcdonc/msks
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="msks" class="md-nav__button md-logo" aria-label="msks" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    msks
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/mcdonc/msks" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    mcdonc/msks
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../installation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Installation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../macos-app/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The macOS app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doctor/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The host doctor
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../first-run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  First run
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ssh-key/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Your ssh key
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The GUI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tui/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The TUI
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mounts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Host Share Mounts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../networking/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Guest Networking
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../proxies/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Workspace Proxies
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../screenshot/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The Screenshot Pipe
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../egress-consent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Egress Consent
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../llm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  LLM Proxy
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../secrets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Secrets
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cloning/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Cloning Workspaces
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../transfer/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Moving a Workspace
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../cli/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The CLI Client
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../agents/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Agent Reference Card
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../config/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Daemon Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The NixOS module
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The NixOS module
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#installing-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Installing the module
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Installing the module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-package-the-module-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The package the module runs
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-listener" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The listener
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The listener">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#connecting-the-client" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Connecting the client
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-tcp-listener-for-remote-clients" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The TCP listener for remote clients
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#every-daemon-key-and-the-hosts-client-config" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Every daemon key, and the host's client config
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-llm-proxy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The LLM proxy
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#egress" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Egress
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#host-shares" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host shares
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#seed-images-and-storage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Seed images and storage
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Secrets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrading
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../images/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Workspace Images
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../storage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Storage
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The HTTP API
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development environment
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#installing-the-module" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Installing the module
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Installing the module">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-package-the-module-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The package the module runs
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-listener" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The listener
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The listener">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#connecting-the-client" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Connecting the client
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-tcp-listener-for-remote-clients" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The TCP listener for remote clients
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#every-daemon-key-and-the-hosts-client-config" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Every daemon key, and the host's client config
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-llm-proxy" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The LLM proxy
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#egress" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Egress
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#host-shares" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Host shares
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#seed-images-and-storage" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Seed images and storage
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#secrets" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Secrets
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#upgrading" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Upgrading
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="the-nixos-module">The NixOS module<a class="headerlink" href="#the-nixos-module" title="Permanent link">&para;</a></h1>
+<p>This chapter shows the NixOS install and then configures the daemon
+and the host's client, area by area, in Nix. Every example sits in the
+same two settings layers: <code>services.msksd.settings</code> writes the
+daemon's <code>msksd.yaml</code>, and <code>programs.msks.settings</code> writes the host's
+client config. <a href="#every-daemon-key-and-the-hosts-client-config">Every daemon key, and the host's client
+config</a> states the
+rules both layers follow.</p>
+<h2 id="installing-the-module">Installing the module<a class="headerlink" href="#installing-the-module" title="Permanent link">&para;</a></h2>
+<p>A NixOS host gets the whole install from the flake at
+<code>github:mcdonc/msks</code>. Add the flake as an input, import the module, and
+enable the service:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="p">{</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>  inputs<span class="o">.</span>msks<span class="o">.</span><span class="ss">url</span> <span class="o">=</span> <span class="s2">"github:mcdonc/msks"</span><span class="p">;</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>  <span class="ss">outputs</span> <span class="o">=</span> <span class="p">{</span> self<span class="p">,</span> nixpkgs<span class="p">,</span> msks <span class="p">}:</span> <span class="p">{</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    nixosConfigurations<span class="o">.</span><span class="ss">myhost</span> <span class="o">=</span> nixpkgs<span class="o">.</span>lib<span class="o">.</span>nixosSystem <span class="p">{</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>      <span class="ss">system</span> <span class="o">=</span> <span class="s2">"x86_64-linux"</span><span class="p">;</span>
+</span><span id="__span-0-7"><a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>      <span class="ss">modules</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-0-8"><a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>        msks<span class="o">.</span>nixosModules<span class="o">.</span>msks
+</span><span id="__span-0-9"><a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>        <span class="p">{</span>
+</span><span id="__span-0-10"><a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>          services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">enable</span> <span class="o">=</span> <span class="no">true</span><span class="p">;</span>
+</span><span id="__span-0-11"><a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>        <span class="p">}</span>
+</span><span id="__span-0-12"><a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>      <span class="p">];</span>
+</span><span id="__span-0-13"><a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>    <span class="p">};</span>
+</span><span id="__span-0-14"><a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>  <span class="p">};</span>
+</span><span id="__span-0-15"><a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>A bare <code>services.msksd.enable = true</code> serves the daemon's API on a
+unix socket at <code>/run/msks/msksd.sock</code>, shared with the <code>msks</code> group. A
+local user is the one who sets nothing, so the socket is the module's
+default. An account joins that group through
+<code>services.msksd.operators</code> (the default is empty; see <a href="#connecting-the-client">Connecting the
+client</a>). The shell that ran the switch keeps
+the groups it started with, and the connect note names what its
+session needs before the first <code>msks</code>. A client on another host needs
+the TCP listener, which comes
+with <code>services.msksd.tcp.enable = true</code> (see <a href="#the-listener">The listener</a>).</p>
+<p>Egress is on by default, and the unit finds its uplink itself. At each
+start it reads the host's default-route interface (<code>ip route show
+default</code>) and hands it to the daemon as <code>MSKSD_EGRESS_UPLINK</code>. A
+default route that moves between boots needs no change in the config.
+Set <code>services.msksd.egress.uplink</code> to a name when the default route is
+not the interface to NAT behind. A start that finds no default route
+fails, and the journal says to set the option; the unit retries until a
+route appears. A route that moves while the daemon runs needs a
+restart.</p>
+<p>A bare enable leaves the image catalog empty, and <code>msks create</code>
+refuses until the catalog holds an image. <a href="#seed-images-and-storage">Seed images and
+storage</a> walks a fresh host from
+<code>services.msksd.enable = true</code> to <code>msks create</code>. Three paved paths
+fill the catalog: one line through the flake's own guest archive,
+an import from the published channel, and the TUI's import picker.</p>
+<p>The module has two halves, the way NixOS splits <code>programs.ssh</code> from
+<code>services.openssh</code>: <code>services.msksd</code> is the daemon, and <code>programs.msks</code>
+is the client on the host. Importing the module alone installs
+nothing. The daemon's host configuration applies when
+<code>services.msksd.enable</code> is set, and the client's when
+<code>programs.msks.enable</code> is set, which the daemon turns on by default.</p>
+<p>Setting <code>services.msksd.enable = true</code> does five things:</p>
+<ul>
+<li><strong>The binaries on PATH.</strong> The msks console scripts (<code>msks</code>, <code>msksd</code>,
+  <code>msks-term-popup</code>, the <code>msks-setup-*</code> tools) go on the system PATH for
+  every user of the host. They are the same derivation the service unit
+  runs.</li>
+<li><strong>The service.</strong> <code>msksd.service</code> starts at boot as the dedicated
+  <code>msksd</code> system user. The user reaches <code>/dev/kvm</code> through the <code>kvm</code>
+  group.</li>
+<li><strong>The socket listener, and the access group.</strong> The daemon serves
+  its API at <code>/run/msks/msksd.sock</code>, authenticating each client by
+  its peer credential. The module creates the <code>msks</code> access group,
+  shares the socket with it, and <code>services.msksd.operators</code> names
+  the accounts that join it (see <a href="#the-listener">The listener</a>).</li>
+<li><strong>The settings files, and the client.</strong> The module generates
+  <code>msksd.yaml</code> into the nix store at build time, with every tool path
+  pointing into the store. The one exception is <code>virtiofsd_as</code>, the
+  host-share helper, which points at the setuid wrapper the module
+  installs under <code>/run/wrappers/bin</code> (see <a href="#host-shares">Host
+  shares</a>). It also turns <code>programs.msks</code> on: the
+  host's client config at <code>/etc/msks/msks.yaml</code>, the system file every
+  <code>msks</code> on the host reads under the user's own
+  <code>~/.config/msks/msks.yaml</code>. Both files
+  take more keys through <code>services.msksd.settings</code> and
+  <code>programs.msks.settings</code>. See <a href="#every-daemon-key-and-the-hosts-client-config">Every daemon key, and the host's client
+  config</a>.</li>
+<li><strong>The egress stack.</strong> With egress enabled the unit carries ambient
+  <code>CAP_NET_ADMIN</code> and <code>CAP_NET_BIND_SERVICE</code>, loads the tun and nftables
+  kernel modules, sets <code>net.ipv4.ip_forward = 1</code>, and resolves the
+  uplink at each start (see <code>egress.uplink</code> above). With
+  <code>egress.enable = false</code> the egress capability and the kernel modules
+  stay off, and a workspace boots without a NIC.</li>
+</ul>
+<h3 id="the-package-the-module-runs">The package the module runs<a class="headerlink" href="#the-package-the-module-runs" title="Permanent link">&para;</a></h3>
+<p>The default <code>services.msksd.package</code> is the flake's own pinned
+build: <code>msks.packages.&lt;system&gt;.msksd</code>, built against the nixpkgs
+revision the msks flake pins. The daemon's dependencies come from
+that pin, so the host's own nixpkgs carries none of them. The
+unit, the PATH binaries, and the daemon closure are one
+derivation. The tools the generated settings file pins (qemu-img,
+virtiofsd, cloud-hypervisor, the rest) still come from the host's
+own nixpkgs.
+An aarch64 host gets <code>msks.packages.aarch64-linux.msksd</code> by the
+same default.</p>
+<p>The GUI is in the closure. The package builds the Qt binding,
+its shiboken6 runtime, and the terminal's VT library from the
+exact PyPI wheels the project's lock pins
+(<code>nix/pyside6-essentials-pkg.nix</code>, <code>nix/shiboken6-pkg.nix</code>,
+<code>nix/pyghostty-pkg.nix</code>), patched against the pinned set's
+system libraries. A bare <code>msks</code> on a module host opens the
+window, and the embedded terminal loads its library from the
+wheel. The wheels install about 260 MB. The system libraries
+they link add about 85 MB more, for about 346 MB of closure
+growth over the build without them.
+A host that composes its own package owns the GUI's standing
+the same way it owns the daemon's dependencies.</p>
+<p>A host that overrides <code>services.msksd.package</code> owns the
+composition it points at. The module verifies nothing about it,
+and this chapter documents no recipe for building one. The
+wheel's dependency floors in <code>pyproject.toml</code> are the contract
+an override must satisfy. A miss fails the wheel's runtime-deps
+check at build time.</p>
+<p>Under the daemon, <code>programs.msks.package</code> defaults to
+<code>services.msksd.package</code>, so the PATH binaries come from the same
+derivation. Pinning <code>programs.msks.package</code> alone changes only
+the PATH binaries. A host that runs the client alone pins
+<code>programs.msks.package</code> the same way.</p>
+<h2 id="the-listener">The listener<a class="headerlink" href="#the-listener" title="Permanent link">&para;</a></h2>
+<p>The module's API has two listeners: the unix socket for a client on
+the host, and the TCP listener for a client on another host.</p>
+<h3 id="connecting-the-client">Connecting the client<a class="headerlink" href="#connecting-the-client" title="Permanent link">&para;</a></h3>
+<p>The daemon's API listens on the unix socket <code>/run/msks/msksd.sock</code> by
+default. Peer-credential authentication identifies each client, so a
+connection needs neither a token nor a TLS certificate. The host's
+client config carries that path, so a bare <code>msks</code> on the host needs
+no variable. Access is the <code>msks</code> group, the access group
+<code>msks-setup-debian</code> and <code>msks-setup-fedora</code> create too. List the
+accounts that run <code>msks</code> on the host:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">operators</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"alice"</span> <span class="p">];</span>  <span class="c1"># the accounts that run msks here</span>
+</span></code></pre></div>
+<p>The module adds each account in <code>services.msksd.operators</code> to the
+group. The membership is a line in <code>/etc/group</code>, so an account the host
+seeded outside its NixOS config (<code>users.mutableUsers</code>) joins with its
+shell and password untouched. <code>users.users.&lt;name&gt;.extraGroups = [ "msks" ]</code>
+makes the same grant for an account the config declares.</p>
+<p>A session picks the membership up at its next login. A shell that was
+already open, such as a terminal tab from before the switch, keeps the
+groups it started with. Its <code>msks</code> answers:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>msks: cannot reach http://unix: [Errno 13] Permission denied
+</span></code></pre></div>
+<p>The refusal is the socket directory, not the daemon: <code>/run/msks</code> is
+0750 <code>msksd:msks</code>, and a session without the group cannot walk into
+it. Three things make the session current.
+<code>newgrp msks</code> starts a subshell that carries the group, and is the
+per-shell fix. A log out and back in gives the account's next login
+the group. On a desktop, the whole display session needs that
+restart, because every window it opens shares its group set. A reboot
+has the same effect. The account that ran the <code>nixos-rebuild switch</code>
+needs one of the three before its first <code>msks</code>.</p>
+<p>The unit owns <code>/run/msks</code> through its <code>RuntimeDirectory</code>. The module
+adds the <code>msks</code> group to the unit's <code>SupplementaryGroups</code>, and the
+daemon moves the socket file into it at bind (mode 0660). The peer
+policy passes the daemon's own uid and the group's members. Every
+other account is refused at connect. A host that turns on the TCP
+listener gives those accounts the token path instead. Under the
+socket each member's workspaces are their own: <code>msks ls</code> shows a
+member the workspaces that member created. Root sees every
+workspace once it joins the group or holds a token. The
+<a href="../api/#ownership-and-addressing">API</a> chapter describes the model.</p>
+<h3 id="the-tcp-listener-for-remote-clients">The TCP listener for remote clients<a class="headerlink" href="#the-tcp-listener-for-remote-clients" title="Permanent link">&para;</a></h3>
+<p>A client on another host needs the TCP listener, HTTPS + WSS with
+TLS and bearer tokens. Turn it on beside the socket:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>services<span class="o">.</span>msksd<span class="o">.</span>tcp<span class="o">.</span><span class="ss">enable</span> <span class="o">=</span> <span class="no">true</span><span class="p">;</span>
+</span></code></pre></div>
+<p><code>listenAddress</code>, <code>port</code>, and <code>openFirewall</code> apply to the TCP listener.
+The port defaults to <code>8660</code>. A port below 1024 keeps
+<code>CAP_NET_BIND_SERVICE</code> on the unit even with egress off.</p>
+<p>A remote client exports three variables:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MSKSC_URL</span><span class="o">=</span>https://hv-1.example.com:8660
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MSKSC_TOKEN</span><span class="o">=</span>&lt;a<span class="w"> </span>bearer<span class="w"> </span>token<span class="w"> </span>minted<span class="w"> </span>from<span class="w"> </span>the<span class="w"> </span>bootstrap<span class="w"> </span>token&gt;
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MSKSC_CAFILE</span><span class="o">=</span>hv-1-ca.pem
+</span></code></pre></div>
+<p>The <code>environmentFile</code> (see <a href="#secrets">Secrets</a>) carries
+<code>MSKSD_BOOTSTRAP_TOKEN</code>, which seeds the first API credential, and
+clients use tokens minted from it. The daemon writes <code>msks-ca.pem</code>
+into its state directory on first serve (<code>/var/lib/msksd</code> under the
+module). Copy it to the client host. The daemon's TLS certificate
+covers exactly the address in <code>listenAddress</code>. A remote client
+verifies that name, and the hostname it connects to must match it.
+The <a href="../cli/#client-environment">client environment</a> table documents
+each variable, and the <a href="../api/">API</a> chapter documents token minting
+past the bootstrap credential.</p>
+<p>With TCP on, the host's own client file still carries the socket
+alone, so a same-host member keeps connecting with no token. A user
+who wants the TCP listener sets <code>url</code>, <code>token_file</code>, and <code>cafile</code>
+(<code>/var/lib/msksd/msks-ca.pem</code>, readable by every user) in their own
+<code>~/.config/msks/msks.yaml</code>. See <a href="#every-daemon-key-and-the-hosts-client-config">Every daemon key, and the host's
+client config</a>.</p>
+<p>The listener must be reachable and its certificate must verify. Set
+<code>listenAddress</code> to the host's own name and <code>openFirewall = true</code>:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">listenAddress</span> <span class="o">=</span> <span class="s2">"hv-1.example.com"</span><span class="p">;</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">openFirewall</span> <span class="o">=</span> <span class="no">true</span><span class="p">;</span>
+</span></code></pre></div>
+<p>A wildcard address (<code>0.0.0.0</code>, <code>::</code>) serves every interface, and the
+host's own client still verifies it. A remote client cannot: the
+certificate covers the wildcard spelling alone, so set the host's
+name. The name must resolve to the host's public address (a DNS
+alias, or an address on one of its interfaces). NixOS maps the
+machine's own <code>hostName</code> to loopback, so that name serves nothing
+off the host.</p>
+<p>That other host, when it runs NixOS, uses the module as a client alone:
+<code>programs.msks.enable</code> with the daemon's address, its CA file, and the
+token's file in <code>programs.msks.settings</code>, and no daemon:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>programs<span class="o">.</span>msks<span class="o">.</span><span class="ss">enable</span> <span class="o">=</span> <span class="no">true</span><span class="p">;</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>programs<span class="o">.</span>msks<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>  <span class="ss">url</span> <span class="o">=</span> <span class="s2">"https://hv-1.example.com:8660"</span><span class="p">;</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>  <span class="ss">cafile</span> <span class="o">=</span> <span class="s2">"/etc/msks/hv-1-ca.pem"</span><span class="p">;</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>  <span class="ss">token_file</span> <span class="o">=</span> <span class="s2">"/etc/msks/token"</span><span class="p">;</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="p">};</span>
+</span></code></pre></div>
+<p>Copy the daemon's <code>msks-ca.pem</code> to <code>/etc/msks/hv-1-ca.pem</code> (the daemon
+writes it to its state directory on first serve). The token file must
+be readable by every <code>msks</code> user on that host.</p>
+<h2 id="every-daemon-key-and-the-hosts-client-config">Every daemon key, and the host's client config<a class="headerlink" href="#every-daemon-key-and-the-hosts-client-config" title="Permanent link">&para;</a></h2>
+<p>The module writes two config files from Nix values: the daemon's
+<code>msksd.yaml</code>, and the host's client config <code>/etc/msks/msks.yaml</code>. Each
+settings layer takes the keys of the file it writes, spelled as the file
+spells them: <code>state_dir</code>, <code>seed_images</code>, <code>url</code>, <code>token_file</code>.</p>
+<p><code>services.msksd.settings</code> holds the <code>msksd.yaml</code> keys the module
+does not generate. Every key in the <a href="../config/">Configuration</a> chapter
+passes. Lists and mappings pass too:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>  <span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>  <span class="ss">egress_dns_upstream</span> <span class="o">=</span> <span class="s2">"1.1.1.1"</span><span class="p">;</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>  <span class="ss">llm_models</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="p">{</span> <span class="ss">model_name</span> <span class="o">=</span> <span class="s2">"gpt-4o"</span><span class="p">;</span> litellm_params<span class="o">.</span><span class="ss">model</span> <span class="o">=</span> <span class="s2">"openai/gpt-4o"</span><span class="p">;</span> <span class="p">}</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>  <span class="p">];</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="p">};</span>
+</span></code></pre></div>
+<p>A key the module generates fails evaluation when set here:
+<code>state_dir</code>, <code>host</code>, <code>port</code>, <code>socket</code>, <code>socket_group</code>, <code>cloud_hypervisor</code>,
+the two egress keys, and the tool paths. For a key with a first-class
+option, the error gives the option to set instead: <code>port</code> is
+<code>services.msksd.port</code>, <code>host</code> is <code>services.msksd.listenAddress</code>, and so
+on. The tool paths have no option: the module pins them to the host's
+packages, and <code>virtiofsd_as</code> to the wrapper it installs. The generated
+file is world-readable in the store. Pass
+secrets through <code>services.msksd.environmentFile</code>, and spell file paths
+as strings: a Nix path value such as <code>./cert.pem</code> copies the file into
+the store.</p>
+<p><code>programs.msks.settings</code> holds the host's client config, and
+<code>programs.msks.enable</code> turns the client on: the binaries on PATH and
+<code>/etc/msks/msks.yaml</code>, the system file every <code>msks</code> on the host reads
+under the user's own <code>~/.config/msks/msks.yaml</code>. A user's file
+overrides the system file key by key, and no variable is needed for
+it. A daemon host turns the client on by default and fills the
+listener in: <code>socket</code>, the default listener, shared with the <code>msks</code>
+group. A host that sets <code>socket.group = null</code> and turns TCP on gets
+<code>url</code> and <code>cafile</code> instead. A private socket serves the daemon user
+alone, and every other user would face a refusal at connect. The
+<code>url</code> is the listener's own address, the one name the daemon's
+certificate covers. A wildcard <code>listenAddress</code> connects on the host
+itself. A remote client needs <code>listenAddress</code> set to the name it
+connects to. The keys set here win over those defaults, and the rest
+are the keys of the <a href="../cli/#the-client-config-file">client config
+file</a>. On a host whose file points at
+the TCP listener, the token's file is the key left to add:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>programs<span class="o">.</span>msks<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>  <span class="ss">token_file</span> <span class="o">=</span> <span class="s2">"/etc/msks/token"</span><span class="p">;</span>
+</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="p">};</span>
+</span></code></pre></div>
+<p>A host that runs the client alone sets the address, the CA file, and
+the token's file itself. <a href="#the-tcp-listener-for-remote-clients">The TCP listener for remote
+clients</a> shows that
+configuration.</p>
+<p>The token file must be readable by every <code>msks</code> user. The socket
+listener needs no token file: members of the <code>msks</code> group connect with
+no config.</p>
+<p>The file holds paths and addresses, never a secret: <code>token_file</code> and
+<code>identity_file</code> point at the files that hold them. Write those paths as
+plain strings, as in the example. The module refuses a Nix path in this
+layer, as a path value (<code>./token</code>) or inside a string interpolation
+(<code>"${./token}"</code>). Both spellings copy the file into the world-readable
+store. The client refuses an unknown key at load, and the error gives
+the key and the valid ones.</p>
+<p>A user with a config of their own keeps <code>~/.config/msks/msks.yaml</code>:
+the client reads it over the system file. A daemon host that wants no
+client layer at all sets <code>programs.msks.enable = false</code>.</p>
+<p>The sections below go through the settings areas one at a time: the
+LLM proxy, egress and the host firewall, host shares, seed images and
+storage, secrets, and upgrades.</p>
+<h2 id="the-llm-proxy">The LLM proxy<a class="headerlink" href="#the-llm-proxy" title="Permanent link">&para;</a></h2>
+<p>The <a href="../llm/">LLM proxy</a> gives each workspace the daemon's model list. The
+daemon holds the provider keys and makes the upstream connection, so no key
+enters a workspace. Each workspace's proxy listener binds <code>llm_port</code> (the
+default <code>8770</code>) on that workspace's tap, and only the workspace reaches it.
+With an empty list (the default) nothing binds, and no proxy port opens on
+any tap.</p>
+<p>The model list is <code>llm_models</code>, a list of mappings in the file's own
+spelling. A <code>params</code> mapping is LiteLLM's <code>litellm_params</code>. This host serves
+claude-code's Messages route in passthrough mode and an OpenAI model beside
+it:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>services<span class="o">.</span>msksd<span class="o">.</span>settings<span class="o">.</span><span class="ss">llm_models</span> <span class="o">=</span> <span class="p">[</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>  <span class="p">{</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>    <span class="ss">model_name</span> <span class="o">=</span> <span class="s2">"claude-sonnet-4-5"</span><span class="p">;</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>    <span class="ss">params</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>      <span class="ss">model</span> <span class="o">=</span> <span class="s2">"anthropic/claude-sonnet-4-5"</span><span class="p">;</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a>      <span class="ss">api_key</span> <span class="o">=</span> <span class="s2">"file:/etc/msks/anthropic.key"</span><span class="p">;</span>
+</span><span id="__span-9-7"><a id="__codelineno-9-7" name="__codelineno-9-7" href="#__codelineno-9-7"></a>    <span class="p">};</span>
+</span><span id="__span-9-8"><a id="__codelineno-9-8" name="__codelineno-9-8" href="#__codelineno-9-8"></a>  <span class="p">}</span>
+</span><span id="__span-9-9"><a id="__codelineno-9-9" name="__codelineno-9-9" href="#__codelineno-9-9"></a>  <span class="p">{</span>
+</span><span id="__span-9-10"><a id="__codelineno-9-10" name="__codelineno-9-10" href="#__codelineno-9-10"></a>    <span class="ss">model_name</span> <span class="o">=</span> <span class="s2">"gpt-4o"</span><span class="p">;</span>
+</span><span id="__span-9-11"><a id="__codelineno-9-11" name="__codelineno-9-11" href="#__codelineno-9-11"></a>    <span class="ss">params</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-9-12"><a id="__codelineno-9-12" name="__codelineno-9-12" href="#__codelineno-9-12"></a>      <span class="ss">model</span> <span class="o">=</span> <span class="s2">"openai/gpt-4o"</span><span class="p">;</span>
+</span><span id="__span-9-13"><a id="__codelineno-9-13" name="__codelineno-9-13" href="#__codelineno-9-13"></a>      <span class="ss">api_base</span> <span class="o">=</span> <span class="s2">"https://api.openai.com/v1"</span><span class="p">;</span>
+</span><span id="__span-9-14"><a id="__codelineno-9-14" name="__codelineno-9-14" href="#__codelineno-9-14"></a>      <span class="ss">api_key</span> <span class="o">=</span> <span class="s2">"file:/etc/msks/openai.key"</span><span class="p">;</span>
+</span><span id="__span-9-15"><a id="__codelineno-9-15" name="__codelineno-9-15" href="#__codelineno-9-15"></a>      <span class="ss">rpm</span> <span class="o">=</span> <span class="mi">10</span><span class="p">;</span>
+</span><span id="__span-9-16"><a id="__codelineno-9-16" name="__codelineno-9-16" href="#__codelineno-9-16"></a>    <span class="p">};</span>
+</span><span id="__span-9-17"><a id="__codelineno-9-17" name="__codelineno-9-17" href="#__codelineno-9-17"></a>  <span class="p">}</span>
+</span><span id="__span-9-18"><a id="__codelineno-9-18" name="__codelineno-9-18" href="#__codelineno-9-18"></a><span class="p">];</span>
+</span></code></pre></div>
+<p><strong>Provider keys stay out of the store.</strong> The generated <code>msksd.yaml</code> is
+world-readable, so a key written as a literal in <code>services.msksd.settings</code> would be
+world-readable too. Spell the key as a <code>file:</code> reference, as above, and keep
+the file on the host readable by the daemon's account alone: owner <code>root</code>,
+group <code>msksd</code>, mode <code>0640</code>. A default key for entries that give none is
+<code>llm_api_key</code>, and it takes the same <code>file:</code> form:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>services<span class="o">.</span>msksd<span class="o">.</span>settings<span class="o">.</span><span class="ss">llm_api_key</span> <span class="o">=</span> <span class="s2">"file:/etc/msks/openai.key"</span><span class="p">;</span>
+</span></code></pre></div>
+<p>The environment is the other path. <code>MSKSD_LLM_API_KEY</code> in
+<code>services.msksd.environmentFile</code> (see <a href="#secrets">Secrets</a>) holds a key that
+no file in the store carries at all.</p>
+<p><strong>Applying a change.</strong> The unit runs the daemon against the generated file's
+store path, so a changed list is a new file and a new unit, and
+<code>nixos-rebuild switch</code> restarts the daemon. The stop's signal goes
+to the daemon alone: the unit's <code>KillMode</code> is <code>mixed</code>, and the
+workspace VMs the daemon spawned are not signalled while the daemon
+shuts down. The daemon stops its running workspaces on the way down
+by pressing each guest's power button, and the guest's own shutdown
+writes its unsaved data to its disks. The workspaces stay stopped
+after the switch. Plan the
+switch for a quiet moment, and start the workspaces again afterwards. A
+guest that refuses to power off is killed once the daemon exits,
+inside the unit's stop timeout. The
+<a href="../llm/#sighup">LLM proxy</a> chapter's <code>SIGHUP</code> reload reads a changed file
+into a running daemon, but the unit's file is a store path, so on NixOS the
+new list arrives through the restart.</p>
+<h2 id="egress">Egress<a class="headerlink" href="#egress" title="Permanent link">&para;</a></h2>
+<p><code>services.msksd.egress.enable</code> turns the whole egress stack on (the
+default) or off, and <code>services.msksd.egress.uplink</code> names the interface the
+masquerade uses. <a href="#installing-the-module">Installing the module</a> describes
+the uplink default and the start-time retry.</p>
+<p>The other egress keys pass through <code>services.msksd.settings</code>.
+<code>egress_mode</code> is the consent mode new workspaces get (<code>allow</code>, <code>static</code>, or
+<code>interactive</code>; see <a href="../egress-consent/">Egress Consent</a>). <code>egress_dns_upstream</code>
+is the resolver the daemon's forwarder relays to. <code>egress_subnet</code> is the
+pool each workspace's <code>/30</code> is carved from. The
+<a href="../networking/">Guest Networking</a> chapter explains what each does.</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>  <span class="ss">egress_mode</span> <span class="o">=</span> <span class="s2">"interactive"</span><span class="p">;</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>  <span class="ss">egress_dns_upstream</span> <span class="o">=</span> <span class="s2">"1.1.1.1"</span><span class="p">;</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="p">};</span>
+</span></code></pre></div>
+<p><strong>The host firewall.</strong> The daemon manages its own nftables tables for the
+taps. NixOS's <code>networking.firewall</code> is on by default and drops input
+traffic on every interface it does not trust, and a guest's DHCP, DNS, and
+proxy requests arrive on its tap. With egress on, the module passes the
+taps through the firewall itself: the <code>iptables</code> backend trusts the
+interface prefix <code>msks-+</code>, and the <code>nftables</code> backend gets
+<code>iifname "msks-*" accept</code> in its input chain and, when the host filters
+forwarding (<code>filterForward</code>), in its forward chain. The taps are named
+<code>msks-</code> followed by ten hex characters. With egress off the module adds
+nothing. The daemon's per-workspace chains still apply after the
+firewall's accept: the ingress chain admits only the services a workspace
+is meant to reach (DHCP, the resolver, and the interceptor, proxy, and LLM
+ports when they are armed), and the egress chain enforces the workspace's
+consent mode.</p>
+<h2 id="host-shares">Host shares<a class="headerlink" href="#host-shares" title="Permanent link">&para;</a></h2>
+<p>A workspace attaches a host directory through virtiofs, and each
+attached share runs one <code>virtiofsd</code>. The module writes the two keys a
+share's start needs into <code>msksd.yaml</code>. <code>virtiofsd</code> points at the
+binary of <code>services.msksd.virtiofsd</code>, the host's <code>pkgs.virtiofsd</code> by
+default. <code>virtiofsd_as</code> points at the
+setuid helper the module installs through <code>security.wrappers</code> at
+<code>/run/wrappers/bin/msks-virtiofsd-as</code>. The helper is built from this
+repository's source, with the same package's binary compiled in as the
+one it execs. The daemon compares the two paths at every
+cross-owner start and refuses a pair that differs. The module's pair
+always agrees, on every pin.</p>
+<p>A host whose virtiofsd sits below the mounts' 1.13.0 floor, or one
+that wants a newer virtiofsd than its nixpkgs, pins the package:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="c1"># the host's own package, built from a newer virtiofsd</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">virtiofsd</span> <span class="o">=</span> pkgs<span class="o">.</span>callPackage <span class="l">./virtiofsd.nix</span> <span class="p">{</span> <span class="p">};</span>
+</span></code></pre></div>
+<p>Both keys move in the same switch: the generated file carries the
+pin's binary path, and the helper is rebuilt with the pin compiled
+in. The <code>MSKSD_VIRTIOFSD</code> environment variable serves the Debian and
+Fedora hosts, whose setup tools install the distro's package. On a
+module host it reaches only the shares the daemon runs as itself,
+because the helper's compiled target stays behind. Every
+cross-owner share then refuses at start. The option is the module
+host's route.</p>
+<p>Both values are paths, and the daemon uses a path exactly as written.
+The unit's PATH carries neither the store's <code>bin</code> directory nor the
+wrapper directory. A bare name in either key fails the share's start.</p>
+<p>The unit's capability bounding set carries three capabilities beyond
+the daemon's own ambient set on a socket host (the module's default):
+<code>CAP_SETGID</code>, <code>CAP_SETPCAP</code>, and
+<code>CAP_SETUID</code>. The daemon holds none of them. A setuid-root exec
+receives the exec'ing process's bounding set, and the helper needs the
+three to drop to the share's owner before it execs <code>virtiofsd</code>. The
+helper drops them again before <code>virtiofsd</code> runs. A host without the
+socket keeps the bounding set at the ambient set, because a share
+owned by another account exists only over the socket.</p>
+<p>The account that runs a share's <code>virtiofsd</code> is the workspace's owner
+(see <a href="../mounts/#who-a-shares-virtiofsd-runs-as">Who a share's virtiofsd runs
+as</a>). A workspace created over
+the TCP listener belongs to the daemon's own account, and <code>virtiofsd</code>
+runs directly as <code>msksd</code>. A workspace created over the socket belongs
+to the account that created it, and the daemon execs its <code>virtiofsd</code>
+through the helper as that account. The socket is shared with the
+<code>msks</code> group by default, and <code>services.msksd.operators</code> lists the
+host's users who take that path.
+<code>ps</code> shows that <code>virtiofsd</code> under the owner's name.</p>
+<p>The daemon account must be able to traverse a share's host path. The
+daemon checks the path itself before the share starts. A home created
+<code>0700</code> (NixOS's default <code>homeMode</code>) makes <code>msks create</code> refuse and
+report the path as missing. A home used as a share root needs mode
+<code>0711</code> (<code>users.users.&lt;name&gt;.homeMode</code>).</p>
+<p><code>msksd doctor</code> reads the unit's own generated settings file on a
+bare run (#1339): the unit is active, and the module does not
+write <code>/etc/msks/msksd.yaml</code>. The <code>virtiofsd</code> row prints the
+version and the path the file carries, for example
+<code>virtiofsd 1.14.0 ok (/nix/store/&lt;hash&gt;-virtiofsd-1.14.0/bin/virtiofsd)</code>,
+and the <code>daemon-env</code> row names the file and the unit's
+<code>LD_LIBRARY_PATH</code> the library rows load under. The helper has no
+row. A cross-owner start checks the helper instead, and a refusal
+prints the path it could not use.</p>
+<h2 id="seed-images-and-storage">Seed images and storage<a class="headerlink" href="#seed-images-and-storage" title="Permanent link">&para;</a></h2>
+<p>A fresh daemon starts with an empty image catalog, and <code>msks create</code>
+refuses until the catalog holds an image. A fresh host fills the
+catalog one of three ways. Seed the flake's own guest archive
+through the module, import one from the published image channel,
+or pick one in the TUI. None of them builds a tar by hand.</p>
+<p><strong>Seed the flake's own archive.</strong> <code>services.msksd.seedImages</code> takes
+image-archive packages. The module writes each package's store path
+into the generated <code>msksd.yaml</code>, and the daemon imports the archive
+into its catalog at every start, warm when unchanged:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">seedImages</span> <span class="o">=</span> <span class="p">[</span> msks<span class="o">.</span>packages<span class="o">.</span>x86_64-linux<span class="o">.</span>guest-image-debian <span class="p">];</span>
+</span></code></pre></div>
+<p>The archive is part of the host's system closure. A bump of the flake
+input carries the new build, and the next start imports it. An
+archive that leaves the closure on upgrade stays in the catalog.
+<code>msks image rm</code> removes it.</p>
+<p>A seeded image never takes the default designation by itself. A
+catalog with exactly one image answers a bare <code>msks create</code> with
+that image. One seeded archive is a whole first-workspace setup.
+Seed several, and set the image a bare create boots:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">defaultImage</span> <span class="o">=</span> msks<span class="o">.</span>packages<span class="o">.</span>x86_64-linux<span class="o">.</span>guest-image-debian<span class="p">;</span>
+</span></code></pre></div>
+<p>The settings layer holds the same keys for archives the store does
+not carry. Spell the tar's path as a plain string. The option's
+store paths join the layer's own list, which stays a list: a
+scalar <code>seed_images</code> beside the option fails evaluation, with both
+spellings in the error. The module refuses a
+<code>settings.default_image</code> beside <code>defaultImage</code>: one designation,
+one owner.</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>services<span class="o">.</span>msksd<span class="o">.</span>settings<span class="o">.</span><span class="ss">seed_images</span> <span class="o">=</span> <span class="p">[</span> <span class="s2">"/var/lib/msksd/seeds/debian-trixie.tar"</span> <span class="p">];</span>
+</span></code></pre></div>
+<p><strong>Import from the published channel.</strong> Every release publishes the
+built guest images to a channel on this repository's GitHub
+releases. <code>msks image import</code> takes a row's URL directly, and the
+daemon downloads it. The first image imported into an empty catalog
+becomes the default:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="gp">$ </span>msks<span class="w"> </span>image<span class="w"> </span>import<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="w">  </span>https://github.com/mcdonc/msks/releases/download/images/&lt;hash&gt;/debian.tar.zst
+</span></code></pre></div>
+<p>Pick the row whose <code>arch</code> field matches the host's <code>uname -m</code>. The
+<a href="../images/#the-published-image-channel">Workspace Images</a> chapter
+documents the channel and its <code>images.json</code> manifest.</p>
+<p><strong>Pick the row in the TUI.</strong> The TUI's images page lists the
+published channel's rows for the host's architecture. Press <code>i</code> on
+the workspace list, Enter on a row, and the daemon imports it. A
+fresh host needs no image configuration at all. Run <code>msks</code>, import
+a row, and <code>msks create</code> has its image. The <a href="../tui/#the-images-page">TUI</a>
+chapter documents the page, and <code>image_manifest_url</code> (the <a href="../cli/#client-environment">client
+environment</a> table) points a fork's or
+self-hoster's channel at its own manifest.</p>
+<p>The <a href="../images/">Workspace Images</a> chapter covers the catalog itself:
+what an image holds, how imports behave, and how to build your own.</p>
+<p>The storage keys set the pressure thresholds <code>msks storage</code> reports
+(<code>storage_warn_pct</code>, <code>storage_floor_mib</code>) and the default disk sizes of a
+new workspace (<code>root_mib</code>, <code>home_mib</code>). The <a href="../storage/">Storage</a> chapter
+explains the budget.</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">settings</span> <span class="o">=</span> <span class="p">{</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>  <span class="ss">storage_warn_pct</span> <span class="o">=</span> <span class="mi">85</span><span class="p">;</span>
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>  <span class="ss">home_mib</span> <span class="o">=</span> <span class="mi">40960</span><span class="p">;</span>
+</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="p">};</span>
+</span></code></pre></div>
+<h2 id="secrets">Secrets<a class="headerlink" href="#secrets" title="Permanent link">&para;</a></h2>
+<p>The generated <code>msksd.yaml</code> is world-readable in the store, so a secret goes
+in <code>services.msksd.environmentFile</code> as an <code>MSKSD_*</code> variable. The unit reads
+the file at each start, and it keeps restarting until the file exists. The
+environment overrides the file's key, so a variable in the file wins over
+the same key in <code>services.msksd.settings</code>. The <a href="../config/">Configuration</a> chapter's
+table names each key's variable.</p>
+<p>Three variables that hosts set most often:</p>
+<div class="language-text highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>MSKSD_BOOTSTRAP_TOKEN=...     the daemon's first API credential
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>MSKSD_LLM_API_KEY=...         the default provider key for the LLM proxy
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a>MSKSD_AUDIT_HMAC_KEY=...      signs the egress consent rows
+</span></code></pre></div>
+<p>A host on the socket alone with the default settings sets none of
+them. A store path would copy the secret into the world-readable
+store. Point the option at a plain path on the host:</p>
+<div class="language-nix highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>services<span class="o">.</span>msksd<span class="o">.</span><span class="ss">environmentFile</span> <span class="o">=</span> <span class="s2">"/etc/msks/env"</span><span class="p">;</span>
+</span></code></pre></div>
+<h2 id="upgrading">Upgrading<a class="headerlink" href="#upgrading" title="Permanent link">&para;</a></h2>
+<p>The flake input pins the revision. Bump it in the host's <code>flake.lock</code>
+(<code>nix flake update msks</code>), run <code>nixos-rebuild switch</code>, and the switch
+restarts the daemon on the new version. Workspaces stop on the way down and
+stay stopped, as for any restart. The <code>msks</code> on the host's PATH is the same
+derivation as the daemon, so the client upgrades in the same switch.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 Chris McDonough
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":[],"redirect":null,"search":"../assets/javascripts/workers/search.c47bb847.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"default":"latest","provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a2388154.min.js"></script>
+      
+    
+  </body>
+</html>
