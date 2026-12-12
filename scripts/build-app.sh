@@ -707,6 +707,78 @@ clang "${LAUNCH_FLAGS[@]}" -DMSKS_MODE_TERMPOPUP \
   -o "$CONT/Resources/bin/msks-term-popup" "$ROOT/$APPDIR/launcher.c"
 note "Contents/MacOS/msks (gui), Contents/Resources/bin/{msks,msks-term-popup}"
 
+# The launchers' exec argv, pinned (#1496): the interpreter must
+# receive its own path as argv[0], because Python resolves
+# sys.executable from it — every client child the app spawns (a
+# shell window, the ssh forward, the consent decider) re-invokes
+# the client as `<sys.executable> -m msks.client.cli …`, and a
+# launcher that passed its own stub path here made those
+# children exec the stub again, whose default branch prepends
+# its own module and leaves the CLI refusing `msks: No such
+# option: -m`. The pin copies the two just-built stubs into a
+# scratch tree whose interpreter path holds a tiny observer the
+# stubs exec directly: the stubs derive the interpreter from
+# their own directories, so the observer stands at exactly the
+# path each stub computes, and it prints the exec argv verbatim
+# — argv[0] included, which a shebang script would lose (the
+# kernel rewrites argv when it execs a script).
+ARGV_TREE="$(mktemp -d "${TMPDIR:-/tmp}/msks-launcher-argv.XXXXXX")"
+mkdir -p "$ARGV_TREE/MacOS" \
+  "$ARGV_TREE/Resources/Python/bin" "$ARGV_TREE/Resources/bin"
+printf '%s\n' \
+  '#include <stdio.h>' \
+  'int main(int argc, char **argv) {' \
+  '    for (int i = 0; i < argc; i++)' \
+  '        puts(argv[i]);' \
+  '    return 0;' \
+  '}' >"$ARGV_TREE/observer.c"
+clang "${LAUNCH_FLAGS[@]}" \
+  -o "$ARGV_TREE/Resources/Python/bin/python3.14" "$ARGV_TREE/observer.c"
+cp "$CONT/MacOS/msks" "$ARGV_TREE/MacOS/msks"
+cp "$CONT/Resources/bin/msks" "$ARGV_TREE/Resources/bin/msks"
+# The app stub: --cli is consumed, everything after it passes
+# through; argv[0] is the interpreter's path (the suffix names
+# it — both layouts end in /Python/bin/python3.14, and the stub
+# paths end in neither).
+GUI_ARGV="$("$ARGV_TREE/MacOS/msks" --cli alpha beta)"
+GUI_ARGV0="$(printf '%s\n' "$GUI_ARGV" | head -n 1)"
+GUI_REST="$(printf '%s\n' "$GUI_ARGV" | tail -n +2)"
+case "$GUI_ARGV0" in
+*"/Python/bin/python3.14") ;;
+*)
+  echo "the app stub's exec argv[0] is not the interpreter's" >&2
+  echo "path (#1496): $GUI_ARGV0" >&2
+  rm -rf "$ARGV_TREE"
+  exit 1
+  ;;
+esac
+if [ "$GUI_REST" != "$(printf '%s\n' -m msks.client.cli alpha beta)" ]; then
+  echo "the app stub's exec argv is wrong (#1496): $GUI_ARGV" >&2
+  rm -rf "$ARGV_TREE"
+  exit 1
+fi
+# The bin stub: no first-argument door, every argument passes
+# through; argv[0] carries the interpreter's path the same way.
+BIN_ARGV="$("$ARGV_TREE/Resources/bin/msks" alpha beta)"
+BIN_ARGV0="$(printf '%s\n' "$BIN_ARGV" | head -n 1)"
+BIN_REST="$(printf '%s\n' "$BIN_ARGV" | tail -n +2)"
+case "$BIN_ARGV0" in
+*"/Python/bin/python3.14") ;;
+*)
+  echo "the bin stub's exec argv[0] is not the interpreter's" >&2
+  echo "path (#1496): $BIN_ARGV0" >&2
+  rm -rf "$ARGV_TREE"
+  exit 1
+  ;;
+esac
+if [ "$BIN_REST" != "$(printf '%s\n' -m msks.client.cli alpha beta)" ]; then
+  echo "the bin stub's exec argv is wrong (#1496): $BIN_ARGV" >&2
+  rm -rf "$ARGV_TREE"
+  exit 1
+fi
+rm -rf "$ARGV_TREE"
+note "the launchers exec the interpreter's own path as argv[0] (#1496)"
+
 # --- 7. the icon ---------------------------------------------------
 
 step "building the icns from the repo's hicolor PNGs"

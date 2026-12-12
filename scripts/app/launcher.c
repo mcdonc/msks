@@ -113,21 +113,37 @@ int main(int argc, char **argv) {
      * runtime must not write is the price of the seal. */
     setenv("PYTHONDONTWRITEBYTECODE", "1", 1);
 
+    /* The interpreter's path is derived from the stub's own
+     * directory (the layouts above) before the argv is built,
+     * so argv[0] can carry it. */
+#if defined(MSKS_MODE_GUI)
+    snprintf(python_path, sizeof(python_path),
+             "%s/../Resources/Python/bin/python3.14", stub_dir);
+#elif defined(MSKS_MODE_CLI) || defined(MSKS_MODE_TERMPOPUP)
+    snprintf(python_path, sizeof(python_path),
+             "%s/../Python/bin/python3.14", stub_dir);
+#endif
+
     /* The arguments the interpreter receives: python -m MODULE
-     * [SUBCOMMAND] <the caller's arguments>. argv[0] carries
-     * the stub's own path (the executable LaunchServices or
-     * the shell started); Python replaces argv[0] for -m
-     * itself, and AppKit's bundle association follows the
-     * process LaunchServices started, not argv[0]. */
+     * [SUBCOMMAND] <the caller's arguments>. argv[0] is the
+     * interpreter's own path, because Python resolves
+     * sys.executable from it (#1496): every client child the
+     * app spawns (a shell window, the ssh forward, the consent
+     * decider) re-invokes the client as `<sys.executable> -m
+     * msks.client.cli …`, and a stub path here made those
+     * children exec this stub again, whose default branch
+     * prepends its own module — the CLI answered `msks: No such
+     * option: -m` and no shell opened. Python replaces
+     * sys.argv[0] for -m itself, and AppKit's bundle association
+     * follows the process LaunchServices started, not argv[0],
+     * so the app's identity is untouched. */
     char *new_argv[argc + 6];
     int n = 0;
     int first = 1;
 
-    new_argv[n++] = exe_dir;
+    new_argv[n++] = python_path;
     new_argv[n++] = "-m";
 #if defined(MSKS_MODE_GUI)
-    snprintf(python_path, sizeof(python_path),
-             "%s/../Resources/Python/bin/python3.14", stub_dir);
     /* --cli as the first argument: the plain CLI, no default
      * subcommand, everything after it passes through.
      * --start-vm as the first argument: the login arm (#1459)
@@ -151,12 +167,8 @@ int main(int argc, char **argv) {
         new_argv[n++] = "gui";
     }
 #elif defined(MSKS_MODE_CLI)
-    snprintf(python_path, sizeof(python_path),
-             "%s/../Python/bin/python3.14", stub_dir);
     new_argv[n++] = "msks.client.cli";
 #elif defined(MSKS_MODE_TERMPOPUP)
-    snprintf(python_path, sizeof(python_path),
-             "%s/../Python/bin/python3.14", stub_dir);
     new_argv[n++] = "msks.client.term_popup";
 #else
 #error "compile with one of MSKS_MODE_GUI, MSKS_MODE_CLI, MSKS_MODE_TERMPOPUP"
