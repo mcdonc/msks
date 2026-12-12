@@ -1807,7 +1807,10 @@ seconds of a 60-second run. To see gaps after a run, use
 <code>python -m coverage report</code> for the full table. When the gate fails
 in CI, the run uploads its <code>.coverage</code> as an artifact. Unzip it at
 a checkout's root and <code>scripts/covgaps.py</code> prints the gaps with no
-re-run.</p>
+re-run. CI's unit job bounds the suite at eight minutes (#1509),
+the same wall-clock budget idea the pre-flight carries. A wedged
+run fails the job at the budget, and the step's log tail shows the
+last reported test.</p>
 <p>Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>testmon

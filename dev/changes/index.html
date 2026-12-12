@@ -3933,6 +3933,14 @@ tagged <code>vX.Y.Z</code>.</p>
   worker produces EOF and xdist fails the run with a worker-crash
   report.</p>
 </li>
+<li>
+<p><strong>CI's unit job carries an eight-minute suite budget (#1509).</strong>
+  The <code>unit-tests</code> step runs under <code>timeout</code>. A wedged run fails
+  the job at the budget, and the step's error message points at
+  the log tail. A healthy run finishes the suite in about five
+  minutes. The job's timeout drops from 60 minutes to 12 as the
+  backstop for a stall outside the tests step.</p>
+</li>
 </ul>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
