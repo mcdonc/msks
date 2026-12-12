@@ -138,8 +138,8 @@ Three things arrive at first use rather than in the zip:
   the app asks ([dictation](gui.md#dictation))
 
 The first recording asks macOS for the microphone too. The
-prompt names msks, and the recording captures once it is
-granted.
+prompt shows msks's name, and the recording captures once the
+microphone is granted.
 
 ## The terminal command
 
