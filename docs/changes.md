@@ -6,17 +6,6 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
-### Fixed
-
-- **macOS app: dictation never transcribed (#1505).** The app's
-  hardened-runtime signature carried no microphone entitlement.
-  macOS denied the microphone with no prompt at all, and a
-  recording held no speech: the start tone played, but nothing
-  reached the clipboard. The bundle now signs with
-  `com.apple.security.device.audio-input`, and the build refuses
-  a bundle whose signature lost the key. Update the app, then
-  click record and allow the microphone.
-=======
 ### Changed
 
 - **`msks-preflight` finishes in minutes, every run (#1504).** The
@@ -27,10 +16,15 @@ tagged `vX.Y.Z`.
   chain down with it, so a killed run leaves nothing behind to
   contend with the next one. A host whose suite cannot fit the
   six-minute budget runs `--fast` and lets CI's unit job carry the
-  suite. Spawned test doubles no longer inherit the xdist worker's
-  channel pipes, so a worker that dies mid-run produces EOF and
-  xdist fails the run with a crash report instead of wedging the
-  controller.
+  suite.
+
+- **A dead xdist worker fails the pre-flight suite loudly (#1504).**
+  Spawned test doubles no longer inherit the xdist worker's channel
+  pipes. A double that outlived its worker held the write end open,
+  so the controller never saw the worker die and waited on it at
+  ~0 CPU until the budget ran out. With the pipes closed, a dead
+  worker produces EOF and xdist fails the run with a worker-crash
+  report.
 
 ### Fixed
 
@@ -43,6 +37,15 @@ tagged `vX.Y.Z`.
   child ignored it. The session restores both to their defaults
   before the exec, beside the SIGPIPE restore — the disposition a
   real terminal's child has.
+
+- **macOS app: dictation never transcribed (#1505).** The app's
+  hardened-runtime signature carried no microphone entitlement.
+  macOS denied the microphone with no prompt at all, and a
+  recording held no speech: the start tone played, but nothing
+  reached the clipboard. The bundle now signs with
+  `com.apple.security.device.audio-input`, and the build refuses
+  a bundle whose signature lost the key. Update the app, then
+  click record and allow the microphone.
 
 ## \[v0.16.2] - 2026-12-12
 

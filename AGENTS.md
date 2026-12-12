@@ -235,11 +235,10 @@ block above rank A, and the jscpd clone report over the full tree.
 The ten sections run concurrently, and the collect-only pass runs
 beside them, so the phase takes the slowest section. The gated
 suite run carries a six-minute wall-clock budget (#1504): a wedged
-run fails loudly inside it instead of sitting silent, and a TERM,
-INT, or HUP aimed at the pre-flight takes the whole
-`timeout`/pytest chain down with it, so nothing lingers to contend
-with the next run — kill a stuck run by signal instead of waiting
-it out. When anything
+run fails loudly inside the budget instead of sitting silent. A
+TERM, INT, or HUP aimed at the pre-flight takes the whole
+`timeout`/pytest chain down with it. Nothing lingers to contend
+with the next run. When anything
 under `src/msks/` differs from the fork point on
 `origin/main` (committed or working tree), it then runs the gated
 suite — the `unit-tests` suite under the same coverage gate, with

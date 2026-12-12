@@ -313,27 +313,37 @@ else
     # from the caller's drain: a caller that stops reading stdout
     # cannot wedge pytest's writes.
     suite_out=$section_dir/suite.out
-    timeout -k 30 "$suite_budget" \
-      "$venv_python" -m pytest src/msks/tests -q -n auto \
-      -m "not real_guest" "${cov_floor[@]}" >"$suite_out" 2>&1 &
-    suite_pid=$!
+    # The traps are installed BEFORE the suite forks: a signal in
+    # the window after the fork but before the traps existed would
+    # hit the script's default disposition, kill nothing, and leave
+    # the chain running out the budget — the exact orphan the traps
+    # exist to prevent. kill_suite guards on suite_pid for the
+    # pre-fork case, so a signal that lands before the fork exits
+    # cleanly with nothing to kill.
     # shellcheck disable=SC2329  # invoked from the signal traps below
     kill_suite() {
       # Whole-chain death on the caller's signal: TERM the group
       # (timeout, pytest, the workers, their children), give the
       # chain five seconds to die, then KILL what is left, and
       # show how far the run had gotten before the kill.
-      kill -TERM -- "-$suite_pid" 2>/dev/null || true
-      sleep 5
-      kill -KILL -- "-$suite_pid" 2>/dev/null || true
-      wait "$suite_pid" 2>/dev/null || true
-      echo "preflight: killed with the suite running — its output so far:" >&2
-      tail -15 "$suite_out" >&2
+      if [ -n "${suite_pid:-}" ]; then
+        kill -TERM -- "-$suite_pid" 2>/dev/null || true
+        sleep 5
+        kill -KILL -- "-$suite_pid" 2>/dev/null || true
+        wait "$suite_pid" 2>/dev/null || true
+        echo "preflight: killed with the suite running — its output so far:" >&2
+        tail -15 "$suite_out" >&2
+      fi
     }
     trap 'kill_suite; exit 130' INT
     trap 'kill_suite; exit 143' TERM
     trap 'kill_suite; exit 129' HUP
+    timeout -k 30 "$suite_budget" \
+      "$venv_python" -m pytest src/msks/tests -q -n auto \
+      -m "not real_guest" "${cov_floor[@]}" >"$suite_out" 2>&1 &
+    suite_pid=$!
     echo "preflight: suite running under a ${suite_budget}s budget; its output prints when it finishes" >&2
+    echo "preflight: the buffered output can be watched live at $suite_out" >&2
     wait "$suite_pid"
     suite_rc=$?
     trap - INT TERM HUP
@@ -344,9 +354,8 @@ else
       echo "a test wedged past every per-test timeout, a session-end"
       echo "leak (a parked non-daemon thread) kept the run from exiting,"
       echo "or the xdist controller sat waiting on dead workers (#1504)."
-      echo "The suite's output above names how far it got. Re-run once to"
-      echo "rule out a one-off; a repeat wants the wedged lane scoped by"
-      echo "path, or --fast with CI carrying the suite."
+      echo "Re-run once to rule out a one-off; a repeat wants the wedged"
+      echo "lane scoped by path, or --fast with CI carrying the suite."
       suite=FAIL
     elif [ "$suite_rc" -eq 0 ]; then
       suite=PASS
