@@ -1658,22 +1658,27 @@ def test_the_rerun_refreshes_the_apps_own_shims(
 
 
 def test_the_path_note_prints_when_the_bin_dir_is_not_on_the_path(
-    flow: AppFlow, monkeypatch: pytest.MonkeyPatch
+    flow: AppFlow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The PATH note (#1458): the row prints the export line when
     the shell's PATH does not carry ``~/.local/bin`` — the
     profile stays the operator's own to edit (the Homebrew
     shape)."""
-    import os as os_module
-
     local = Path(flow.home) / ".local" / "bin"
     monkeypatch.setattr(flow, "contents", fake_bundle(Path(flow.home)))
     monkeypatch.setattr(mac.shims, "LOCAL_BIN", local)
-    monkeypatch.setattr(os_module, "environ", {"PATH": "/usr/bin:/bin"})
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.setattr(mac.shims, "local_bin_on_path", lambda: False)
     events = Recorder()
     assert flow.run(events) is True
     assert any("export PATH" in line for line in events.lines)
+    # The isolation pin (#1494): the client-config phase wrote
+    # through the relocated root — a wholesale os.environ swap
+    # here once wiped MSKSC_CONFIG_DIR and HOME, and the phase
+    # wrote the operator's real ~/.config/msks instead, a config
+    # that named a daemon whose token and CA were gone and left
+    # the released app stranded disconnected.
+    assert (tmp_path / "config" / "msks.yaml").is_file()
 
 
 def test_no_bundle_stands_the_row_stands_down(flow: AppFlow) -> None:
