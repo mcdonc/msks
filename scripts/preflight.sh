@@ -37,6 +37,14 @@
 #     carries too) — then every missing coverage line and branch arc
 #     for the changed backend sources (scripts/covgaps.py)
 #
+#   The suite run is bounded and kill-whole (#1504): a wall-clock
+#   budget of minutes fails a wedged run loudly (the 124 exit path)
+#   instead of letting it sit silent, the suite runs in its own
+#   process group with its output buffered to a file, and a TERM,
+#   INT, or HUP aimed at this script takes the whole timeout/pytest
+#   chain down at once — a killed pre-flight leaves nothing behind
+#   to contend with the next run.
+#
 # Every section is timed (#690) and the summary carries a duration
 # column plus a total, so the slow phase of a run is visible without
 # reaching for a stopwatch. The ten cheap sections overlap, so the
@@ -258,15 +266,20 @@ else
     # ones) — delete first so the gap list describes THIS run.
     rm -f .coverage
     echo
-    # A wall-clock budget (#690): a wedged test or a leaked
-    # non-daemon thread at session end can hang the suite forever
-    # (the macOS wedge this issue chased) — the budget fails the
-    # run loudly, named, instead. 40 minutes covers the slowest
-    # known healthy host (a cold CI-class Linux box) with margin.
-    # GNU coreutils' timeout (the devenv shell provides it); -k
-    # follows up a TERM a pytest child ignores with a KILL, so
-    # even a stubborn teardown cannot outlast the budget.
-    suite_budget=$((40 * 60))
+    # A wall-clock budget (#690, cut to minutes by #1504): a wedged
+    # run fails loudly inside it instead of sitting silent for the
+    # rest of a 40-minute allowance. The healthy dev-host path is
+    # about 90s for the suite and two minutes for the whole
+    # pre-flight; six minutes bounds the gate with headroom for a
+    # loaded host. The cold CI-class Linux box no longer sizes this
+    # budget — CI runs the suite as its own job and never runs this
+    # script, and a host that cannot fit the suite inside the budget
+    # runs --fast and lets CI carry the suite; the budget is not
+    # widened, because the gate's value is its speed. GNU coreutils'
+    # timeout (the devenv shell provides it); -k follows up a TERM a
+    # pytest child ignores with a KILL, so even a stubborn teardown
+    # cannot outlast the budget.
+    suite_budget=$((6 * 60))
     # Off Linux the suite's 100% total is the wrong bar (#691): the
     # vendored NFQUEUE binding dlopens a Linux library at import and
     # dies mid-module, and the Linux-only surfaces the suite names
@@ -287,15 +300,53 @@ else
     # defaults turn the same tests on, and they are the slowest tests
     # in the run. The smoke workflows and guest-assets.yml run them by
     # path; the unit-tests script carries the same -m.
+    # #1504: the suite runs in the background, in its own process
+    # group, with its output buffered to a file. timeout makes
+    # itself the group leader, and pytest, the xdist workers, and
+    # every child they spawn stay in that group, so the group id is
+    # $! and one group signal reaches the whole chain. Backgrounding
+    # is what makes a caller's kill whole: bash defers a signal trap
+    # while a foreground command runs, so a TERM on this script left
+    # today's foreground chain running out the whole budget, but a
+    # trap set over a background job fires at once and takes the
+    # group down with it. The buffered output decouples the suite
+    # from the caller's drain: a caller that stops reading stdout
+    # cannot wedge pytest's writes.
+    suite_out=$section_dir/suite.out
     timeout -k 30 "$suite_budget" \
       "$venv_python" -m pytest src/msks/tests -q -n auto \
-      -m "not real_guest" "${cov_floor[@]}"
+      -m "not real_guest" "${cov_floor[@]}" >"$suite_out" 2>&1 &
+    suite_pid=$!
+    # shellcheck disable=SC2329  # invoked from the signal traps below
+    kill_suite() {
+      # Whole-chain death on the caller's signal: TERM the group
+      # (timeout, pytest, the workers, their children), give the
+      # chain five seconds to die, then KILL what is left, and
+      # show how far the run had gotten before the kill.
+      kill -TERM -- "-$suite_pid" 2>/dev/null || true
+      sleep 5
+      kill -KILL -- "-$suite_pid" 2>/dev/null || true
+      wait "$suite_pid" 2>/dev/null || true
+      echo "preflight: killed with the suite running — its output so far:" >&2
+      tail -15 "$suite_out" >&2
+    }
+    trap 'kill_suite; exit 130' INT
+    trap 'kill_suite; exit 143' TERM
+    trap 'kill_suite; exit 129' HUP
+    echo "preflight: suite running under a ${suite_budget}s budget; its output prints when it finishes" >&2
+    wait "$suite_pid"
     suite_rc=$?
+    trap - INT TERM HUP
+    cat "$suite_out"
     if [ "$suite_rc" -eq 124 ]; then
       echo
       echo "preflight: the suite exceeded its ${suite_budget}s budget —"
-      echo "a test wedged past every per-test timeout, or a session-end"
-      echo "leak (a parked non-daemon thread) kept the run from exiting."
+      echo "a test wedged past every per-test timeout, a session-end"
+      echo "leak (a parked non-daemon thread) kept the run from exiting,"
+      echo "or the xdist controller sat waiting on dead workers (#1504)."
+      echo "The suite's output above names how far it got. Re-run once to"
+      echo "rule out a one-off; a repeat wants the wedged lane scoped by"
+      echo "path, or --fast with CI carrying the suite."
       suite=FAIL
     elif [ "$suite_rc" -eq 0 ]; then
       suite=PASS

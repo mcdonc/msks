@@ -16,6 +16,21 @@ tagged `vX.Y.Z`.
   `com.apple.security.device.audio-input`, and the build refuses
   a bundle whose signature lost the key. Update the app, then
   click record and allow the microphone.
+=======
+### Changed
+
+- **`msks-preflight` finishes in minutes, every run (#1504).** The
+  gated suite run's wall-clock budget drops from 40 minutes to six,
+  so a wedged run fails loudly inside the budget instead of sitting
+  silent for the rest of the old allowance. A TERM, INT, or HUP
+  aimed at the pre-flight now takes the whole `timeout`/pytest
+  chain down with it, so a killed run leaves nothing behind to
+  contend with the next one. A host whose suite cannot fit the
+  six-minute budget runs `--fast` and lets CI's unit job carry the
+  suite. Spawned test doubles no longer inherit the xdist worker's
+  channel pipes, so a worker that dies mid-run produces EOF and
+  xdist fails the run with a crash report instead of wedging the
+  controller.
 
 ## \[v0.16.2] - 2026-12-12
 
