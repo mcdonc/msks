@@ -74,8 +74,8 @@ jobs:
       #
       # The suite budget (#1509), the CI twin of the pre-flight's
       # (#1504): a healthy run finishes this step in about five
-      # minutes (median 281s, max 323s over recent runs), and the
-      # max already carries the cold entry: a fresh runner VM
+      # minutes (median 281s, max 323s over recent runs). The max
+      # already carries the cold entry: a fresh runner VM
       # rebuilds the venv and collects under coverage every run. The
       # stall mode is the xdist controller waiting at ~0 CPU on
       # channel pipes that an orphaned child of a dead worker still
@@ -96,9 +96,10 @@ jobs:
         run: |
           set +e
           # -v: timeout logs "sending signal TERM to command" at the
-          # expiry. That line separates a budget kill from a 137 that
-          # came from outside (the OOM killer took a link of the
-          # chain), so the annotation below never has to guess.
+          # expiry. A 137 without that line came from outside the
+          # budget: something KILLed a link of the chain outright
+          # (the OOM killer). The annotation below leans on that
+          # line, so it never has to guess.
           timeout -v -k 30 480 \
             devenv --quiet -O dotenv.enable:bool false shell -- \
             unit-tests
@@ -108,7 +109,8 @@ jobs:
           # either a TERM-ignoring child held out to the -k grace
           # and the group KILL took timeout down with the chain, or
           # something outside KILLed a link outright (the OOM
-          # killer). The -v line in the log tells the two apart.
+          # killer). The -v TERM line in the log tells the two
+          # apart.
           if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
             echo "::error::unit-tests exited $rc: the budget expired" \
               "or the chain was killed (a test wedged past every" \
