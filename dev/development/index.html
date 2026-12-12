@@ -1831,7 +1831,13 @@ the jscpd report, plus (when sources under <code>src/msks/</code> changed)
 every missing coverage line and branch arc for the changed files
 after one gated suite run. The ten lint and complexity sections run
 concurrently, so the pass takes the slowest of them before the suite
-starts:</p>
+starts. The suite run itself is bounded by a six-minute wall-clock
+budget (#1504): a wedged run fails the gate loudly inside the budget
+instead of sitting silent, and a TERM, INT, or HUP aimed at the
+pre-flight takes the whole <code>timeout</code>/pytest chain down at once, so
+nothing lingers to contend with the next run. A host whose suite
+cannot fit the budget runs <code>msks-preflight --fast</code> and lets CI's
+unit job carry the suite:</p>
 <div class="language-bash highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks-preflight
 </span></code></pre></div>
 <h3 id="build-outputs">Build outputs<a class="headerlink" href="#build-outputs" title="Permanent link">&para;</a></h3>
