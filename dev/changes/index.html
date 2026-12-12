@@ -3723,6 +3723,23 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong><code>msks --version</code> (#1464).</strong> Prints this client's version
+  word and exits — <code>msks 0.15.2</code>. The ask answers before any
+  config read or daemon contact, so it works on a broken
+  install too. On a Mac with the app bundle,
+  <code>msks.app/Contents/MacOS/msks --version</code> prints the same
+  word from inside the bundle.</li>
+<li><strong>The release smoke on the macOS app (#1464).</strong> The release
+  workflow's smoke on the built bundle now drives the app far
+  enough that a broken bundle fails the run instead of a user's
+  first launch: every launcher exec, the app's own <code>--version</code>
+  word, the bundled <code>limactl</code>'s answer, and the GUI built
+  offscreen and painted to a PNG beside a live terminal. The
+  PNGs and the Gatekeeper transcript attach to the workflow
+  run. A nightly run of the same workflow builds and smokes
+  the bundle from <code>main</code> between releases. A Qt bump or a
+  wheel change that breaks the bundle surfaces in the night's
+  run, before a tag.</li>
 <li><strong>The app's own update check (#1462).</strong> The macOS app checks
   the latest GitHub release on launch and from the Settings
   tab's <strong>Check for updates…</strong> button, sending nothing but the
