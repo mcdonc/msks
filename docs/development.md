@@ -261,7 +261,10 @@ seconds of a 60-second run. To see gaps after a run, use
 `python -m coverage report` for the full table. When the gate fails
 in CI, the run uploads its `.coverage` as an artifact. Unzip it at
 a checkout's root and `scripts/covgaps.py` prints the gaps with no
-re-run.
+re-run. CI's unit job bounds the suite at eight minutes (#1509),
+the same wall-clock budget idea the pre-flight carries. A wedged
+run fails the job at the budget, and the step's log tail shows the
+last reported test.
 
 Scoped iteration picks only tests whose coverage touches changed lines
 (the same deselection applies):

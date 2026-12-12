@@ -40,7 +40,12 @@ concurrency:
 jobs:
   unit-tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    # The backstop, not the bound (#1509): the suite budget below
+    # ends the tests step by ~9.5 minutes worst case. This ceiling
+    # only catches a stall outside that step (checkout, nix, devenv
+    # install). The old 60-minute timeout let such a stall burn a
+    # runner for an hour.
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v5
 
@@ -65,12 +70,46 @@ jobs:
       # runner's TMPDIR nests deep enough to push AF_UNIX socket paths
       # past the 108-byte limit; pytest's basetemp belongs under /tmp
       # (belt to the fixtures' shallow state dirs).
+      #
+      # The suite budget (#1509), the CI twin of the pre-flight's
+      # (#1504): a healthy run finishes this step in about five
+      # minutes (median 281s, max 323s over recent runs). The stall
+      # mode is the xdist controller waiting at ~0 CPU on channel
+      # pipes that an orphaned child of a dead worker still holds.
+      # It sits silent until something else kills the job, and on
+      # PR #1506 it read as a 20+ minute "run". The budget makes the
+      # wedge fail loudly at eight minutes instead. GNU coreutils'
+      # timeout runs the command in its own process group, so the
+      # expiry TERM reaches the whole chain (devenv, pytest, the
+      # xdist workers, and the children they spawn), and -k 30
+      # follows a TERM a pytest child ignores with a KILL. The budget
+      # lives here, not in the unit-tests script: that script also
+      # fronts the real_guest lane (`unit-tests -m real_guest`),
+      # whose real boots outrun any CI-sized budget.
       - name: Unit tests
         env:
           TMPDIR: /tmp
-        run: >-
-          devenv --quiet -O dotenv.enable:bool false shell --
-          unit-tests
+        run: |
+          set +e
+          timeout -k 30 480 \
+            devenv --quiet -O dotenv.enable:bool false shell -- \
+            unit-tests
+          rc=$?
+          # 124: the chain answered the expiry TERM (pytest's own
+          # disposition) and timeout exited its budget code. 137: a
+          # TERM-ignoring child held out to the -k grace, and the
+          # group KILL took timeout down with the chain — the same
+          # verdict, a KILL instead of a TERM.
+          if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+            echo "::error::unit-tests exceeded its 8-minute budget: " \
+              "the run stopped making progress (a test wedged past " \
+              "every per-test timeout, a session-end leak, or the " \
+              "xdist controller waiting on dead workers, #1509). " \
+              "Healthy runs finish in about five minutes. The log " \
+              "tail above shows the last reported test; re-run once " \
+              "to rule out a one-off." >&2
+          fi
+          exit "$rc"
 
       # A red coverage gate prints only the total line (#1340): the
       # per-file table pass is gone. The combined .coverage the run
