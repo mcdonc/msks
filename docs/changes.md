@@ -6,7 +6,37 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Changed
+
+- **`msks-preflight` finishes in minutes, every run (#1504).** The
+  gated suite run's wall-clock budget drops from 40 minutes to six,
+  so a wedged run fails loudly inside the budget instead of sitting
+  silent for the rest of the old allowance. A TERM, INT, or HUP
+  aimed at the pre-flight now takes the whole `timeout`/pytest
+  chain down with it, so a killed run leaves nothing behind to
+  contend with the next one. A host whose suite cannot fit the
+  six-minute budget runs `--fast` and lets CI's unit job carry the
+  suite.
+
+- **A dead xdist worker fails the pre-flight suite loudly (#1504).**
+  Spawned test doubles no longer inherit the xdist worker's channel
+  pipes. A double that outlived its worker held the write end open,
+  so the controller never saw the worker die and waited on it at
+  ~0 CPU until the budget ran out. With the pipes closed, a dead
+  worker produces EOF and xdist fails the run with a worker-crash
+  report.
+
 ### Fixed
+
+- **Terminal tabs answer `^C` whatever the parent's SIGINT (#1504).**
+  A pty session's child inherited the parent's SIGINT and SIGQUIT
+  dispositions through fork and exec, so a parent that ran the
+  signal ignored (a shell's background-command setup, a
+  supervisor) produced terminal children `^C` and `^\` could never
+  interrupt: the line discipline delivered the signal and the
+  child ignored it. The session restores both to their defaults
+  before the exec, beside the SIGPIPE restore — the disposition a
+  real terminal's child has.
 
 - **macOS app: dictation never transcribed (#1505).** The app's
   hardened-runtime signature carried no microphone entitlement.

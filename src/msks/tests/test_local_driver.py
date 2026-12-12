@@ -342,7 +342,13 @@ async def test_failed_boot_lands_stopped_even_with_a_recycled_pid(
     # socket on close, so the residue is re-created the way a
     # hard-killed VMM leaves it) plus a pidfile naming a live,
     # innocent process.
-    innocent = await asyncio.create_subprocess_exec("sleep", "600")
+    innocent = await asyncio.create_subprocess_exec(
+        "sleep",
+        "600",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
     (vm_dir / "ch.pid").write_text(str(innocent.pid))
     try:
         bind_then_abandon(vm_dir / "api.sock")
@@ -1399,6 +1405,17 @@ async def spawn_stub_vmm(
         "--api-socket",
         str(vm_dir / "api.sock"),
         env={**os.environ, "STUB_READY": str(ready)},
+        # The stub must not inherit this process's stdout or
+        # stderr (#1504): under pytest-xdist those are the
+        # controller's channel pipes to the worker, and a stub
+        # that outlives its worker holds the write end open — the
+        # controller then never sees the worker die and waits on
+        # it forever at ~0 CPU. DEVNULL closes the inheritance,
+        # so a dead worker's pipes reach EOF and xdist fails the
+        # run with a worker-crash report instead of wedging.
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
     )
     for _ in range(200):
         if ready.exists():
@@ -1420,7 +1437,13 @@ async def test_kill_never_signals_a_foreign_pid(env, tmp_path: Path) -> None:
     app, state_dir, _ = env
     vm_dir = state_dir / "vms" / WID
     vm_dir.mkdir(parents=True)
-    foreign = await asyncio.create_subprocess_exec("sleep", "600")
+    foreign = await asyncio.create_subprocess_exec(
+        "sleep",
+        "600",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
     (vm_dir / "ch.pid").write_text(str(foreign.pid))
     try:
         await app.state.microvm.kill(WID)  # must NOT touch it
@@ -1436,7 +1459,13 @@ async def test_pid_alive_names_a_foreign_owner(env, monkeypatch) -> None:
     hosts recycle pids too; silence, not an error (#154 r2)."""
     app, _, _ = env
     driver = app.state.microvm.local
-    foreign = await asyncio.create_subprocess_exec("sleep", "600")
+    foreign = await asyncio.create_subprocess_exec(
+        "sleep",
+        "600",
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
 
     def eperm(pid: int, sig: int) -> None:
         raise PermissionError(1, "not yours")
@@ -1905,7 +1934,10 @@ def test_read_cmdline_reads_ps_argv_off_procfs(
         return real_read_bytes(self)
 
     child = subprocess.Popen(
-        [sys.executable, "-c", "import time; time.sleep(30)"]
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     try:
         monkeypatch.setattr(local_mod.Path, "read_bytes", procless_read_bytes)
