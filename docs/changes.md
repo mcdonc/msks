@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.16.2] - 2026-12-12
+
 ### Fixed
 
 - **macOS app: dictation capture on a fresh install (#1502).**
