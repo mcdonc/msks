@@ -907,6 +907,21 @@ print('   the window icon loads')
 note "the app stub execs the bundled interpreter (gui)"
 "${BARE[@]}" "$CONT/MacOS/msks" --cli --help >/dev/null
 note "the app stub --cli runs the plain CLI"
+# The --version arm (#1464): the terminal gesture names the
+# app's release without a window — the stub routes the word to
+# the plain CLI, whose root callback prints the version word
+# the build baked (the wheel's own name, the same word the
+# plist and the smoke's zip-roundtrip check read).
+VERSION_WORD="$("${BARE[@]}" "$CONT/MacOS/msks" --version 2>&1)" || {
+  echo "the app stub did not answer --version: $VERSION_WORD" >&2
+  exit 65
+}
+if [ "$VERSION_WORD" != "msks $VERSION" ]; then
+  echo "the app stub's --version word is [$VERSION_WORD], not the" >&2
+  echo "build's own msks $VERSION" >&2
+  exit 65
+fi
+note "the app stub answers --version: $VERSION_WORD"
 # The login arm (#1459): --start-vm maps to the startvm module
 # (launcher.c), which resolves the bundled limactl and runs
 # `limactl start msksd`. No VM stands on a build host, and a

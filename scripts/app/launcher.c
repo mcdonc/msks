@@ -27,7 +27,12 @@
  * GUI — `python -m msks.client.hostsetup_macos.startvm`, the
  * module that runs the bundled `limactl start` headless and
  * exits. The word never reaches Python: the stub consumes it
- * here, the same way --cli is consumed. The two Resources/bin
+ * here, the same way --cli is consumed. Its first argument may
+ * also be --version (#1464): the terminal gesture
+ * `msks.app/Contents/MacOS/msks --version` names the app's
+ * release without a window — the stub runs the plain CLI and
+ * lets the word pass through to it, where the root callback's
+ * own --version flag prints and exits. The two Resources/bin
  * builds are the CLI entry points the wheel's console scripts
  * would have provided (pip's wrappers are deleted: their
  * shebangs name the staging path); they exec the same bundled
@@ -135,6 +140,12 @@ int main(int argc, char **argv) {
     } else if (argc > 1 && strcmp(argv[1], "--start-vm") == 0) {
         new_argv[n++] = "msks.client.hostsetup_macos.startvm";
         first = 2;
+    } else if (argc > 1 && strcmp(argv[1], "--version") == 0) {
+        /* --version passes through to the CLI itself (first
+         * stays 1, so argv[1] and everything after it rides
+         * the passthrough loop below) — the CLI's root callback
+         * answers the flag offline, no window, no daemon. */
+        new_argv[n++] = "msks.client.cli";
     } else {
         new_argv[n++] = "msks.client.cli";
         new_argv[n++] = "gui";
