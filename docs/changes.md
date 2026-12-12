@@ -26,6 +26,13 @@ tagged `vX.Y.Z`.
   worker produces EOF and xdist fails the run with a worker-crash
   report.
 
+- **CI's unit job carries an eight-minute suite budget (#1509).**
+  The `unit-tests` step runs under `timeout`. A wedged run fails
+  the job at the budget, and the step's error message points at
+  the log tail. A healthy run finishes the suite in about five
+  minutes. The job's timeout drops from 60 minutes to 12 as the
+  backstop for a stall outside the tests step.
+
 ### Fixed
 
 - **Terminal tabs answer `^C` whatever the parent's SIGINT (#1504).**
