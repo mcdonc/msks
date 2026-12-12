@@ -2292,7 +2292,10 @@ ffmpeg's avfoundation, <code>pw-cat</code> plays through <code>afplay</code>, an
 <code>notify-send</code> shows the notification through <code>osascript</code>. The run
 brews <code>whisper-cli</code> and <code>ffmpeg</code>. The first recording asks macOS for
 the microphone. The prompt shows the name of the terminal that
-launched the GUI. The capture device is the desktop's default input,
+launched the GUI. (On the app bundle the prompt carries the app's
+own name instead; see
+<a href="../macos-app/#what-the-bundle-carries">the macOS app chapter</a>.)
+The capture device is the desktop's default input,
 and the Device setting below selects another one by its avfoundation
 index. <code>PW_RECORD_AUDIO_INDEX</code> overrides the setting for one launch.</p>
 <h2 id="the-settings-tab">The Settings tab<a class="headerlink" href="#the-settings-tab" title="Permanent link">&para;</a></h2>
