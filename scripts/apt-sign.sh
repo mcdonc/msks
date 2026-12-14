@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # The apt repository's signing step (#1515, part of #1511): sign
-# and verify an apt tree's per-suite Release files with the
-# repository's dedicated GPG key.
+# and verify an apt tree's Release files with the repository's
+# dedicated GPG key.
 #
 # Two verbs:
 #
 #   scripts/apt-sign.sh sign [--key-file <path>] <tree>
-#     For every <tree>/dists/<suite>/Release, write InRelease
+#     For every Release the tree carries — each
+#     dists/<suite>/Release, and the root-level Release a flat
+#     repository rides (#1516, the release assets' own index) —
+#     write InRelease
 #     (the cleartext-signed copy apt fetches first) and
 #     Release.gpg (the detached signature). The key comes from
 #     the --key-file (an armored private key in hand — the
@@ -47,8 +50,11 @@ say() {
 # dists/<suite>/ directory, the tree #1516's publisher lands.
 releases() {
   local tree=$1
-  find "$tree/dists" -mindepth 2 -maxdepth 2 -name Release |
-    LC_ALL=C sort
+  {
+    [ -f "$tree/Release" ] && printf '%s\n' "$tree/Release"
+    find "$tree/dists" -mindepth 2 -maxdepth 2 -name Release \
+      2>/dev/null || true
+  } | LC_ALL=C sort
 }
 
 # One throwaway GPG home per run: the trap removes it, so a
@@ -83,9 +89,10 @@ import_key() {
 sign_tree() {
   local key_file=${1:-}
   local tree=${2:-}
-  [ -n "$tree" ] || die "sign: name the tree (the directory holding dists/)"
-  [ -d "$tree/dists" ] ||
-    die "sign: $tree holds no dists/ — nothing to sign"
+  [ -n "$tree" ] || die "sign: name the tree (dists/ or a flat Release)"
+  if [ ! -d "$tree/dists" ] && [ ! -f "$tree/Release" ]; then
+    die "sign: $tree holds neither dists/ nor a flat Release — nothing to sign"
+  fi
   if [ -z "$key_file" ] && [ -z "${MSKS_APT_SIGNING_KEY:-}" ]; then
     die "sign: no key — pass --key-file or set MSKS_APT_SIGNING_KEY"
   fi
@@ -109,13 +116,13 @@ sign_tree() {
     if ! output=$(gpg --batch --yes --pinentry-mode loopback \
       --local-user "$fpr" --detach-sign --armor \
       --output "${release}.gpg" "$release" 2>&1); then
-      die "signing dists/$suite's Release.gpg failed: $output"
+      die "signing $suite's Release.gpg failed: $output"
     fi
     if ! output=$(gpg --batch --yes --pinentry-mode loopback \
       --local-user "$fpr" --clearsign \
-      --output "$tree/dists/$suite/InRelease" \
+      --output "${release%Release}InRelease" \
       "$release" 2>&1); then
-      die "signing dists/$suite's InRelease failed: $output"
+      die "signing $suite's InRelease failed: $output"
     fi
     count=$((count + 1))
   done < <(releases "$tree")
@@ -128,8 +135,9 @@ verify_tree() {
   [ -n "$tree" ] || die "verify: name the tree"
   [ -n "$public" ] || die "verify: name the public key file"
   [ -f "$public" ] || die "verify: no such key file: $public"
-  [ -d "$tree/dists" ] ||
-    die "verify: $tree holds no dists/ — nothing to verify"
+  if [ ! -d "$tree/dists" ] && [ ! -f "$tree/Release" ]; then
+    die "verify: $tree holds neither dists/ nor a flat Release — nothing to verify"
+  fi
 
   signing_home
   import_key "$public"
@@ -137,17 +145,17 @@ verify_tree() {
   local release suite count=0 output
   while IFS= read -r release; do
     suite=$(basename "$(dirname "$release")")
-    [ -f "$tree/dists/$suite/InRelease" ] ||
-      die "verify: dists/$suite holds no InRelease"
+    [ -f "${release%Release}InRelease" ] ||
+      die "verify: $suite holds no InRelease"
     [ -f "${release}.gpg" ] ||
-      die "verify: dists/$suite holds no Release.gpg"
+      die "verify: $suite holds no Release.gpg"
     if ! output=$(gpg --batch --verify "${release}.gpg" \
       "$release" 2>&1); then
-      die "verify: dists/$suite's Release.gpg does not verify: $output"
+      die "verify: $suite's Release.gpg does not verify: $output"
     fi
     if ! output=$(gpg --batch --verify \
-      "$tree/dists/$suite/InRelease" 2>&1); then
-      die "verify: dists/$suite's InRelease does not verify: $output"
+      "${release%Release}InRelease" 2>&1); then
+      die "verify: $suite's InRelease does not verify: $output"
     fi
     count=$((count + 1))
   done < <(releases "$tree")
