@@ -21,9 +21,10 @@ import sys
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from ..spec.hosts import CA_CERT
 
@@ -145,6 +146,16 @@ def generate_leaf(
             x509.SubjectAlternativeName(names),
             critical=False,
         )
+        # macOS SecTrust clients (Dart's HttpClient, Swift's
+        # URLSession, Safari) reject a server leaf without
+        # id-kp-serverAuth even when the CA is pinned with the
+        # system roots disabled (#1517); OpenSSL, Python, and curl
+        # accept the same certificate, so the failure only shows on
+        # native macOS clients.
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
+            critical=False,
+        )
         # Strict-verification clean (see generate_ca): the leaf needs
         # both key identifiers — its own SKI and the signer's AKI —
         # for Python 3.14 clients to accept the chain.
@@ -232,7 +243,7 @@ def _self_signed(state_dir: Path, host: str) -> tuple[str, str, str]:
     leaf_cert = state_dir / LEAF_CERT
     leaf_key = state_dir / LEAF_KEY
     leaf_host = state_dir / LEAF_HOST
-    if leaf_stale(leaf_cert, leaf_host, host, ca_fingerprint):
+    if leaf_stale(leaf_cert, leaf_key, leaf_host, host, ca_fingerprint):
         cert_pem, key_pem = generate_leaf(
             ca_cert.read_bytes(), ca_key.read_bytes(), host
         )
@@ -262,7 +273,22 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
             ca_key.read_bytes(), password=None
         )
         cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
-    except ValueError, IndexError, x509.ExtensionNotFound:
+        cert_spki = cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        key_spki = key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    except (
+        TypeError,
+        ValueError,
+        IndexError,
+        UnsupportedAlgorithm,
+        x509.ExtensionNotFound,
+        x509.DuplicateExtension,
+    ):
         return False
     # The pair must correspond: a crash between the two _write
     # calls leaves a new cert beside an old key — both parse, the
@@ -270,21 +296,75 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
     # with the wrong key: a served-but-never-verifiable chain with
     # no crash to name it (#148 review finding). The Subject
     # Public Key Info bytes carry the comparison: equal DER is an
-    # equal key, for every key type the loader can answer.
-    return cert.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    ) == key.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    # equal key, for every key type the loader can answer. An
+    # encrypted key or an algorithm this build cannot answer is
+    # the same verdict — unusable, replaced — as a torn PEM.
+    return cert_spki == key_spki
+
+
+def leaf_usable(leaf_cert: Path, leaf_key: Path) -> bool:
+    """Whether the leaf pair can serve: both parse, the certificate
+    carries serverAuth, and the key corresponds to the certificate.
+
+    The three questions the #1517 remint needs answered together.
+    A certificate without serverAuth fails macOS SecTrust clients.
+    A torn PEM (ValueError), a duplicated extension
+    (x509.DuplicateExtension), an encrypted key (TypeError), an
+    unknown key algorithm (UnsupportedAlgorithm), or a missing
+    ExtendedKeyUsage — shapes no mint produces, only a
+    hand-corrupted state dir — makes the pair unusable. So does a
+    key whose public key does not match the certificate's: a crash
+    between the two leaf writes leaves a new certificate beside
+    the old key while the record file still matches, and the
+    listener would crash-loop on the broken pair at load time —
+    remint instead, the same recovery a torn write gets.
+    """
+    try:
+        leaf = x509.load_pem_x509_certificate(leaf_cert.read_bytes())
+        usage = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
+        key = serialization.load_pem_private_key(
+            leaf_key.read_bytes(), password=None
+        )
+        cert_spki = leaf.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        key_spki = key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    except (
+        TypeError,
+        ValueError,
+        UnsupportedAlgorithm,
+        x509.ExtensionNotFound,
+        x509.DuplicateExtension,
+    ):
+        return False
+    if ExtendedKeyUsageOID.SERVER_AUTH not in usage.value:
+        return False
+    return cert_spki == key_spki
 
 
 def leaf_stale(
-    leaf_cert: Path, leaf_host: Path, host: str, ca_fingerprint: str
+    leaf_cert: Path,
+    leaf_key: Path,
+    leaf_host: Path,
+    host: str,
+    ca_fingerprint: str,
 ) -> bool:
-    """Whether the leaf must be regenerated (missing, host, or CA change)."""
-    if not leaf_cert.is_file() or not leaf_host.is_file():
+    """Whether the leaf must be regenerated.
+
+    Missing files, a host or CA change, or an unusable leaf pair
+    (see leaf_usable) — macOS SecTrust clients reject a leaf
+    without serverAuth even against a pinned CA, and the CA beside
+    it stays usable, so only the leaf is reminted.
+    """
+    if not (
+        leaf_cert.is_file() and leaf_key.is_file() and leaf_host.is_file()
+    ):
         return True
     recorded = leaf_host.read_text().splitlines()
-    return recorded != [host, ca_fingerprint]
+    if recorded != [host, ca_fingerprint]:
+        return True
+    return not leaf_usable(leaf_cert, leaf_key)
