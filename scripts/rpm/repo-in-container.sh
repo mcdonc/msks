@@ -16,6 +16,12 @@
 # tree's own.
 set -euo pipefail
 
+# createrepo_c writes as the container's root; the output
+# returns to the invoking user on the way out — success or
+# failure — or a failed local run leaves a root-owned
+# dist-dnf/ the next run cannot remove.
+trap 'chown -R "$UID_ARG:$GID_ARG" "$OUT_DIR" 2>/dev/null || true' EXIT
+
 dnf install -y -q createrepo_c >/dev/null
 
 # A plain createrepo_c pass: --no-database (dnf reads the xml

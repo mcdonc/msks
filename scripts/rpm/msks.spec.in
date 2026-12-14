@@ -9,24 +9,39 @@
 # script (msks.server.hostsetup_fedora:rpm_main) — the same
 # shared host-configuration path the .deb's maintainer scripts
 # and the setup tools run (#1512), over the Fedora profile.
-# rpm's own vocabulary:
+# rpm's scriptlet order is not dpkg's: an upgrade runs the new
+# package's %pre, replaces the payload, runs the new %post —
+# all before the old package's %preun and %postun ever fire
+# (rpm-scriptlets(7), EXECUTION ORDER). The deb stops the
+# daemon in its prerm, before the unpack; rpm's equivalent slot
+# is the NEW package's %pre, so the daemon never runs over a
+# half-replaced payload, and the %post that follows the unpack
+# starts the new one — the same shape the deb's postinst lands:
 #
-#   %post    after the payload lands — install or upgrade
-#            alike: configure (idempotent), which grants the
-#            helper's setuid shape, lands the kernel settings
-#            and the config template, and enables and starts
-#            the unit.
-#   %preun   before the payload leaves: $1 = 0 is a removal —
-#            disable and stop; anything else is an upgrade — a
-#            plain stop, waited out, so the %post that follows
-#            the unpack starts the new payload.
-#   %postun  after the payload left: the manager forgets the
-#            unit, best effort — the venv that carried the
-#            console script is gone, so this is plain shell
-#            (the .deb postrm's own shape). A removal leaves
-#            /var/lib/msksd and /etc/msks/msksd.yaml in place,
-#            the deb's own remove contract; the installation
-#            chapter names the by-hand cleanup.
+#   %pre     (new, before the payload lands) — plain shell: a
+#            best-effort stop, waited out (the unit's own
+#            180s), on both a fresh install (a no-op — no unit
+#            exists yet) and an upgrade (the graceful stop the
+#            deb's prerm performs). No venv exists yet on a
+#            fresh install, so this is shell alone.
+#   %post    (new, after the payload lands) — install or
+#            upgrade alike: configure (idempotent), which
+#            grants the helper's setuid shape, lands the kernel
+#            settings and the config template, and enables and
+#            starts the unit — the start the %pre stop owes.
+#   %preun   (old, before the payload leaves) — $1 = 0 is a
+#            removal: disable and stop through the console
+#            script (the venv is still in place); anything
+#            else is an upgrade, whose stop already ran in the
+#            new package's %pre.
+#   %postun  (old, after the payload left) — the manager
+#            forgets the unit, best effort — the venv may
+#            already be gone on a removal, so this is plain
+#            shell (the .deb postrm's own shape).
+#
+# A removal leaves /var/lib/msksd and /etc/msks/msksd.yaml in
+# place, the deb's own remove contract; the installation
+# chapter names the by-hand cleanup.
 #
 # The payload is fully prebuilt — the standalone CPython under
 # /opt/msks/python and the manylinux wheel's venv beside it —
@@ -38,7 +53,7 @@
 
 Name: msks
 Version: @VERSION@
-Release: 1
+Release: 2
 Summary: Workspaces as cloud-hypervisor microvms
 License: MIT
 URL: https://github.com/mcdonc/msks
@@ -57,9 +72,11 @@ Requires: iproute, nftables, conntrack-tools, kmod, e2fsprogs, qemu-img, genisoi
 # hardlinking, the dist-info marker) both touch bytes whose
 # digests the release pins, check-rpaths rejects the standalone
 # interpreter's build-time runpaths, and mangle-shebangs rewrites
-# the venv's. Every hook stands down (the __brp_* macros are whole
-# command lines; add-determinism and linkdupes hang off the
-# __os_install_post_* wrappers): the payload leaves the buildroot
+# the venv's. Every hook that touches the payload stands down
+# (the __brp_* macros are whole command lines; add-determinism
+# and linkdupes hang off the __os_install_post_* wrappers).
+# __brp_compress stays: it compresses man and info pages, and
+# the payload carries none. The payload leaves the buildroot
 # byte for byte the staging laid down.
 %define __brp_strip %{nil}
 %define __brp_strip_comment_note %{nil}
@@ -107,6 +124,15 @@ cp -a "%{_sourcedir}/payload/." "$RPM_BUILD_ROOT"
 /usr/libexec/msks/virtiofsd-as
 /usr/libexec/msks/msksd-uplink-resolver
 
+%pre
+# A fresh install carries no unit yet — the stop is a no-op an
+# absent manager or unit answers green; an upgrade's stop waits
+# out the unit's own graceful shutdown (workspaces included).
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl stop msksd.service >/dev/null 2>&1 || true
+fi
+exit 0
+
 %post
 exec /opt/msks/venv/bin/msks-rpm-postinst configure
 
@@ -114,7 +140,7 @@ exec /opt/msks/venv/bin/msks-rpm-postinst configure
 if [ "$1" = "0" ]; then
   exec /opt/msks/venv/bin/msks-rpm-postinst disable
 fi
-exec /opt/msks/venv/bin/msks-rpm-postinst stop
+exit 0
 
 %postun
 if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then

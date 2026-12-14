@@ -15,13 +15,21 @@
 # to — rpmbuild writes as the container's root).
 set -euo pipefail
 
+# rpmbuild writes as the container's root; every path the run
+# touches returns to the invoking user on the way out — success
+# or failure — or the builder's host-side exit trap cannot
+# remove what the container left behind.
+trap 'chown -R "$UID_ARG:$GID_ARG" /topdir "/repo/$OUT" 2>/dev/null || true' EXIT
+
 dnf install -y -q rpm-build >/dev/null
 rpmbuild -bb --target "$PKG_ARCH" --define "_topdir /topdir" \
   /topdir/SPECS/msks.spec
 
-rpm_file="/topdir/RPMS/$PKG_ARCH/msks-$PKG_VERSION-1.$PKG_ARCH.rpm"
-[ -f "$rpm_file" ] || {
-  echo "pack: rpmbuilt no $rpm_file" >&2
+# The built package's name carries the spec's Release field;
+# find it rather than assume it.
+rpm_file="$(find "/topdir/RPMS/$PKG_ARCH" -name 'msks-*.rpm' | head -1)"
+[ -n "$rpm_file" ] && [ -f "$rpm_file" ] || {
+  echo "pack: rpmbuilt no msks package under /topdir/RPMS/$PKG_ARCH" >&2
   exit 1
 }
 mkdir -p "/repo/$(dirname "$OUT")"

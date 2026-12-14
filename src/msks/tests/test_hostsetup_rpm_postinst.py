@@ -78,7 +78,8 @@ def test_configure_lands_every_dynamic_piece(
     over the Fedora profile: the accounts (the executing user's
     grant through usermod — the profile's group_add), the kernel
     settings, the helper's privilege, the config template, and
-    the unit's enablement."""
+    the unit's enablement — the start an upgrade's %pre stop
+    owes."""
     assert main(["configure"]) == 0
     # The account phase (#1080), in the wrapper's order — the
     # shared commands the deb rig pins, with the Fedora grant.
@@ -208,17 +209,16 @@ def test_configure_refuses_without_root(
 def test_configure_refuses_another_distro(
     rpm_host: Host,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     capsys: pytest.CaptureFixture,
 ) -> None:
     """The platform gate the wrapper's own runs hold (#635): the
     RPM's configure is Fedora's, so a debian os-release refuses
     by name — a mis-installed package never configures a host it
     does not target."""
-    release = "/os-release-debian"
-    patch_phase(monkeypatch, "OS_RELEASE", release)
-    monkeypatch.setattr(
-        hostsetup.util, "read_file", lambda path: 'ID="debian"\n'
-    )
+    release = tmp_path / "os-release-debian"
+    release.write_text('ID="debian"\nVERSION_ID="13"\n', encoding="utf-8")
+    patch_phase(monkeypatch, "OS_RELEASE", str(release))
     assert main(["configure"]) == 1
     assert "this tool targets Fedora hosts" in capsys.readouterr().err
 
@@ -262,38 +262,15 @@ def test_the_helper_grant_refuses_a_missing_mode(
     assert "the setuid bit is the lane" in err
 
 
-def test_the_stop_verb_waits_out_the_stop(
-    rpm_host: Host, capsys: pytest.CaptureFixture
-) -> None:
-    """%preun's upgrade verb: a plain stop, waited out over the
-    unit's own stop allowance — the enablement stays, so the
-    %post that follows the unpack starts the new payload."""
-    assert main(["stop"]) == 0
-    assert rpm_host.ran("systemctl") == [
-        ["systemctl", "stop", "msksd.service"]
-    ]
-    assert rpm_host.timeout_of("systemctl") == 240.0
-    assert "stopped msksd.service" in capsys.readouterr().out
-
-
-def test_the_stop_verb_failing_names_the_journal(
-    rpm_host: Host, capsys: pytest.CaptureFixture
-) -> None:
-    """A stop that fails holds the upgrade (the wrapper's own
-    rule: a wedged daemon never leaves silently), naming the
-    journal that holds the cause."""
-    rpm_host.fail_systemctl = {"stop"}
-    assert main(["stop"]) == 1
-    assert "journalctl -u msksd" in capsys.readouterr().err
-
-
 def test_the_disable_verb_stops_and_disables(
     rpm_host: Host, capsys: pytest.CaptureFixture
 ) -> None:
-    """%preun's removal verb: the wrapper's own teardown call —
-    disable and stop, waited out — so the enablement symlink
-    leaves with the unit file the package manager removes right
-    after."""
+    """%preun's removal verb ($1 = 0): the wrapper's own teardown
+    call — disable and stop, waited out — so the enablement
+    symlink leaves with the unit file the package manager
+    removes right after. An upgrade takes no verb here: rpm runs
+    the new package's %post before the old package's %preun, so
+    the upgrade stop already ran in the new package's %pre."""
     assert main(["disable"]) == 0
     assert rpm_host.ran("systemctl") == [
         ["systemctl", "disable", "--now", "msksd.service"]
@@ -301,16 +278,15 @@ def test_the_disable_verb_stops_and_disables(
     assert "stopped and disabled msksd.service" in capsys.readouterr().out
 
 
-def test_the_stop_and_disable_verbs_skip_without_a_manager(
+def test_the_disable_verb_skips_without_a_manager(
     rpm_host: Host,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
 ) -> None:
-    """A host with no manager has nothing to stop: both %preun
-    verbs stand down green, so a container removal never
+    """A host with no manager has nothing to stop: the removal
+    verb stands down green, so a container removal never
     fails."""
     patch_phase(monkeypatch, "SYSTEMD_MANAGER", "/run/systemd/not-there")
-    assert main(["stop"]) == 0
     assert main(["disable"]) == 0
     assert rpm_host.ran("systemctl") == []
 

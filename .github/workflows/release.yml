@@ -637,11 +637,13 @@ jobs:
       # The dnf tree's Pages half (#1521): the release exists
       # (the hrefs it records now answer), so the signed
       # repodata lands on the site — dnf/<version>/ immutable,
-      # dnf/stable/ rewritten to this release's metadata. The
-      # docs deploy pushes gh-pages on this same tag push
-      # minutes earlier; a push it wins anyway refetches and
-      # retries, and a re-run rewrites the same bytes (the
-      # commit is skipped when the tree matches).
+      # dnf/stable/ rewritten to this release's metadata. A
+      # re-run of an old tag refreshes only its own immutable
+      # tree; stable follows the newest tag alone. The docs
+      # deploy pushes gh-pages on this same tag push minutes
+      # earlier; a push it wins anyway refetches and retries,
+      # and a re-run rewrites the same bytes (the commit is
+      # skipped when the tree matches).
       - name: Publish the dnf repository to the Pages site
         env:
           TAG: ${{ github.ref_name }}
@@ -651,14 +653,26 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
+          # stable tracks the newest tag alone: a re-run of an
+          # old release's job must not point it backwards.
+          newest="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          write_stable=true
+          if [ "$newest" != "$TAG" ]; then
+            write_stable=false
+            echo "$TAG is not the newest tag ($newest) — refreshing its own tree only"
+          fi
           git fetch origin gh-pages
           pages="$RUNNER_TEMP/gh-pages"
           for attempt in 1 2 3; do
             git worktree add --force --detach "$pages" FETCH_HEAD
-            mkdir -p "$pages/dnf/$version" "$pages/dnf/stable"
-            rm -rf "$pages/dnf/$version/repodata" "$pages/dnf/stable/repodata"
+            mkdir -p "$pages/dnf/$version"
+            rm -rf "$pages/dnf/$version/repodata"
             cp -a dist-dnf/repodata "$pages/dnf/$version/repodata"
-            cp -a dist-dnf/repodata "$pages/dnf/stable/repodata"
+            if [ "$write_stable" = true ]; then
+              mkdir -p "$pages/dnf/stable"
+              rm -rf "$pages/dnf/stable/repodata"
+              cp -a dist-dnf/repodata "$pages/dnf/stable/repodata"
+            fi
             git -C "$pages" add dnf
             if git -C "$pages" diff --cached --quiet; then
               echo "the dnf tree for $version is already current"
@@ -765,18 +779,63 @@ jobs:
           curl -fsSL \
             https://mcdonc.github.io/msks/dnf/stable/repodata/repomd.xml \
             -o /dev/null
-          printf '%s\n' \
-            '[msks]' \
-            'name=msks (workspaces as cloud-hypervisor microvms)' \
-            'baseurl=https://mcdonc.github.io/msks/dnf/stable/' \
-            'repo_gpgcheck=1' \
-            'gpgcheck=0' \
-            'enabled=1' \
-            'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
-            > /etc/yum.repos.d/msks.repo
-          # -y answers the key import the first install prompts.
-          dnf -y install msks >/dev/null
-          /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+          # The upgrade path: the previous release's tree, when
+          # one exists, is the baseline — install its package,
+          # then move to stable and upgrade, the transaction the
+          # scriptlet order serves (the %pre stop, the %post
+          # start). The first RPM-carrying release has no
+          # previous tree; the proof starts with the second. A
+          # plain container runs no manager, so the restart
+          # itself cannot be judged here — the version word
+          # through both packages proves the payload moved and
+          # the scriptlets never failed the transaction (the
+          # systemd-capable legs judge the restart on their own
+          # containers).
+          prev_version=""
+          for tag in $(curl -fsSL \
+              "https://api.github.com/repos/mcdonc/msks/releases?per_page=20" \
+              | grep -o '"tag_name": *"v[^"]*"' | cut -d'"' -f4 | sed 's/^v//'); do
+            [ "$tag" != "$version" ] || continue
+            if curl -fsSL \
+              "https://mcdonc.github.io/msks/dnf/$tag/repodata/repomd.xml" \
+              -o /dev/null; then
+              prev_version="$tag"
+              break
+            fi
+          done
+          if [ -n "$prev_version" ]; then
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              "baseurl=https://mcdonc.github.io/msks/dnf/$prev_version/" \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            # -y answers the key import the first install prompts.
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $prev_version"
+            sed -i "s|/dnf/$prev_version/|/dnf/stable/|" \
+              /etc/yum.repos.d/msks.repo
+            rm -rf /var/cache/libdnf5/*
+            dnf -y upgrade msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+            echo "upgraded from $prev_version over the repository"
+          else
+            echo "no earlier release carries a dnf tree — the upgrade proof starts with the second release"
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              'baseurl=https://mcdonc.github.io/msks/dnf/stable/' \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+          fi
           # The per-release tree pins an exact version: swap the
           # entry, forget the fetched indexes, remove the
           # package, and install it again from that release's

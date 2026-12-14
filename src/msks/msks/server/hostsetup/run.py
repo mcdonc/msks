@@ -552,10 +552,11 @@ def enable_service(profile: HostProfile = DEBIAN_PROFILE) -> str:
     enable, start. A host with no systemd manager (a container)
     or no kvm group (the unit's SupplementaryGroups names it)
     stands down with the cause named — the package is installed,
-    and the operator's own manager picks the unit up. Enable
+    and the operator's own manager picks the unit up. The start
     answers both landings: a fresh install starts the daemon,
-    and the upgrade's pre-removal scriptlet (the deb's prerm,
-    the RPM's %preun) just stopped takes the new payload."""
+    and an upgrade's pre-unpack scriptlet (the deb's prerm, the
+    RPM's %pre) already stopped it, so this start lands the new
+    payload."""
     if not systemd_manages():
         return (
             "skipped (no systemd manager on this host — the unit at "
@@ -574,11 +575,13 @@ def enable_service(profile: HostProfile = DEBIAN_PROFILE) -> str:
 
 
 def stop_service() -> str:
-    """The upgrade's pre-removal verb (the deb's prerm, the
-    RPM's %preun): stop the unit, waited out — the enablement
-    stays, so the post-install scriptlet that follows the
+    """The deb's prerm upgrade verb: stop the unit, waited out —
+    the enablement stays, so the postinst that follows the
     unpack starts the new payload. A host with no manager has
-    nothing to stop."""
+    nothing to stop. The RPM's spec needs no twin: rpm runs the
+    new package's %post before the old package's %preun, so its
+    upgrade stop lives in the new package's %pre as plain
+    shell."""
     if not systemd_manages():
         return "skipped (no systemd manager on this host)"
     rc, err = systemctl(["stop", UNIT_NAME], timeout=STOP_TIMEOUT)

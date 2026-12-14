@@ -72,15 +72,29 @@ version="${tag#v}"
 # The release download URL the hrefs point at, derived from the
 # origin remote the release job checks out (a fork's local run
 # points at the fork's own releases — the honest hrefs for that
-# tree).
+# tree). Every remote spelling an Actions checkout or a local
+# clone carries lands on owner/name: the scp form's git@host:
+# and the https form's host component both strip away, with any
+# user or port riding inside the component that leaves.
 remote="$(git config --get remote.origin.url)" ||
   die "no origin remote — the hrefs need the release store's URL"
 slug="${remote%.git}"
-slug="${slug#*://}"
-slug="${slug#*:}"
+slug="${slug#*://}" # the scheme: https:// and ssh://
+slug="${slug#*:}"   # the scp form's git@host:
+# An https URL carries the host as a third leading component
+# (github.com/owner/repo); the scp form already lost it
+# (owner/repo). Strip it when it is there.
+case "$slug" in
+*/*/*) slug="${slug#*/}" ;;
+esac
 case "$slug" in
 */*) ;;
 *) die "the origin remote is not owner/name: $remote" ;;
+esac
+case "${slug%%/*}" in
+"" | *" "* | "." | "..")
+  die "the origin remote is not owner/name: $remote"
+  ;;
 esac
 prefix="https://github.com/$slug/releases/download/$tag"
 
