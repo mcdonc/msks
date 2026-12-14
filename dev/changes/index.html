@@ -3995,6 +3995,19 @@ tagged <code>vX.Y.Z</code>.</p>
   real manager. A broken package (an unmet dependency, a missing
   file, a failing postinst) fails the leg and holds the release.</p>
 </li>
+<li>
+<p><strong>The apt repository's signing key (#1515).</strong> A dedicated GPG
+  key now signs the apt tree: the public half is committed at
+  <code>bootstrap/msks-release-key.asc</code> and served from the docs
+  site's root, <code>https://mcdonc.github.io/msks/msks-release-key.asc</code>,
+  a URL that never moves across doc versions. The private half
+  lives only as the <code>MSKS_APT_SIGNING_KEY</code> Actions secret.
+  <code>scripts/apt-sign.sh</code> signs and verifies a tree's <code>InRelease</code>
+  and <code>Release.gpg</code>, and the <code>Apt signing key</code> workflow proves
+  the machinery and the secret against the committed public
+  half. The development chapter carries the key-import line and
+  the rotation runbook. The apt tree itself (#1516) lands next.</p>
+</li>
 </ul>
 <h2 id="v0163-2026-12-12">[v0.16.3] - 2026-12-12<a class="headerlink" href="#v0163-2026-12-12" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>

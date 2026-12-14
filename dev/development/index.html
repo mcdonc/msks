@@ -1149,6 +1149,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#the-apt-repository-signing-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The apt repository signing key
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#the-workspace-llm-proxy" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1514,6 +1525,17 @@
     <span class="md-ellipsis">
       <span class="md-typeset">
         The docs site
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-apt-repository-signing-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The apt repository signing key
       </span>
     </span>
   </a>
@@ -2192,6 +2214,58 @@ resolved to DejaVu Sans. A directory without the face, a
 fontconfig file that did not parse, and a macOS host all stop the
 run there. Qt reads CoreText on macOS. The committed captures come
 from a Linux host. Re-render them from one too.</p>
+<h3 id="the-apt-repository-signing-key">The apt repository signing key<a class="headerlink" href="#the-apt-repository-signing-key" title="Permanent link">&para;</a></h3>
+<p>The apt repository's tree carries two signatures every host
+verifies: <code>InRelease</code> (a cleartext-signed copy of the <code>Release</code>
+file) and <code>Release.gpg</code> (a detached signature). One dedicated
+key makes them. The public half is committed at
+<code>bootstrap/msks-release-key.asc</code> and served from the docs site's
+root, <code>https://mcdonc.github.io/msks/msks-release-key.asc</code>, a
+URL that never moves across the versioned doc directories the
+docs deploy writes. The private half lives only as the GitHub
+Actions secret <code>MSKS_APT_SIGNING_KEY</code> and never lands in the
+repository.</p>
+<p><code>scripts/apt-sign.sh</code> signs every <code>dists/*/Release</code> under a
+tree. It reads the key from the secret, or from <code>--key-file</code> for
+a build in hand, and imports it into a throwaway GPG home the
+run removes on exit, so the signing never touches the agent's
+own keyring. The <code>Apt signing key</code> workflow proves the machinery
+secret-free on every change and proves the secret against the
+committed public half on every push to <code>main</code>: until the secret
+exists the lane skips with a step summary note, and once it is
+set a disagreement between the halves turns it red.</p>
+<p>A host imports the published key into its keyring store:</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>curl<span class="w"> </span>-fsSL<span class="w"> </span>https://mcdonc.github.io/msks/msks-release-key.asc<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a><span class="w">  </span><span class="p">|</span><span class="w"> </span>gpg<span class="w"> </span>--dearmor<span class="w"> </span>-o<span class="w"> </span>/usr/share/keyrings/msks-archive-keyring.gpg
+</span></code></pre></div>
+<p><strong>Generating the key.</strong> The first key already exists. The same
+steps serve a fresh generation or a rotation: build the pair in
+a throwaway home, commit the public half, and set the secret to
+the private half. Nothing below touches your own keyring.</p>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="nb">cd</span><span class="w"> </span>&lt;a<span class="w"> </span>checkout<span class="w"> </span>of<span class="w"> </span>this<span class="w"> </span>repository&gt;
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">GNUPGHOME</span><span class="o">=</span><span class="k">$(</span>mktemp<span class="w"> </span>-d<span class="k">)</span>
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a>gpg<span class="w"> </span>--batch<span class="w"> </span>--pinentry-mode<span class="w"> </span>loopback<span class="w"> </span>--passphrase<span class="w"> </span><span class="s1">''</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-27-4"><a id="__codelineno-27-4" name="__codelineno-27-4" href="#__codelineno-27-4"></a><span class="w">  </span>--quick-generate-key<span class="w"> </span><span class="s2">"msks apt repository &lt;chrism@plope.com&gt;"</span><span class="w"> </span><span class="se">\</span>
+</span><span id="__span-27-5"><a id="__codelineno-27-5" name="__codelineno-27-5" href="#__codelineno-27-5"></a><span class="w">  </span>rsa3072<span class="w"> </span>sign<span class="w"> </span>never
+</span><span id="__span-27-6"><a id="__codelineno-27-6" name="__codelineno-27-6" href="#__codelineno-27-6"></a>gpg<span class="w"> </span>--export<span class="w"> </span>--armor<span class="w"> </span>&gt;<span class="w"> </span>bootstrap/msks-release-key.asc
+</span><span id="__span-27-7"><a id="__codelineno-27-7" name="__codelineno-27-7" href="#__codelineno-27-7"></a>gpg<span class="w"> </span>--export-secret-keys<span class="w"> </span>--armor<span class="w"> </span>&gt;<span class="w"> </span>/tmp/msks-private.asc
+</span><span id="__span-27-8"><a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a>rm<span class="w"> </span>-rf<span class="w"> </span><span class="s2">"</span><span class="nv">$GNUPGHOME</span><span class="s2">"</span>
+</span></code></pre></div>
+<p>Set <code>MSKS_APT_SIGNING_KEY</code> to the content of
+<code>/tmp/msks-private.asc</code>, then delete the file. Run the <code>Apt
+signing key</code> workflow (dispatch it from the Actions tab) to
+prove the secret against the committed public half: its
+<code>signing</code> job signs a stub tree with the secret and verifies the
+signatures against <code>bootstrap/msks-release-key.asc</code>.</p>
+<p><strong>Rotating the key.</strong> Generate a new pair with the same steps
+and commit the new public half beside the old one, keeping the
+old file in the tree for a cycle: a host that imported the old
+key keeps verifying the tree it already has while hosts update
+at their leisure. Switch <code>MSKS_APT_SIGNING_KEY</code> to the new
+private half, and re-run the <code>Apt signing key</code> workflow until
+the lane is green over the new pair. After a release cycle with
+no reports, drop the old public half from the tree in the same
+commit that removes it from the published site.</p>
 <h3 id="the-workspace-llm-proxy">The workspace LLM proxy<a class="headerlink" href="#the-workspace-llm-proxy" title="Permanent link">&para;</a></h3>
 <p>Each workspace's tap carries its own proxy service when the daemon
 is configured for it: an OpenAI-shaped proxy (<code>/v1/models</code>,
@@ -2210,9 +2284,9 @@ into an msks development environment over the workspace's own
 egress NIC. One create with the seed and egress is the whole of
 the setup: the image catalog serves the pristine Debian base
 unchanged:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a>msks<span class="w"> </span>create<span class="w"> </span>dev<span class="w"> </span>--egress<span class="w"> </span>--user-data<span class="w"> </span>scripts/dev-workspace.sh<span class="w"> </span><span class="se">\</span>
-</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a><span class="w">  </span>--mem-mib<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--root-mib<span class="w"> </span><span class="m">20480</span><span class="w">   </span><span class="c1"># the in-guest suite's budget</span>
-</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a>msks<span class="w"> </span>start<span class="w"> </span>dev<span class="w">   </span><span class="c1"># first boot provisions; later boots resume</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>msks<span class="w"> </span>create<span class="w"> </span>dev<span class="w"> </span>--egress<span class="w"> </span>--user-data<span class="w"> </span>scripts/dev-workspace.sh<span class="w"> </span><span class="se">\</span>
+</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a><span class="w">  </span>--mem-mib<span class="w"> </span><span class="m">8192</span><span class="w"> </span>--root-mib<span class="w"> </span><span class="m">20480</span><span class="w">   </span><span class="c1"># the in-guest suite's budget</span>
+</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a>msks<span class="w"> </span>start<span class="w"> </span>dev<span class="w">   </span><span class="c1"># first boot provisions; later boots resume</span>
 </span></code></pre></div>
 <p>Cloud-init runs the seed once per overlay lifetime: it installs
 uv (which fetches its own Python 3.14), clones the repo, and runs
@@ -2224,8 +2298,8 @@ a no-op. Progress is guest-observable in
 so <code>msks console</code> into a booting workspace shows where setup
 stands. The suite runs inside the guest the way the <code>unit-tests</code>
 task runs it: the task's exec line, from the venv uv built:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a>msks<span class="w"> </span>console<span class="w"> </span>dev
-</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>src/msks/tests<span class="w"> </span>-v<span class="w"> </span>-n<span class="w"> </span>auto
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>msks<span class="w"> </span>console<span class="w"> </span>dev
+</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a>uv<span class="w"> </span>run<span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>pytest<span class="w"> </span>src/msks/tests<span class="w"> </span>-v<span class="w"> </span>-n<span class="w"> </span>auto
 </span></code></pre></div>
 <p>devenv and nix remain an optional developer comfort inside the
 guest, off the seed's critical path: building them there exercises
@@ -2241,8 +2315,8 @@ top of the seed, not a prerequisite.</p>
 <code>msks home export dev</code> streams the volume to the client's machine
 (backup, or migration to another daemon), and <code>msks home import</code>
 restores or seeds one from an exported image:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a>msks<span class="w"> </span>stop<span class="w"> </span>dev
-</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a>msks<span class="w"> </span>home<span class="w"> </span><span class="nb">export</span><span class="w"> </span>dev<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>gzip<span class="w"> </span>&gt;<span class="w"> </span>dev-home.ext4.gz<span class="w">   </span><span class="c1"># whole-home backup</span>
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a>msks<span class="w"> </span>stop<span class="w"> </span>dev
+</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a>msks<span class="w"> </span>home<span class="w"> </span><span class="nb">export</span><span class="w"> </span>dev<span class="w"> </span>-<span class="w"> </span><span class="p">|</span><span class="w"> </span>gzip<span class="w"> </span>&gt;<span class="w"> </span>dev-home.ext4.gz<span class="w">   </span><span class="c1"># whole-home backup</span>
 </span></code></pre></div>
 <p>Day-to-day code in and out travels the workspace's own egress
 (git remotes, substitutes) and the forward seam (<code>msks ssh</code>, and
@@ -2259,7 +2333,7 @@ contract.</p>
 <h3 id="the-workspace-console-msks-console">The workspace console (<code>msks console</code>)<a class="headerlink" href="#the-workspace-console-msks-console" title="Permanent link">&para;</a></h3>
 <p>An interactive shell in a running workspace, from any host that can
 reach the daemon:</p>
-<div class="language-bash highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>console<span class="w"> </span>my-workspace
+<div class="language-bash highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a>devenv<span class="w"> </span>--quiet<span class="w"> </span>-O<span class="w"> </span>dotenv.enable:bool<span class="w"> </span><span class="nb">false</span><span class="w"> </span>shell<span class="w"> </span>--<span class="w"> </span>msks<span class="w"> </span>console<span class="w"> </span>my-workspace
 </span></code></pre></div>
 <p>A devenv shell presets <code>MSKSC_URL</code>/<code>MSKSC_TOKEN</code>/<code>MSKSC_CAFILE</code>
 from the worktree's dev-daemon state; an outside shell exports the
