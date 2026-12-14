@@ -140,6 +140,9 @@ class Host:
         # login-path phase records.
         self.mounts_file = Path("/proc/mounts")
         self.chowns: list[tuple[str, int, int]] = []
+        # The .deb's postinst half (#1513): the chmod seam's
+        # recorder, beside the chown's.
+        self.chmods: list[tuple[str, int]] = []
 
     def sh(self, cmd, timeout=10.0, env=None):
         self.commands.append(cmd)

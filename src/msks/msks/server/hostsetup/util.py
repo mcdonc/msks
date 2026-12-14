@@ -185,6 +185,13 @@ def chown_path(path: Path, uid: int, gid: int) -> None:
     os.chown(path, uid, gid)
 
 
+def chmod_path(path: str, mode: int) -> None:
+    """os.chmod, as a seam the suite can pin (chown_path's twin
+    — the .deb's postinst grants the helper's setuid shape with
+    it, #1513)."""
+    os.chmod(path, mode)
+
+
 def tree_size(path: str) -> int:
     """The apparent size of one tree's files, in bytes — the
     uninstall summary's kept-state evidence. Symlinks count

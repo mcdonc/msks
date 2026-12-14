@@ -6,6 +6,22 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Added
+
+- **The `.deb` in the release (#1513).** A tag push builds
+  `msks-<version>-amd64.deb` and `msks-<version>-arm64.deb` beside
+  the wheels and attaches them to the release with their digests in
+  `SHASUMS`. The package carries its own standalone CPython 3.14
+  under `/opt/msks/python` (pinned by digest in the checksum
+  record), the release's platform wheel installed into
+  `/opt/msks/venv`, the pinned cloud-hypervisor at `/usr/bin`, the
+  systemd unit at `/usr/lib/systemd/system/msksd.service`, and the
+  setuid `virtiofsd-as` helper at `/usr/libexec/msks`. The postinst
+  configures the host through the same functions
+  `msks-setup-debian-host` runs, and `apt upgrade` replaces the
+  payload and restarts the service. The apt repository that serves
+  it (#1511) lands with the next pieces.
+
 ## \[v0.16.3] - 2026-12-12
 
 ### Changed

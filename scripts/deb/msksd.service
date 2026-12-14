@@ -1,0 +1,52 @@
+# The msks daemon's system unit, as the .deb ships it (#1513).
+# dpkg owns this file at /usr/lib/systemd/system; local edits
+# belong in an /etc/systemd/system/msksd.service override. The
+# shape is the setup tool's own (hostsetup/unit.py): the daemon
+# under its dedicated msksd account, kvm through the unit's own
+# supplementary groups, the two capabilities ambient, a bounding
+# set wider by the setuid helper's three (#1259), the shared
+# socket through its Environment lines (#1093), and the state
+# dir pinned to the unit's StateDirectory. The one difference
+# from the tool's unit: the egress uplink resolves at every
+# start — the ExecStartPre below writes the EnvironmentFile the
+# daemon reads — the NixOS module's own #1295 shape, so a
+# default route that moves between boots needs no config
+# change.
+
+[Unit]
+Description=msks daemon (workspaces as cloud-hypervisor microvms)
+Documentation=https://github.com/mcdonc/msks
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=msksd
+Group=msksd
+SupplementaryGroups=msks kvm
+AmbientCapabilities=cap_net_admin cap_net_bind_service
+CapabilityBoundingSet=cap_net_admin cap_net_bind_service cap_setgid cap_setpcap cap_setuid
+ExecStart=/opt/msks/venv/bin/msksd
+Environment=MSKSD_EGRESS_ENABLED=true
+Environment=MSKSD_SOCKET=/run/msks/msksd.sock
+Environment=MSKSD_SOCKET_GROUP=msks
+Environment=MSKSD_STATE_DIR=/var/lib/msksd
+EnvironmentFile=-/run/msks/egress-uplink
+ExecStartPre=/usr/libexec/msks/msksd-uplink-resolver /run/msks/egress-uplink
+StateDirectory=msksd
+RuntimeDirectory=msks
+# The stop's signal phase targets the daemon alone (#1278): the
+# daemon stops its workspaces itself — the power-button shutdown
+# that flushes the guests' writes — and what the exit leaves
+# behind takes the SIGKILL after the daemon exits, inside the
+# stop timeout below.
+KillMode=mixed
+Restart=always
+RestartSec=1
+TimeoutStopSec=180s
+StandardInput=null
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

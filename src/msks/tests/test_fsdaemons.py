@@ -286,6 +286,22 @@ def test_resolve_virtiofsd_as_passes_named_paths_through() -> None:
     )
 
 
+def test_resolve_virtiofsd_as_finds_the_debs_helper_install() -> None:
+    """The .deb's own install location (#1513): the
+    /usr/libexec/msks copy dpkg lays down and the postinst
+    grants its privilege over answers when the setup tools'
+    /usr/local install is not there — and keeps answering after
+    them, before the wheel's bundled copy, in the same order."""
+    assert (
+        resolve_virtiofsd_as(
+            "virtiofsd-as",
+            lambda n: None,
+            lambda p: p == VIRTIOFSD_AS_LOCATIONS[1],
+        )
+        == VIRTIOFSD_AS_LOCATIONS[1]
+    )
+
+
 def test_resolve_virtiofsd_as_tries_both_names_then_locations(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
