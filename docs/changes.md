@@ -22,6 +22,16 @@ tagged `vX.Y.Z`.
   payload and restarts the service. The apt repository that serves
   it (#1511) lands with the next pieces.
 
+- **The `.deb`'s container install legs (#1514).** A tag push
+  proves the `.deb` installs before the release publishes: a
+  Debian trixie and an Ubuntu 26.04 container each install the
+  deb job's exact artifact bytes through apt, and verify
+  `dpkg -L`, `msks --version`, and the `msksd` unit enabled and
+  running. Each leg runs its stock distro image with systemd as
+  PID 1, so the postinst's enablement starts the daemon under a
+  real manager. A broken package (an unmet dependency, a missing
+  file, a failing postinst) fails the leg and holds the release.
+
 ## \[v0.16.3] - 2026-12-12
 
 ### Changed

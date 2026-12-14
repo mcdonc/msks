@@ -299,6 +299,47 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # The container install legs (#1514, #1511): the release
+  # publishes only after the .deb proves it installs. One leg per
+  # stock distro image — debian:trixie and ubuntu:26.04 — each
+  # consuming the deb job's artifact, the exact bytes the release
+  # will publish. The leg runs its image systemd-capable (the
+  # stock image with systemd installed at start, scripts/deb-
+  # verify.sh's dance), so the postinst's enablement registers the
+  # unit and starts the daemon under a real manager: apt resolves
+  # the dependencies and runs the postinst, then dpkg -L, msks
+  # --version, and the msksd unit's enabled-and-active verdict.
+  # The legs sit where macos-acceptance sits (#896): the release
+  # job waits on them — a broken package (an unmet dependency, a
+  # missing file, a failing postinst) fails the leg and holds
+  # every publish. Tag-push-only, like every publish-shaped job;
+  # the amd64 artifact is the leg's (the x86_64 runners'; the
+  # distro coverage is the issue's ask).
+  deb-install-verify:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [debian:trixie, ubuntu:26.04]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    needs: [deb]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v4
+        with:
+          name: msks-deb-x86_64
+          path: dist/
+
+      - name: Install and verify the package
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: scripts/deb-verify.sh "$IMAGE"
+
   # The GitHub release waits on the harness too (#896): a red
   # harness holds every wheel, the sdist, and the provisional
   # manifest until the wheel proves it installs on a Mac.
@@ -306,7 +347,15 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [wheel, platform-wheels, macos-acceptance, build-app, deb]
+    needs:
+      [
+        wheel,
+        platform-wheels,
+        macos-acceptance,
+        build-app,
+        deb,
+        deb-install-verify,
+      ]
     permissions:
       contents: write
     steps:
