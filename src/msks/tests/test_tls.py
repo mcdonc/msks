@@ -402,6 +402,21 @@ def seed_leaf_state(
     return fp
 
 
+def assert_pair_matches(cert_path: str, key_path: str) -> None:
+    """The key at ``key_path`` is the key of the cert at ``cert_path``."""
+    leaf = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+    key = serialization.load_pem_private_key(
+        Path(key_path).read_bytes(), password=None
+    )
+    assert key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ) == leaf.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+
 def test_pre_eku_leaf_is_reminted_leaf_only(tmp_path: Path) -> None:
     """A leaf without serverAuth is reminted; the CA stays (#1517).
 
@@ -479,17 +494,7 @@ def test_torn_leaf_key_regenerates(tmp_path: Path) -> None:
     (tmp_path / tls.LEAF_KEY).write_bytes(b"-----BEGIN PRIVATE KEY")
     cert, key, fp2 = load_or_generate(tmp_path, "h", None, None)
     assert fp2 == fp
-    loaded = serialization.load_pem_private_key(
-        Path(key).read_bytes(), password=None
-    )
-    leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
-    assert loaded.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    ) == leaf.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    assert_pair_matches(cert, key)
 
 
 def test_missing_leaf_key_regenerates(tmp_path: Path) -> None:
@@ -521,16 +526,7 @@ def test_crashed_remint_converges(tmp_path: Path) -> None:
     leaf = x509.load_pem_x509_certificate(Path(cert3).read_bytes())
     san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName)
     assert x509.DNSName("beta") in san.value
-    key = serialization.load_pem_private_key(
-        Path(key3).read_bytes(), password=None
-    )
-    assert key.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    ) == leaf.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    assert_pair_matches(cert3, key3)
 
 
 # --- DER splicing: a certificate with every extension doubled ---
@@ -608,16 +604,18 @@ def test_duplicate_extension_leaf_is_reminted(tmp_path: Path) -> None:
     """
     ca_pem, ca_key_pem = generate_ca()
     leaf_pem, leaf_key_pem = mint_leaf(ca_pem, ca_key_pem, "h")
+    doubled = double_extensions(leaf_pem)
     fp = seed_leaf_state(
         tmp_path,
         ca_pem,
         ca_key_pem,
-        double_extensions(leaf_pem),
+        doubled,
         leaf_key_pem,
         "h",
     )
     cert, _key, fp2 = load_or_generate(tmp_path, "h", None, None)
     assert fp2 == fp  # leaf-only remint, the CA is usable
+    assert Path(cert).read_bytes() != doubled
     leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
     usage = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
     assert ExtendedKeyUsageOID.SERVER_AUTH in usage.value
@@ -640,3 +638,99 @@ def test_duplicate_extension_ca_is_replaced(tmp_path: Path) -> None:
     )
     leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
     leaf.verify_directly_issued_by(new_ca)
+
+
+def encrypted(key_pem: bytes) -> bytes:
+    """The same private key, PEM-encrypted under a passphrase.
+
+    Loading it with ``password=None`` raises TypeError — a shape
+    no mint produces (ours writes bare PKCS8), only a hand-written
+    state dir (#1517 review, round 2).
+    """
+    key = serialization.load_pem_private_key(key_pem, password=None)
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.BestAvailableEncryption(b"pw"),
+    )
+
+
+def unknown_key_algorithm(cert_pem: bytes) -> bytes:
+    """The same certificate with its public-key algorithm renamed.
+
+    The id-ecPublicKey OID is rewritten to an unregistered arc of
+    the same DER length: the certificate parses, extension
+    lookups answer, and only public_key() raises
+    UnsupportedAlgorithm — the hand-corrupted shape the pair
+    checks must absorb (#1517 review, round 2).
+    """
+    der = x509.load_pem_x509_certificate(cert_pem).public_bytes(
+        serialization.Encoding.DER
+    )
+    real = bytes.fromhex("06072A8648CE3D0201")  # id-ecPublicKey
+    # Exactly one occurrence: the SPKI algorithm. The signature
+    # and curve OIDs encode differently.
+    assert der.count(real) == 1
+    junk = bytes.fromhex("06072A8648CE3D027F")
+    return x509.load_der_x509_certificate(
+        der.replace(real, junk)
+    ).public_bytes(serialization.Encoding.PEM)
+
+
+def test_encrypted_leaf_key_regenerates(tmp_path: Path) -> None:
+    """An encrypted leaf key remints instead of raising TypeError."""
+    cert, _key, fp = load_or_generate(tmp_path, "h", None, None)
+    first = Path(cert).read_bytes()
+    (tmp_path / tls.LEAF_KEY).write_bytes(
+        encrypted((tmp_path / tls.LEAF_KEY).read_bytes())
+    )
+    cert2, key2, fp2 = load_or_generate(tmp_path, "h", None, None)
+    assert fp2 == fp
+    assert Path(cert2).read_bytes() != first
+    assert b"ENCRYPTED" not in Path(key2).read_bytes()
+
+
+def test_unknown_key_algorithm_leaf_is_reminted(tmp_path: Path) -> None:
+    """A leaf whose key algorithm the build cannot answer remints.
+
+    The certificate parses and its EKU answers, but public_key()
+    raises UnsupportedAlgorithm — absorbed, not propagated.
+    """
+    ca_pem, ca_key_pem = generate_ca()
+    leaf_pem, leaf_key_pem = mint_leaf(ca_pem, ca_key_pem, "h")
+    fp = seed_leaf_state(
+        tmp_path,
+        ca_pem,
+        ca_key_pem,
+        unknown_key_algorithm(leaf_pem),
+        leaf_key_pem,
+        "h",
+    )
+    cert, key, fp2 = load_or_generate(tmp_path, "h", None, None)
+    assert fp2 == fp  # leaf-only remint, the CA is usable
+    assert_pair_matches(cert, key)
+
+
+def test_encrypted_ca_key_is_replaced(tmp_path: Path) -> None:
+    """An encrypted CA key names the pair unusable, replaced."""
+    ca_pem, ca_key_pem = generate_ca()
+    (tmp_path / "msks-ca.pem").write_bytes(ca_pem)
+    (tmp_path / "msks-ca-key.pem").write_bytes(encrypted(ca_key_pem))
+    cert, key, fp = load_or_generate(tmp_path, "h", None, None)
+    assert fp != fingerprint(ca_pem)
+    assert_pair_matches(cert, key)
+
+
+def test_unknown_key_algorithm_ca_is_replaced(tmp_path: Path) -> None:
+    """A CA whose key algorithm the build cannot answer is replaced."""
+    ca_pem, ca_key_pem = generate_ca()
+    (tmp_path / "msks-ca.pem").write_bytes(unknown_key_algorithm(ca_pem))
+    (tmp_path / "msks-ca-key.pem").write_bytes(ca_key_pem)
+    cert, key, fp = load_or_generate(tmp_path, "h", None, None)
+    assert fp != fingerprint(ca_pem)
+    new_ca = x509.load_pem_x509_certificate(
+        (tmp_path / "msks-ca.pem").read_bytes()
+    )
+    leaf = x509.load_pem_x509_certificate(Path(cert).read_bytes())
+    leaf.verify_directly_issued_by(new_ca)
+    assert_pair_matches(cert, key)

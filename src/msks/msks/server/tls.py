@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
@@ -272,9 +273,19 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
             ca_key.read_bytes(), password=None
         )
         cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
+        cert_spki = cert.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        key_spki = key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
     except (
+        TypeError,
         ValueError,
         IndexError,
+        UnsupportedAlgorithm,
         x509.ExtensionNotFound,
         x509.DuplicateExtension,
     ):
@@ -285,14 +296,10 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
     # with the wrong key: a served-but-never-verifiable chain with
     # no crash to name it (#148 review finding). The Subject
     # Public Key Info bytes carry the comparison: equal DER is an
-    # equal key, for every key type the loader can answer.
-    return cert.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    ) == key.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    # equal key, for every key type the loader can answer. An
+    # encrypted key or an algorithm this build cannot answer is
+    # the same verdict — unusable, replaced — as a torn PEM.
+    return cert_spki == key_spki
 
 
 def leaf_usable(leaf_cert: Path, leaf_key: Path) -> bool:
@@ -300,16 +307,17 @@ def leaf_usable(leaf_cert: Path, leaf_key: Path) -> bool:
     carries serverAuth, and the key corresponds to the certificate.
 
     The three questions the #1517 remint needs answered together.
-    A certificate without serverAuth fails macOS SecTrust clients;
-    a torn PEM (ValueError), a duplicated extension
-    (x509.DuplicateExtension — a shape no mint produces, only a
-    hand-corrupted state dir), or a missing ExtendedKeyUsage makes
-    the pair unusable. So does a key whose public key does not
-    match the certificate's: a crash between the two leaf writes
-    leaves a new certificate beside the old key while the record
-    file still matches, and the listener would crash-loop on the
-    broken pair at load time — remint instead, the same recovery
-    a torn write gets.
+    A certificate without serverAuth fails macOS SecTrust clients.
+    A torn PEM (ValueError), a duplicated extension
+    (x509.DuplicateExtension), an encrypted key (TypeError), an
+    unknown key algorithm (UnsupportedAlgorithm), or a missing
+    ExtendedKeyUsage — shapes no mint produces, only a
+    hand-corrupted state dir — makes the pair unusable. So does a
+    key whose public key does not match the certificate's: a crash
+    between the two leaf writes leaves a new certificate beside
+    the old key while the record file still matches, and the
+    listener would crash-loop on the broken pair at load time —
+    remint instead, the same recovery a torn write gets.
     """
     try:
         leaf = x509.load_pem_x509_certificate(leaf_cert.read_bytes())
@@ -317,17 +325,25 @@ def leaf_usable(leaf_cert: Path, leaf_key: Path) -> bool:
         key = serialization.load_pem_private_key(
             leaf_key.read_bytes(), password=None
         )
-    except ValueError, x509.ExtensionNotFound, x509.DuplicateExtension:
+        cert_spki = leaf.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        key_spki = key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    except (
+        TypeError,
+        ValueError,
+        UnsupportedAlgorithm,
+        x509.ExtensionNotFound,
+        x509.DuplicateExtension,
+    ):
         return False
     if ExtendedKeyUsageOID.SERVER_AUTH not in usage.value:
         return False
-    return leaf.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    ) == key.public_key().public_bytes(
-        serialization.Encoding.DER,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
+    return cert_spki == key_spki
 
 
 def leaf_stale(
