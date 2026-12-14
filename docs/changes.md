@@ -59,6 +59,17 @@ tagged `vX.Y.Z`.
   the index and proves the whole path in a trixie container. See
   [docs/installation.md](installation.md#the-apt-repository-debian-trixie-and-ubuntu-2604).
 
+### Fixed
+
+- **`serverAuth` on generated leaf certificates (#1517).** The
+  daemon's self-signed leaf carried no ExtendedKeyUsage, and
+  macOS clients built on `SecTrust` (Dart, Swift, Safari) reject
+  such a leaf during the handshake even when `msks-ca.pem` is
+  pinned. The leaf is now minted with
+  `ExtendedKeyUsageOID.SERVER_AUTH`, and a leaf from an older
+  daemon is re-signed on the next start by the same CA, so pinned
+  fingerprints stay valid.
+
 ## \[v0.16.3] - 2026-12-12
 
 ### Changed

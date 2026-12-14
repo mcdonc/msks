@@ -23,7 +23,7 @@ from pathlib import Path
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.x509.oid import NameOID
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 from ..spec.hosts import CA_CERT
 
@@ -143,6 +143,16 @@ def generate_leaf(
         .not_valid_after(now + datetime.timedelta(days=CERT_DAYS))
         .add_extension(
             x509.SubjectAlternativeName(names),
+            critical=False,
+        )
+        # macOS SecTrust clients (Dart's HttpClient, Swift's
+        # URLSession, Safari) reject a server leaf without
+        # id-kp-serverAuth even when the CA is pinned with the
+        # system roots disabled (#1517); OpenSSL, Python, and curl
+        # accept the same certificate, so the failure only shows on
+        # native macOS clients.
+        .add_extension(
+            x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]),
             critical=False,
         )
         # Strict-verification clean (see generate_ca): the leaf needs
@@ -283,8 +293,22 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
 def leaf_stale(
     leaf_cert: Path, leaf_host: Path, host: str, ca_fingerprint: str
 ) -> bool:
-    """Whether the leaf must be regenerated (missing, host, or CA change)."""
+    """Whether the leaf must be regenerated.
+
+    Missing files, a host or CA change, or a leaf minted before the
+    serverAuth ExtendedKeyUsage landed (#1517) — macOS SecTrust
+    clients reject such a leaf even against a pinned CA, and the CA
+    beside it stays usable, so only the leaf is reminted. A leaf
+    that does not parse (a torn write) is stale the same way.
+    """
     if not leaf_cert.is_file() or not leaf_host.is_file():
         return True
     recorded = leaf_host.read_text().splitlines()
-    return recorded != [host, ca_fingerprint]
+    if recorded != [host, ca_fingerprint]:
+        return True
+    try:
+        leaf = x509.load_pem_x509_certificate(leaf_cert.read_bytes())
+        usage = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
+    except ValueError, x509.ExtensionNotFound:
+        return True
+    return ExtendedKeyUsageOID.SERVER_AUTH not in usage.value
