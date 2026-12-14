@@ -242,4 +242,4 @@ printf '%s\n' "$listing" | grep "usr/libexec/msks/virtiofsd-as" >/dev/null ||
 printf '%s\n' "$listing" | grep "usr/bin/cloud-hypervisor" >/dev/null ||
   die "the package lists no VMM"
 
-say "built $out ($(du -h "$out" | cut -f1))"
+say "built $out ($(du -h --apparent-size "$out" | cut -f1))"
