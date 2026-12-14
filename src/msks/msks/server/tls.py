@@ -242,7 +242,7 @@ def _self_signed(state_dir: Path, host: str) -> tuple[str, str, str]:
     leaf_cert = state_dir / LEAF_CERT
     leaf_key = state_dir / LEAF_KEY
     leaf_host = state_dir / LEAF_HOST
-    if leaf_stale(leaf_cert, leaf_host, host, ca_fingerprint):
+    if leaf_stale(leaf_cert, leaf_key, leaf_host, host, ca_fingerprint):
         cert_pem, key_pem = generate_leaf(
             ca_cert.read_bytes(), ca_key.read_bytes(), host
         )
@@ -272,7 +272,12 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
             ca_key.read_bytes(), password=None
         )
         cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier)
-    except ValueError, IndexError, x509.ExtensionNotFound:
+    except (
+        ValueError,
+        IndexError,
+        x509.ExtensionNotFound,
+        x509.DuplicateExtension,
+    ):
         return False
     # The pair must correspond: a crash between the two _write
     # calls leaves a new cert beside an old key — both parse, the
@@ -290,25 +295,60 @@ def _ca_usable(ca_cert: Path, ca_key: Path) -> bool:
     )
 
 
+def leaf_usable(leaf_cert: Path, leaf_key: Path) -> bool:
+    """Whether the leaf pair can serve: both parse, the certificate
+    carries serverAuth, and the key corresponds to the certificate.
+
+    The three questions the #1517 remint needs answered together.
+    A certificate without serverAuth fails macOS SecTrust clients;
+    a torn PEM (ValueError), a duplicated extension
+    (x509.DuplicateExtension — a shape no mint produces, only a
+    hand-corrupted state dir), or a missing ExtendedKeyUsage makes
+    the pair unusable. So does a key whose public key does not
+    match the certificate's: a crash between the two leaf writes
+    leaves a new certificate beside the old key while the record
+    file still matches, and the listener would crash-loop on the
+    broken pair at load time — remint instead, the same recovery
+    a torn write gets.
+    """
+    try:
+        leaf = x509.load_pem_x509_certificate(leaf_cert.read_bytes())
+        usage = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
+        key = serialization.load_pem_private_key(
+            leaf_key.read_bytes(), password=None
+        )
+    except ValueError, x509.ExtensionNotFound, x509.DuplicateExtension:
+        return False
+    if ExtendedKeyUsageOID.SERVER_AUTH not in usage.value:
+        return False
+    return leaf.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ) == key.public_key().public_bytes(
+        serialization.Encoding.DER,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+
+
 def leaf_stale(
-    leaf_cert: Path, leaf_host: Path, host: str, ca_fingerprint: str
+    leaf_cert: Path,
+    leaf_key: Path,
+    leaf_host: Path,
+    host: str,
+    ca_fingerprint: str,
 ) -> bool:
     """Whether the leaf must be regenerated.
 
-    Missing files, a host or CA change, or a leaf minted before the
-    serverAuth ExtendedKeyUsage landed (#1517) — macOS SecTrust
-    clients reject such a leaf even against a pinned CA, and the CA
-    beside it stays usable, so only the leaf is reminted. A leaf
-    that does not parse (a torn write) is stale the same way.
+    Missing files, a host or CA change, or an unusable leaf pair
+    (see leaf_usable) — macOS SecTrust clients reject a leaf
+    without serverAuth even against a pinned CA, and the CA beside
+    it stays usable, so only the leaf is reminted.
     """
-    if not leaf_cert.is_file() or not leaf_host.is_file():
+    if not (
+        leaf_cert.is_file() and leaf_key.is_file() and leaf_host.is_file()
+    ):
         return True
     recorded = leaf_host.read_text().splitlines()
     if recorded != [host, ca_fingerprint]:
         return True
-    try:
-        leaf = x509.load_pem_x509_certificate(leaf_cert.read_bytes())
-        usage = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage)
-    except ValueError, x509.ExtensionNotFound:
-        return True
-    return ExtendedKeyUsageOID.SERVER_AUTH not in usage.value
+    return not leaf_usable(leaf_cert, leaf_key)

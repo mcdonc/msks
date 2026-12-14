@@ -67,8 +67,11 @@ tagged `vX.Y.Z`.
   such a leaf during the handshake even when `msks-ca.pem` is
   pinned. The leaf is now minted with
   `ExtendedKeyUsageOID.SERVER_AUTH`, and a leaf from an older
-  daemon is re-signed on the next start by the same CA, so pinned
-  fingerprints stay valid.
+  daemon is re-signed on the next start by the same CA while that
+  CA stays usable, so clients keep their pinned fingerprint. A
+  leaf pair that does not parse, or whose key does not match its
+  certificate, is regenerated on the next start instead of
+  leaving the daemon unable to boot.
 
 ## \[v0.16.3] - 2026-12-12
 
