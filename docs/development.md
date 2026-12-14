@@ -727,25 +727,31 @@ fontconfig file that did not parse, and a macOS host all stop the
 run there. Qt reads CoreText on macOS. The committed captures come
 from a Linux host. Re-render them from one too.
 
-### The apt repository signing key
+### The repository signing key
 
 The apt repository's tree carries two signatures every host
 verifies: `InRelease` (a cleartext-signed copy of the `Release`
-file) and `Release.gpg` (a detached signature). One dedicated
-key makes them. The public half is committed at
+file) and `Release.gpg` (a detached signature). The dnf
+repository's tree carries one: `repomd.xml.asc` (a detached
+signature over `repomd.xml`). One dedicated key makes them all —
+a host that registers both repositories imports one key. The
+public half is committed at
 `bootstrap/msks-release-key.asc` and served from the docs site's
 root, `https://mcdonc.github.io/msks/msks-release-key.asc`, a
 URL that never moves across the versioned doc directories the
 docs deploy writes. The private half lives only as the GitHub
-Actions secret `MSKS_APT_SIGNING_KEY` and never lands in the
+Actions secret `MSKS_APT_SIGNING_KEY` (the name is apt-era; it
+signs both trees) and never lands in the
 repository.
 
 `scripts/apt-sign.sh` signs every `dists/*/Release` under a
-tree. It reads the key from the secret, or from `--key-file` for
+tree, and `scripts/rpm-sign.sh` signs a dnf tree's `repomd.xml`.
+Each reads the key from the secret, or from `--key-file` for
 a build in hand, and imports it into a throwaway GPG home the
 run removes on exit, so the signing never touches the agent's
-own keyring. The `Apt signing key` workflow proves the machinery
-secret-free on every change and proves the secret against the
+own keyring. The `Repository signing key` workflow proves the
+machinery secret-free on every change and proves the secret
+against the
 committed public half on every push to `main`: until the secret
 exists the lane skips with a step summary note, and once it is
 set a disagreement between the halves turns it red.
@@ -774,8 +780,9 @@ rm -rf "$GNUPGHOME"
 ```
 
 Set `MSKS_APT_SIGNING_KEY` to the content of
-`/tmp/msks-private.asc`, then delete the file. Run the `Apt
-signing key` workflow (dispatch it from the Actions tab) to
+`/tmp/msks-private.asc`, then delete the file. Run the
+`Repository signing key` workflow (dispatch it from the Actions
+tab) to
 prove the secret against the committed public half: its
 `signing` job signs a stub tree with the secret and verifies the
 signatures against `bootstrap/msks-release-key.asc`.
@@ -785,7 +792,7 @@ and commit the new public half beside the old one, keeping the
 old file in the tree for a cycle: a host that imported the old
 key keeps verifying the tree it already has while hosts update
 at their leisure. Switch `MSKS_APT_SIGNING_KEY` to the new
-private half, and re-run the `Apt signing key` workflow until
+private half, and re-run the `Repository signing key` workflow until
 the lane is green over the new pair. After a release cycle with
 no reports, drop the old public half from the tree in the same
 commit that removes it from the published site.

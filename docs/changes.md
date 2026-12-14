@@ -8,6 +8,20 @@ tagged `vX.Y.Z`.
 
 ### Added
 
+- **The RPM and the dnf repository (#1521).** A tag push builds
+  `msks-<version>-1.x86_64.rpm` and `msks-<version>-1.aarch64.rpm`
+  beside the wheels — the same payload the `.deb` ships, packed
+  by the real rpm toolchain — and attaches them to the release
+  with their digests in `SHASUMS`. Container install legs on
+  stock Fedora 45 and Fedora 44 images prove the package before
+  the release publishes. A Fedora host registers the dnf
+  repository (`dnf/stable/`, or `dnf/<version>/` to pin) and
+  `dnf install msks` installs the daemon; the installation
+  chapter documents the registration. The repository's metadata
+  lives on the Pages site, signed with the same key the apt
+  repository uses, and the packages are fetched from the
+  release's own asset store.
+
 - **The `.deb` in the release (#1513).** A tag push builds
   `msks-<version>-amd64.deb` and `msks-<version>-arm64.deb` beside
   the wheels and attaches them to the release with their digests in

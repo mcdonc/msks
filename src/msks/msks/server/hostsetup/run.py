@@ -436,19 +436,21 @@ def main(
     return 0
 
 
-# --- the .deb's maintainer half (#1513, #1511's apt path) -------------
+# --- the OS packages' maintainer half (#1513's .deb, #1521's
+# RPM) -----------------------------------------------------------
 #
-# The package owns the static host pieces as files — the unit at
-# ``/usr/lib/systemd/system/msksd.service``, the owner-exec
-# helper at ``/usr/libexec/msks/virtiofsd-as``, the
+# Both packages own the same static host pieces as files — the
+# unit at ``/usr/lib/systemd/system/msksd.service``, the
+# owner-exec helper at ``/usr/libexec/msks/virtiofsd-as``, the
 # ``/opt/msks`` payload (the standalone CPython under
 # ``/opt/msks/python``, the venv with the release's platform
 # wheel under ``/opt/msks/venv``), and the pinned VMM at
-# ``/usr/bin/cloud-hypervisor`` — and dpkg lays them down and
-# takes them away. The verbs below are the dynamic half the
-# package cannot ship: the same host-configuration phases the
-# wrapper's runs call, non-interactive and idempotent, so a
-# ``dpkg-reconfigure`` or an ``apt upgrade`` re-runs them safely.
+# ``/usr/bin/cloud-hypervisor`` — and dpkg or rpm lays them
+# down and takes them away. The verbs below are the dynamic
+# half a package cannot ship: the same host-configuration
+# phases the wrapper's runs call, non-interactive and
+# idempotent, so a ``dpkg-reconfigure``, an ``apt upgrade``, or
+# a ``dnf upgrade`` re-runs them safely.
 #
 # The state dir needs no seeding here: the unit's
 # ``StateDirectory=`` creates ``/var/lib/msksd`` at first start,
@@ -461,25 +463,28 @@ def main(
 # own #1295 shape), so a default route that moves between boots
 # needs no configuration change.
 #
-# The postrm runs after dpkg removed the venv, so it is plain
-# shell and owns the purge itself (the state directory and the
-# generated kernel files, kernel.py's own paths).
+# The deb's postrm runs after dpkg removed the venv, so it is
+# plain shell and owns the purge itself (the state directory and
+# the generated kernel files, kernel.py's own paths); the RPM's
+# %postun carries the same shape, and a removal of either
+# package leaves the state directory and the config file in
+# place, the remove contract both hold.
 
-#: Where dpkg lays the unit: the package's own directory, read by
-#: the manager without the /etc override the wrapper's write
-#: uses. dpkg removes it with the package; the enablement
-#: symlink under /etc stays this module's to clear (prerm's
-#: ``disable``).
-DEB_UNIT_PATH = "/usr/lib/systemd/system/msksd.service"
+#: Where the packages lay the unit: the package's own directory,
+#: read by the manager without the /etc override the wrapper's
+#: write uses. The package manager removes it with the package;
+#: the enablement symlink under /etc stays this module's to
+#: clear (the deb prerm's ``disable``, the RPM's %preun).
+PKG_UNIT_PATH = "/usr/lib/systemd/system/msksd.service"
 
-#: Where dpkg lays the owner-exec helper (#1087's binary, the
-#: platform wheel's own): the policy-clean sibling of the setup
-#: tools' ``/usr/local/libexec`` install, on the daemon's own
-#: resolution order (fsdaemons' locations tuple). The package
-#: lands it root:root 0755; the privilege — root:msksd 4750 — is
-#: host state dpkg cannot ship, so configure grants it and reads
-#: it back.
-DEB_HELPER_PATH = "/usr/libexec/msks/virtiofsd-as"
+#: Where the packages lay the owner-exec helper (#1087's binary,
+#: the platform wheel's own): the policy-clean sibling of the
+#: setup tools' ``/usr/local/libexec`` install, on the daemon's
+#: own resolution order (fsdaemons' locations tuple). The
+#: package lands it root:root 0755; the privilege —
+#: root:msksd 4750 — is host state a package cannot ship, so
+#: configure grants it and reads it back.
+PKG_HELPER_PATH = "/usr/libexec/msks/virtiofsd-as"
 
 #: The one the prerm's upgrade verb stops, waited out: a stop
 #: stops workspaces first (the unit allows 180s), so the call
@@ -492,21 +497,21 @@ HELPER_MODE = 0o4750
 
 
 def helper_refusal(stat, gid: int) -> str | None:
-    """Why the dpkg-owned helper cannot serve the setuid lane
+    """Why the package-owned helper cannot serve the setuid lane
     after the grant, or None when it can: the owner triple
     first, then the mode — each refusal names its own half."""
     if stat.st_uid != 0 or stat.st_gid != gid:
         return (
-            f"{DEB_HELPER_PATH} did not land root:{DAEMON_USER} — "
+            f"{PKG_HELPER_PATH} did not land root:{DAEMON_USER} — "
             "the setuid lane cannot run; reconfigure the package "
             "to regrant it"
         )
     mode = stat.st_mode & 0o7777
     if mode != HELPER_MODE:
         return (
-            f"{DEB_HELPER_PATH} landed mode {mode:04o}, not "
+            f"{PKG_HELPER_PATH} landed mode {mode:04o}, not "
             f"{HELPER_MODE:04o} — the setuid bit is the lane; check "
-            f"the filesystem under {DEB_HELPER_PATH}"
+            f"the filesystem under {PKG_HELPER_PATH}"
         )
     return None
 
@@ -528,18 +533,18 @@ def grant_helper_privilege() -> str:
             f"creating it (groupadd -r {DAEMON_USER})"
         )
     try:
-        chown_path(Path(DEB_HELPER_PATH), 0, gid)
-        chmod_path(DEB_HELPER_PATH, HELPER_MODE)
-        stat = file_stat(DEB_HELPER_PATH)
+        chown_path(Path(PKG_HELPER_PATH), 0, gid)
+        chmod_path(PKG_HELPER_PATH, HELPER_MODE)
+        stat = file_stat(PKG_HELPER_PATH)
     except OSError as exc:
         raise HostSetupError(
-            f"cannot grant the setuid shape on {DEB_HELPER_PATH} "
+            f"cannot grant the setuid shape on {PKG_HELPER_PATH} "
             f"({exc}) — the helper the package laid down is missing"
         ) from exc
     refusal = helper_refusal(stat, gid)
     if refusal is not None:
         raise HostSetupError(refusal)
-    return f"{DEB_HELPER_PATH} (setuid, root:{DAEMON_USER} 4750)"
+    return f"{PKG_HELPER_PATH} (setuid, root:{DAEMON_USER} 4750)"
 
 
 def enable_service(profile: HostProfile = DEBIAN_PROFILE) -> str:
@@ -549,17 +554,18 @@ def enable_service(profile: HostProfile = DEBIAN_PROFILE) -> str:
     stands down with the cause named — the package is installed,
     and the operator's own manager picks the unit up. Enable
     answers both landings: a fresh install starts the daemon,
-    and the upgrade prerm just stopped takes the new payload."""
+    and the upgrade's pre-removal scriptlet (the deb's prerm,
+    the RPM's %preun) just stopped takes the new payload."""
     if not systemd_manages():
         return (
             "skipped (no systemd manager on this host — the unit at "
-            f"{DEB_UNIT_PATH} starts when one does)"
+            f"{PKG_UNIT_PATH} starts when one does)"
         )
     if not group_present("kvm"):
         return (
             "skipped (the kvm group is absent — the unit's "
             "SupplementaryGroups names it; install the KVM stack, "
-            "then dpkg-reconfigure msks)"
+            "then reconfigure the msks package)"
         )
     say(profile.tool, f"enabling the system unit {UNIT_NAME}")
     load_unit()
@@ -568,10 +574,11 @@ def enable_service(profile: HostProfile = DEBIAN_PROFILE) -> str:
 
 
 def stop_service() -> str:
-    """The prerm's upgrade verb: stop the unit, waited out — the
-    enablement stays, so the postinst that follows the unpack
-    starts the new payload. A host with no manager has nothing
-    to stop."""
+    """The upgrade's pre-removal verb (the deb's prerm, the
+    RPM's %preun): stop the unit, waited out — the enablement
+    stays, so the post-install scriptlet that follows the
+    unpack starts the new payload. A host with no manager has
+    nothing to stop."""
     if not systemd_manages():
         return "skipped (no systemd manager on this host)"
     rc, err = systemctl(["stop", UNIT_NAME], timeout=STOP_TIMEOUT)
@@ -584,9 +591,10 @@ def stop_service() -> str:
 
 
 def disable_service() -> str:
-    """The prerm's remove verb: the wrapper's own teardown call —
-    disable and stop, waited out — so the enablement symlink
-    leaves with the unit file dpkg removes right after."""
+    """The removal's pre-removal verb (the deb's prerm, the
+    RPM's %preun): the wrapper's own teardown call — disable and
+    stop, waited out — so the enablement symlink leaves with the
+    unit file the package manager removes right after."""
     if not systemd_manages():
         return "skipped (no systemd manager on this host)"
     stop_unit()
@@ -596,11 +604,13 @@ def disable_service() -> str:
 def configure_package(
     profile: HostProfile = DEBIAN_PROFILE,
 ) -> None:
-    """postinst's configure verb: every dynamic phase in the
-    wrapper's own order, over the package's payload. The first
-    refusal stops the configure (dpkg names it), and every phase
-    is idempotent, so an upgrade, a reconfigure, or an aborted
-    upgrade rolled back re-runs safely."""
+    """The post-install configure verb (the deb's postinst, the
+    RPM's %post): every dynamic phase in the wrapper's own
+    order, over the package's payload. The first refusal stops
+    the configure (the package manager names it and holds the
+    install), and every phase is idempotent, so an upgrade, a
+    reconfigure, or an aborted upgrade rolled back re-runs
+    safely."""
     saved = os.environ.get("PATH", "")
     os.environ["PATH"] = profile.admin_path + ":" + saved
     try:

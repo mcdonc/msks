@@ -112,10 +112,14 @@ say "the $image container runs systemd ($state)"
 # --now) registers the unit and starts the daemon, the strongest
 # arm of the proof. The postinst talks to the manager directly,
 # so the image's container policy file cannot stand between.
-"$runtime" cp "$deb" "$name":/tmp/msks.deb ||
+"$runtime" cp "$deb" "$name":/root/msks.deb ||
   die "copying the .deb into the container failed"
+# The copy lands in /root, not /tmp: trixie's systemd mounts a
+# tmpfs over /tmp the moment PID 1 starts, and a copy into it
+# lands under the mount, invisible to apt (rpm-verify's own
+# dance, where Fedora's systemd has always mounted it).
 "$runtime" exec -e DEBIAN_FRONTEND=noninteractive "$name" \
-  apt-get install -y /tmp/msks.deb >/dev/null ||
+  apt-get install -y /root/msks.deb >/dev/null ||
   die "apt could not install the .deb (unmet dependency or failing postinst — the log above names it)"
 say "apt installed $name_part on $image"
 

@@ -131,6 +131,62 @@ pinned host upgrades only when you edit the line. The [key
 rotation runbook](development.md#the-apt-repository-signing-key)
 lives in the development chapter.
 
+## The dnf repository (Fedora 45 and Fedora 44)
+
+Every release publishes the same native package for Fedora: an
+`.rpm` per architecture, `msks-<version>-1.x86_64.rpm` and
+`msks-<version>-1.aarch64.rpm`, built by the real rpm toolchain
+inside a stock Fedora container and carrying the same payload
+the `.deb` does. The release workflow's container legs prove the
+package on stock Fedora 45 and Fedora 44 images before the
+release publishes it.
+
+A Fedora host installs it through dnf. Register the repository
+and install:
+
+```console
+sudo tee /etc/yum.repos.d/msks.repo <<'EOF'
+[msks]
+name=msks (workspaces as cloud-hypervisor microvms)
+baseurl=https://mcdonc.github.io/msks/dnf/stable/
+repo_gpgcheck=1
+gpgcheck=0
+gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc
+enabled=1
+EOF
+sudo dnf install msks
+```
+
+The first `dnf install` asks to import the repository's key —
+the same key the apt repository signs with — and every refresh
+after that verifies the repository's `repomd.xml` signature
+against it. The signed metadata pins every package digest, and
+dnf checks the bytes it fetches against the digest, so the
+packages carry no signature of their own. The metadata lives on
+this site's Pages host; dnf fetches the packages themselves
+from the release's own asset store, the same bytes the release
+attaches. The install resolves the daemon's dependency packages
+from Fedora's archive. The %post then configures the host
+through the same code the setup script runs: the `msksd`
+account, the kernel settings, the `virtiofsd-as` helper's
+privilege, and the systemd service, which starts before the
+command returns. `dnf upgrade` moves the host to the next
+release: the payload is replaced and the daemon restarts.
+
+To stay on one exact version, register the release's own tree
+instead of `stable`:
+
+```console
+sudo sed -i 's|/dnf/stable/|/dnf/0.16.3/|' /etc/yum.repos.d/msks.repo
+sudo dnf clean all
+sudo dnf distro-sync msks
+```
+
+Each release's tree keeps serving that release's metadata, so a
+pinned host upgrades only when you edit the line. The [key
+rotation runbook](development.md#the-apt-repository-signing-key)
+lives in the development chapter.
+
 ## NixOS hosts
 
 A NixOS host installs from the flake at `github:mcdonc/msks`, not from
