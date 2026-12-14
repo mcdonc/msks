@@ -255,6 +255,50 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # The .deb (#1513, #1511's apt path): one package per
+  # architecture, assembled from the wheel job's own artifacts —
+  # the #1456 one-artifact contract — with the standalone
+  # CPython, the pinned VMM, the unit, and the setuid helper as
+  # package files, and the maintainer scripts driving the shared
+  # host-configuration path (#1512) over the package's own venv.
+  # Tag-push-only, like every publish-shaped job: a dry run or
+  # the nightly builds none of it.
+  deb:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    needs: [wheel, platform-wheels]
+    steps:
+      - uses: actions/checkout@v5
+
+      # Both wheels — the pure one and this leg's manylinux one —
+      # land in dist/; the builder consumes the manylinux wheel
+      # and refuses when it is missing.
+      - name: Download the wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel*
+          merge-multiple: true
+          path: dist/
+
+      - name: Build the .deb
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/build-deb.sh "$ARCH"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msks-deb-${{ matrix.arch }}
+          path: dist/*.deb
+          retention-days: 1
+          if-no-files-found: error
+
   # The GitHub release waits on the harness too (#896): a red
   # harness holds every wheel, the sdist, and the provisional
   # manifest until the wheel proves it installs on a Mac.
@@ -262,7 +306,7 @@ jobs:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [wheel, platform-wheels, macos-acceptance, build-app]
+    needs: [wheel, platform-wheels, macos-acceptance, build-app, deb]
     permissions:
       contents: write
     steps:
@@ -296,6 +340,17 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: msks-app
+          path: dist/
+
+      # The .debs (#1513): both architecture legs land in dist/, so
+      # the checksum record and the dist/* upload below carry them
+      # beside the wheels — and the release job's needs list holds
+      # the deb job's gate.
+      - name: Download the .debs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: msks-deb-*
+          merge-multiple: true
           path: dist/
 
       # The human-authored notes come first; GitHub's auto-generated
@@ -356,8 +411,9 @@ jobs:
       - name: Record the checksums
         run: |
           # The engines tarball rides *.tar.gz (#1465): no second
-          # glob beside it, or the same file hashes twice.
-          (cd dist && sha256sum -- *.whl *.tar.gz msks-*-macos-arm64.app.zip) > dist/SHASUMS
+          # glob beside it, or the same file hashes twice. The .debs
+          # (#1513) ride *.deb the same way.
+          (cd dist && sha256sum -- *.whl *.tar.gz *.deb msks-*-macos-arm64.app.zip) > dist/SHASUMS
           cat bootstrap/pinned-sums >> dist/SHASUMS
 
       - name: Create the release with the wheel

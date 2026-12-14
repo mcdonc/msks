@@ -256,16 +256,22 @@ def helper_target(helper: str, timeout_s: float = 5.0) -> str | None:
 #: the stock name and the NixOS wrapper's.
 VIRTIOFSD_AS_NAMES = ("virtiofsd-as", "msks-virtiofsd-as")
 
-#: The owner-exec helper's known locations (#1087, #1261): the
-#: /usr/local/libexec/msks path the setup tools install at —
-#: the setuid install, checked before the binary the platform
-#: wheel bundles inside the package (msks/bin, the path the
-#: release workflow compiles into the wheel). A pip-installed
-#: file carries no setuid bit, so it can never serve the lane
-#: itself; the bundled copy answers only when no setuid install
-#: is there, so a hand-installed venv still execs a real helper
-#: binary whose own refusal names the install it needs.
-VIRTIOFSD_AS_LOCATIONS = ("/usr/local/libexec/msks/virtiofsd-as",)
+#: The owner-exec helper's known locations (#1087, #1261, and
+#: #1513's .deb): the /usr/local/libexec/msks path the setup
+#: tools install at — the setuid install, checked before the
+#: binary the platform wheel bundles inside the package
+#: (msks/bin, the path the release workflow compiles into the
+#: wheel) — and the /usr/libexec/msks path the .deb owns, the
+#: policy-clean sibling dpkg lays down and the postinst grants
+#: its privilege over. A pip-installed file carries no setuid
+#: bit, so it can never serve the lane itself; the bundled copy
+#: answers only when no setuid install is there, so a
+#: hand-installed venv still execs a real helper binary whose
+#: own refusal names the install it needs.
+VIRTIOFSD_AS_LOCATIONS = (
+    "/usr/local/libexec/msks/virtiofsd-as",
+    "/usr/libexec/msks/virtiofsd-as",
+)
 
 #: The binary the platform wheel bundles beside the package
 #: (#1087): msks/bin/virtiofsd-as, present only on a platform

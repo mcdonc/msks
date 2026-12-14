@@ -54,6 +54,12 @@ PINNED_NAMES = {
     "uv-aarch64-unknown-linux-gnu.tar.gz",
     "cloud-hypervisor-static",
     "cloud-hypervisor-static-aarch64",
+    # #1513: the .deb builder's standalone CPython — one row per
+    # architecture, the interpreter the package ships under
+    # /opt/msks/python. The wrappers never fetch it; the pin
+    # file's readers are the wrappers and the builder now.
+    "cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-install_only.tar.gz",
+    "cpython-3.14.11+20261208-aarch64-unknown-linux-gnu-install_only.tar.gz",
 }
 
 LINE_SHAPE = re.compile(r"^([0-9a-f]{64})  (\S+)$")
@@ -95,11 +101,16 @@ RECORD_STEP = "Record the checksums"
 #: macOS app bundle (#1453) and its dictation-engines release
 #: asset (#1465): the tarball the bundled app downloads at the
 #: pill's first click, hashed beside the wheels the same way.
+#: The .debs (#1513): both architecture legs ride the record
+#: beside the wheels — the release job's needs list gates the
+#: deb job, so the dist/ the step hashes from always holds them.
 STAGED_ASSETS = (
     "msks-0.0.0-py3-none-any.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_x86_64.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_aarch64.whl",
     "msks-0.0.0.tar.gz",
+    "msks-0.0.0-amd64.deb",
+    "msks-0.0.0-arm64.deb",
     "msks-0.0.0-macos-arm64.app.zip",
     "dictation-engines-0.0.0-macos-arm64.tar.gz",
 )
@@ -224,9 +235,10 @@ def test_the_vmm_pin_is_the_macos_tools(name):
 
 def test_the_record_covers_every_artifact_the_wrappers_fetch():
     """The pin file carries one well-formed line per fetchable
-    upstream artifact and nothing else — a name a wrapper can
-    ask for must answer, and a line no wrapper reads is a stale
-    pin the record should not carry."""
+    upstream artifact and nothing else — a name a wrapper or the
+    .deb builder (#1513) can ask for must answer, and a line
+    neither reads is a stale pin the record should not
+    carry."""
     names = {name for _digest, name in pinned_lines()}
     assert names == PINNED_NAMES
 

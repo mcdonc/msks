@@ -1,0 +1,21 @@
+Package: msks
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Chris McDonough <chrism@plope.com>
+Section: admin
+Priority: optional
+Installed-Size: @SIZE@
+Depends: iproute2, nftables, conntrack, kmod, e2fsprogs, qemu-utils, genisoimage, ca-certificates, virtiofsd, libnetfilter-queue1, libnfnetlink0, openssh-client, rsync, tmux
+Description: Workspaces as cloud-hypervisor microvms
+ The msks daemon serves disposable workspaces — Debian, Fedora,
+ and NixOS guests as cloud-hypervisor microvms with host shares,
+ egress consent, and image management — over a local unix socket
+ shared with the msks access group.
+ .
+ The package carries its own CPython 3.14 under /opt/msks/python
+ and the daemon's venv under /opt/msks/venv, the pinned
+ cloud-hypervisor VMM at /usr/bin, the systemd unit at
+ /usr/lib/systemd/system, and the setuid virtiofsd-as helper at
+ /usr/libexec/msks; the postinst configures the host accounts,
+ kernel settings, and service enablement through the same code
+ the msks-setup-debian-host tool runs.
