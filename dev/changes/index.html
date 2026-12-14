@@ -3969,7 +3969,8 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
 <ul>
-<li><strong>The <code>.deb</code> in the release (#1513).</strong> A tag push builds
+<li>
+<p><strong>The <code>.deb</code> in the release (#1513).</strong> A tag push builds
   <code>msks-&lt;version&gt;-amd64.deb</code> and <code>msks-&lt;version&gt;-arm64.deb</code> beside
   the wheels and attaches them to the release with their digests in
   <code>SHASUMS</code>. The package carries its own standalone CPython 3.14
@@ -3981,7 +3982,19 @@ tagged <code>vX.Y.Z</code>.</p>
   configures the host through the same functions
   <code>msks-setup-debian-host</code> runs, and <code>apt upgrade</code> replaces the
   payload and restarts the service. The apt repository that serves
-  it (#1511) lands with the next pieces.</li>
+  it (#1511) lands with the next pieces.</p>
+</li>
+<li>
+<p><strong>The <code>.deb</code>'s container install legs (#1514).</strong> A tag push
+  proves the <code>.deb</code> installs before the release publishes: a
+  Debian trixie and an Ubuntu 26.04 container each install the
+  deb job's exact artifact bytes through apt, and verify
+  <code>dpkg -L</code>, <code>msks --version</code>, and the <code>msksd</code> unit enabled and
+  running. Each leg runs its stock distro image with systemd as
+  PID 1, so the postinst's enablement starts the daemon under a
+  real manager. A broken package (an unmet dependency, a missing
+  file, a failing postinst) fails the leg and holds the release.</p>
+</li>
 </ul>
 <h2 id="v0163-2026-12-12">[v0.16.3] - 2026-12-12<a class="headerlink" href="#v0163-2026-12-12" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
