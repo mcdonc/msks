@@ -1149,10 +1149,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#the-apt-repository-signing-key" class="md-nav__link">
+  <a href="#the-repository-signing-key" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The apt repository signing key
+        The repository signing key
       </span>
     </span>
   </a>
@@ -1532,10 +1532,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#the-apt-repository-signing-key" class="md-nav__link">
+  <a href="#the-repository-signing-key" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The apt repository signing key
+        The repository signing key
       </span>
     </span>
   </a>
@@ -2214,23 +2214,29 @@ resolved to DejaVu Sans. A directory without the face, a
 fontconfig file that did not parse, and a macOS host all stop the
 run there. Qt reads CoreText on macOS. The committed captures come
 from a Linux host. Re-render them from one too.</p>
-<h3 id="the-apt-repository-signing-key">The apt repository signing key<a class="headerlink" href="#the-apt-repository-signing-key" title="Permanent link">&para;</a></h3>
+<h3 id="the-repository-signing-key">The repository signing key<a class="headerlink" href="#the-repository-signing-key" title="Permanent link">&para;</a></h3>
 <p>The apt repository's tree carries two signatures every host
 verifies: <code>InRelease</code> (a cleartext-signed copy of the <code>Release</code>
-file) and <code>Release.gpg</code> (a detached signature). One dedicated
-key makes them. The public half is committed at
+file) and <code>Release.gpg</code> (a detached signature). The dnf
+repository's tree carries one: <code>repomd.xml.asc</code> (a detached
+signature over <code>repomd.xml</code>). One dedicated key makes them all —
+a host that registers both repositories imports one key. The
+public half is committed at
 <code>bootstrap/msks-release-key.asc</code> and served from the docs site's
 root, <code>https://mcdonc.github.io/msks/msks-release-key.asc</code>, a
 URL that never moves across the versioned doc directories the
 docs deploy writes. The private half lives only as the GitHub
-Actions secret <code>MSKS_APT_SIGNING_KEY</code> and never lands in the
+Actions secret <code>MSKS_APT_SIGNING_KEY</code> (the name is apt-era; it
+signs both trees) and never lands in the
 repository.</p>
 <p><code>scripts/apt-sign.sh</code> signs every <code>dists/*/Release</code> under a
-tree. It reads the key from the secret, or from <code>--key-file</code> for
+tree, and <code>scripts/rpm-sign.sh</code> signs a dnf tree's <code>repomd.xml</code>.
+Each reads the key from the secret, or from <code>--key-file</code> for
 a build in hand, and imports it into a throwaway GPG home the
 run removes on exit, so the signing never touches the agent's
-own keyring. The <code>Apt signing key</code> workflow proves the machinery
-secret-free on every change and proves the secret against the
+own keyring. The <code>Repository signing key</code> workflow proves the
+machinery secret-free on every change and proves the secret
+against the
 committed public half on every push to <code>main</code>: until the secret
 exists the lane skips with a step summary note, and once it is
 set a disagreement between the halves turns it red.</p>
@@ -2252,8 +2258,9 @@ the private half. Nothing below touches your own keyring.</p>
 </span><span id="__span-27-8"><a id="__codelineno-27-8" name="__codelineno-27-8" href="#__codelineno-27-8"></a>rm<span class="w"> </span>-rf<span class="w"> </span><span class="s2">"</span><span class="nv">$GNUPGHOME</span><span class="s2">"</span>
 </span></code></pre></div>
 <p>Set <code>MSKS_APT_SIGNING_KEY</code> to the content of
-<code>/tmp/msks-private.asc</code>, then delete the file. Run the <code>Apt
-signing key</code> workflow (dispatch it from the Actions tab) to
+<code>/tmp/msks-private.asc</code>, then delete the file. Run the
+<code>Repository signing key</code> workflow (dispatch it from the Actions
+tab) to
 prove the secret against the committed public half: its
 <code>signing</code> job signs a stub tree with the secret and verifies the
 signatures against <code>bootstrap/msks-release-key.asc</code>.</p>
@@ -2262,7 +2269,7 @@ and commit the new public half beside the old one, keeping the
 old file in the tree for a cycle: a host that imported the old
 key keeps verifying the tree it already has while hosts update
 at their leisure. Switch <code>MSKS_APT_SIGNING_KEY</code> to the new
-private half, and re-run the <code>Apt signing key</code> workflow until
+private half, and re-run the <code>Repository signing key</code> workflow until
 the lane is green over the new pair. After a release cycle with
 no reports, drop the old public half from the tree in the same
 commit that removes it from the published site.</p>
