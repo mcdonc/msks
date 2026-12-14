@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.17.0] - 2026-12-14
+
 ### Added
 
 - **The RPM and the dnf repository (#1521).** A tag push builds
