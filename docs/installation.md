@@ -128,7 +128,7 @@ sudo apt install msks=0.16.3
 
 Each release's URL keeps serving that release's packages, so a
 pinned host upgrades only when you edit the line. The [key
-rotation runbook](development.md#the-apt-repository-signing-key)
+rotation runbook](development.md#the-repository-signing-key)
 lives in the development chapter.
 
 ## The dnf repository (Fedora 45 and Fedora 44)
@@ -184,7 +184,7 @@ sudo dnf distro-sync msks
 
 Each release's tree keeps serving that release's metadata, so a
 pinned host upgrades only when you edit the line. The [key
-rotation runbook](development.md#the-apt-repository-signing-key)
+rotation runbook](development.md#the-repository-signing-key)
 lives in the development chapter.
 
 ## NixOS hosts
