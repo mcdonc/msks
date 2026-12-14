@@ -53,7 +53,7 @@
 
 Name: msks
 Version: @VERSION@
-Release: 2
+Release: 1
 Summary: Workspaces as cloud-hypervisor microvms
 License: MIT
 URL: https://github.com/mcdonc/msks

@@ -119,6 +119,9 @@ jobs:
             if git push origin gh-pages; then
               exit 0
             fi
+            if [ "$attempt" = 3 ]; then
+              break
+            fi
             echo "gh-pages moved under us — refetching (attempt $attempt)"
             git fetch origin gh-pages
             git rebase origin/gh-pages gh-pages

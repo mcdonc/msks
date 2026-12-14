@@ -78,6 +78,13 @@ version="${tag#v}"
 # user or port riding inside the component that leaves.
 remote="$(git config --get remote.origin.url)" ||
   die "no origin remote — the hrefs need the release store's URL"
+case "$remote" in
+https://* | http://* | ssh://* | git@*)
+  ;;
+*)
+  die "the origin remote is not a GitHub URL: $remote — the hrefs need the release store"
+  ;;
+esac
 slug="${remote%.git}"
 slug="${slug#*://}" # the scheme: https:// and ssh://
 slug="${slug#*:}"   # the scp form's git@host:

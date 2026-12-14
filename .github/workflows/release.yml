@@ -426,6 +426,60 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: scripts/rpm-verify.sh "$IMAGE"
 
+  # The RPM's upgrade leg (#1521, the delta review's catch):
+  # the regression class the scriptlet order serves — rpm runs
+  # the new %post before the old %preun, so the deb's
+  # stop-before-unpack lives in the new %pre — only shows under
+  # a manager, and only through a real two-version transaction.
+  # The leg downloads the previous release's x86_64 RPM (the
+  # release store's own bytes), runs the same systemd-capable
+  # dance, and upgrades onto this release's artifact. The first
+  # RPM-carrying release has no previous RPM; the leg skips
+  # with a step summary note from then on. Tag-push-only, like
+  # the legs it completes.
+  rpm-upgrade-verify:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    needs: [rpm]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The previous-tag lookup reads the tag list, the
+          # manifest step's own requirement.
+          fetch-depth: 0
+
+      - name: Download the .rpm
+        uses: actions/download-artifact@v4
+        with:
+          name: msks-rpm-x86_64
+          path: dist/
+
+      - name: Upgrade from the previous release's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          # The newest release strictly below this tag — the
+          # provisional manifest's own lookup.
+          prev_tag=$(git tag --list 'v*' --sort=-v:refname | \
+            awk -v t="$TAG" '$0==t{seen=1;next} seen{print;exit}')
+          if [ -z "$prev_tag" ]; then
+            echo "no release precedes $TAG — the upgrade leg starts with the second release" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh release download "$prev_tag" \
+            -p 'msks-*.x86_64.rpm' -D dist-previous/; then
+            echo "$prev_tag carries no RPM (it predates #1521) — the upgrade leg starts at the first RPM-carrying release" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/rpm-verify.sh fedora:45 dist/*.rpm dist-previous/*.rpm
+
   # The GitHub release waits on the harness too (#896): a red
   # harness holds every wheel, the sdist, and the provisional
   # manifest until the wheel proves it installs on a Mac.
@@ -742,14 +796,17 @@ jobs:
   # first install imports, dnf against the published repomd
   # signature — then installs the package (fetched by the
   # metadata's absolute hrefs from the release's asset store)
-  # and proves the version word, over the stable tree and the
-  # per-release pinning tree both. Runs after the release job,
-  # so the assets answer and the Pages tree the job pushed is
+  # and proves the version word, over the upgrade from the
+  # previous release's tree, the stable tree, and the
+  # per-release pinning tree. Runs after the release job, so
+  # the assets answer and the Pages tree the job pushed is
   # built and served — the poll below waits out the Pages
   # deployment's lag. The %post's dynamic phases need sysctl
   # and modprobe in the container (the stock image ships
   # neither), and the enablement stands down over the missing
-  # manager, the container shape the RPM's own legs pin.
+  # manager, the container shape the RPM's own legs pin; the
+  # upgrade's restart-under-manager is the
+  # rpm-upgrade-verify leg's own proof.
   dnf-smoke:
     if: github.event_name == 'push'
     container: fedora:45
@@ -762,10 +819,43 @@ jobs:
       - name: Register the repository, install, and pin
         env:
           TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           version="${TAG#v}"
           dnf install -y -q curl procps-ng kmod >/dev/null
+          # The release list, fetched once and asserted: a failed
+          # fetch (rate limiting, an outage) must red the leg,
+          # not silently reduce it to the first-release skip.
+          tags=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/mcdonc/msks/releases?per_page=30" \
+            | grep -o '"tag_name": *"v[^"]*"' | cut -d'"' -f4)
+          [ -n "$tags" ] || {
+            echo "the releases list fetch failed — cannot judge the repository" >&2
+            exit 1
+          }
+          # stable tracks the newest tag alone (the release job's
+          # publish holds the same rule); a re-run of an old
+          # release's job proves that release's own immutable
+          # tree instead, or it would assert a version stable
+          # no longer serves.
+          newest="$(printf '%s\n' "$tags" | sort -V | tail -1)"
+          if [ "$newest" != "$TAG" ]; then
+            echo "$TAG is not the newest tag ($newest) — proving its own tree only"
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              "baseurl=https://mcdonc.github.io/msks/dnf/$version/" \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            # -y answers the key import the first install prompts.
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+            exit 0
+          fi
           # The Pages deployment of the tree the release job
           # pushed lags the push by minutes; the tree answers
           # before the loop gives up.
@@ -782,20 +872,17 @@ jobs:
           # The upgrade path: the previous release's tree, when
           # one exists, is the baseline — install its package,
           # then move to stable and upgrade, the transaction the
-          # scriptlet order serves (the %pre stop, the %post
-          # start). The first RPM-carrying release has no
-          # previous tree; the proof starts with the second. A
-          # plain container runs no manager, so the restart
-          # itself cannot be judged here — the version word
-          # through both packages proves the payload moved and
-          # the scriptlets never failed the transaction (the
-          # systemd-capable legs judge the restart on their own
-          # containers).
+          # scriptlet order serves. The first RPM-carrying
+          # release has no previous tree; the proof starts with
+          # the second. A plain container runs no manager, so the
+          # restart itself is the rpm-upgrade-verify leg's own
+          # proof under systemd; this leg proves the payload
+          # moved and the scriptlets never failed the
+          # transaction.
           prev_version=""
-          for tag in $(curl -fsSL \
-              "https://api.github.com/repos/mcdonc/msks/releases?per_page=20" \
-              | grep -o '"tag_name": *"v[^"]*"' | cut -d'"' -f4 | sed 's/^v//'); do
-            [ "$tag" != "$version" ] || continue
+          for tag in $(printf '%s\n' "$tags" | sort -V \
+              | awk -v t="v$version" '$0==t{exit} {print}' | tac); do
+            tag="${tag#v}"
             if curl -fsSL \
               "https://mcdonc.github.io/msks/dnf/$tag/repodata/repomd.xml" \
               -o /dev/null; then

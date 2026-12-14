@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
-# The RPM's container install proof (#1521, the #1514 shape over
-# dnf): one leg per stock distro image — fedora:45 and fedora:44,
-# the two newest releases — exercising the exact bytes the
-# release publishes (the rpm job's artifact, the #1456
-# one-artifact contract) before the release job runs. A broken
-# package — an unmet dependency, a missing file, a failing %post
-# — fails the leg and holds the release.
+# The RPM's container install and upgrade proof (#1521, the
+# #1514 shape over dnf): one leg per stock distro image —
+# fedora:45 and fedora:44, the two newest releases — exercising
+# the exact bytes the release publishes (the rpm job's artifact,
+# the #1456 one-artifact contract) before the release job runs.
+# A broken package — an unmet dependency, a missing file, a
+# failing %post — fails the leg and holds the release.
+#
+# A third argument, an older release's RPM, turns the leg into
+# the upgrade proof: the old package installs first (the daemon
+# running on it), then dnf upgrades onto the new one, and the
+# leg asserts the unit stayed enabled and ACTIVE — the
+# regression class the scriptlet order serves (rpm runs the new
+# %post before the old %preun; the deb's stop-before-unpack
+# lives in the new %pre). The upgrade leg the release job runs
+# passes the previous release's downloaded artifact here.
 #
 # A plain container runs no systemd, and the issue asks the leg
 # to prove the unit registers and the daemon starts, so the leg
@@ -18,7 +27,8 @@
 # carries it (gid 36), the guard keeps a stripped image honest.
 #
 # Usage (from the repo root, on a host with docker):
-#   scripts/rpm-verify.sh <image> [dist/msks-<version>-1.<arch>.rpm]
+#   scripts/rpm-verify.sh <image> \
+#     [dist/msks-<version>-<release>.<arch>.rpm [previous.rpm]]
 #
 # The RPM defaults to the x86_64 build in dist/ (the legs run on
 # the x86_64 runners; the distro coverage is the issue's ask).
@@ -39,7 +49,7 @@ say() {
   echo "rpm-verify: $1"
 }
 
-image="${1:?usage: rpm-verify.sh <image> [dist/msks-<version>-1.<arch>.rpm]}"
+image="${1:?usage: rpm-verify.sh <image> [rpm] [previous-rpm]}"
 runtime="${RUNTIME:-docker}"
 name=msks-rpm-verify
 
@@ -49,13 +59,27 @@ name=msks-rpm-verify
 if [ $# -ge 2 ]; then
   rpm=$2
 else
-  rpms=(dist/msks-*-1.x86_64.rpm)
+  rpms=(dist/msks-*.x86_64.rpm)
   rpm=${rpms[0]}
 fi
 [ -e "$rpm" ] || die "no x86_64 .rpm in dist/ — build it first (scripts/build-rpm.sh)"
 name_part="${rpm##*/}"
 version="${name_part#msks-}"
-version="${version%%-1.*}"
+version="${version%%-*}"
+
+# The optional upgrade baseline: an older release's RPM, run
+# through the same install-then-upgrade transaction a host
+# performs. Absent (the fresh-install legs, the first
+# RPM-carrying release's upgrade leg) the flow stops at the
+# fresh install.
+previous="${3:-}"
+if [ -n "$previous" ]; then
+  [ -e "$previous" ] ||
+    die "the previous RPM $previous does not exist"
+  previous_part="${previous##*/}"
+  [ "$previous_part" != "$name_part" ] ||
+    die "$previous is the same package as $rpm — an upgrade needs two"
+fi
 
 cleanup() {
   "$runtime" rm -f "$name" >/dev/null 2>&1 || true
@@ -108,6 +132,22 @@ say "the $image container runs systemd ($state)"
   "$runtime" exec "$name" groupadd --system kvm ||
   die "planting the kvm group failed"
 
+# The upgrade baseline: the older release's RPM installs first
+# — the daemon running on it — and the leg then upgrades onto
+# the current artifact. The scriptlet order's regression class
+# (a stop with no restart, a restart over a half-replaced
+# payload) shows up exactly here, under the manager the
+# fresh-install legs already hold.
+if [ -n "$previous" ]; then
+  "$runtime" cp "$previous" "$name":/root/msks-previous.rpm ||
+    die "copying the previous .rpm into the container failed"
+  "$runtime" exec "$name" dnf install -y /root/msks-previous.rpm >/dev/null ||
+    die "dnf could not install the previous .rpm (the log above names it)"
+  "$runtime" exec "$name" systemctl is-active --quiet msksd ||
+    die "the previous release's daemon did not start on $image"
+  say "dnf installed $previous_part on $image (the upgrade baseline)"
+fi
+
 # dnf resolves the package's dependencies from the repositories
 # and runs the %post — whose enablement (daemon-reload, enable
 # --now) registers the unit and starts the daemon, the strongest
@@ -119,9 +159,19 @@ $runtime cp "$rpm" "$name":/root/msks.rpm ||
 # tmpfs over /tmp the moment PID 1 starts, and a copy into it
 # lands under the mount, invisible to dnf. Debian's legs copy
 # into /tmp because Debian's systemd mounts nothing there.
-"$runtime" exec "$name" dnf install -y /root/msks.rpm >/dev/null ||
-  die "dnf could not install the .rpm (unmet dependency or failing %post — the log above names it)"
-say "dnf installed $name_part on $image"
+# The upgrade transaction when a baseline sits installed: the
+# current artifact replaces it, the exact transaction a host
+# performs at dnf upgrade time — the %pre stop before the
+# unpack, the %post start after it. A fresh install otherwise.
+if [ -n "$previous" ]; then
+  "$runtime" exec "$name" dnf upgrade -y /root/msks.rpm >/dev/null ||
+    die "dnf could not upgrade to the .rpm (unmet dependency or failing %post — the log above names it)"
+  say "dnf upgraded to $name_part on $image (from $previous_part)"
+else
+  "$runtime" exec "$name" dnf install -y /root/msks.rpm >/dev/null ||
+    die "dnf could not install the .rpm (unmet dependency or failing %post — the log above names it)"
+  say "dnf installed $name_part on $image"
+fi
 
 # --- the proofs --------------------------------------------------------
 
@@ -156,4 +206,8 @@ printf '%s\n' "$word" | grep -x "msks $version" >/dev/null ||
     die "the msksd unit is not active — the journal above names the cause"
   }
 
-say "$image: the package installed, its files listed, and msksd enabled and running"
+if [ -n "$previous" ]; then
+  say "$image: the upgrade landed, its files listed, and msksd enabled and running"
+else
+  say "$image: the package installed, its files listed, and msksd enabled and running"
+fi
