@@ -70,7 +70,7 @@ let
 in
 buildPythonPackage {
   pname = "msks";
-  version = "0.16.3";
+  version = "0.17.0";
   pyproject = true;
   inherit src;
 
