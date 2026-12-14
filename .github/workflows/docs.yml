@@ -83,5 +83,27 @@ jobs:
           MIKE_DOCS_VERSION: ${{ steps.version.outputs.version }}
         run: python scripts/deploy-docs.py
 
+      # The apt repository's public half (#1515): served from the
+      # Pages site's root, at a URL that never moves across the
+      # versioned doc directories the deployer writes, so a
+      # host's signed-by source entry and imported key stay
+      # stable. The tree is main's at deploy time (gh-pages holds
+      # the built site), so the key parks in /tmp across the
+      # checkout; the commit is skipped when the bytes already
+      # match, and the branch returns to where the deploy left
+      # it for the push below.
+      - name: Publish the apt release key at the site root
+        run: |
+          set -eu
+          cp bootstrap/msks-release-key.asc /tmp/msks-release-key.asc
+          prev=$(git rev-parse --abbrev-ref HEAD)
+          git checkout gh-pages
+          cp /tmp/msks-release-key.asc msks-release-key.asc
+          git add msks-release-key.asc
+          git diff --cached --quiet \
+            || git commit -m "publish the apt release key at the root" \
+          || true
+          git checkout "$prev"
+
       - name: Push gh-pages
         run: git push origin gh-pages
