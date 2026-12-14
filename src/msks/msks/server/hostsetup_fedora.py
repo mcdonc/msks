@@ -27,10 +27,24 @@ refresh-on-rerun upgrade, the uninstall mirror), the wrapper's
 caps and ambient proof, the owner-exec helper (#1261), the
 sysctl and module files, the unit,
 the profile PATH block, the VMM download — is the shared
-machinery reading this profile.
+machinery reading this profile. The RPM's maintainer half
+(#1521) lives here too: ``rpm_main`` is the ``msks-rpm-postinst``
+console entry the spec's scriptlets exec, the Fedora profile's
+answer to the .deb's ``msks-deb-postinst`` over the same shared
+verbs.
 """
 
-from .hostsetup import HostProfile
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .hostsetup import (
+    HostProfile,
+    HostSetupError,
+    configure_package,
+    disable_service,
+)
 from .hostsetup import main as hostsetup_main
 
 TOOL = "msks-setup-fedora-host"
@@ -127,3 +141,42 @@ FEDORA_PROFILE = HostProfile(
 def main(argv: list[str] | None = None) -> int:
     """The console entry: 0 on success, 1 on a named refusal."""
     return hostsetup_main(argv, profile=FEDORA_PROFILE)
+
+
+def rpm_main(argv: list[str] | None = None) -> int:
+    """The RPM's maintainer-script half (#1521): the console entry
+    the spec's scriptlets exec (the ``msks-rpm-postinst`` script
+    pyproject declares) — the same shared host-configuration
+    verbs the .deb's ``msks-deb-postinst`` answers, over the
+    Fedora profile (#1512): one verb argument, 0 on success, 1
+    on a named refusal — rpm holds the install on it.
+
+    ``configure`` is %post's landing (install or upgrade alike:
+    idempotent; the new package's %pre already stopped the
+    daemon, rpm's answer to the deb's prerm); ``disable`` is
+    %preun's removal verb. The %pre stop and the %postun
+    daemon-reload are plain shell in the spec itself — %pre runs
+    before any venv exists, and %postun may run after the venv
+    left.
+    """
+    parser = argparse.ArgumentParser(
+        prog="msks-rpm-postinst",
+        description="the msks RPM's dynamic host configuration (#1521)",
+    )
+    parser.add_argument(
+        "verb",
+        choices=["configure", "disable"],
+        # argparse %-formats help strings, so the scriptlet names
+        # carry their percent doubled.
+        help="configure: %%post's landing; disable: %%preun's removal",
+    )
+    args = parser.parse_args(argv)
+    try:
+        if args.verb == "configure":
+            configure_package(FEDORA_PROFILE)
+            return 0
+        print(disable_service())
+    except HostSetupError as exc:
+        print(f"msks-rpm-postinst: {exc}", file=sys.stderr)
+        return 1
+    return 0

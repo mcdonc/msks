@@ -63,7 +63,7 @@ def deb_host(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     # helper path) and the paths they read.
     patch_helper_proofs(monkeypatch, tmp_path, host)
     helper = tmp_path / "libexec-deb" / "msks" / "virtiofsd-as"
-    patch_phase(monkeypatch, "DEB_HELPER_PATH", str(helper))
+    patch_phase(monkeypatch, "PKG_HELPER_PATH", str(helper))
     patch_phase(monkeypatch, "OS_RELEASE", str(release))
     monkeypatch.setattr(hostsetup.os, "geteuid", lambda: 0)
     patch_phase(monkeypatch, "which", lambda tool: f"/usr/bin/{tool}")
@@ -101,8 +101,8 @@ def test_configure_lands_every_dynamic_piece(
     assert hostsetup.MODULES_FILE in deb_host.writes
     # The helper's privilege: chown root:msksd, chmod 4750, over
     # the dpkg-owned path.
-    assert deb_host.chowns == [(hostsetup.DEB_HELPER_PATH, 0, 138)]
-    assert deb_host.chmods == [(hostsetup.DEB_HELPER_PATH, 0o4750)]
+    assert deb_host.chowns == [(hostsetup.PKG_HELPER_PATH, 0, 138)]
+    assert deb_host.chmods == [(hostsetup.PKG_HELPER_PATH, 0o4750)]
     # The config template.
     assert hostsetup.CONFIG_FILE in deb_host.writes
     # The enablement: reload, then enable --now.
@@ -145,8 +145,8 @@ def test_configure_is_idempotent_on_rerun(
     # One grant, not two.
     assert deb_host.ran("adduser") == [["adduser", "chrism", "msks"]]
     assert deb_host.chowns == [
-        (hostsetup.DEB_HELPER_PATH, 0, 138),
-        (hostsetup.DEB_HELPER_PATH, 0, 138),
+        (hostsetup.PKG_HELPER_PATH, 0, 138),
+        (hostsetup.PKG_HELPER_PATH, 0, 138),
     ]
     out = capsys.readouterr().out
     assert "already present" in out
@@ -183,7 +183,7 @@ def test_configure_without_the_kvm_group_names_the_remedy(
     assert deb_host.ran("systemctl") == []
     out = capsys.readouterr().out
     assert "the kvm group is absent" in out
-    assert "dpkg-reconfigure msks" in out
+    assert "reconfigure the msks package" in out
 
 
 def test_configure_refuses_without_root(

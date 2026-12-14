@@ -267,8 +267,8 @@ from .profile import (
     write_profile,
 )
 from .run import (
-    DEB_HELPER_PATH,
-    DEB_UNIT_PATH,
+    PKG_HELPER_PATH,
+    PKG_UNIT_PATH,
     STOP_TIMEOUT,
     check_root_and_platform,
     configure_package,
@@ -564,8 +564,8 @@ __all__ = [
     "run_uninstall",
     "summary",
     "uninstall_summary",
-    "DEB_HELPER_PATH",
-    "DEB_UNIT_PATH",
+    "PKG_HELPER_PATH",
+    "PKG_UNIT_PATH",
     "STOP_TIMEOUT",
     "configure_package",
     "deb_main",

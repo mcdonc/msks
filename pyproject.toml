@@ -165,6 +165,9 @@ msks-setup-macos-host = "msks.server.hostsetup_macos:main"
 # The .deb's maintainer scripts exec it from the package's
 # own venv (#1513): configure, stop, disable.
 msks-deb-postinst = "msks.server.hostsetup.run:deb_main"
+# The RPM's scriptlets exec it the same way (#1521): configure,
+# stop, disable — the Fedora profile's verbs.
+msks-rpm-postinst = "msks.server.hostsetup_fedora:rpm_main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/msks/msks"]

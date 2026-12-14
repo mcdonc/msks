@@ -1,0 +1,149 @@
+# The msks RPM's spec (#1521, the RPM path's artifact): the
+# same payload the .deb ships — the shared staging
+# (scripts/build-pkg-payload.sh) — packed by the real rpm
+# toolchain in a stock Fedora container (scripts/rpm/
+# pack-in-container.sh), so the bytes the release publishes are
+# built by the implementation dnf consumes.
+#
+# The scriptlets exec the venv's msks-rpm-postinst console
+# script (msks.server.hostsetup_fedora:rpm_main) — the same
+# shared host-configuration path the .deb's maintainer scripts
+# and the setup tools run (#1512), over the Fedora profile.
+# rpm's scriptlet order is not dpkg's: an upgrade runs the new
+# package's %pre, replaces the payload, runs the new %post —
+# all before the old package's %preun and %postun ever fire
+# (rpm-scriptlets(7), EXECUTION ORDER). The deb stops the
+# daemon in its prerm, before the unpack; rpm's equivalent slot
+# is the NEW package's %pre, so the daemon never runs over a
+# half-replaced payload, and the %post that follows the unpack
+# starts the new one — the same shape the deb's postinst lands:
+#
+#   %pre     (new, before the payload lands) — plain shell: a
+#            best-effort stop, waited out (the unit's own
+#            180s), on both a fresh install (a no-op — no unit
+#            exists yet) and an upgrade (the graceful stop the
+#            deb's prerm performs). No venv exists yet on a
+#            fresh install, so this is shell alone.
+#   %post    (new, after the payload lands) — install or
+#            upgrade alike: configure (idempotent), which
+#            grants the helper's setuid shape, lands the kernel
+#            settings and the config template, and enables and
+#            starts the unit — the start the %pre stop owes.
+#   %preun   (old, before the payload leaves) — $1 = 0 is a
+#            removal: disable and stop through the console
+#            script (the venv is still in place); anything
+#            else is an upgrade, whose stop already ran in the
+#            new package's %pre.
+#   %postun  (old, after the payload left) — the manager
+#            forgets the unit, best effort — the venv may
+#            already be gone on a removal, so this is plain
+#            shell (the .deb postrm's own shape).
+#
+# A removal leaves /var/lib/msksd and /etc/msks/msksd.yaml in
+# place, the deb's own remove contract; the installation
+# chapter names the by-hand cleanup.
+#
+# The payload is fully prebuilt — the standalone CPython under
+# /opt/msks/python and the manylinux wheel's venv beside it —
+# so dependency generation over those trees is off: what the
+# generators would emit are sonames the payload already carries
+# in-tree. The explicit Requires below is the whole contract,
+# the .deb's own Depends set in Fedora's package names
+# (hostsetup_fedora's map, rpm-verified on a stock install).
+
+Name: msks
+Version: @VERSION@
+Release: 1
+Summary: Workspaces as cloud-hypervisor microvms
+License: MIT
+URL: https://github.com/mcdonc/msks
+Packager: Chris McDonough <chrism@plope.com>
+Requires: iproute, nftables, conntrack-tools, kmod, e2fsprogs, qemu-img, genisoimage, ca-certificates, virtiofsd, libnetfilter_queue, libnfnetlink, openssh-clients, rsync, tmux
+
+%global __requires_exclude ^.*$
+%global __provides_exclude ^.*$
+%global __requires_exclude_from ^/opt/msks/
+%global __provides_exclude_from ^/opt/msks/
+%define debug_package %{nil}
+#
+# Fedora's buildroot policies would rewrite a prebuilt payload:
+# the strip family (ELF sections, LTO bytecode, static archives)
+# and the .pyc family (byte-compilation, reproducibility fixes,
+# hardlinking, the dist-info marker) both touch bytes whose
+# digests the release pins, check-rpaths rejects the standalone
+# interpreter's build-time runpaths, and mangle-shebangs rewrites
+# the venv's. Every hook that touches the payload stands down
+# (the __brp_* macros are whole command lines; add-determinism
+# and linkdupes hang off the __os_install_post_* wrappers).
+# __brp_compress stays: it compresses man and info pages, and
+# the payload carries none. The payload leaves the buildroot
+# byte for byte the staging laid down.
+%define __brp_strip %{nil}
+%define __brp_strip_comment_note %{nil}
+%define __brp_strip_static_archive %{nil}
+%define __brp_strip_lto %{nil}
+%define __brp_check_rpaths %{nil}
+%define __brp_mangle_shebangs %{nil}
+%define __brp_python_bytecompile %{nil}
+%define __brp_fix_pyc_reproducibility %{nil}
+%define __brp_python_hardlink %{nil}
+%define __brp_python_rpm_in_distinfo %{nil}
+%define __brp_ldconfig %{nil}
+%define __brp_remove_la_files %{nil}
+%define __os_install_post_build_reproducibility %{nil}
+%define __os_install_post_hardlink %{nil}
+
+%description
+The msks daemon serves disposable workspaces — Debian, Fedora,
+and NixOS guests as cloud-hypervisor microvms with host shares,
+egress consent, and image management — over a local unix socket
+shared with the msks access group.
+
+The package carries its own CPython 3.14 under /opt/msks/python
+and the daemon's venv under /opt/msks/venv, the pinned
+cloud-hypervisor VMM at /usr/bin, the systemd unit at
+/usr/lib/systemd/system, and the setuid virtiofsd-as helper at
+/usr/libexec/msks; the postinst configures the host accounts,
+kernel settings, and service enablement through the same code
+the msks-setup-fedora-host tool runs.
+
+%prep
+
+%build
+
+%install
+cp -a "%{_sourcedir}/payload/." "$RPM_BUILD_ROOT"
+
+%files
+%dir /opt/msks
+/opt/msks/python
+/opt/msks/venv
+/usr/bin/cloud-hypervisor
+/usr/lib/systemd/system/msksd.service
+%dir /usr/libexec/msks
+/usr/libexec/msks/virtiofsd-as
+/usr/libexec/msks/msksd-uplink-resolver
+
+%pre
+# A fresh install carries no unit yet — the stop is a no-op an
+# absent manager or unit answers green; an upgrade's stop waits
+# out the unit's own graceful shutdown (workspaces included).
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl stop msksd.service >/dev/null 2>&1 || true
+fi
+exit 0
+
+%post
+exec /opt/msks/venv/bin/msks-rpm-postinst configure
+
+%preun
+if [ "$1" = "0" ]; then
+  exec /opt/msks/venv/bin/msks-rpm-postinst disable
+fi
+exit 0
+
+%postun
+if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+exit 0

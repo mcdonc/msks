@@ -106,4 +106,25 @@ jobs:
           git checkout "$prev"
 
       - name: Push gh-pages
-        run: git push origin gh-pages
+        run: |
+          set -eu
+          # The release job's dnf-repository publish pushes this
+          # same branch (the #1521 tree); a push of ours that
+          # lands inside its fetch-to-push window rejects this
+          # one. Refetch, rebase our commits onto the moved tip,
+          # and retry — the release job's own dance, so whichever
+          # side loses the race resolves it instead of failing
+          # the tag's docs deploy.
+          for attempt in 1 2 3; do
+            if git push origin gh-pages; then
+              exit 0
+            fi
+            if [ "$attempt" = 3 ]; then
+              break
+            fi
+            echo "gh-pages moved under us — refetching (attempt $attempt)"
+            git fetch origin gh-pages
+            git rebase origin/gh-pages gh-pages
+          done
+          echo "gh-pages kept moving — push the docs deploy by hand" >&2
+          exit 1

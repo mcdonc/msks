@@ -340,6 +340,146 @@ jobs:
           IMAGE: ${{ matrix.image }}
         run: scripts/deb-verify.sh "$IMAGE"
 
+  # The msks RPM (#1521): one package per architecture, over the
+  # shared payload staging the .deb builds from
+  # (scripts/build-pkg-payload.sh — the same tree, so the two
+  # artifacts cannot drift apart in payload) and the real rpm
+  # toolchain: scripts/build-rpm.sh runs rpmbuild inside a stock
+  # Fedora container, so the artifact is built by the
+  # implementation that consumes it. Tag-push-only, like every
+  # publish-shaped job: a dry run or the nightly builds none of
+  # it.
+  rpm:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    needs: [wheel, platform-wheels]
+    steps:
+      - uses: actions/checkout@v5
+
+      # Both wheels — the pure one and this leg's manylinux one —
+      # land in dist/; the staging consumes the manylinux wheel
+      # and refuses when it is missing.
+      - name: Download the wheels
+        uses: actions/download-artifact@v4
+        with:
+          pattern: wheel*
+          merge-multiple: true
+          path: dist/
+
+      - name: Build the .rpm
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: scripts/build-rpm.sh "$ARCH"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: msks-rpm-${{ matrix.arch }}
+          path: dist/*.rpm
+          retention-days: 1
+          if-no-files-found: error
+
+  # The RPM's container install legs (#1521, the #1514 shape):
+  # the release publishes only after the .rpm proves it installs.
+  # One leg per stock distro image — fedora:45 and fedora:44, the
+  # two newest releases, the pair moving when Fedora 46 ships —
+  # each consuming the rpm job's artifact, the exact bytes the
+  # release will publish. The leg runs its image systemd-capable
+  # (scripts/rpm-verify.sh's dance, the deb legs' own), so the
+  # %post's enablement registers the unit and starts the daemon
+  # under a real manager: dnf resolves the dependencies and runs
+  # the %post, then rpm -ql, msks --version, and the msksd unit's
+  # enabled-and-active verdict. The legs sit where the deb legs
+  # sit: the release job waits on them — a broken package (an
+  # unmet dependency, a missing file, a failing %post) fails the
+  # leg and holds every publish. Tag-push-only; the x86_64
+  # artifact is the leg's (the distro coverage is the issue's
+  # ask).
+  rpm-install-verify:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [fedora:45, fedora:44]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    needs: [rpm]
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Download the .rpm
+        uses: actions/download-artifact@v4
+        with:
+          name: msks-rpm-x86_64
+          path: dist/
+
+      - name: Install and verify the package
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: scripts/rpm-verify.sh "$IMAGE"
+
+  # The RPM's upgrade leg (#1521, the delta review's catch):
+  # the regression class the scriptlet order serves — rpm runs
+  # the new %post before the old %preun, so the deb's
+  # stop-before-unpack lives in the new %pre — only shows under
+  # a manager, and only through a real two-version transaction.
+  # The leg downloads the previous release's x86_64 RPM (the
+  # release store's own bytes), runs the same systemd-capable
+  # dance, and upgrades onto this release's artifact. The first
+  # RPM-carrying release has no previous RPM; the leg skips
+  # with a step summary note from then on. Tag-push-only, like
+  # the legs it completes.
+  rpm-upgrade-verify:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    needs: [rpm]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The previous-tag lookup reads the tag list, the
+          # manifest step's own requirement.
+          fetch-depth: 0
+
+      - name: Download the .rpm
+        uses: actions/download-artifact@v4
+        with:
+          name: msks-rpm-x86_64
+          path: dist/
+
+      - name: Upgrade from the previous release's package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          # The newest release strictly below this tag — the
+          # provisional manifest's own lookup.
+          prev_tag=$(git tag --list 'v*' --sort=-v:refname | \
+            awk -v t="$TAG" '$0==t{seen=1;next} seen{print;exit}')
+          if [ -z "$prev_tag" ]; then
+            echo "no release precedes $TAG — the upgrade leg starts with the second release" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! gh release download "$prev_tag" \
+            -p 'msks-*.x86_64.rpm' -D dist-previous/; then
+            echo "$prev_tag carries no RPM (it predates #1521) — the upgrade leg starts at the first RPM-carrying release" \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          scripts/rpm-verify.sh fedora:45 dist/*.rpm dist-previous/*.rpm
+
   # The GitHub release waits on the harness too (#896): a red
   # harness holds every wheel, the sdist, and the provisional
   # manifest until the wheel proves it installs on a Mac.
@@ -355,6 +495,8 @@ jobs:
         build-app,
         deb,
         deb-install-verify,
+        rpm,
+        rpm-install-verify,
       ]
     permissions:
       contents: write
@@ -402,6 +544,17 @@ jobs:
           merge-multiple: true
           path: dist/
 
+      # The .rpms (#1521): both architecture legs land in dist/
+      # beside the .debs, and the checksum record and the dist/*
+      # upload below carry them — the release job's needs list
+      # holds the rpm gates.
+      - name: Download the .rpms
+        uses: actions/download-artifact@v4
+        with:
+          pattern: msks-rpm-*
+          merge-multiple: true
+          path: dist/
+
       # The flat apt repository (#1516, #1511): the index a host
       # registers, built over the deb job's own artifacts and
       # signed with the repository key (#1515). The release's
@@ -428,6 +581,28 @@ jobs:
           scripts/apt-repo.sh "${TAG#v}" dist/
           scripts/apt-sign.sh sign dist/
           scripts/apt-sign.sh verify dist/ bootstrap/msks-release-key.asc
+
+      # The dnf repository (#1521, the RPM path's index): the
+      # split tree — createrepo_c writes primary.xml with
+      # absolute hrefs into the release's asset store, and the
+      # metadata itself lives on the Pages site (dnf demands
+      # <baseurl>/repodata/repomd.xml, GitHub renames release
+      # assets that carry slashes, so the release store cannot
+      # serve a repodata/ path, and Pages cannot serve the
+      # ~240 MB packages). Built here, unsigned into dist-dnf/
+      # (beside dist/ so the release asset upload below carries
+      # none of it), and verified against the committed public
+      # half — the same proof the Apt signing key workflow runs.
+      # The same repository key signs both trees (#1515), so the
+      # secret keeps its apt-era name.
+      - name: Build and sign the dnf repository
+        env:
+          MSKS_APT_SIGNING_KEY: ${{ secrets.MSKS_APT_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/rpm-repo.sh "$TAG" dist/ dist-dnf/
+          scripts/rpm-sign.sh sign dist-dnf/
+          scripts/rpm-sign.sh verify dist-dnf/ bootstrap/msks-release-key.asc
 
       # The human-authored notes come first; GitHub's auto-generated
       # PR list and compare link follow. release_notes.py refuses a
@@ -488,9 +663,10 @@ jobs:
         run: |
           # The engines tarball rides *.tar.gz (#1465): no second
           # glob beside it, or the same file hashes twice. The .debs
-          # (#1513) ride *.deb and the apt repository's files
-          # (#1516) ride their own names, the same way.
-          (cd dist && sha256sum -- *.whl *.tar.gz *.deb Packages Packages.gz Release InRelease Release.gpg msks-*-macos-arm64.app.zip) > dist/SHASUMS
+          # (#1513) ride *.deb, the .rpms (#1521) ride *.rpm, and
+          # the apt repository's files (#1516) ride their own
+          # names, the same way.
+          (cd dist && sha256sum -- *.whl *.tar.gz *.deb *.rpm Packages Packages.gz Release InRelease Release.gpg msks-*-macos-arm64.app.zip) > dist/SHASUMS
           cat bootstrap/pinned-sums >> dist/SHASUMS
 
       - name: Create the release with the wheel
@@ -511,6 +687,64 @@ jobs:
             || gh release upload "$TAG" dist/* images.json \
               bootstrap/msks-setup-debian.sh \
               bootstrap/msks-setup-fedora.sh --clobber
+
+      # The dnf tree's Pages half (#1521): the release exists
+      # (the hrefs it records now answer), so the signed
+      # repodata lands on the site — dnf/<version>/ immutable,
+      # dnf/stable/ rewritten to this release's metadata. A
+      # re-run of an old tag refreshes only its own immutable
+      # tree; stable follows the newest tag alone. The docs
+      # deploy pushes gh-pages on this same tag push minutes
+      # earlier; a push it wins anyway refetches and retries,
+      # and a re-run rewrites the same bytes (the commit is
+      # skipped when the tree matches).
+      - name: Publish the dnf repository to the Pages site
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+          # stable tracks the newest tag alone: a re-run of an
+          # old release's job must not point it backwards.
+          newest="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          write_stable=true
+          if [ "$newest" != "$TAG" ]; then
+            write_stable=false
+            echo "$TAG is not the newest tag ($newest) — refreshing its own tree only"
+          fi
+          git fetch origin gh-pages
+          pages="$RUNNER_TEMP/gh-pages"
+          for attempt in 1 2 3; do
+            git worktree add --force --detach "$pages" FETCH_HEAD
+            mkdir -p "$pages/dnf/$version"
+            rm -rf "$pages/dnf/$version/repodata"
+            cp -a dist-dnf/repodata "$pages/dnf/$version/repodata"
+            if [ "$write_stable" = true ]; then
+              mkdir -p "$pages/dnf/stable"
+              rm -rf "$pages/dnf/stable/repodata"
+              cp -a dist-dnf/repodata "$pages/dnf/stable/repodata"
+            fi
+            git -C "$pages" add dnf
+            if git -C "$pages" diff --cached --quiet; then
+              echo "the dnf tree for $version is already current"
+              break
+            fi
+            git -C "$pages" commit -m "publish the dnf repository for $version"
+            if git -C "$pages" push origin HEAD:gh-pages; then
+              break
+            fi
+            echo "gh-pages moved under us — refetching (attempt $attempt)"
+            git worktree remove --force "$pages"
+            git fetch origin gh-pages
+            if [ "$attempt" = 3 ]; then
+              echo "gh-pages kept moving — publish the dnf tree by hand" >&2
+              exit 1
+            fi
+          done
+          git worktree remove --force "$pages"
 
   # The end-to-end apt smoke (#1516, #1511's acceptance): a clean
   # trixie container registers the repository exactly as the
@@ -553,6 +787,151 @@ jobs:
           rm -rf /var/lib/apt/lists/*
           apt-get update -qq
           apt-get install -y -qq --reinstall msks="$version" >/dev/null
+          /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+
+  # The end-to-end dnf smoke (#1521, the RPM path's acceptance):
+  # a clean fedora:45 container registers the repository exactly
+  # as the installation chapter documents it — the .repo entry
+  # over the Pages site with repo_gpgcheck and the gpgkey the
+  # first install imports, dnf against the published repomd
+  # signature — then installs the package (fetched by the
+  # metadata's absolute hrefs from the release's asset store)
+  # and proves the version word, over the upgrade from the
+  # previous release's tree, the stable tree, and the
+  # per-release pinning tree. Runs after the release job, so
+  # the assets answer and the Pages tree the job pushed is
+  # built and served — the poll below waits out the Pages
+  # deployment's lag. The %post's dynamic phases need sysctl
+  # and modprobe in the container (the stock image ships
+  # neither), and the enablement stands down over the missing
+  # manager, the container shape the RPM's own legs pin; the
+  # upgrade's restart-under-manager is the
+  # rpm-upgrade-verify leg's own proof.
+  dnf-smoke:
+    if: github.event_name == 'push'
+    container: fedora:45
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    needs: [release]
+    steps:
+      - name: Register the repository, install, and pin
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          dnf install -y -q curl procps-ng kmod >/dev/null
+          # The release list, fetched once and asserted: a failed
+          # fetch (rate limiting, an outage) must red the leg,
+          # not silently reduce it to the first-release skip.
+          tags=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/mcdonc/msks/releases?per_page=30" \
+            | grep -o '"tag_name": *"v[^"]*"' | cut -d'"' -f4)
+          [ -n "$tags" ] || {
+            echo "the releases list fetch failed — cannot judge the repository" >&2
+            exit 1
+          }
+          # stable tracks the newest tag alone (the release job's
+          # publish holds the same rule); a re-run of an old
+          # release's job proves that release's own immutable
+          # tree instead, or it would assert a version stable
+          # no longer serves.
+          newest="$(printf '%s\n' "$tags" | sort -V | tail -1)"
+          if [ "$newest" != "$TAG" ]; then
+            echo "$TAG is not the newest tag ($newest) — proving its own tree only"
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              "baseurl=https://mcdonc.github.io/msks/dnf/$version/" \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            # -y answers the key import the first install prompts.
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+            exit 0
+          fi
+          # The Pages deployment of the tree the release job
+          # pushed lags the push by minutes; the tree answers
+          # before the loop gives up.
+          for attempt in $(seq 1 30); do
+            curl -fsSL \
+              https://mcdonc.github.io/msks/dnf/stable/repodata/repomd.xml \
+              -o /dev/null && break
+            echo "the Pages tree is not live yet (attempt $attempt)"
+            sleep 10
+          done
+          curl -fsSL \
+            https://mcdonc.github.io/msks/dnf/stable/repodata/repomd.xml \
+            -o /dev/null
+          # The upgrade path: the previous release's tree, when
+          # one exists, is the baseline — install its package,
+          # then move to stable and upgrade, the transaction the
+          # scriptlet order serves. The first RPM-carrying
+          # release has no previous tree; the proof starts with
+          # the second. A plain container runs no manager, so the
+          # restart itself is the rpm-upgrade-verify leg's own
+          # proof under systemd; this leg proves the payload
+          # moved and the scriptlets never failed the
+          # transaction.
+          prev_version=""
+          for tag in $(printf '%s\n' "$tags" | sort -V \
+              | awk -v t="v$version" '$0==t{exit} {print}' | tac); do
+            tag="${tag#v}"
+            if curl -fsSL \
+              "https://mcdonc.github.io/msks/dnf/$tag/repodata/repomd.xml" \
+              -o /dev/null; then
+              prev_version="$tag"
+              break
+            fi
+          done
+          if [ -n "$prev_version" ]; then
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              "baseurl=https://mcdonc.github.io/msks/dnf/$prev_version/" \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            # -y answers the key import the first install prompts.
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $prev_version"
+            sed -i "s|/dnf/$prev_version/|/dnf/stable/|" \
+              /etc/yum.repos.d/msks.repo
+            rm -rf /var/cache/libdnf5/*
+            dnf -y upgrade msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+            echo "upgraded from $prev_version over the repository"
+          else
+            echo "no earlier release carries a dnf tree — the upgrade proof starts with the second release"
+            printf '%s\n' \
+              '[msks]' \
+              'name=msks (workspaces as cloud-hypervisor microvms)' \
+              'baseurl=https://mcdonc.github.io/msks/dnf/stable/' \
+              'repo_gpgcheck=1' \
+              'gpgcheck=0' \
+              'enabled=1' \
+              'gpgkey=https://mcdonc.github.io/msks/msks-release-key.asc' \
+              > /etc/yum.repos.d/msks.repo
+            dnf -y install msks >/dev/null
+            /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+          fi
+          # The per-release tree pins an exact version: swap the
+          # entry, forget the fetched indexes, remove the
+          # package, and install it again from that release's
+          # own tree.
+          sed -i "s|/dnf/stable/|/dnf/$version/|" /etc/yum.repos.d/msks.repo
+          rm -rf /var/cache/libdnf5/*
+          rpm -e msks >/dev/null 2>&1 || true
+          rm -rf /opt/msks
+          dnf -y install msks >/dev/null
           /opt/msks/venv/bin/msks --version | grep -x "msks $version"
 
   # The gate both publishes wait on (#740, #896): the staged
