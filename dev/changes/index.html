@@ -4008,6 +4008,22 @@ tagged <code>vX.Y.Z</code>.</p>
   half. The development chapter carries the key-import line and
   the rotation runbook. The apt tree itself (#1516) lands next.</p>
 </li>
+<li>
+<p><strong>The apt repository (#1516).</strong> A Debian trixie or Ubuntu 26.04
+  host now installs through apt: import the key from
+  <code>https://mcdonc.github.io/msks/msks-release-key.asc</code>, register
+  <code>https://github.com/mcdonc/msks/releases/latest/download</code> with
+  <code>signed-by</code>, and <code>apt install msks</code> lands the package with its
+  dependency set resolved and the daemon started. Register a
+  release's own URL (<code>releases/download/vX.Y.Z</code>) to pin an exact
+  version. The repository is flat over each release's own assets:
+  the <code>Packages</code> index and the signed <code>Release</code> are release files
+  beside the <code>.deb</code>s they name, because GitHub Pages caps files
+  at 100 MB and apt resolves a package path against the
+  repository's base URL. The release workflow builds and signs
+  the index and proves the whole path in a trixie container. See
+  <a href="../installation/#the-apt-repository-debian-trixie-and-ubuntu-2604">docs/installation.md</a>.</p>
+</li>
 </ul>
 <h2 id="v0163-2026-12-12">[v0.16.3] - 2026-12-12<a class="headerlink" href="#v0163-2026-12-12" title="Permanent link">&para;</a></h2>
 <h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>

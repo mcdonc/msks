@@ -324,6 +324,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-apt-repository-debian-trixie-and-ubuntu-2604" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The apt repository (Debian trixie and Ubuntu 26.04)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#nixos-hosts" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1195,6 +1206,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-apt-repository-debian-trixie-and-ubuntu-2604" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The apt repository (Debian trixie and Ubuntu 26.04)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#nixos-hosts" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -1458,6 +1480,48 @@ upgrade too (the wrapper keeps a copy of <code>setpriv</code>; see below).</p>
 <p><img alt="A successful run of msks-setup-debian-host" src="../screens/msks-setup-debian-host.png" /></p>
 <p>You will need to log out and back in for <code>msksd doctor</code> to return
 clean after the run.</p>
+<h2 id="the-apt-repository-debian-trixie-and-ubuntu-2604">The apt repository (Debian trixie and Ubuntu 26.04)<a class="headerlink" href="#the-apt-repository-debian-trixie-and-ubuntu-2604" title="Permanent link">&para;</a></h2>
+<p>Every release publishes a native package beside the wheels: a
+<code>.deb</code> per architecture, <code>msks-&lt;version&gt;-amd64.deb</code> and
+<code>msks-&lt;version&gt;-arm64.deb</code>. The package carries its own Python
+3.14 under <code>/opt/msks</code>, the daemon's venv, the systemd unit, the
+setuid host-share helper, and the pinned VMM, so one install
+serves the whole host. The release workflow's container legs
+prove the package before the release publishes it.</p>
+<p>A Debian trixie or Ubuntu 26.04 host installs it through apt.
+Import the repository's key first:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="go">curl -fsSL https://mcdonc.github.io/msks/msks-release-key.asc \</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="go">  | sudo gpg --dearmor -o /usr/share/keyrings/msks-archive-keyring.gpg</span>
+</span></code></pre></div>
+<p>Then register the repository and install:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="go">echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/latest/download ./" \</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="go">  | sudo tee /etc/apt/sources.list.d/msks.list</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="go">sudo apt update</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="go">sudo apt install msks</span>
+</span></code></pre></div>
+<p><code>apt update</code> verifies the repository's signature against the key
+you imported. The install resolves the daemon's dependency
+packages from your distribution's archive. The postinst then
+configures the host through the same code the setup script runs:
+the <code>msksd</code> account, the kernel settings, the <code>virtiofsd-as</code>
+helper's privilege, and the systemd service, which starts before
+the command returns. <code>apt upgrade</code> moves the host to the next
+release: the payload is replaced and the daemon restarts.</p>
+<p>The repository is flat over the release's own assets. The
+<code>Packages</code> index, the signed <code>Release</code>, and the <code>.deb</code>s the index
+names are all files of the release you registered, so
+<code>releases/latest/download</code> always tracks the newest release.</p>
+<p>To stay on one exact version, register the release's own URL
+instead of <code>latest</code>:</p>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="go">echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/download/v0.16.3 ./" \</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="go">  | sudo tee /etc/apt/sources.list.d/msks.list</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="go">sudo apt update</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="go">sudo apt install msks=0.16.3</span>
+</span></code></pre></div>
+<p>Each release's URL keeps serving that release's packages, so a
+pinned host upgrades only when you edit the line. The <a href="../development/#the-apt-repository-signing-key">key
+rotation runbook</a>
+lives in the development chapter.</p>
 <h2 id="nixos-hosts">NixOS hosts<a class="headerlink" href="#nixos-hosts" title="Permanent link">&para;</a></h2>
 <p>A NixOS host installs from the flake at <code>github:mcdonc/msks</code>, not from
 the bootstrap scripts. The <a href="../nixos/">NixOS module</a> chapter documents
@@ -1623,9 +1687,9 @@ the same shipped code the script runs.</p>
 <code>aarch64</code> uv tarball.</p>
 <p>Fetch the artifacts and verify them against the release's checksum
 record:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="go">base=https://github.com/mcdonc/msks/releases/latest/download</span>
-</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="go">curl -LsSf -o SHASUMS "$base/SHASUMS"</span>
-</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="go">grep -E 'msks-.*manylinux_2_17_x86_64\.whl$' SHASUMS</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="go">base=https://github.com/mcdonc/msks/releases/latest/download</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">curl -LsSf -o SHASUMS "$base/SHASUMS"</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="go">grep -E 'msks-.*manylinux_2_17_x86_64\.whl$' SHASUMS</span>
 </span></code></pre></div>
 <p>The grep prints the wheel line (its filename carries the version).
 Take the wheel and the VMM binary beside the record, then verify
@@ -1633,51 +1697,51 @@ them against it. The record pins the VMM release by checksum
 (v54.0 when this was written): take the asset from that release's
 own URL, not <code>latest</code>, or the bytes drift from the record the day
 upstream cuts a newer one:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="go">curl -LsSf -o msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl \</span>
-</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="go">  "$base/msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl"</span>
-</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="go">curl -LsSf -o cloud-hypervisor-static \</span>
-</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="go">  https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/v54.0/cloud-hypervisor-static</span>
-</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="go">sha256sum -c SHASUMS --ignore-missing</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="go">curl -LsSf -o msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl \</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">  "$base/msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl"</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="go">curl -LsSf -o cloud-hypervisor-static \</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="go">  https://github.com/cloud-hypervisor/cloud-hypervisor/releases/download/v54.0/cloud-hypervisor-static</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="go">sha256sum -c SHASUMS --ignore-missing</span>
 </span></code></pre></div>
 <p>A host without <code>ca-certificates</code> fails the TLS verification above
 (<code>apt install ca-certificates</code>). A checksum mismatch is a stop, not a
 warning.</p>
 <p>Install the VMM binary. The tool leaves a present binary alone, so
 this step keeps the tool's own unverified download from firing:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="go">install -m 0755 cloud-hypervisor-static /usr/local/bin/cloud-hypervisor</span>
-</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="go">/usr/local/bin/cloud-hypervisor --version</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="go">install -m 0755 cloud-hypervisor-static /usr/local/bin/cloud-hypervisor</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">/usr/local/bin/cloud-hypervisor --version</span>
 </span></code></pre></div>
 <p>Provision uv (skip this block when the host holds a <code>uv</code> on PATH,
 and use <code>uv</code> in place of <code>/tmp/uv/uv</code> below). The checksum record
 pins the uv tarball the same way (0.9.7 when this was written):
 fetch that tarball, not the astral installer, which puts its uv
 outside the login PATH a root shell carries:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="go">curl -LsSf -o uv-x86_64-unknown-linux-gnu.tar.gz \</span>
-</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="go">  https://github.com/astral-sh/uv/releases/download/0.9.7/uv-x86_64-unknown-linux-gnu.tar.gz</span>
-</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="go">sha256sum -c SHASUMS --ignore-missing</span>
-</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a><span class="go">mkdir -p /tmp/uv</span>
-</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="go">tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz -C /tmp/uv --strip-components=1</span>
-</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a><span class="go">/tmp/uv/uv --version</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">curl -LsSf -o uv-x86_64-unknown-linux-gnu.tar.gz \</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="go">  https://github.com/astral-sh/uv/releases/download/0.9.7/uv-x86_64-unknown-linux-gnu.tar.gz</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="go">sha256sum -c SHASUMS --ignore-missing</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="go">mkdir -p /tmp/uv</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="go">tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz -C /tmp/uv --strip-components=1</span>
+</span><span id="__span-9-6"><a id="__codelineno-9-6" name="__codelineno-9-6" href="#__codelineno-9-6"></a><span class="go">/tmp/uv/uv --version</span>
 </span></code></pre></div>
 <p>Then the interpreter and the throwaway venv for the tool. The
 interpreter parks under <code>/opt/msks/python</code>, the same directory the
 tool's venv phase provisions into: the throwaway and the real install
 share one interpreter and one download, and the interpreter survives
 the throwaway:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="go">export UV_PYTHON_INSTALL_DIR=/opt/msks/python</span>
-</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="go">export UV_PYTHON_PREFERENCE=only-managed</span>
-</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="go">mkdir -p /opt/msks</span>
-</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="go">chmod 0755 /opt/msks</span>
-</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a><span class="go">umask 022</span>
-</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a><span class="go">/tmp/uv/uv venv --python 3.14 /tmp/msks-tool</span>
-</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a><span class="go">/tmp/uv/uv pip install --python /tmp/msks-tool/bin/python \</span>
-</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="go">  ./msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="go">export UV_PYTHON_INSTALL_DIR=/opt/msks/python</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="go">export UV_PYTHON_PREFERENCE=only-managed</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="go">mkdir -p /opt/msks</span>
+</span><span id="__span-10-4"><a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="go">chmod 0755 /opt/msks</span>
+</span><span id="__span-10-5"><a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="go">umask 022</span>
+</span><span id="__span-10-6"><a id="__codelineno-10-6" name="__codelineno-10-6" href="#__codelineno-10-6"></a><span class="go">/tmp/uv/uv venv --python 3.14 /tmp/msks-tool</span>
+</span><span id="__span-10-7"><a id="__codelineno-10-7" name="__codelineno-10-7" href="#__codelineno-10-7"></a><span class="go">/tmp/uv/uv pip install --python /tmp/msks-tool/bin/python \</span>
+</span><span id="__span-10-8"><a id="__codelineno-10-8" name="__codelineno-10-8" href="#__codelineno-10-8"></a><span class="go">  ./msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl</span>
 </span></code></pre></div>
 <p>Run the tool from the throwaway, passing the wheel in hand so the
 install under <code>/opt/msks/venv</code> holds the exact bytes verified above:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="go">/tmp/msks-tool/bin/msks-setup-debian-host \</span>
-</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="go">  --wheel ./msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl</span>
-</span><span id="__span-8-3"><a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="go">rm -rf /tmp/msks-tool</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="go">/tmp/msks-tool/bin/msks-setup-debian-host \</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="go">  --wheel ./msks-&lt;version&gt;-py3-none-manylinux_2_17_x86_64.whl</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="go">rm -rf /tmp/msks-tool</span>
 </span></code></pre></div>
 <p>The tool's own phases are the inventory above: the venv, the packages,
 the accounts, the wrapper, the kernel settings, the unit, the client
@@ -1697,7 +1761,7 @@ Mac without brew stops the run with the message <code>brew is not on
 PATH</code>. Install <code>uv</code> (from Brew or
 <a href="https://docs.astral.sh/uv/">astral.sh</a>), then run the tool through
 it. The tool provisions its own Python 3.14:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="go">uvx --python 3.14 --from msks msks-setup-macos-host</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="go">uvx --python 3.14 --from msks msks-setup-macos-host</span>
 </span></code></pre></div>
 <p>The tool creates <code>/opt/msks</code> through one sudo step (<code>/opt</code> is
 root-owned ground on macOS) and lands the shared host install there:
@@ -1831,7 +1895,7 @@ chapter</a> lists what they carry in full.</p>
 <p>The VM starts at the template's sizing — 4 CPUs, 8 GiB of memory, a
 60 GiB disk — and the sizing flags change it at creation and on every
 re-run:</p>
-<div class="language-sh highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>uvx<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.14<span class="w"> </span>--from<span class="w"> </span>msks<span class="w"> </span>msks-setup-macos-host<span class="w"> </span>--cpus<span class="w"> </span><span class="m">8</span><span class="w"> </span>--memory<span class="w"> </span><span class="m">16</span><span class="w"> </span>--disk<span class="w"> </span><span class="m">200</span>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>uvx<span class="w"> </span>--python<span class="w"> </span><span class="m">3</span>.14<span class="w"> </span>--from<span class="w"> </span>msks<span class="w"> </span>msks-setup-macos-host<span class="w"> </span>--cpus<span class="w"> </span><span class="m">8</span><span class="w"> </span>--memory<span class="w"> </span><span class="m">16</span><span class="w"> </span>--disk<span class="w"> </span><span class="m">200</span>
 </span></code></pre></div>
 <p>A changed value stops the VM, edits its instance, and starts it again:
 running workspaces stop with the VM, and each starts again with
@@ -1880,7 +1944,7 @@ starts and its kernel boots deep into first boot, then stalls before
 ssh answers.</p>
 <h2 id="uninstalling-msks">Uninstalling msks<a class="headerlink" href="#uninstalling-msks" title="Permanent link">&para;</a></h2>
 <p>The bootstrap script reaches the tool's uninstall arm:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="go">curl -LsSf https://github.com/mcdonc/msks/releases/latest/download/msks-setup-debian.sh | sudo sh -s -- --uninstall</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="go">curl -LsSf https://github.com/mcdonc/msks/releases/latest/download/msks-setup-debian.sh | sudo sh -s -- --uninstall</span>
 </span></code></pre></div>
 <p>The uninstall reverses the run. It stops and disables the <code>msksd</code>
 system service and removes its unit file and its enablement symlink.
@@ -1902,8 +1966,8 @@ survive the uninstall by design. The summary prints the kept
 directory and its size. <code>/etc/msks/msksd.yaml</code> stays too: the tool
 cannot tell its own template from your edits. Removing both stays a
 by-hand act:</p>
-<div class="language-console highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="go">sudo rm -rf /var/lib/msksd</span>
-</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="go">sudo rm -f /etc/msks/msksd.yaml</span>
+<div class="language-console highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="go">sudo rm -rf /var/lib/msksd</span>
+</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="go">sudo rm -f /etc/msks/msksd.yaml</span>
 </span></code></pre></div>
 <p>A reinstall creates the <code>msksd</code> account again with the next free
 system uid. When that uid differs from the one that owned the kept
