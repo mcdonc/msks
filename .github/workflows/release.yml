@@ -402,6 +402,33 @@ jobs:
           merge-multiple: true
           path: dist/
 
+      # The flat apt repository (#1516, #1511): the index a host
+      # registers, built over the deb job's own artifacts and
+      # signed with the repository key (#1515). The release's
+      # assets carry Packages, Packages.gz, Release, InRelease,
+      # and Release.gpg beside the .debs they name, and a host
+      # registers the release store itself — the installation
+      # chapter's apt section: releases/latest/download tracks the
+      # newest release, and releases/download/vX.Y.Z pins an exact
+      # one. Pages cannot host this tree (a 100 MB per-file cap
+      # against ~450 MB of .debs, a 1 GB site cap the pool would
+      # cross in two releases, and apt resolves a Packages
+      # Filename against the repository's base URL, so the
+      # packages cannot live anywhere but beside the index); the
+      # release store serves it with no size or bandwidth limit.
+      # The verify step proves the secret-signed tree against the
+      # committed public half, the same proof the Apt signing key
+      # workflow runs.
+      - name: Build and sign the flat apt repository
+        env:
+          MSKS_APT_SIGNING_KEY: ${{ secrets.MSKS_APT_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sudo apt-get install -y -qq apt-utils >/dev/null
+          scripts/apt-repo.sh "${TAG#v}" dist/
+          scripts/apt-sign.sh sign dist/
+          scripts/apt-sign.sh verify dist/ bootstrap/msks-release-key.asc
+
       # The human-authored notes come first; GitHub's auto-generated
       # PR list and compare link follow. release_notes.py refuses a
       # tag whose changelog section is missing — the section is the
@@ -461,8 +488,9 @@ jobs:
         run: |
           # The engines tarball rides *.tar.gz (#1465): no second
           # glob beside it, or the same file hashes twice. The .debs
-          # (#1513) ride *.deb the same way.
-          (cd dist && sha256sum -- *.whl *.tar.gz *.deb msks-*-macos-arm64.app.zip) > dist/SHASUMS
+          # (#1513) ride *.deb and the apt repository's files
+          # (#1516) ride their own names, the same way.
+          (cd dist && sha256sum -- *.whl *.tar.gz *.deb Packages Packages.gz Release InRelease Release.gpg msks-*-macos-arm64.app.zip) > dist/SHASUMS
           cat bootstrap/pinned-sums >> dist/SHASUMS
 
       - name: Create the release with the wheel
@@ -483,6 +511,49 @@ jobs:
             || gh release upload "$TAG" dist/* images.json \
               bootstrap/msks-setup-debian.sh \
               bootstrap/msks-setup-fedora.sh --clobber
+
+  # The end-to-end apt smoke (#1516, #1511's acceptance): a clean
+  # trixie container registers the repository exactly as the
+  # installation chapter documents it — the key import from the
+  # Pages site, the sources entry with signed-by over the
+  # release store, apt update against the published signature —
+  # then installs the package and proves the version word, over
+  # the latest entry and the per-release pinning URL both. Runs
+  # after the release job, so the assets and the latest
+  # redirector answer.
+  apt-smoke:
+    if: github.event_name == 'push'
+    container: debian:trixie
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    needs: [release]
+    steps:
+      - name: Register the repository, install, and pin
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          version="${TAG#v}"
+          apt-get update -qq
+          apt-get install -y -qq ca-certificates curl gnupg >/dev/null
+          curl -fsSL https://mcdonc.github.io/msks/msks-release-key.asc \
+            | gpg --dearmor -o /usr/share/keyrings/msks-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/latest/download ./" \
+            > /etc/apt/sources.list.d/msks.list
+          apt-get update
+          apt-get install -y -qq msks >/dev/null
+          /opt/msks/venv/bin/msks --version | grep -x "msks $version"
+          # The per-release URL pins an exact version: swap the
+          # entry, forget the fetched indexes, and reinstall from
+          # that release's own assets.
+          echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/download/$TAG ./" \
+            > /etc/apt/sources.list.d/msks.list
+          rm -rf /var/lib/apt/lists/*
+          apt-get update -qq
+          apt-get install -y -qq --reinstall msks="$version" >/dev/null
+          /opt/msks/venv/bin/msks --version | grep -x "msks $version"
 
   # The gate both publishes wait on (#740, #896): the staged
   # wheel, installed on a real macOS runner, driving the

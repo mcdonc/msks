@@ -104,6 +104,8 @@ RECORD_STEP = "Record the checksums"
 #: The .debs (#1513): both architecture legs ride the record
 #: beside the wheels — the release job's needs list gates the
 #: deb job, so the dist/ the step hashes from always holds them.
+#: The apt repository's files (#1516): the flat repo the release
+#: job builds and signs before the record step runs.
 STAGED_ASSETS = (
     "msks-0.0.0-py3-none-any.whl",
     "msks-0.0.0-py3-none-manylinux_2_17_x86_64.whl",
@@ -113,6 +115,11 @@ STAGED_ASSETS = (
     "msks-0.0.0-arm64.deb",
     "msks-0.0.0-macos-arm64.app.zip",
     "dictation-engines-0.0.0-macos-arm64.tar.gz",
+    "Packages",
+    "Packages.gz",
+    "Release",
+    "InRelease",
+    "Release.gpg",
 )
 
 #: The release job hashes on its Linux runner; a macOS host

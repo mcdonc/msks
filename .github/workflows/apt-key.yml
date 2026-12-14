@@ -64,6 +64,14 @@ jobs:
           # one.
           grep -q '^-----BEGIN PGP SIGNED MESSAGE' dists/stable/InRelease
           grep -q '^-----BEGIN PGP SIGNATURE' dists/stable/Release.gpg
+          # The flat shape (#1516): the root-level Release the
+          # release store's repository carries, beside the tree.
+          mkdir -p flat
+          printf 'Architectures: amd64 arm64\n' > flat/Release
+          scripts/apt-sign.sh sign --key-file stub-private.asc flat
+          scripts/apt-sign.sh verify flat stub-public.asc
+          grep -q '^-----BEGIN PGP SIGNED MESSAGE' flat/InRelease
+          grep -q '^-----BEGIN PGP SIGNATURE' flat/Release.gpg
 
   signing:
     if: github.event_name != 'pull_request'

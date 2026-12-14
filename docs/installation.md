@@ -75,6 +75,62 @@ upgrade too (the wrapper keeps a copy of `setpriv`; see below).
 You will need to log out and back in for `msksd doctor` to return
 clean after the run.
 
+## The apt repository (Debian trixie and Ubuntu 26.04)
+
+Every release publishes a native package beside the wheels: a
+`.deb` per architecture, `msks-<version>-amd64.deb` and
+`msks-<version>-arm64.deb`. The package carries its own Python
+3.14 under `/opt/msks`, the daemon's venv, the systemd unit, the
+setuid host-share helper, and the pinned VMM, so one install
+serves the whole host. The release workflow's container legs
+prove the package before the release publishes it.
+
+A Debian trixie or Ubuntu 26.04 host installs it through apt.
+Import the repository's key first:
+
+```console
+curl -fsSL https://mcdonc.github.io/msks/msks-release-key.asc \
+  | sudo gpg --dearmor -o /usr/share/keyrings/msks-archive-keyring.gpg
+```
+
+Then register the repository and install:
+
+```console
+echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/latest/download ./" \
+  | sudo tee /etc/apt/sources.list.d/msks.list
+sudo apt update
+sudo apt install msks
+```
+
+`apt update` verifies the repository's signature against the key
+you imported. The install resolves the daemon's dependency
+packages from your distribution's archive. The postinst then
+configures the host through the same code the setup script runs:
+the `msksd` account, the kernel settings, the `virtiofsd-as`
+helper's privilege, and the systemd service, which starts before
+the command returns. `apt upgrade` moves the host to the next
+release: the payload is replaced and the daemon restarts.
+
+The repository is flat over the release's own assets. The
+`Packages` index, the signed `Release`, and the `.deb`s the index
+names are all files of the release you registered, so
+`releases/latest/download` always tracks the newest release.
+
+To stay on one exact version, register the release's own URL
+instead of `latest`:
+
+```console
+echo "deb [signed-by=/usr/share/keyrings/msks-archive-keyring.gpg] https://github.com/mcdonc/msks/releases/download/v0.16.3 ./" \
+  | sudo tee /etc/apt/sources.list.d/msks.list
+sudo apt update
+sudo apt install msks=0.16.3
+```
+
+Each release's URL keeps serving that release's packages, so a
+pinned host upgrades only when you edit the line. The [key
+rotation runbook](development.md#the-apt-repository-signing-key)
+lives in the development chapter.
+
 ## NixOS hosts
 
 A NixOS host installs from the flake at `github:mcdonc/msks`, not from
