@@ -727,6 +727,69 @@ fontconfig file that did not parse, and a macOS host all stop the
 run there. Qt reads CoreText on macOS. The committed captures come
 from a Linux host. Re-render them from one too.
 
+### The apt repository signing key
+
+The apt repository's tree carries two signatures every host
+verifies: `InRelease` (a cleartext-signed copy of the `Release`
+file) and `Release.gpg` (a detached signature). One dedicated
+key makes them. The public half is committed at
+`bootstrap/msks-release-key.asc` and served from the docs site's
+root, `https://mcdonc.github.io/msks/msks-release-key.asc`, a
+URL that never moves across the versioned doc directories the
+docs deploy writes. The private half lives only as the GitHub
+Actions secret `MSKS_APT_SIGNING_KEY` and never lands in the
+repository.
+
+`scripts/apt-sign.sh` signs every `dists/*/Release` under a
+tree. It reads the key from the secret, or from `--key-file` for
+a build in hand, and imports it into a throwaway GPG home the
+run removes on exit, so the signing never touches the agent's
+own keyring. The `Apt signing key` workflow proves the machinery
+secret-free on every change and proves the secret against the
+committed public half on every push to `main`: until the secret
+exists the lane skips with a step summary note, and once it is
+set a disagreement between the halves turns it red.
+
+A host imports the published key into its keyring store:
+
+```bash
+curl -fsSL https://mcdonc.github.io/msks/msks-release-key.asc \
+  | gpg --dearmor -o /usr/share/keyrings/msks-archive-keyring.gpg
+```
+
+**Generating the key.** The first key already exists. The same
+steps serve a fresh generation or a rotation: build the pair in
+a throwaway home, commit the public half, and set the secret to
+the private half. Nothing below touches your own keyring.
+
+```bash
+cd <a checkout of this repository>
+export GNUPGHOME=$(mktemp -d)
+gpg --batch --pinentry-mode loopback --passphrase '' \
+  --quick-generate-key "msks apt repository <chrism@plope.com>" \
+  rsa3072 sign never
+gpg --export --armor > bootstrap/msks-release-key.asc
+gpg --export-secret-keys --armor > /tmp/msks-private.asc
+rm -rf "$GNUPGHOME"
+```
+
+Set `MSKS_APT_SIGNING_KEY` to the content of
+`/tmp/msks-private.asc`, then delete the file. Run the `Apt
+signing key` workflow (dispatch it from the Actions tab) to
+prove the secret against the committed public half: its
+`signing` job signs a stub tree with the secret and verifies the
+signatures against `bootstrap/msks-release-key.asc`.
+
+**Rotating the key.** Generate a new pair with the same steps
+and commit the new public half beside the old one, keeping the
+old file in the tree for a cycle: a host that imported the old
+key keeps verifying the tree it already has while hosts update
+at their leisure. Switch `MSKS_APT_SIGNING_KEY` to the new
+private half, and re-run the `Apt signing key` workflow until
+the lane is green over the new pair. After a release cycle with
+no reports, drop the old public half from the tree in the same
+commit that removes it from the published site.
+
 ### The workspace LLM proxy
 
 Each workspace's tap carries its own proxy service when the daemon

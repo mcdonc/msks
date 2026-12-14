@@ -1,0 +1,87 @@
+# The apt repository's signing key (#1515, part of #1511): the
+# machinery that signs an apt tree's InRelease and Release.gpg,
+# and the proof the release's secret and the published public
+# half agree.
+#
+# Two jobs:
+#
+#   machinery — secret-free, runs on pull requests and pushes that
+#   touch the signing script or the committed public half: a
+#   throwaway key signs a stub tree and the verify verb proves
+#   the signatures, so the script's mechanics are gated without
+#   the secret ever riding a pull request.
+#
+#   signing — the release secret against the committed public
+#   half: signs the same stub tree over MSKS_APT_SIGNING_KEY and
+#   verifies against bootstrap/msks-release-key.asc, the bytes
+#   the docs deploy serves. Runs on pushes to main and by
+#   dispatch (secrets never reach pull_request events); until the
+#   secret exists the job skips with a step summary note, so the
+#   lane turns green the moment the secret is set and red only
+#   when the two halves disagree.
+name: Apt signing key
+
+on:
+  pull_request:
+    paths:
+      - scripts/apt-sign.sh
+      - bootstrap/msks-release-key.asc
+      - .github/workflows/apt-key.yml
+  push:
+    branches:
+      - main
+    paths:
+      - scripts/apt-sign.sh
+      - bootstrap/msks-release-key.asc
+      - .github/workflows/apt-key.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  machinery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign and verify a stub tree with a throwaway key
+        run: |
+          set -eu
+          # A key born for this run alone: the machinery proof
+          # needs a key pair, never the release's own.
+          gpg --batch --pinentry-mode loopback --passphrase '' \
+            --quick-generate-key "stub apt key" rsa3072 sign never
+          gpg --export-secret-keys --armor > stub-private.asc
+          gpg --export --armor > stub-public.asc
+          mkdir -p dists/stable
+          printf 'Suite: stable\nComponents: main\n' > dists/stable/Release
+          scripts/apt-sign.sh sign --key-file stub-private.asc .
+          scripts/apt-sign.sh verify . stub-public.asc
+          # The two artifacts the acceptance criteria name, on
+          # disk and signed: the cleartext half and the detached
+          # one.
+          grep -q '^-----BEGIN PGP SIGNED MESSAGE' dists/stable/InRelease
+          grep -q '^-----BEGIN PGP SIGNATURE' dists/stable/Release.gpg
+
+  signing:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Sign with the secret, verify against the public half
+        env:
+          MSKS_APT_SIGNING_KEY: ${{ secrets.MSKS_APT_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$MSKS_APT_SIGNING_KEY" ]; then
+            echo 'MSKS_APT_SIGNING_KEY is unset — set the secret to the private half (docs/development.md, "The apt repository signing key" names the steps); this lane proves it against the committed public half from then on.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p dists/stable
+          printf 'Suite: stable\nComponents: main\n' > dists/stable/Release
+          scripts/apt-sign.sh sign .
+          scripts/apt-sign.sh verify . bootstrap/msks-release-key.asc
