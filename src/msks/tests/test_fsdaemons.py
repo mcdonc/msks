@@ -636,11 +636,27 @@ async def test_start_passes_only_attachable_mounts(client, tmp_path):  # noqa: F
 # --- the daemon lifecycle ---------------------------------------------
 
 
+def unused_pids(count: int) -> list[int]:
+    """Pids no process on this host holds: the doubles' pidfile
+    content feeds the residue sweep's identity arm, which reads
+    /proc — a pid a stranger holds would read as a live daemon
+    and keep records the test means to see dropped."""
+    pids: list[int] = []
+    probe = 5001
+    while len(pids) < count:
+        if not Path(f"/proc/{probe}").exists() and pid_gone(probe):
+            pids.append(probe)
+        probe += 1
+    return pids
+
+
 class FakeProc:
     """A virtiofsd-shaped process double: returncode None until
-    terminate, then 0 — the tracked-teardown path's shape."""
+    terminate, then 0 — the tracked-teardown path's shape. The
+    pid is off the host's live pids (unused_pids): the double's
+    pidfile content feeds the identity arm, which reads /proc."""
 
-    pid = 4242
+    pid = unused_pids(1)[0]
 
     def __init__(self) -> None:
         self.returncode: int | None = None
@@ -657,20 +673,6 @@ class FakeProc:
 
     async def wait(self) -> int:
         return self.returncode or 0
-
-
-def unused_pids(count: int) -> list[int]:
-    """Pids no process on this host holds: the doubles' pidfile
-    content feeds the residue sweep's identity arm, which reads
-    /proc — a pid a stranger holds would read as a live daemon
-    and keep records the test means to see dropped."""
-    pids: list[int] = []
-    probe = 5001
-    while len(pids) < count:
-        if not Path(f"/proc/{probe}").exists() and pid_gone(probe):
-            pids.append(probe)
-        probe += 1
-    return pids
 
 
 class FsDaemonAppStub:
