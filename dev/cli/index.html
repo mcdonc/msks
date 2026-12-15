@@ -3069,7 +3069,10 @@ connection opens its own forward websocket, so parallel clients (a browser
 and a curl, two ssh sessions) are independent sessions. Refusals print one
 line (the daemon's close codes give the cause: no NIC, not running, service
 not listening, still booting), while a clean end of stream (the guest
-service closed, stdin EOF) leaves exit code 0.</p>
+service closed, stdin EOF, the pipe's reader exited) leaves exit code 0. A
+pump that dies from an unexpected error ends the session with one line and
+a nonzero exit. Under <code>--local</code> the line goes to stderr for that connection,
+and the listener keeps serving.</p>
 <h2 id="msks-proxy"><code>msks proxy</code><a class="headerlink" href="#msks-proxy" title="Permanent link">&para;</a></h2>
 <p>The daemon's persisted workspace proxies: listeners the daemon owns, rows in
 its database, re-established at every workspace start. (<code>msks forward</code> is the
