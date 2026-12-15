@@ -795,6 +795,82 @@ async def test_spawn_failure_unwinds_earlier_daemons(
     assert "ws2" not in driver._fs_procs
 
 
+async def test_spawn_failure_unwind_clears_the_reaped_records(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The failed start's residue (#1526): the unwind drops the
+    pidfiles of the daemons it reaped beside their sockets — a
+    stale record is the residue the docstring promised never to
+    leave — and a daemon the sweep could not kill keeps its
+    pair, the record a later sweep needs."""
+    import msks.microvm.local.procs as procs_mod
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    data = tmp_path / "data"
+    data.mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    vm_dir = short_vm_dir("ws-residue")
+    settings = Settings(vmm=VmmSettings(state_dir=tmp_path))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, spawned = driver_over(settings)
+
+    class ImmortalFiveK1(FakeProc):
+        """The EPERM shape at a pid the pidfile names."""
+
+        pid = 5001
+
+        def terminate(self) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        def kill(self) -> None:
+            self.killed = True
+            raise PermissionError(1, "Operation not permitted")
+
+        async def wait(self) -> int:
+            while self.returncode is None:
+                await asyncio.sleep(0.01)
+            return self.returncode or 0
+
+    class DeadFiveK2(FakeProc):
+        pid = 5002
+
+    # The flaky seam: two mounts spawn, the third refuses.
+    counter = {"n": 0}
+
+    async def flaky(binary, args, log_path, fd, missing):
+        counter["n"] += 1
+        if counter["n"] == 3:
+            raise FileNotFoundError("virtiofsd")
+        spawned.append((binary, args, fd))
+        return [ImmortalFiveK1(), DeadFiveK2()][counter["n"] - 1]
+
+    driver._spawn_fs = flaky
+    spec = VmSpec(
+        workspace_id="ws-residue",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        mounts=(
+            MountSpec(host=str(proj), guest="/mnt/proj"),
+            MountSpec(host=str(data), guest="/mnt/data"),
+            MountSpec(host=str(docs), guest="/mnt/docs"),
+        ),
+    )
+    monkeypatch.setattr(procs_mod, "KILL_REAP_GRACE_S", 0.05)
+    with pytest.raises(FileNotFoundError):
+        await driver._start_fs_daemons(spec, vm_dir)
+    assert len(spawned) == 2
+    live_tag = mount_tag(spec.mounts[0])
+    dead_tag = mount_tag(spec.mounts[1])
+    # The reaped daemon's records go; the immortal's stay.
+    assert not fs_pidfile_path(vm_dir, dead_tag).exists()
+    assert not fs_socket_path(vm_dir, dead_tag).exists()
+    assert fs_pidfile_path(vm_dir, live_tag).is_file()
+    assert fs_socket_path(vm_dir, live_tag).exists()
+    assert "ws-residue" not in driver._fs_procs
+
+
 async def test_restarted_daemon_kills_by_pidfile(tmp_path: Path) -> None:
     """The untracked teardown: a pidfile names a daemon a crashed
     predecessor left — this process kills it only when its command
@@ -1177,6 +1253,88 @@ async def test_the_stop_tolerates_an_unsignalable_child(
     assert immortal.killed is True  # the kill arm ran, EPERM and all
 
 
+async def test_the_stop_keeps_an_immortal_daemons_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The tracked stop's residue contract (#1526): a daemon the
+    TERM and the KILL could not move keeps its pidfile and
+    socket — the record the restarted-daemon sweep holds for the
+    same shape — so a later stop still finds it. A daemon that
+    died takes its pair with it, as before."""
+    import msks.microvm.local.fsproc as fsproc_mod
+
+    share = tmp_path / "proj"
+    share.mkdir()
+    other = tmp_path / "data"
+    other.mkdir()
+    # The real directory shape (the stop derives it from the
+    # settings' state dir, and the shallow root keeps the socket
+    # path under the AF_UNIX limit under xdist).
+    state_dir = Path(tempfile.mkdtemp(prefix="msks-test-", dir="/tmp"))
+    vm_dir = state_dir / "vms" / "ws-record"
+    vm_dir.mkdir(parents=True)
+    settings = Settings(vmm=VmmSettings(state_dir=state_dir))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+
+    class ImmortalFiveK1(FakeProc):
+        """The EPERM shape at a pid the pidfile names: terminate
+        and kill both refuse, and the wait parks until the grace
+        abandons it."""
+
+        pid = 5001
+
+        def terminate(self) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        def kill(self) -> None:
+            self.killed = True
+            raise PermissionError(1, "Operation not permitted")
+
+        async def wait(self) -> int:
+            while self.returncode is None:
+                await asyncio.sleep(0.01)
+            return self.returncode or 0
+
+    class DeadFiveK2(FakeProc):
+        """A daemon that dies on the TERM, for the other mount."""
+
+        pid = 5002
+
+    made = iter([ImmortalFiveK1(), DeadFiveK2()])
+
+    async def spawning(binary, args, log_path, fd, missing):
+        return next(made)
+
+    driver._spawn_fs = spawning
+    spec = VmSpec(
+        workspace_id="ws-record",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        mounts=(
+            MountSpec(host=str(share), guest="/mnt/proj"),
+            MountSpec(host=str(other), guest="/mnt/data"),
+        ),
+    )
+    try:
+        await driver._start_fs_daemons(spec, vm_dir)
+        live_tag = mount_tag(spec.mounts[0])
+        dead_tag = mount_tag(spec.mounts[1])
+        monkeypatch.setattr(fsproc_mod, "FS_TERM_GRACE_S", 0.05)
+        await driver._stop_fs_daemons("ws-record")
+        # The immortal's pair stays: the pidfile is the only
+        # record a later sweep has of it, and the socket is what
+        # the next start's live check judges.
+        assert fs_pidfile_path(vm_dir, live_tag).is_file()
+        assert fs_socket_path(vm_dir, live_tag).exists()
+        # The daemon that died takes its pair with it.
+        assert not fs_pidfile_path(vm_dir, dead_tag).exists()
+        assert not fs_socket_path(vm_dir, dead_tag).exists()
+        assert "ws-record" not in driver._fs_procs
+    finally:
+        shutil.rmtree(state_dir, ignore_errors=True)
+
+
 async def test_the_sweep_unlinks_only_an_identified_daemons_socket(
     tmp_path: Path,
 ) -> None:
@@ -1232,6 +1390,55 @@ async def test_the_helper_lane_refuses_a_drifted_target(
         match=r"target is /srv/virtiofsd-1.10, but the daemon resolved",
     ):
         await driver._start_fs_daemons(spec, vm_dir)
+
+
+async def test_the_coherence_probe_runs_off_the_loop_thread(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The target probe never blocks the daemon's event loop
+    (#1526): a helper that wedges would otherwise stall every
+    workspace's I/O for the probe's own timeout — the probe runs
+    on a worker thread, and the refusal still lands by name."""
+    import threading
+
+    import msks.microvm.local.fsproc as fsproc_mod
+
+    share_dir = tmp_path / "proj"
+    share_dir.mkdir()
+    vm_dir = short_vm_dir("ws-thread")
+    settings = Settings(
+        vmm=VmmSettings(
+            state_dir=tmp_path,
+            virtiofsd="/srv/virtiofsd-1.15",
+            virtiofsd_as="/fake/virtiofsd-as",
+        )
+    )
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+    monkeypatch.setattr(fsproc_mod, "dead_owner_cause", lambda uid: None)
+
+    seen: list[int] = []
+
+    def recording_target(helper):
+        seen.append(threading.get_ident())
+        return "/srv/virtiofsd-1.10"
+
+    monkeypatch.setattr(fsproc_mod, "helper_target", recording_target)
+    spec = VmSpec(
+        workspace_id="ws-thread",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        owner_uid=4242,
+        mounts=(MountSpec(host=str(share_dir), guest="/mnt/proj"),),
+    )
+    with pytest.raises(
+        MicrovmError, match=r"target is /srv/virtiofsd-1.10, but"
+    ):
+        await driver._start_fs_daemons(spec, vm_dir)
+    # The probe ran, and not on the loop's own thread: a wedged
+    # helper parks a worker, not the daemon.
+    loop_thread = threading.get_ident()
+    assert seen and seen[0] != loop_thread
 
 
 async def test_the_helper_lane_refuses_a_target_probe_failure(

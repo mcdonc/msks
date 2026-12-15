@@ -302,7 +302,7 @@ class FsDaemonMixin:
         await self._require_virtiofsd_floor(binary)
         daemon_uid = os.getuid()
         as_uid = helper_lane(spec.owner_uid, daemon_uid)
-        helper = self._resolve_helper(settings, as_uid)
+        helper = await self._resolve_helper(settings, as_uid)
         guest_uid, guest_gid = guest_user_ids(spec.login_user)
         procs: list[asyncio.subprocess.Process] = []
         sockets: dict[str, Path] = {}
@@ -339,14 +339,19 @@ class FsDaemonMixin:
         fires that exit — then the signal sweep (a child the
         daemon cannot signal answers EPERM, suppressed; the
         pdeathsig the helper armed is the last resort) and the
-        residue cleanup."""
+        residue cleanup: the pidfiles and sockets of the reaped
+        daemons go with them, and an immortal's pair stays as
+        the record a later sweep needs (#1526)."""
         for tag in sockets:
             fs_exit_nudge(fs_socket_path(vm_dir, tag))
-        await kill_procs(procs)
+        survivors = await kill_procs(procs)
+        keep = {proc.pid for proc in survivors}
         for tag in sockets:
-            fs_socket_path(vm_dir, tag).unlink(missing_ok=True)
+            self._unlink_fs_records(vm_dir, tag, keep)
 
-    def _resolve_helper(self, settings, as_uid: int | None) -> str | None:
+    async def _resolve_helper(
+        self, settings, as_uid: int | None
+    ) -> str | None:
         """The helper lane's binary, resolved once per start
         (#1088): None — the shortcut lane, which needs no helper
         — when the owner is the daemon's own uid; a resolved
@@ -370,16 +375,22 @@ class FsDaemonMixin:
             raise MicrovmError(
                 virtiofsd_as_missing_message(settings.vmm.virtiofsd_as)
             )
-        self._require_helper_coherence(settings, helper)
+        await self._require_helper_coherence(settings, helper)
         return helper
 
-    def _require_helper_coherence(self, settings, helper: str) -> None:
+    async def _require_helper_coherence(self, settings, helper: str) -> None:
         """The compile-time target probe (#1088): the helper will
         exec a virtiofsd path compiled into itself, so a start
         whose daemon-resolved binary differs refuses by name —
         the floor probe and the exec stay coherent when an
-        operator's override would drift them apart."""
-        target = helper_target(helper)
+        operator's override would drift them apart. The probe
+        runs off the event loop thread (#1526): a helper that
+        wedges must not stall the daemon's loop for the probe's
+        whole timeout — every workspace's I/O with it. The share
+        spawn's own loop-thread rule (#1176) does not reach this
+        child: it is a short-lived probe with no parent-death
+        contract, not the share's daemon."""
+        target = await asyncio.to_thread(helper_target, helper)
         if target is None:
             raise MicrovmError(virtiofsd_as_target_message(helper))
         resolved = os.path.realpath(settings.vmm.virtiofsd)
@@ -654,8 +665,22 @@ class FsDaemonMixin:
             self._term_fs_proc(proc)
         for socket in sorted(vm_dir.glob("fs-*.sock")):
             fs_exit_nudge(socket)
-        await self._wait_fs_procs(procs)
-        await self._unlink_fs_residue(vm_dir)
+        survivors = await self._wait_fs_procs(procs)
+        await self._unlink_fs_residue(vm_dir, survivors)
+
+    def _unlink_fs_records(
+        self, vm_dir: Path, tag: str, keep: set[int]
+    ) -> None:
+        """One share's records (pidfile and socket): dropped with
+        the daemon the stop reaped, kept for one the TERM and
+        KILL could not move (#1526) — the pidfile is the only
+        record a later sweep has of it, the same rule the
+        restarted-daemon sweep holds."""
+        pid, _ = read_fs_identity(fs_pidfile_path(vm_dir, tag))
+        if pid is not None and pid in keep:
+            return
+        fs_pidfile_path(vm_dir, tag).unlink(missing_ok=True)
+        fs_socket_path(vm_dir, tag).unlink(missing_ok=True)
 
     def _term_fs_proc(self, proc) -> None:
         """One daemon's TERM: a daemon that already died on its
@@ -668,12 +693,18 @@ class FsDaemonMixin:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 proc.terminate()
 
-    async def _wait_fs_procs(self, procs: list) -> None:
+    async def _wait_fs_procs(self, procs: list) -> list:
         """Wait out the terminated daemons, killing any that hang
         past the grace; a kill the daemon cannot land (EPERM,
         #1088's helper lane) is suppressed — the wait ends at
         the child's self-exit, and the residue the stop unlinks
-        after is what a later sweep judges."""
+        after is what a later sweep judges. The survivors come
+        back: daemons still without an exit after the second
+        grace, whose pidfiles and sockets the residue sweep
+        keeps (#1526) — the record a later stop needs, the same
+        contract the restarted-daemon sweep holds for an
+        untracked immortal."""
+        survivors: list = []
         for proc in procs:
             if proc.returncode is None:
                 try:
@@ -685,6 +716,9 @@ class FsDaemonMixin:
                         proc.kill()
                     with contextlib.suppress(TimeoutError):
                         await asyncio.wait_for(proc.wait(), FS_TERM_GRACE_S)
+                if proc.returncode is None:
+                    survivors.append(proc)
+        return survivors
 
     async def _kill_untracked_fs_daemons(self, workspace_id: str) -> None:
         """The restarted-daemon path: pidfiles under the vm dir name
@@ -693,11 +727,13 @@ class FsDaemonMixin:
         for pidfile in sorted(vm_dir.glob("fs-*.pid")):
             await sweep_fs_pidfile(vm_dir, pidfile)
 
-    async def _unlink_fs_residue(self, vm_dir: Path) -> None:
-        """Drop the tracked daemons' pidfiles and sockets beside
+    async def _unlink_fs_residue(self, vm_dir: Path, survivors: list) -> None:
+        """Drop the stopped daemons' pidfiles and sockets beside
         them (#1088: the child never knew the socket's path, so
-        the daemon that bound it unlinks it)."""
-        for residue in sorted(vm_dir.glob("fs-*.pid")) + sorted(
-            vm_dir.glob("fs-*.sock")
-        ):
-            residue.unlink(missing_ok=True)
+        the daemon that bound it unlinks it). A survivor's pair
+        stays (#1526): the record is never stranded."""
+        keep = {proc.pid for proc in survivors}
+        for pidfile in sorted(vm_dir.glob("fs-*.pid")):
+            self._unlink_fs_records(vm_dir, pidfile.stem[3:], keep)
+        for residue in sorted(vm_dir.glob("fs-*.sock")):
+            self._unlink_fs_records(vm_dir, residue.stem[3:], keep)

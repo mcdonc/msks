@@ -124,11 +124,17 @@ def start_time_from_stat(stat: bytes) -> int | None:
         return None
 
 
-async def kill_procs(procs: list) -> None:
+async def kill_procs(procs: list) -> list:
     """Kill and reap every process in the sweep — the
-    spawn-failure unwind's shape."""
+    spawn-failure unwind's shape. The survivors come back: procs
+    still without an exit after the reap budget, whose pidfiles
+    the unwind keeps — the record a later sweep needs (#1526)."""
+    survivors: list = []
     for proc in procs:
         await kill_proc(proc)
+        if proc.returncode is None:
+            survivors.append(proc)
+    return survivors
 
 
 async def kill_proc(proc) -> None:

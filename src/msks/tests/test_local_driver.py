@@ -551,6 +551,21 @@ async def test_launch_missing_binary_maps_to_error(
         await app.state.microvm.launch(spec(tmp_path))
 
 
+async def test_launch_binary_not_executable_maps_to_error(
+    env, tmp_path: Path
+) -> None:
+    app, _, _ = env
+    locked = tmp_path / "ch-locked"
+    locked.write_text("#!/bin/sh\nsleep 600\n")
+    locked.chmod(0o644)
+    app.state.settings.vmm.cloud_hypervisor = str(locked)
+    # The exec refusal the OS answers for a binary without its
+    # executable bit (#1526): the start names the binary and the
+    # refusal instead of surfacing a raw PermissionError.
+    with pytest.raises(MicrovmError, match="cannot run"):
+        await app.state.microvm.launch(spec(tmp_path))
+
+
 async def test_launch_binary_exits_early_maps_to_error(
     env, tmp_path: Path
 ) -> None:
