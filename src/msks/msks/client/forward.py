@@ -103,7 +103,9 @@ def report_close(closed: websockets.ConnectionClosed) -> None:
 async def bridge(ws, reader, writer) -> None:
     """Pump bytes both ways until either side ends; the other task is
     cancelled. A ConnectionClosed from the websocket propagates, so
-    the session can name the daemon's refusal close codes."""
+    the session can name the daemon's refusal close codes; a pump
+    that died from anything the clean families do not cover ends
+    the session as a one-line nonzero exit (#1525)."""
     await settle_pump(
         {
             asyncio.create_task(ws_to_stream(ws, writer)),
@@ -113,9 +115,16 @@ async def bridge(ws, reader, writer) -> None:
 
 
 async def settle_pump(tasks: set) -> None:
-    """End a two-way pump: cancel the loser, then surface a websocket
-    close from the finished task (other outcomes end the session
-    without an error — the survivor's ending is the ending)."""
+    """End a two-way pump: cancel the loser, then surface the
+    finished tasks' outcomes — a websocket close propagates for the
+    session to name the daemon's refusal codes, a pump that
+    returned or that the local consumer left ends the session
+    clean, and a pump that died from anything else ends it as a
+    one-line nonzero exit (a swallow here would report the failure
+    as a clean exit, #1525). The loser's own ending is read by the
+    suppress below — a failure that completed before the
+    cancellation lands the task in ``done``, where the surfacing
+    reads it."""
     done, pending = await asyncio.wait(
         tasks, return_when=asyncio.FIRST_COMPLETED
     )
@@ -124,19 +133,43 @@ async def settle_pump(tasks: set) -> None:
     for task in pending:
         with contextlib.suppress(asyncio.CancelledError, Exception):
             await task
-    raise_if_closed(done)
+    surface_outcome(done)
 
 
-def raise_if_closed(done: set) -> None:
-    """Re-raise a ConnectionClosed from a finished pump task, so the
-    session can name the daemon's refusal close codes."""
+def surface_outcome(done: set) -> None:
+    """Surface the finished pumps' outcomes: re-raise a
+    ConnectionClosed so the session can name the daemon's refusal
+    close codes, treat the local consumer leaving (a broken pipe,
+    a reset connection) as the session's clean end — chosen, not
+    the accident the old pass produced (#1525) — and end anything
+    else as a one-line nonzero exit. Every task's result is read
+    before anything raises, so no second failure dies unretrieved."""
+    closes: list[websockets.ConnectionClosed] = []
+    failures: list[Exception] = []
     for task in done:
-        try:
-            task.result()
-        except websockets.ConnectionClosed:
-            raise
-        except Exception:
-            pass
+        classify_outcome(task, closes, failures)
+    if closes:
+        raise closes[0]
+    if failures:
+        failure = failures[0]
+        raise SystemExit(
+            f"msks: forward pump failed: {type(failure).__name__}: {failure}"
+        ) from failure
+
+
+def classify_outcome(task, closes: list, failures: list) -> None:
+    """Read one finished pump's result, filing what it died from: a
+    websocket close for the session to name, the local consumer
+    leaving as a clean end (nothing filed — the pipe's read end
+    closed, the connection reset), anything else as a failure."""
+    try:
+        task.result()
+    except websockets.ConnectionClosed as closed:
+        closes.append(closed)
+    except BrokenPipeError, ConnectionResetError:
+        pass  # the consumer of this pump's stream left: clean end
+    except Exception as exc:
+        failures.append(exc)
 
 
 async def ws_to_stream(ws, writer) -> None:
@@ -207,7 +240,7 @@ async def probe(address: str, token: str | None, ssl_ctx) -> None:
 async def stdio_session(address: str, token: str | None, ssl_ctx) -> int:
     """One forward bridged to this process's stdio (the ProxyCommand
     shape); returns on either end's EOF, and exits nonzero on the
-    daemon's named refusals."""
+    daemon's named refusals and on a pump's unexpected failure."""
     ws = await dial(address, token, ssl_ctx)
     async with ws:
         transport, stdin = await stdin_transport()
@@ -332,6 +365,11 @@ async def local_listener(
             # One stderr line without the token in it; the listener
             # stays up for the next connection either way.
             print(f"msks: {refusal}", file=sys.stderr)
+        except SystemExit as failure:
+            # The bridge converted a pump failure (#1525): one
+            # stderr line for this connection, the listener stays
+            # up for the next one.
+            print(failure, file=sys.stderr)
         finally:
             writer.close()
             with contextlib.suppress(Exception):

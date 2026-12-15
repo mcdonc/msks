@@ -1251,7 +1251,10 @@ connection opens its own forward websocket, so parallel clients (a browser
 and a curl, two ssh sessions) are independent sessions. Refusals print one
 line (the daemon's close codes give the cause: no NIC, not running, service
 not listening, still booting), while a clean end of stream (the guest
-service closed, stdin EOF) leaves exit code 0.
+service closed, stdin EOF, the pipe's reader exited) leaves exit code 0. A
+pump that dies from an unexpected error ends the session with one line and
+a nonzero exit. Under `--local` the line goes to stderr for that connection,
+and the listener keeps serving.
 
 ## `msks proxy`
 
