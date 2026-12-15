@@ -659,6 +659,20 @@ class FakeProc:
         return self.returncode or 0
 
 
+def unused_pids(count: int) -> list[int]:
+    """Pids no process on this host holds: the doubles' pidfile
+    content feeds the residue sweep's identity arm, which reads
+    /proc — a pid a stranger holds would read as a live daemon
+    and keep records the test means to see dropped."""
+    pids: list[int] = []
+    probe = 5001
+    while len(pids) < count:
+        if not Path(f"/proc/{probe}").exists() and pid_gone(probe):
+            pids.append(probe)
+        probe += 1
+    return pids
+
+
 class FsDaemonAppStub:
     """The app surface the fs-daemon paths read: settings and
     nothing else — the constructor needs no real subsystems."""
@@ -815,11 +829,12 @@ async def test_spawn_failure_unwind_clears_the_reaped_records(
     settings = Settings(vmm=VmmSettings(state_dir=tmp_path))
     settings.mounts = MountSettings(host_roots=(str(tmp_path),))
     driver, spawned = driver_over(settings)
+    immortal_pid, dead_pid = unused_pids(2)
 
     class ImmortalFiveK1(FakeProc):
         """The EPERM shape at a pid the pidfile names."""
 
-        pid = 5001
+        pid = immortal_pid
 
         def terminate(self) -> None:
             raise PermissionError(1, "Operation not permitted")
@@ -834,7 +849,7 @@ async def test_spawn_failure_unwind_clears_the_reaped_records(
             return self.returncode or 0
 
     class DeadFiveK2(FakeProc):
-        pid = 5002
+        pid = dead_pid
 
     # The flaky seam: two mounts spawn, the third refuses.
     counter = {"n": 0}
@@ -1276,13 +1291,14 @@ async def test_the_stop_keeps_an_immortal_daemons_record(
     settings = Settings(vmm=VmmSettings(state_dir=state_dir))
     settings.mounts = MountSettings(host_roots=(str(tmp_path),))
     driver, _spawned = driver_over(settings)
+    immortal_pid, dead_pid = unused_pids(2)
 
     class ImmortalFiveK1(FakeProc):
         """The EPERM shape at a pid the pidfile names: terminate
         and kill both refuse, and the wait parks until the grace
         abandons it."""
 
-        pid = 5001
+        pid = immortal_pid
 
         def terminate(self) -> None:
             raise PermissionError(1, "Operation not permitted")
@@ -1299,7 +1315,7 @@ async def test_the_stop_keeps_an_immortal_daemons_record(
     class DeadFiveK2(FakeProc):
         """A daemon that dies on the TERM, for the other mount."""
 
-        pid = 5002
+        pid = dead_pid
 
     made = iter([ImmortalFiveK1(), DeadFiveK2()])
 
@@ -1332,6 +1348,58 @@ async def test_the_stop_keeps_an_immortal_daemons_record(
         assert not fs_socket_path(vm_dir, dead_tag).exists()
         assert "ws-record" not in driver._fs_procs
     finally:
+        shutil.rmtree(state_dir, ignore_errors=True)
+
+
+async def test_the_stop_never_strands_an_untracked_daemons_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The residue glob's reach (#1526 review): a daemon an
+    earlier sweep left serving behind its kept pair — an
+    untracked immortal — keeps that pair through a later tracked
+    stop of other mounts. The glob's keep-set names only the
+    tracked procs, so the identity pair judges a foreign
+    pidfile, never the keep-set alone."""
+    import msks.microvm.local.fsproc as fsproc_mod
+    import msks.microvm.local.procs as procs_mod
+
+    if not Path("/proc").exists():
+        pytest.skip("the identity arm reads /proc (Linux-only)")
+
+    share = tmp_path / "proj"
+    share.mkdir()
+    state_dir = Path(tempfile.mkdtemp(prefix="msks-test-", dir="/tmp"))
+    vm_dir = state_dir / "vms" / "ws-foreign"
+    vm_dir.mkdir(parents=True)
+    settings = Settings(vmm=VmmSettings(state_dir=state_dir))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+    # The untracked immortal: a real process whose pidfile and
+    # socket an earlier sweep left behind, argv naming no socket
+    # — the identity pair is what identifies it.
+    decoy = tmp_path / "decoy-argv"
+    immortal = await socket_sleeper(decoy, tmp_path / "immortal-up")
+    immortal_tag = mount_tag(MountSpec(host=str(share), guest="/mnt/proj"))
+    start = procs_mod.proc_start_time(immortal.pid)
+    assert start is not None
+    kept_pid = fs_pidfile_path(vm_dir, immortal_tag)
+    kept_pid.write_text(f"{immortal.pid} {start}", encoding="utf-8")
+    kept_sock = fs_socket_path(vm_dir, immortal_tag)
+    kept_sock.touch()
+    # The tracked set: another mount's daemon, which dies on the
+    # TERM — its stop walks the same residue glob.
+    driver._fs_procs["ws-foreign"] = [FakeProc()]  # ty: ignore[invalid-assignment]
+    driver._dir = lambda workspace_id: vm_dir  # type: ignore[method-assign]
+    try:
+        monkeypatch.setattr(fsproc_mod, "FS_TERM_GRACE_S", 0.05)
+        await driver._stop_fs_daemons("ws-foreign")
+        assert kept_pid.is_file()  # the live daemon's record stays
+        assert kept_sock.exists()
+        assert "ws-foreign" not in driver._fs_procs
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            immortal.kill()
+        await immortal.wait()
         shutil.rmtree(state_dir, ignore_errors=True)
 
 

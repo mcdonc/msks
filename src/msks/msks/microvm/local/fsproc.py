@@ -672,12 +672,19 @@ class FsDaemonMixin:
         self, vm_dir: Path, tag: str, keep: set[int]
     ) -> None:
         """One share's records (pidfile and socket): dropped with
-        the daemon the stop reaped, kept for one the TERM and
-        KILL could not move (#1526) — the pidfile is the only
-        record a later sweep has of it, the same rule the
-        restarted-daemon sweep holds."""
-        pid, _ = read_fs_identity(fs_pidfile_path(vm_dir, tag))
-        if pid is not None and pid in keep:
+        the daemon the stop reaped; kept for a daemon that still
+        holds them — one the TERM and KILL could not move, or an
+        untracked one an earlier sweep left serving behind its
+        pair (#1526) — the pidfile is the only record a later
+        sweep has of it, the same rule the restarted-daemon
+        sweep holds. The identity pair is the judge: whatever
+        wrote the pidfile, a pid that still serves keeps its
+        records."""
+        pid, start = read_fs_identity(fs_pidfile_path(vm_dir, tag))
+        socket = fs_socket_path(vm_dir, tag)
+        if pid is not None and (
+            pid in keep or fs_pid_serves(pid, start, socket)
+        ):
             return
         fs_pidfile_path(vm_dir, tag).unlink(missing_ok=True)
         fs_socket_path(vm_dir, tag).unlink(missing_ok=True)
