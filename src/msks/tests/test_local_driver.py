@@ -551,6 +551,35 @@ async def test_launch_missing_binary_maps_to_error(
         await app.state.microvm.launch(spec(tmp_path))
 
 
+async def test_launch_binary_not_executable_maps_to_error(
+    env, tmp_path: Path
+) -> None:
+    app, _, _ = env
+    locked = tmp_path / "ch-locked"
+    locked.write_text("#!/bin/sh\nsleep 600\n")
+    locked.chmod(0o644)
+    app.state.settings.vmm.cloud_hypervisor = str(locked)
+    # The exec refusal the OS answers for a binary without its
+    # executable bit (#1526): the start names the binary and the
+    # refusal instead of surfacing a raw PermissionError.
+    with pytest.raises(MicrovmError, match="cannot run"):
+        await app.state.microvm.launch(spec(tmp_path))
+
+
+async def test_launch_binary_wrong_format_maps_to_error(
+    env, tmp_path: Path
+) -> None:
+    app, _, _ = env
+    foreign = tmp_path / "ch-foreign-arch"
+    foreign.write_text("not an ELF and not a script\n")
+    foreign.chmod(0o755)
+    app.state.settings.vmm.cloud_hypervisor = str(foreign)
+    # ENOEXEC — a binary built for another architecture (#1526):
+    # the other half of the exec refusals the spawn now names.
+    with pytest.raises(MicrovmError, match="cannot run"):
+        await app.state.microvm.launch(spec(tmp_path))
+
+
 async def test_launch_binary_exits_early_maps_to_error(
     env, tmp_path: Path
 ) -> None:

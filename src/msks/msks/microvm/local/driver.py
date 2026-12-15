@@ -351,6 +351,16 @@ class LocalCloudHypervisor(FsDaemonMixin, MicrovmDriver):
             raise MicrovmError(
                 f"cloud-hypervisor binary not found: {binary}"
             ) from exc
+        except OSError as exc:
+            # An exec the OS refuses beyond absence (#1526): a
+            # binary without its executable bit, or one built for
+            # another architecture (ENOEXEC). The fs lane maps its
+            # own exec refusals by name; the VMM's spawn answers
+            # the same way instead of surfacing a raw
+            # PermissionError out of the start.
+            raise MicrovmError(
+                f"cloud-hypervisor binary cannot run: {binary} ({exc})"
+            ) from exc
         finally:
             log_file.close()
 

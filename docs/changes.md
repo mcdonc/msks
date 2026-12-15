@@ -16,6 +16,30 @@ tagged `vX.Y.Z`.
   socket's teardown close logs unexpected close errors instead of dropping
   them.
 
+- **A start names a VMM binary the OS refuses to run (#1526).** A
+  `cloud-hypervisor` that exists but cannot run (no executable bit,
+  built for another architecture) fails the start with an error
+  naming the binary and the OS refusal. Before, the start surfaced
+  the raw permission error as an unnamed internal error.
+
+- **A wedged share daemon keeps its record through a stop (#1526).**
+  A virtiofs daemon that ignored both TERM and KILL lost its pidfile
+  when the stop finished, so no later stop could find it. The stop
+  now keeps the pidfile and socket of a daemon it could not kill —
+  the same record a restarted daemon's sweep keeps — and the next
+  stop retries it.
+
+- **A failed start leaves no stale share pidfiles (#1526).** The
+  unwind after a failed mount start now removes the pidfiles of the
+  daemons it reaped, beside their sockets. Before, the pidfiles
+  stayed behind until the next start swept them.
+
+- **The helper probe no longer stalls the daemon (#1526).** The
+  owner-exec helper's target probe ran on the daemon's event loop
+  and could block every workspace's I/O for its five-second
+  timeout while the helper answered. The probe now runs on a worker
+  thread.
+
 ## \[v0.17.0] - 2026-12-14
 
 ### Added

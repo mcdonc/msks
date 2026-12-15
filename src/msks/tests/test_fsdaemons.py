@@ -636,11 +636,27 @@ async def test_start_passes_only_attachable_mounts(client, tmp_path):  # noqa: F
 # --- the daemon lifecycle ---------------------------------------------
 
 
+def unused_pids(count: int) -> list[int]:
+    """Pids no process on this host holds: the doubles' pidfile
+    content feeds the residue sweep's identity arm, which reads
+    /proc — a pid a stranger holds would read as a live daemon
+    and keep records the test means to see dropped."""
+    pids: list[int] = []
+    probe = 5001
+    while len(pids) < count:
+        if not Path(f"/proc/{probe}").exists() and pid_gone(probe):
+            pids.append(probe)
+        probe += 1
+    return pids
+
+
 class FakeProc:
     """A virtiofsd-shaped process double: returncode None until
-    terminate, then 0 — the tracked-teardown path's shape."""
+    terminate, then 0 — the tracked-teardown path's shape. The
+    pid is off the host's live pids (unused_pids): the double's
+    pidfile content feeds the identity arm, which reads /proc."""
 
-    pid = 4242
+    pid = unused_pids(1)[0]
 
     def __init__(self) -> None:
         self.returncode: int | None = None
@@ -793,6 +809,83 @@ async def test_spawn_failure_unwinds_earlier_daemons(
         await driver._start_fs_daemons(spec, vm_dir)
     assert len(spawned) == 2  # two spawned, the third failed
     assert "ws2" not in driver._fs_procs
+
+
+async def test_spawn_failure_unwind_clears_the_reaped_records(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The failed start's residue (#1526): the unwind drops the
+    pidfiles of the daemons it reaped beside their sockets — a
+    stale record is the residue the docstring promised never to
+    leave — and a daemon the sweep could not kill keeps its
+    pair, the record a later sweep needs."""
+    import msks.microvm.local.procs as procs_mod
+
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    data = tmp_path / "data"
+    data.mkdir()
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    vm_dir = short_vm_dir("ws-residue")
+    settings = Settings(vmm=VmmSettings(state_dir=tmp_path))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, spawned = driver_over(settings)
+    immortal_pid, dead_pid = unused_pids(2)
+
+    class ImmortalFiveK1(FakeProc):
+        """The EPERM shape at a pid the pidfile names."""
+
+        pid = immortal_pid
+
+        def terminate(self) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        def kill(self) -> None:
+            self.killed = True
+            raise PermissionError(1, "Operation not permitted")
+
+        async def wait(self) -> int:
+            while self.returncode is None:
+                await asyncio.sleep(0.01)
+            return self.returncode or 0
+
+    class DeadFiveK2(FakeProc):
+        pid = dead_pid
+
+    # The flaky seam: two mounts spawn, the third refuses.
+    counter = {"n": 0}
+
+    async def flaky(binary, args, log_path, fd, missing):
+        counter["n"] += 1
+        if counter["n"] == 3:
+            raise FileNotFoundError("virtiofsd")
+        spawned.append((binary, args, fd))
+        return [ImmortalFiveK1(), DeadFiveK2()][counter["n"] - 1]
+
+    driver._spawn_fs = flaky
+    spec = VmSpec(
+        workspace_id="ws-residue",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        mounts=(
+            MountSpec(host=str(proj), guest="/mnt/proj"),
+            MountSpec(host=str(data), guest="/mnt/data"),
+            MountSpec(host=str(docs), guest="/mnt/docs"),
+        ),
+    )
+    monkeypatch.setattr(procs_mod, "KILL_REAP_GRACE_S", 0.05)
+    with pytest.raises(FileNotFoundError):
+        await driver._start_fs_daemons(spec, vm_dir)
+    assert len(spawned) == 2
+    live_tag = mount_tag(spec.mounts[0])
+    dead_tag = mount_tag(spec.mounts[1])
+    # The reaped daemon's records go; the immortal's stay.
+    assert not fs_pidfile_path(vm_dir, dead_tag).exists()
+    assert not fs_socket_path(vm_dir, dead_tag).exists()
+    assert fs_pidfile_path(vm_dir, live_tag).is_file()
+    assert fs_socket_path(vm_dir, live_tag).exists()
+    assert "ws-residue" not in driver._fs_procs
 
 
 async def test_restarted_daemon_kills_by_pidfile(tmp_path: Path) -> None:
@@ -1177,6 +1270,141 @@ async def test_the_stop_tolerates_an_unsignalable_child(
     assert immortal.killed is True  # the kill arm ran, EPERM and all
 
 
+async def test_the_stop_keeps_an_immortal_daemons_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The tracked stop's residue contract (#1526): a daemon the
+    TERM and the KILL could not move keeps its pidfile and
+    socket — the record the restarted-daemon sweep holds for the
+    same shape — so a later stop still finds it. A daemon that
+    died takes its pair with it, as before."""
+    import msks.microvm.local.fsproc as fsproc_mod
+
+    share = tmp_path / "proj"
+    share.mkdir()
+    other = tmp_path / "data"
+    other.mkdir()
+    # The real directory shape (the stop derives it from the
+    # settings' state dir, and the shallow root keeps the socket
+    # path under the AF_UNIX limit under xdist).
+    state_dir = Path(tempfile.mkdtemp(prefix="msks-test-", dir="/tmp"))
+    vm_dir = state_dir / "vms" / "ws-record"
+    vm_dir.mkdir(parents=True)
+    settings = Settings(vmm=VmmSettings(state_dir=state_dir))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+    immortal_pid, dead_pid = unused_pids(2)
+
+    class ImmortalFiveK1(FakeProc):
+        """The EPERM shape at a pid the pidfile names: terminate
+        and kill both refuse, and the wait parks until the grace
+        abandons it."""
+
+        pid = immortal_pid
+
+        def terminate(self) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        def kill(self) -> None:
+            self.killed = True
+            raise PermissionError(1, "Operation not permitted")
+
+        async def wait(self) -> int:
+            while self.returncode is None:
+                await asyncio.sleep(0.01)
+            return self.returncode or 0
+
+    class DeadFiveK2(FakeProc):
+        """A daemon that dies on the TERM, for the other mount."""
+
+        pid = dead_pid
+
+    made = iter([ImmortalFiveK1(), DeadFiveK2()])
+
+    async def spawning(binary, args, log_path, fd, missing):
+        return next(made)
+
+    driver._spawn_fs = spawning
+    spec = VmSpec(
+        workspace_id="ws-record",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        mounts=(
+            MountSpec(host=str(share), guest="/mnt/proj"),
+            MountSpec(host=str(other), guest="/mnt/data"),
+        ),
+    )
+    try:
+        await driver._start_fs_daemons(spec, vm_dir)
+        live_tag = mount_tag(spec.mounts[0])
+        dead_tag = mount_tag(spec.mounts[1])
+        monkeypatch.setattr(fsproc_mod, "FS_TERM_GRACE_S", 0.05)
+        await driver._stop_fs_daemons("ws-record")
+        # The immortal's pair stays: the pidfile is the only
+        # record a later sweep has of it, and the socket is what
+        # the next start's live check judges.
+        assert fs_pidfile_path(vm_dir, live_tag).is_file()
+        assert fs_socket_path(vm_dir, live_tag).exists()
+        # The daemon that died takes its pair with it.
+        assert not fs_pidfile_path(vm_dir, dead_tag).exists()
+        assert not fs_socket_path(vm_dir, dead_tag).exists()
+        assert "ws-record" not in driver._fs_procs
+    finally:
+        shutil.rmtree(state_dir, ignore_errors=True)
+
+
+async def test_the_stop_never_strands_an_untracked_daemons_record(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The residue glob's reach (#1526 review): a daemon an
+    earlier sweep left serving behind its kept pair — an
+    untracked immortal — keeps that pair through a later tracked
+    stop of other mounts. The glob's keep-set names only the
+    tracked procs, so the identity pair judges a foreign
+    pidfile, never the keep-set alone."""
+    import msks.microvm.local.fsproc as fsproc_mod
+    import msks.microvm.local.procs as procs_mod
+
+    if not Path("/proc").exists():
+        pytest.skip("the identity arm reads /proc (Linux-only)")
+
+    share = tmp_path / "proj"
+    share.mkdir()
+    state_dir = Path(tempfile.mkdtemp(prefix="msks-test-", dir="/tmp"))
+    vm_dir = state_dir / "vms" / "ws-foreign"
+    vm_dir.mkdir(parents=True)
+    settings = Settings(vmm=VmmSettings(state_dir=state_dir))
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+    # The untracked immortal: a real process whose pidfile and
+    # socket an earlier sweep left behind, argv naming no socket
+    # — the identity pair is what identifies it.
+    decoy = tmp_path / "decoy-argv"
+    immortal = await socket_sleeper(decoy, tmp_path / "immortal-up")
+    immortal_tag = mount_tag(MountSpec(host=str(share), guest="/mnt/proj"))
+    start = procs_mod.proc_start_time(immortal.pid)
+    assert start is not None
+    kept_pid = fs_pidfile_path(vm_dir, immortal_tag)
+    kept_pid.write_text(f"{immortal.pid} {start}", encoding="utf-8")
+    kept_sock = fs_socket_path(vm_dir, immortal_tag)
+    kept_sock.touch()
+    # The tracked set: another mount's daemon, which dies on the
+    # TERM — its stop walks the same residue glob.
+    driver._fs_procs["ws-foreign"] = [FakeProc()]  # ty: ignore[invalid-assignment]
+    driver._dir = lambda workspace_id: vm_dir  # type: ignore[method-assign]
+    try:
+        monkeypatch.setattr(fsproc_mod, "FS_TERM_GRACE_S", 0.05)
+        await driver._stop_fs_daemons("ws-foreign")
+        assert kept_pid.is_file()  # the live daemon's record stays
+        assert kept_sock.exists()
+        assert "ws-foreign" not in driver._fs_procs
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            immortal.kill()
+        await immortal.wait()
+        shutil.rmtree(state_dir, ignore_errors=True)
+
+
 async def test_the_sweep_unlinks_only_an_identified_daemons_socket(
     tmp_path: Path,
 ) -> None:
@@ -1232,6 +1460,55 @@ async def test_the_helper_lane_refuses_a_drifted_target(
         match=r"target is /srv/virtiofsd-1.10, but the daemon resolved",
     ):
         await driver._start_fs_daemons(spec, vm_dir)
+
+
+async def test_the_coherence_probe_runs_off_the_loop_thread(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """The target probe never blocks the daemon's event loop
+    (#1526): a helper that wedges would otherwise stall every
+    workspace's I/O for the probe's own timeout — the probe runs
+    on a worker thread, and the refusal still lands by name."""
+    import threading
+
+    import msks.microvm.local.fsproc as fsproc_mod
+
+    share_dir = tmp_path / "proj"
+    share_dir.mkdir()
+    vm_dir = short_vm_dir("ws-thread")
+    settings = Settings(
+        vmm=VmmSettings(
+            state_dir=tmp_path,
+            virtiofsd="/srv/virtiofsd-1.15",
+            virtiofsd_as="/fake/virtiofsd-as",
+        )
+    )
+    settings.mounts = MountSettings(host_roots=(str(tmp_path),))
+    driver, _spawned = driver_over(settings)
+    monkeypatch.setattr(fsproc_mod, "dead_owner_cause", lambda uid: None)
+
+    seen: list[int] = []
+
+    def recording_target(helper):
+        seen.append(threading.get_ident())
+        return "/srv/virtiofsd-1.10"
+
+    monkeypatch.setattr(fsproc_mod, "helper_target", recording_target)
+    spec = VmSpec(
+        workspace_id="ws-thread",
+        kernel=Path("/k"),
+        rootfs=Path("/r"),
+        owner_uid=4242,
+        mounts=(MountSpec(host=str(share_dir), guest="/mnt/proj"),),
+    )
+    with pytest.raises(
+        MicrovmError, match=r"target is /srv/virtiofsd-1.10, but"
+    ):
+        await driver._start_fs_daemons(spec, vm_dir)
+    # The probe ran, and not on the loop's own thread: a wedged
+    # helper parks a worker, not the daemon.
+    loop_thread = threading.get_ident()
+    assert seen and seen[0] != loop_thread
 
 
 async def test_the_helper_lane_refuses_a_target_probe_failure(
