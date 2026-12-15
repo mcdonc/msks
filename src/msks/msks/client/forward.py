@@ -113,9 +113,12 @@ async def bridge(ws, reader, writer) -> None:
 
 
 async def settle_pump(tasks: set) -> None:
-    """End a two-way pump: cancel the loser, then surface a websocket
-    close from the finished task (other outcomes end the session
-    without an error — the survivor's ending is the ending)."""
+    """End a two-way pump: cancel the loser, then surface the
+    finished task's outcome — a websocket close propagates for the
+    session to name the daemon's refusal codes, a pump that
+    returned ends the session clean, and a pump that died from
+    anything else ends it as a one-line nonzero exit (a swallow
+    here would report the failure as a clean exit, #1525)."""
     done, pending = await asyncio.wait(
         tasks, return_when=asyncio.FIRST_COMPLETED
     )
@@ -129,14 +132,17 @@ async def settle_pump(tasks: set) -> None:
 
 def raise_if_closed(done: set) -> None:
     """Re-raise a ConnectionClosed from a finished pump task, so the
-    session can name the daemon's refusal close codes."""
+    session can name the daemon's refusal close codes. A pump that
+    died from anything else ends the session as a one-line nonzero
+    exit — the pass it replaced reported real failures as clean
+    exits (#1525)."""
     for task in done:
         try:
             task.result()
         except websockets.ConnectionClosed:
             raise
-        except Exception:
-            pass
+        except Exception as exc:
+            raise SystemExit(f"msks: forward pump failed: {exc!r}") from exc
 
 
 async def ws_to_stream(ws, writer) -> None:
@@ -332,6 +338,11 @@ async def local_listener(
             # One stderr line without the token in it; the listener
             # stays up for the next connection either way.
             print(f"msks: {refusal}", file=sys.stderr)
+        except SystemExit as failure:
+            # The bridge converted a pump failure (#1525): one
+            # stderr line for this connection, the listener stays
+            # up for the next one.
+            print(failure, file=sys.stderr)
         finally:
             writer.close()
             with contextlib.suppress(Exception):

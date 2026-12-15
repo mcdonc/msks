@@ -11,6 +11,7 @@ direct unit tests in test_consent_tui_helpers.py.
 import asyncio
 import contextlib
 import json
+import logging
 import math
 import os
 import time
@@ -2641,12 +2642,43 @@ async def test_the_link_refuses_an_auth_refusal_close() -> None:
     assert link.state == "refused — bad token?"
 
 
-async def test_close_ws_swallows_a_dead_peer() -> None:
+async def test_close_ws_swallows_the_peer_gone_families(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     class DeadClose:
         async def close(self):
             raise OSError("already gone")
 
-    assert await consent_ui.close_ws(DeadClose()) is None  # no raise
+    class GoneClose:
+        async def close(self):
+            import websockets.frames
+
+            raise websockets.ConnectionClosed(
+                websockets.frames.Close(1006, ""), None
+            )
+
+    with caplog.at_level(logging.ERROR):
+        # The teardown is best-effort: a peer that already went is
+        # not an error, in either family (#1525).
+        assert await consent_ui.close_ws(DeadClose()) is None
+        assert await consent_ui.close_ws(GoneClose()) is None
+    assert caplog.records == []
+
+
+async def test_close_ws_logs_an_unexpected_close_failure(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class BrokenClose:
+        async def close(self):
+            raise RuntimeError("close broke")
+
+    with caplog.at_level(logging.ERROR):
+        # Still best-effort (no raise), but the trace lands in the
+        # log instead of vanishing (#1525).
+        assert await consent_ui.close_ws(BrokenClose()) is None
+    (record,) = [r for r in caplog.records if "close failed" in r.message]
+    assert record.levelname == "ERROR"
+    assert record.exc_info is not None
 
 
 def test_the_default_ws_factory_dials_the_events_url(

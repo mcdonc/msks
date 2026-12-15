@@ -6,6 +6,15 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **`msks forward` (#1525).** A forward session whose pump died from an
+  unexpected error exited 0 with no diagnostic. It now ends with a
+  one-line nonzero exit naming the failure. Under `--local` the line goes
+  to stderr for that connection and the listener keeps serving. The
+  consent events socket's teardown close now logs unexpected close errors
+  instead of dropping them.
+
 ## \[v0.17.0] - 2026-12-14
 
 ### Added
