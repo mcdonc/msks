@@ -138,13 +138,18 @@ class OneFlight:
 
 async def close_ws(ws) -> None:
     """Close the connection, swallowing the peer-gone families (a
-    websocket close on a connection already dead, the transport's
-    own OSError); anything else is logged — the teardown stays
+    websocket close on a connection already dead, the connection's
+    own ECONNRESET/EPIPE); anything else — an OSError the families
+    do not cover among them — is logged: the teardown stays
     best-effort either way, but an unexpected failure leaves its
     trace instead of vanishing (#1525)."""
     try:
         await ws.close()
-    except websockets.WebSocketException, OSError:
+    except (
+        websockets.WebSocketException,
+        ConnectionResetError,
+        BrokenPipeError,
+    ):
         return  # the peer already went; this close is best-effort
     except Exception:
         logger.exception("consent events socket close failed")

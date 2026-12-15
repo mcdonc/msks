@@ -64,6 +64,13 @@ def fed_stream(data: bytes) -> asyncio.StreamReader:
     return reader
 
 
+def broke_stream(exc: Exception) -> asyncio.StreamReader:
+    """A reader whose read raises: the stream side's own failure."""
+    reader = asyncio.StreamReader()
+    reader.set_exception(exc)
+    return reader
+
+
 def test_ws_url_carries_no_token() -> None:
     # The token rides the handshake's Authorization header (#216),
     # never the URL: URLs land in logs, handshake headers do not.
@@ -428,12 +435,52 @@ async def test_bridge_names_a_pump_failure_it_does_not_understand() -> None:
         async def recv(self):
             raise ValueError("guest stream broke")
 
-    # A pump that died from something the close family does not
+    # A pump that died from something the clean families do not
     # cover is a failure the session must name (#1525): a one-line
     # nonzero exit, not the quiet clean end the pass produced.
     with pytest.raises(SystemExit, match=r"forward pump failed.*broke"):
         await asyncio.wait_for(
             fwd.bridge(BrokenWs(), fed_stream(b""), FakeWriter()), 5
+        )
+
+
+async def test_bridge_treats_the_local_consumer_leaving_as_clean() -> None:
+    # The other half of #1525: a stdout consumer that exits closes
+    # the pipe's read end, and the pump's BrokenPipeError is the
+    # session's clean end — chosen, not the accident it used to be.
+    class LeftWriter:
+        def write(self, data) -> None:
+            raise BrokenPipeError(32, "Broken pipe")
+
+        async def drain(self) -> None:
+            return
+
+    ws = FakeWs(incoming=[b"tail\n"])
+    assert (
+        await asyncio.wait_for(
+            fwd.bridge(ws, fed_stream(b""), LeftWriter()), 5
+        )
+        is None
+    )
+
+
+async def test_bridge_prefers_the_close_when_both_pumps_fail() -> None:
+    class ClosingWs(FakeWs):
+        async def recv(self):
+            raise closed_with(4404)
+
+    # A failing stream side and a refusing daemon in the same tick:
+    # every result is read before anything raises (no task dies
+    # unretrieved), and the close — the answer the session can
+    # name — wins over the other failure.
+    with pytest.raises(websockets.ConnectionClosed):
+        await asyncio.wait_for(
+            fwd.bridge(
+                ClosingWs(),
+                broke_stream(ValueError("stream broke")),
+                FakeWriter(),
+            ),
+            5,
         )
 
 
@@ -452,6 +499,37 @@ async def test_stdio_session_exits_nonzero_when_a_pump_dies_unexpectedly(
     monkeypatch.setattr(fwd.websockets, "connect", ConnectStub(TypeErrorWs()))
     with pytest.raises(SystemExit, match=r"forward pump failed.*TypeError"):
         await asyncio.wait_for(fwd.stdio_session("ws://d", "t", None), 5)
+
+
+async def test_stdio_session_exits_zero_when_the_consumer_leaves(
+    monkeypatch: pytest.MonkeyPatch,
+    quick_quiet_drain: None,
+) -> None:
+    # The pipe shape the module docstring advertises: the consumer
+    # of stdout exits mid-stream and its EPIPE is a clean end
+    # (#1525's deliberate answer), not the failure the first fix
+    # made it.
+    class LeftBuffer:
+        def fileno(self) -> int:
+            raise ValueError("no fd")  # resolve_fd: not an fd sink
+
+        def write(self, data) -> None:
+            raise BrokenPipeError(32, "Broken pipe")
+
+        def flush(self) -> None:
+            pass
+
+    class LeftStdout:
+        def __init__(self) -> None:
+            self.buffer = LeftBuffer()
+
+    ws = FakeWs(incoming=[b"line\n"])
+    monkeypatch.setattr(sys, "stdin", ClosedFdStdin())
+    monkeypatch.setattr(sys, "stdout", LeftStdout())
+    monkeypatch.setattr(fwd.websockets, "connect", ConnectStub(ws))
+    assert (
+        await asyncio.wait_for(fwd.stdio_session("ws://d", "t", None), 5) == 0
+    )
 
 
 class ClosedFdStdin:
