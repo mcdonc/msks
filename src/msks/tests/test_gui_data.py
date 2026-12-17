@@ -256,6 +256,27 @@ async def test_every_screen_action_makes_its_exchange(
     assert seen == [(verb, path, body)] + extra
 
 
+async def test_remove_many_continues_after_a_refusal(monkeypatch) -> None:
+    gui_env(monkeypatch)
+    seen = []
+    deleted = httpx.Response(200, json={"status": "gone"})
+    refused = httpx.Response(409, json={"detail": "workspace is running"})
+    requests = [
+        ("DELETE", "/api/v1/workspaces/ws-1", deleted),
+        ("DELETE", "/api/v1/workspaces/ws-2", refused),
+        ("DELETE", "/api/v1/workspaces/ws-3", deleted),
+    ]
+    data = data_mod.GuiData(transport=scripted(requests, seen))
+    removed, failures = await data.remove_many(
+        [("ws-1", "alpha"), ("ws-2", "beta"), ("ws-3", "gamma")]
+    )
+    assert seen == [(verb, path, None) for verb, path, _ in requests]
+    assert removed == 2
+    [(name, error)] = failures
+    assert name == "beta"
+    assert "workspace is running" in str(error)
+
+
 async def test_the_import_rides_the_import_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

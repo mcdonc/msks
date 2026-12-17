@@ -1532,6 +1532,108 @@ def test_delete_asks_and_removes(qt, monkeypatch) -> None:
     window.close()
 
 
+@pytest.mark.parametrize("entry, partial", [("remove", False), ("menu", True)])
+def test_delete_selection_confirms_once(
+    qt, monkeypatch, entry, partial
+) -> None:
+    from PySide6 import QtTest
+
+    screen, window, bridge = make_screen(qt)
+    model = daemon_rows()[0]
+    rows = [
+        dict(
+            model,
+            id=f"ws-{n}",
+            name=f"workspace-{n}",
+            created_at=f"2026-01-0{n}T00:00:00",
+        )
+        for n in range(5, 0, -1)
+    ]
+    screen.on_succeeded("workspaces-list", rows)
+    for row, modifier in (
+        (0, qt.QtCore.Qt.KeyboardModifier.NoModifier),
+        (3, qt.QtCore.Qt.KeyboardModifier.ShiftModifier),
+    ):
+        cell = screen.table.visualItemRect(screen.table.item(row, 0)).center()
+        QtTest.QTest.mouseClick(
+            screen.table.viewport(),
+            qt.QtCore.Qt.MouseButton.LeftButton,
+            modifier,
+            cell,
+        )
+
+    prompts = []
+
+    def respond_to_dialog(dialog):
+        listed = dialog.findChild(qt.QtWidgets.QListWidget)
+        prompts.append(
+            [listed.item(row).text() for row in range(listed.count())]
+        )
+        assert bridge.calls == []
+        if len(prompts) == 1:
+            return qt.QtWidgets.QDialog.DialogCode.Rejected
+        return qt.QtWidgets.QDialog.DialogCode.Accepted
+
+    def refuse_single(parent, title, text):
+        prompts.append([text])
+        return False
+
+    monkeypatch.setattr(qt.screen_mod, "confirm", refuse_single)
+    monkeypatch.setattr(qt.QtWidgets.QDialog, "exec", respond_to_dialog)
+    if entry == "remove":
+        delete = screen.remove_button.click
+    else:
+        cell = screen.table.visualItemRect(screen.table.item(0, 0)).center()
+        QtTest.QTest.mouseClick(
+            screen.table.viewport(),
+            qt.QtCore.Qt.MouseButton.RightButton,
+            pos=cell,
+        )
+        menu = screen.row_menu(0)
+        delete = menu.actions()[-1].trigger
+    bridge.calls.clear()
+    selected = [(row["id"], row["name"]) for row in rows[:4]]
+    names = [name for _, name in selected]
+    delete()
+    assert prompts == [names]
+    assert bridge.calls == []
+    delete()
+    assert prompts == [names, names]
+    assert bridge.calls == [
+        ("workspaces-delete-many", "remove_many", (selected,))
+    ]
+    assert not screen.remove_button.isEnabled()
+    if partial:
+        failure = clientdata.RestFailure("workspace is running", reach=False)
+        screen.on_succeeded(
+            "workspaces-delete-many", (3, [(names[0], failure)])
+        )
+        assert screen.status.text() == (
+            f"Deleted 3 of 4 workspaces. {names[0]}: workspace is running"
+        )
+    else:
+        screen.on_succeeded("workspaces-delete-many", (4, []))
+        assert screen.status.text() == "Deleted 4 of 4 workspaces"
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
+    window.close()
+
+
+def test_delete_selection_refreshes_if_the_batch_is_interrupted(
+    qt, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        qt.screen_mod, "confirm_workspace_deletions", lambda *args: True
+    )
+    screen, window, bridge = make_screen(qt)
+    screen.delete_workspaces([("ws-1", "alpha"), ("ws-2", "beta")])
+    failure = clientdata.RestFailure("connection closed", reach=True)
+    screen.on_failed("workspaces-delete-many", failure)
+    assert screen.remove_button.isEnabled()
+    assert screen.status.text() == "connection closed"
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
+    window.close()
+
+
 def test_clone_asks_for_a_name_and_clones(qt, monkeypatch) -> None:
     """The Clone action (#1063, the daemon's #773 route): the
     name prompt names the workspace — a cancelled or empty

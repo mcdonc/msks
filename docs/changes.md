@@ -6,6 +6,12 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **Deleting selected workspaces in the GUI (#1537).** Delete and Remove list
+  all selected workspaces in one confirmation. After confirmation,
+  the GUI attempts each deletion and reports any failures.
+
 ## \[v0.17.1] - 2026-12-16
 
 ### Fixed

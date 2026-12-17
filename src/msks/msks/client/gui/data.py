@@ -22,7 +22,7 @@ here for the tests, and the bridge
 thread.
 """
 
-from ..data import RestData
+from ..data import RestData, RestFailure
 from ..images import fetch_manifest
 from ..unlock import (
     key_file_state,
@@ -36,6 +36,18 @@ from .imagerows import daemon_machine, served_rows
 class GuiData(RestData):
     """The screens' daemon calls; one instance per window, shared
     with the bridge."""
+
+    async def remove_many(
+        self, workspaces: list[tuple[str, str]]
+    ) -> tuple[int, list[tuple[str, RestFailure]]]:
+        """Remove each confirmed workspace and collect any refusals."""
+        failures = []
+        for workspace_id, name in workspaces:
+            try:
+                await self.remove(workspace_id)
+            except RestFailure as failure:
+                failures.append((name, failure))
+        return len(workspaces) - len(failures), failures
 
     async def images_page(self, url: str) -> dict:
         """The images tab's one gathered read (#964): the

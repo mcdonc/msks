@@ -204,6 +204,37 @@ def confirm(parent, title: str, text: str) -> bool:
     )
 
 
+def confirm_workspace_deletions(parent, names: list[str]) -> bool:
+    """Confirm deletion of the named workspaces and their data."""
+    dialog = QtWidgets.QDialog(parent)
+    dialog.setWindowTitle("Delete workspaces")
+    layout = QtWidgets.QVBoxLayout(dialog)
+    layout.addWidget(
+        QtWidgets.QLabel(f"Delete {len(names)} workspaces and their data?")
+    )
+    workspace_list = QtWidgets.QListWidget(dialog)
+    workspace_list.setSelectionMode(
+        QtWidgets.QAbstractItemView.SelectionMode.NoSelection
+    )
+    workspace_list.addItems(names)
+    layout.addWidget(workspace_list)
+    buttons = QtWidgets.QDialogButtonBox(
+        QtWidgets.QDialogButtonBox.StandardButton.Cancel, parent=dialog
+    )
+    delete = buttons.addButton(
+        "Delete", QtWidgets.QDialogButtonBox.ButtonRole.DestructiveRole
+    )
+    delete.clicked.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    cancel = buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+    cancel.setDefault(True)
+    cancel.setFocus()
+    layout.addWidget(buttons)
+    dialog.resize(440, 260)
+    center_on_parent(dialog)
+    return dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted
+
+
 def pick_item(
     parent, title: str, label: str, choices: list[str], current: str
 ) -> str | None:
