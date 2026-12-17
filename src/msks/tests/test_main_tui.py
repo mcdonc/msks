@@ -6543,7 +6543,7 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
     # parse keeps the brackets, with no stray backslash.
     assert Content.from_markup(panel_safe("ws[/x")).plain == "ws[/x"
     # The title's identity escapes the same way — the import
-    # panel's ref is operator-typed text, so a bracketed
+    # panel's ref is manifest-authored text, so a bracketed
     # identity still reaches a real title.
     panel = FailurePanel("import", "debian[/x", "no such image")
     assert Content.from_markup(panel.heading()).plain == (
