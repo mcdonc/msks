@@ -505,8 +505,13 @@ class CreateScreen(WorkspaceForm):
 
     def body(self) -> dict | None:
         """The create body: only the fields the operator filled
-        (blank stays the daemon's default), whole numbers checked
-        locally — the daemon's validation stays the authority."""
+        (blank stays the daemon's default), whole numbers and
+        the name's grammar checked locally — the daemon's
+        validation stays the authority."""
+        error = name_error(self.field_value("name"))
+        if error is not None:
+            self.note(error)
+            return None
         body: dict = {}
         for field, _label, _hint in FORM_FIELDS:
             if not self.land_value(field, self.field_value(field), body):

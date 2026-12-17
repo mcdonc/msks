@@ -170,12 +170,16 @@ def failure(message: str, *, reach: bool = True) -> object:
 
 
 def test_blank_fields_stay_the_daemons_defaults() -> None:
-    """The body's arithmetic (#962, #309's own): blank fields
-    stay unset — the daemon's defaults answer — whole numbers
-    land as integers, and a body without a name refuses
-    locally."""
+    """The body's arithmetic (#962, #309's own, #1530): blank
+    fields stay unset — the daemon's defaults answer — whole
+    numbers land as integers, a body without a name refuses
+    locally, and a name outside the grammar refuses locally
+    too."""
     body, error = create_body({"name": "alpha", "cpus": " 2 "})
     assert body == {"name": "alpha", "cpus": 2}
+    assert error == ""
+    body, error = create_body({"name": "alpha", "user": "weezair"})
+    assert body == {"name": "alpha", "user": "weezair"}
     assert error == ""
     body, error = create_body({"cpus": "2"})
     assert body is None
@@ -187,6 +191,14 @@ def test_blank_fields_stay_the_daemons_defaults() -> None:
         == "root_mib: sizes read as MiB, or with a G or M suffix: 8G, 512M"
     )
     assert create_body({}) == (None, "a workspace name is required")
+    # A name the daemon's grammar refuses stays home with the
+    # rename path's own note (#1530) — the 422 never happens.
+    body, error = create_body({"name": "Pi"})
+    assert body is None
+    assert error == (
+        "name: lowercase letters, digits, and hyphens — an "
+        "ASCII letter or digit first, at most 64 characters"
+    )
 
 
 @pytest.mark.parametrize(
@@ -518,12 +530,20 @@ def test_a_submit_posts_the_body_and_a_landed_create_closes(
 
 
 def test_a_local_refusal_sends_nothing(qt) -> None:
-    """A local refusal (#962, #1164): the note carries it and the
-    bridge hears no call — the daemon's validation stays the
-    authority, but its surface sees only whole bodies. A vcpu
-    count keeps the whole-number note; a size names its forms."""
+    """A local refusal (#962, #1164, #1530): the note carries it
+    and the bridge hears no call — the daemon's validation stays
+    the authority, but its surface sees only whole bodies. A vcpu
+    count keeps the whole-number note; a size names its forms; a
+    name outside the grammar keeps the rename note."""
     dialog, bridge = make_dialog(qt)
     bridge.calls.clear()
+    fill(dialog, {"name": "Pi"})
+    dialog.submit()
+    assert dialog.note.text() == (
+        "name: lowercase letters, digits, and hyphens — an "
+        "ASCII letter or digit first, at most 64 characters"
+    )
+    assert bridge.calls == []
     fill(dialog, {"name": "alpha", "cpus": "many"})
     dialog.submit()
     assert dialog.note.text() == "cpus: a whole number, or leave it blank"

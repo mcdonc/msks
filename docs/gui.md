@@ -130,7 +130,11 @@ an empty list blanks it.
 ![The create dialog: the fields, the image picker, the size placeholders, the summary line](screens/gui-create.png)
 
 **Add** opens the create dialog over the list, centered on the
-window. Name is the only required field. The image picker offers
+window. Name is the only required field. The name takes the
+daemon's workspace charset: lowercase letters, digits, and
+dashes, a letter or digit first, at most 64 characters. A name
+outside it is refused in the dialog, with the reason on its note
+line. The image picker offers
 the daemon's default first, then every catalog ref. Each size
 field takes a whole number of MiB. It also takes a size with a
 `G`, `GiB`, `M`, or `MiB` suffix: `8G`, `8GiB`, and `8192M` all

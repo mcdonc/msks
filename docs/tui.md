@@ -153,7 +153,11 @@ When you create a workspace, it looks like this:
 
 ![The create form over the list](screens/create-form.svg)
 
-The only required field is `name`. You may need to [import an
+The only required field is `name`. The name takes the daemon's
+workspace charset: lowercase letters, digits, and dashes, a
+letter or digit first, at most 64 characters. A name outside it
+is refused in the form, with the reason on its note line. You
+may need to [import an
 image](first-run.md#importing-a-guest-vm-image) before you can successfully
 create a workspace. There are Debian, Fedora, and NixOS images available for
 import. You can also [build your own](images.md#building-your-own).
