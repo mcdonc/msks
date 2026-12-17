@@ -4048,6 +4048,17 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong><code>msks egress watch &lt;workspace&gt; --decide</code> (#1529).</strong> A scoped
+  watcher now prompts for that workspace's requests only: another
+  workspace's requests neither print nor prompt. A request resolved
+  elsewhere while the y/n prompt was open (a second decider,
+  <code>msks egress decide</code>, or its timeout) prints one line instead of
+  killing the watcher with a 404, so the workspace keeps its
+  decider. The workspace argument also resolves before the dial,
+  so a name works and an unknown workspace answers the CLI's
+  not-found exit.</p>
+</li>
+<li>
 <p><strong>The clone prompts' and the CLI's name check (#1533).</strong> The
   GUI and TUI clone prompts, and the CLI's <code>create</code>, <code>clone</code>,
   and <code>rename</code> commands, now refuse a workspace name outside the

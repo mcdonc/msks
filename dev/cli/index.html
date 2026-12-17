@@ -3167,13 +3167,18 @@ create default) record off-list destinations and pass them.</p>
 </span><span id="__span-37-10"><a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a>                                              # confirms an empty static)
 </span><span id="__span-37-11"><a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a>msks egress watch ws-dev          # stream frames; registers this client as
 </span><span id="__span-37-12"><a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a>                                  # a decider (holds wait only while one is
-</span><span id="__span-37-13"><a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a>                                  # connected)
+</span><span id="__span-37-13"><a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a>                                  # connected); only ws-dev's frames print
 </span><span id="__span-37-14"><a id="__codelineno-37-14" name="__codelineno-37-14" href="#__codelineno-37-14"></a>msks egress watch ws-dev --decide --duration forever
-</span><span id="__span-37-15"><a id="__codelineno-37-15" name="__codelineno-37-15" href="#__codelineno-37-15"></a>                                  # the same, prompting y/n per request
+</span><span id="__span-37-15"><a id="__codelineno-37-15" name="__codelineno-37-15" href="#__codelineno-37-15"></a>                                  # the same, prompting y/n per request; a
+</span><span id="__span-37-16"><a id="__codelineno-37-16" name="__codelineno-37-16" href="#__codelineno-37-16"></a>                                  # request resolved elsewhere never prompts
 </span></code></pre></div>
 <p><code>decide</code> and <code>revoke</code> identify the request by the id <code>watch</code> and <code>requests</code>
 print (the full id, copy-pasteable). Both act only on the given workspace's
-requests. A portless destination (a non-TCP/UDP flow) prompts as <code>host (all
+requests. <code>watch</code> with a workspace argument resolves the argument first (a
+name works) and answers an unknown workspace with the CLI's not-found exit.
+A request resolved elsewhere while a <code>--decide</code> prompt is open is not an
+error: the watcher prints one line and keeps serving. A portless
+destination (a non-TCP/UDP flow) prompts as <code>host (all
 ports)</code>: an allow opens every port on the host for the duration. Durations:
 <code>once</code> (this connection only; a reconnect re-prompts), <code>5m</code>, <code>15m</code>,
 <code>tilrestart</code> (until the workspace VM stops; the default), <code>forever</code> (the
