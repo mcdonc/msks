@@ -19,6 +19,7 @@ from textual.content import Content, Span
 from textual.screen import ModalScreen
 from textual.widgets import Input, ListItem, Static
 
+from ..forms import name_error
 from ..rows import muted_style
 
 #: The power verbs' dimming rule (#367): the statuses that
@@ -218,9 +219,11 @@ PAGE_ACTIONS = (
 
 class CloneNameScreen(ModalScreen[str | None]):
     """The clone's name prompt (#773): one Input — Enter submits
-    the name (the daemon owns the charset rule), Escape cancels.
-    The callback given at construction runs as a task with the
-    name (or None), the picker screens' shape."""
+    the name, Escape cancels. A name the create grammar refuses
+    is named on the prompt's own note line and the prompt keeps
+    standing (#1533), the daemon never seeing it; the callback
+    given at construction runs as a task with the name (or
+    None), the picker screens' shape."""
 
     BINDINGS = [Binding("escape", "cancel", "Cancel", show=False)]
 
@@ -235,6 +238,7 @@ class CloneNameScreen(ModalScreen[str | None]):
                 f"clone {escape(self.source)} into:", id="clone-question"
             )
             yield Input(placeholder="new workspace name", id="clone-input")
+            yield Static(id="clone-note")
 
     def on_mount(self) -> None:
         self.query_one("#clone-input", Input).focus()
@@ -242,6 +246,10 @@ class CloneNameScreen(ModalScreen[str | None]):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         name = event.value.strip()
         if not name:
+            return
+        error = name_error(name)
+        if error is not None:
+            self.query_one("#clone-note", Static).update(error)
             return
         self.dismiss_with(name)
 

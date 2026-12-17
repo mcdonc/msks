@@ -272,7 +272,9 @@ power. The configure group holds the egress consent screen, the
 name-and-sizes edit dialog, the mounts editor, the proxies page,
 and **Clone**:
 the full-fork copy of [the cloning chapter](cloning.md), taken
-with a name prompt. The daemon owns the stopped-source rule. A refused
+with a name prompt. The prompt refuses a name outside the create
+grammar on its own note line and keeps standing, so the daemon
+never sees it. The daemon owns the stopped-source rule. A refused
 clone shows its reason on the page's consent line. Every action
 row also has a quick key. `e` opens the egress consent page,
 `h` opens a shell, `m` the mounts editor, `p` the proxies page,

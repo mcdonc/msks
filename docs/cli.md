@@ -489,7 +489,8 @@ workspace, by name or id. `--json` prints the API's `GET
 POSTs the API's create body. The positional argument gives the
 workspace's name and follows the daemon's workspace charset:
 lowercase letters, digits, and dashes, starting with a letter or
-digit, up to 64 chars. The daemon mints the workspace's immutable
+digit, up to 64 chars. A name outside it is refused locally with
+the reason, before any request. The daemon mints the workspace's immutable
 id; the name is the label the other commands address it by. The
 create request's field is `name` (an `id` field is accepted as
 the same thing, the earlier spelling).
@@ -663,7 +664,8 @@ property.
 
 The source must be stopped. A clone of a running workspace is
 refused with the reason, and the new name follows the create
-grammar (lowercase letters, digits, and dashes).
+grammar (lowercase letters, digits, and dashes): a name outside
+it is refused locally with the reason, before any request.
 
 The clone's egress allowlist starts empty under the copied
 mode: a `static` clone answers every name NXDOMAIN until its
@@ -744,7 +746,8 @@ it. A later seed renewal (a changed mount set, a rotated
 interception CA) bakes the row's current name, and the
 re-provisioned guest takes it. The old name stops resolving the
 moment the rename lands. The new name follows the create grammar
-(lowercase letters, digits, and dashes), and a name the
+(lowercase letters, digits, and dashes) and is checked locally,
+with the reason, before any request. A name the
 workspace's owner view or any workspace's id already holds
 answers the 409 a create answers. The row keeps its label.
 

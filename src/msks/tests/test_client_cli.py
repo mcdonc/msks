@@ -6228,6 +6228,27 @@ def test_mount_help_names_the_grammar(
     assert "next start" in flat.lower()
 
 
+def test_the_name_taking_commands_refuse_a_bad_name_locally(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The CLI's create, clone, and rename refuse a name outside
+    the daemon's grammar with one local line before any request
+    (#1533): the rename path's note, the create dialogs' own —
+    the daemon's raw 422 never reaches the operator."""
+    client_env(monkeypatch)
+
+    def no_calls(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("the refusal must precede any request")
+
+    for words in (
+        ["create", "Pi"],
+        ["clone", "seed", "Pi"],
+        ["rename", "seed", "Pi"],
+    ):
+        with pytest.raises(SystemExit, match="lowercase letters, digits"):
+            cli.main(words, transport=mock(no_calls))
+
+
 def test_main_clone_dispatch(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

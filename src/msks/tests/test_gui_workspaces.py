@@ -141,6 +141,8 @@ def qt(tmp_path: Path):
     fonts.write_text("<fontconfig/>\n")
     os.environ["FONTCONFIG_FILE"] = str(fonts)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    from msks.client.gui import edit as edit_mod
+    from msks.client.gui import forms as forms_mod
     from msks.client.gui import listcells as listcells_mod
     from msks.client.gui import workspaces as workspaces_mod
     from PySide6 import QtCore, QtGui, QtWidgets
@@ -157,6 +159,8 @@ def qt(tmp_path: Path):
         QtGui=QtGui,
         QtWidgets=QtWidgets,
         screen_mod=workspaces_mod,
+        edit_mod=edit_mod,
+        forms_mod=forms_mod,
         cells_mod=listcells_mod,
     )
     # The teardown every GUI test owes its worker (#959): close
@@ -980,7 +984,7 @@ def test_edit_clone_and_remove_act_on_the_selected_row(
     opened, _accepted, _parents = fake_editor(monkeypatch, qt)
     names: list[tuple] = []
     monkeypatch.setattr(
-        qt.screen_mod,
+        qt.forms_mod,
         "prompt_text",
         lambda parent, title, label: (
             names.append((title, label)),
@@ -1362,7 +1366,7 @@ def test_the_context_menu_carries_the_rows_actions(qt, monkeypatch) -> None:
     take. A right-click on no row opens nothing."""
     screen, window, bridge = make_screen(qt)
     monkeypatch.setattr(qt.screen_mod, "confirm", lambda *args: False)
-    monkeypatch.setattr(qt.screen_mod, "prompt_text", lambda *args: None)
+    monkeypatch.setattr(qt.forms_mod, "prompt_text", lambda *args: None)
     edits = fake_editor(monkeypatch, qt)[0]
     # The show is non-modal: the request itself pops the menu,
     # and a press below every row opens nothing.
@@ -1533,27 +1537,32 @@ def test_delete_asks_and_removes(qt, monkeypatch) -> None:
 def test_clone_asks_for_a_name_and_clones(qt, monkeypatch) -> None:
     """The Clone action (#1063, the daemon's #773 route): the
     name prompt names the workspace — a cancelled or empty
-    prompt sends nothing — and a submitted name clones it
+    prompt sends nothing, and a name the grammar refuses is
+    flashed on the status line the daemon's own refusal would
+    take (#1533), nothing sent — and a submitted name clones it
     through the bridge, the buttons locked while the flight is
     out. A refusal flashes and frees the buttons; the answer
     names the new row — the clone made a different workspace
     than the one clicked — and the list refreshes."""
     asked: list[tuple] = []
-    answers: list[str | None] = [None, "", "task-42"]
+    answers: list[str | None] = [None, "", "Pi", "task-42"]
 
     def ask(parent, title, label):
         asked.append((title, label))
-        # The third answer serves every later ask: the flight
+        # The last answer serves every later ask: the flight
         # arms under a name each time.
         return answers[min(len(asked) - 1, len(answers) - 1)]
 
-    monkeypatch.setattr(qt.screen_mod, "prompt_text", ask)
+    monkeypatch.setattr(qt.forms_mod, "prompt_text", ask)
     screen, window, bridge = make_screen(qt)
     bridge.calls.clear()
     screen.clone_workspace(("ws-1", "alpha"))
     assert asked == [("Clone workspace", "Clone alpha into:")]
     screen.clone_workspace(("ws-1", "alpha"))
     assert bridge.calls == []  # a cancel and an empty name sent nothing
+    screen.clone_workspace(("ws-1", "alpha"))
+    assert "lowercase letters, digits" in screen.status.text()
+    assert bridge.calls == []  # a name the grammar refuses sent nothing
     screen.clone_workspace(("ws-1", "alpha"))
     assert bridge.calls == [("workspaces-clone", "clone", ("ws-1", "task-42"))]
     assert not screen.edit_button.isEnabled()  # one flight

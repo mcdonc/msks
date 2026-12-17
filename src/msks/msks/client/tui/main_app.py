@@ -188,6 +188,8 @@ class MsksTuiApp(TreeApp):
                      background: $panel; border: round $primary; }
     #clone-question { height: 1; color: $text-muted; }
     #clone-input { margin-top: 1; }
+    #clone-note { height: 1; color: $text-muted;
+                  text-wrap: nowrap; text-overflow: ellipsis; }
     #consent-page { padding: 0 1; }
     #allowlist { height: 1; color: $text-muted;
                  text-wrap: nowrap; text-overflow: ellipsis; }

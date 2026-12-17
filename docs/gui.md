@@ -105,7 +105,9 @@ act on the selected row. Clone asks for the new workspace's name
 there too, and the clone takes the same route the `msks clone`
 command takes: both disks copy under the source's egress mode.
 A stopped workspace clones; a running one answers a refusal that
-flashes on the status line.
+flashes on the status line. A name outside the create grammar is
+refused the same way, with the reason on the status line and
+nothing sent.
 
 A failed refresh flashes the status line in the bottom bar.
 A refusal clears itself after four seconds. A daemon outage

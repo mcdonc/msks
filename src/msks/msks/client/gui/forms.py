@@ -12,6 +12,7 @@ screens' own contract: nothing imports it at CLI parse time.
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .dialogs import center_on_parent
+from .edit import name_error
 from .listtable import ListTable
 from .tintedlabel import TintedLabel
 
@@ -244,6 +245,24 @@ def prompt_text(
     if prompt.exec() != QtWidgets.QDialog.DialogCode.Accepted:
         return None
     return prompt.textValue().strip()
+
+
+def prompt_workspace_name(screen, title: str, label: str) -> str | None:
+    """The clone prompt's answer with the grammar check (#1533):
+    the name when the daemon's create grammar takes it, None on
+    a cancel, an empty answer, or a refusal — the refusal
+    flashing on the caller's status line first, the rename
+    path's note where the daemon's own refusal would land.
+    *screen* is the calling list screen, the :class:`StatusFlash
+    <.statusflash.StatusFlash>` host whose line the note takes."""
+    name = prompt_text(screen, title, label)
+    if not name:
+        return None
+    error = name_error(name)
+    if error is not None:
+        screen.flash(error, error=True)
+        return None
+    return name
 
 
 def prompt_password(
