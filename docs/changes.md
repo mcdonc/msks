@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The create forms' empty-catalog refusal (#1531).** The GUI
+  and TUI create forms now refuse a create that picks no image
+  when the daemon cannot resolve a default (an empty catalog, or
+  several images with none designated), with a local note
+  pointing at importing one, instead of answering the daemon's
+  raw 400. See
+  [docs/gui.md](gui.md#creating-a-workspace) and
+  [docs/tui.md](tui.md#workspace-creation).
+
 - **The create forms' name check (#1530).** The GUI and TUI create
   forms now refuse a workspace name outside the daemon's charset
   (lowercase letters, digits, and dashes, at most 64 characters)

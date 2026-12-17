@@ -23,7 +23,11 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Input, Select, Static
 
 from ..create import invoking_user
-from ..images import ordered_image_rows, stamp_moment
+from ..images import (
+    bare_image_refusal,
+    ordered_image_rows,
+    stamp_moment,
+)
 from .rows import clip, workspace_label
 from .tree_app import TreeApp
 
@@ -179,6 +183,21 @@ FORM_FIELDS = (
 
 #: The fields whose values must be whole numbers.
 INT_FIELDS = frozenset({"cpus", "mem_mib", "root_mib", "home_mib"})
+
+#: The bare-create refusal's empty-catalog note (#1531): where
+#: the form points the operator when nothing exists to pick —
+#: the images page's import, `i` from the list.
+EMPTY_CATALOG_NOTE = (
+    "the catalog holds no image — escape, then i opens the "
+    "images page to import one"
+)
+
+#: The bare-create refusal's undesignated note (#1531): the
+#: catalog holds several images and none is the default — the
+#: select's own list, or the images page's designation.
+NO_DEFAULT_NOTE = (
+    "no image is the default — pick one, or set the default on the images page"
+)
 
 #: The fields an edit cannot move (#331): image and user are
 #: create-time — the daemon answers a mutation with its named
@@ -500,6 +519,11 @@ class CreateScreen(WorkspaceForm):
     """The create form (#309): every field open, blank fields left
     to the daemon's defaults, the image picked from the catalog."""
 
+    #: The catalog rows the hint landed (#1531): None until the
+    #: images answer arrives, then the listing the bare-create
+    #: refusal reads.
+    image_rows: list[dict] | None = None
+
     def form_note(self) -> str:
         return "create a workspace"
 
@@ -521,6 +545,26 @@ class CreateScreen(WorkspaceForm):
             return None
         return body
 
+    def submit(self) -> None:
+        """Hand the body to the callback, or keep the form on a
+        local refusal: the body's own first (#1530), then the
+        bare-create one (#1531) — a blank image field the daemon
+        has no default image for stays home with the note naming
+        the images page."""
+        body = self.body()
+        if body is None:
+            return
+        refusal = bare_image_refusal(
+            body.get("image"),
+            self.image_rows,
+            EMPTY_CATALOG_NOTE,
+            NO_DEFAULT_NOTE,
+        )
+        if refusal is not None:
+            self.note(refusal)
+            return
+        self.dismiss_with(body)
+
     def form_mounted(self) -> None:
         self.query_one("#field-user", Input).placeholder = invoking_user()
         self.run_worker(self.load_hints, exclusive=True)
@@ -535,6 +579,7 @@ class CreateScreen(WorkspaceForm):
         except Exception as exc:
             self.note(f"image list failed: {escape(str(exc))}")
         else:
+            self.image_rows = rows
             self.query_one("#field-image", Select).set_options(
                 image_options(rows)
             )
