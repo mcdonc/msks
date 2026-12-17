@@ -4048,6 +4048,16 @@ tagged <code>vX.Y.Z</code>.</p>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
 <li>
+<p><strong>The clone prompts' and the CLI's name check (#1533).</strong> The
+  GUI and TUI clone prompts, and the CLI's <code>create</code>, <code>clone</code>,
+  and <code>rename</code> commands, now refuse a workspace name outside the
+  daemon's charset with a local note, the same one the rename
+  path gives, instead of sending it to the daemon and answering
+  its raw 422. See <a href="../cli/#msks-create">docs/cli.md</a>,
+  <a href="../gui/#the-workspace-list">docs/gui.md</a>, and
+  <a href="../tui/#the-workspace-page">docs/tui.md</a>.</p>
+</li>
+<li>
 <p><strong>The create forms' empty-catalog refusal (#1531).</strong> The GUI
   and TUI create forms now refuse a create that picks no image
   when the daemon cannot resolve a default (an empty catalog, or
