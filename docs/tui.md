@@ -156,7 +156,11 @@ When you create a workspace, it looks like this:
 The only required field is `name`. The name takes the daemon's
 workspace charset: lowercase letters, digits, and dashes, a
 letter or digit first, at most 64 characters. A name outside it
-is refused in the form, with the reason on its note line. You
+is refused in the form, with the reason on its note line. A
+create that picks no image takes the daemon's default. An empty
+catalog has no default, and none of several images is the
+default until one is designated: the form refuses the create
+with a note naming the images page (`i`, after Escape). You
 may need to [import an
 image](first-run.md#importing-a-guest-vm-image) before you can successfully
 create a workspace. There are Debian, Fedora, and NixOS images available for

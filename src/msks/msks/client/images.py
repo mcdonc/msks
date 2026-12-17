@@ -654,3 +654,33 @@ def ordered_image_rows(rows: list[dict]) -> list[dict]:
         reverse=True,
     )
     return sorted(newest_first, key=lambda row: row["name"])
+
+
+def default_marked(rows: list[dict]) -> bool:
+    """Whether the listing holds a row the daemon resolves as
+    its default (#1531): the designated one or a sole entry —
+    the daemon flags both in the listing's ``default`` key."""
+    return any(row.get("default") for row in rows)
+
+
+def bare_image_refusal(
+    value: str | None,
+    rows: list[dict] | None,
+    empty_note: str,
+    undesignated_note: str,
+) -> str | None:
+    """The create forms' bare-create refusal (#1531), the TUI
+    select's and the GUI dialog's own: the note when a create
+    that picks no image cannot resolve one — the daemon answers
+    no default image, an empty catalog holding none or several
+    images holding none designated. ``empty_note`` answers the
+    empty catalog, ``undesignated_note`` the several-images
+    case, each surface's own wording. None answers when a
+    picked value rides the body, a default resolves, or the
+    rows are unknown (a refused hint leaves the daemon its own
+    answer)."""
+    if rows is None or value or default_marked(rows):
+        return None
+    if not rows:
+        return empty_note
+    return undesignated_note

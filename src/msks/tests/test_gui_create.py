@@ -21,8 +21,10 @@ if importlib.util.find_spec("PySide6") is None:
 from msks.client.gui.create import (  # noqa: E402
     CREATE_KEY,
     DEFAULTS_KEY,
+    EMPTY_CATALOG_NOTE,
     FORM_FIELDS,
     IMAGES_KEY,
+    NO_DEFAULT_NOTE,
     NO_KEY_NOTICE,
     SETUP_KEY,
     STATIC_DEFAULTS,
@@ -34,6 +36,7 @@ from msks.client.gui.create import (  # noqa: E402
     size_placeholders,
     summary_text,
 )
+from msks.client.images import bare_image_refusal  # noqa: E402
 
 
 class FakeSignal:
@@ -557,6 +560,64 @@ def test_a_local_refusal_sends_nothing(qt) -> None:
     # The summary line stays the typed text; the refusal is the
     # note line's to carry.
     assert dialog.summary.text().split(" · ")[1] == "8GB RAM"
+
+
+def test_the_bare_create_refusal_reads_the_catalog() -> None:
+    """The bare-create refusal's arithmetic (#1531): a create
+    that picks no image needs a default the daemon can resolve.
+    The hint's rows say whether one exists — the listing marks
+    the designated default and a sole entry alike — so an empty
+    catalog or several images with none designated answer the
+    note, a picked value, a marked row, or unknown rows (a
+    refused hint) answer None."""
+
+    def refuse(value, rows):
+        return bare_image_refusal(
+            value, rows, EMPTY_CATALOG_NOTE, NO_DEFAULT_NOTE
+        )
+
+    assert refuse("debian:13", []) is None
+    assert refuse(None, None) is None
+    assert refuse(None, [{"default": True}]) is None
+    assert refuse(None, []) == EMPTY_CATALOG_NOTE
+    rows = [{"default": False}, {"default": False}]
+    assert refuse(None, rows) == NO_DEFAULT_NOTE
+
+
+def test_a_bare_create_without_a_default_image_sends_nothing(qt) -> None:
+    """The dialog-level refusal (#1531): the catalog hint landed
+    with no default row, the picker stayed on the stand-in, and
+    the submit keeps the dialog standing on the note — the
+    daemon's 400 never happens. A hint that lands a default row
+    lets the same create fly."""
+    dialog, bridge = make_dialog(qt)
+    bridge.succeeded.emit(IMAGES_KEY, [])
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert dialog.note.text() == EMPTY_CATALOG_NOTE
+    assert bridge.calls[2:] == []
+    # Several images, none designated: the same bare create, the
+    # note naming the pick.
+    dialog, bridge = make_dialog(qt)
+    bridge.succeeded.emit(
+        IMAGES_KEY,
+        [
+            {"name": "msks", "version": "41", "hash": "h1"},
+            {"name": "msks", "version": "40", "hash": "h2"},
+        ],
+    )
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert dialog.note.text() == NO_DEFAULT_NOTE
+    assert bridge.calls[2:] == []
+    dialog, bridge = make_dialog(qt)
+    bridge.succeeded.emit(
+        IMAGES_KEY,
+        [{"name": "msks", "version": "41", "hash": "h1", "default": True}],
+    )
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert bridge.calls[-1] == (CREATE_KEY, "create", ({"name": "alpha"},))
 
 
 def test_another_keys_answer_is_not_the_dialogs_to_take(qt) -> None:

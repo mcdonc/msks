@@ -2,8 +2,9 @@
 the TUI's create form (#309) — one labeled field per row, blank
 fields left to the daemon's defaults, sizes read in the human
 units the rest of the client speaks (#1164), whole numbers and
-the name's grammar checked locally, the daemon's validation the
-authority.
+the name's grammar checked locally, a bare create refused when
+the catalog holds no default image (#1531), the daemon's
+validation the authority.
 The hints (the image catalog, the create defaults) load
 through the bridge; a refusal keeps the dialog standing with
 the failure on its note line; a landed create closes the
@@ -27,7 +28,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..create import IdentityUnconfigured, invoking_user, operator_pubkey
 from ..data import RestFailure
 from ..identity import configured_identity_file, configured_pubkey_file
-from ..images import ordered_image_rows
+from ..images import bare_image_refusal, ordered_image_rows
 from .dialogs import (
     SIZE_FIELDS,
     BridgeClose,
@@ -96,6 +97,24 @@ UNKNOWN = "—"
 #: carries no image, and the daemon answers its designated
 #: default, the TUI's own blank-select behavior.
 DEFAULT_IMAGE_LABEL = "the daemon's default"
+
+#: The bare-create refusal's empty-catalog note (#1531): where
+#: the dialog points the operator when nothing exists to pick.
+#: The dialog holds the window, so the note names the cancel
+#: first — the import lives on the Images tab, and the next Add
+#: reads the picker afresh.
+EMPTY_CATALOG_NOTE = (
+    "no image in the catalog — cancel, then import one on the Images tab"
+)
+
+#: The bare-create refusal's undesignated note (#1531): the
+#: catalog holds several images and none is the default — the
+#: picker's own list serves the pick, the Images tab the
+#: designation after the cancel.
+NO_DEFAULT_NOTE = (
+    "no image is the default — pick one, or cancel and set the "
+    "default on the Images tab"
+)
 
 #: The dialog's title line, the note label's standing text.
 TITLE = "Create a workspace"
@@ -411,6 +430,10 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
         # The defaults the summary fills blanks with (#1164): the
         # client's own until the daemon's answer lands.
         self.defaults: dict[str, int] = dict(STATIC_DEFAULTS)
+        # The catalog rows the hint landed (#1531): None until
+        # the images answer arrives, then the listing the
+        # bare-create refusal reads.
+        self.image_rows: list[dict] | None = None
         self.setWindowTitle(TITLE)
         self.note = QtWidgets.QLabel(TITLE)
         # The key notice (#1240): hidden until the identity read
@@ -531,16 +554,17 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
             QtCore.QTimer.singleShot(0, self, self.probe)
 
     def fill_picker(self, result: object) -> None:
-        """The catalog hint into the image picker (#962): one
-        option per row, the placeholder's stand-in holding the
-        field until the rows land."""
+        """The catalog hint into the image picker (#962, #1531):
+        one option per row, the placeholder's stand-in holding
+        the field until the rows land — and the rows themselves
+        kept for the bare-create refusal's read."""
+        rows = result if isinstance(result, list) else None
+        self.image_rows = rows
         picker = self.fields["image"]
         # The image field's own widget: the form builds the
         # picker for it alone.
         assert isinstance(picker, QtWidgets.QComboBox)
-        for value, label in image_options(
-            result if isinstance(result, list) else None
-        ):
+        for value, label in image_options(rows):
             picker.addItem(label, value)
 
     @QtCore.Slot(str, object)
@@ -592,14 +616,25 @@ class CreateDialog(BridgeClose, Centered, QtWidgets.QDialog):
 
     @QtCore.Slot()
     def submit(self) -> None:
-        """The filled fields to the daemon (#962): a local
-        refusal notes itself and sends nothing; a whole body
-        posts through the bridge with the create button held
-        until the answer."""
+        """The filled fields to the daemon (#962, #1531): a local
+        refusal notes itself and sends nothing — the body's own,
+        then the bare-create one for a blank image field the
+        daemon has no default image for — and a whole body posts
+        through the bridge with the create button held until the
+        answer."""
         values = self.values()
         body, error = create_body(values)
         if body is None:
             self.note.setText(error)
+            return
+        refusal = bare_image_refusal(
+            body.get("image"),
+            self.image_rows,
+            EMPTY_CATALOG_NOTE,
+            NO_DEFAULT_NOTE,
+        )
+        if refusal is not None:
+            self.note.setText(refusal)
             return
         self.create_button.setEnabled(False)
         self.note.setText(f"creating {body['name']} …")

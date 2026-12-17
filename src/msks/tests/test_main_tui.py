@@ -1731,6 +1731,9 @@ def test_the_create_form_hint_restates_the_vcpu_default() -> None:
 
 async def test_the_create_form_posts_and_the_list_refreshes() -> None:
     data = FakeData([])
+    # A default image the daemon resolves (#1531): the bare
+    # create lands on it.
+    data.images_rows = [catalog_row()]
     app, _ = make_app(data)
     async with app.run_test() as pilot:
         await wait_for(lambda: list_children(app) == 0)
@@ -1784,6 +1787,48 @@ async def test_the_create_form_refuses_local_junk() -> None:
         assert data.calls == []
 
 
+async def test_the_create_form_refuses_a_bare_create_with_no_default() -> None:
+    """The bare-create refusal (#1531): a create that picks no
+    image needs a default the daemon can resolve. An empty
+    catalog keeps the create home with the note naming the
+    images page; several images with none designated keep it
+    home with the note naming the pick."""
+    data = FakeData([])
+    app, _ = make_app(data)
+    async with app.run_test() as pilot:
+        await pilot.press("c")
+        await wait_for(lambda: type(app.screen).__name__ == "CreateScreen")
+        screen = app.screen
+        await wait_for(lambda: screen.image_rows is not None)
+        screen.query_one("#field-name", Input).value = "brand-new"
+        screen.submit()
+        await pilot.pause()
+        note = str(screen.query_one("#form-note", Static).content)
+        assert "the catalog holds no image" in note
+        assert data.calls == []
+        # Several images, none designated: the same bare create,
+        # the note naming the pick instead of the import.
+        await pilot.press("escape")
+        await wait_for(lambda: on_main(app))
+        data.images_rows = [
+            catalog_row(ref="debian:13.6", digest="a" * 64, default=False),
+            catalog_row(ref="fedora:41", digest="b" * 64, default=False),
+        ]
+        await pilot.press("c")
+        await wait_for(lambda: type(app.screen).__name__ == "CreateScreen")
+        screen = app.screen
+        await wait_for(lambda: screen.image_rows is not None)
+        screen.query_one("#field-name", Input).value = "brand-new"
+        screen.submit()
+        await pilot.pause()
+        assert "no image is the default" in str(
+            screen.query_one("#form-note", Static).content
+        )
+        assert data.calls == []
+        await pilot.press("escape")
+        await wait_for(lambda: on_main(app))
+
+
 async def test_the_create_form_flashes_an_unconfigured_identity(
     monkeypatch,
 ) -> None:
@@ -1805,6 +1850,22 @@ async def test_the_create_form_flashes_an_unconfigured_identity(
             "/api/v1/workspaces"
         ):
             return httpx.Response(200, json=[])
+        if request.method == "GET" and request.url.path == ("/api/v1/images"):
+            # A default image the daemon resolves (#1531): the
+            # bare create flies, the identity refusal is what the
+            # panel carries.
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "name": "debian-13",
+                        "version": "2026.01",
+                        "hash": "a" * 64,
+                        "default": True,
+                        "imported": "2026-10-18T13:00:00",
+                    }
+                ],
+            )
         if request.method == "GET" and request.url.path == (
             "/api/v1/create-defaults"
         ):
@@ -1866,6 +1927,21 @@ async def test_the_create_form_plants_the_configured_pubkey_file(
             posted.append(json.loads(request.content))
             return httpx.Response(
                 201, json={"id": "ws1", "name": "n", "status": "created"}
+            )
+        if request.method == "GET" and request.url.path == ("/api/v1/images"):
+            # A default image the daemon resolves (#1531): the
+            # bare create flies to the POST the test reads.
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "name": "debian-13",
+                        "version": "2026.01",
+                        "hash": "a" * 64,
+                        "default": True,
+                        "imported": "2026-10-18T13:00:00",
+                    }
+                ],
             )
         if request.method == "GET" and request.url.path == (
             "/api/v1/create-defaults"
@@ -2139,6 +2215,9 @@ async def test_a_create_failure_opens_the_panel_and_waits() -> None:
     the panel holding the screen until the operator closes it —
     the flash path no longer carries create failures."""
     data = FakeData([])
+    # A default image the daemon resolves (#1531): the bare
+    # create reaches the daemon and its scripted refusal.
+    data.images_rows = [catalog_row()]
     data.fail.add("create")
     data.refusal = "msks: 409: a workspace named brand-new exists"
     app, _ = make_app(data)
@@ -5792,6 +5871,9 @@ async def test_the_form_walks_with_enter_and_the_buttons_finish(
 ) -> None:
     scripted_link(monkeypatch, [])
     data = FakeData([])
+    # A default image the daemon resolves (#1531): the create
+    # button's submit reaches the daemon.
+    data.images_rows = [catalog_row()]
     app, _ = make_app(data)
     async with app.run_test() as pilot:
         await pilot.press("c")
@@ -6516,6 +6598,10 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
     bracketed identity."""
     scripted_link(monkeypatch, [])
     data = FakeData([])
+    # A default image the daemon resolves (#1531): the bare
+    # create flies, the scripted refusal is what the panel
+    # carries.
+    data.images_rows = [catalog_row()]
     data.fail.add("create")
     data.refusal = "no such image: debian-12[/][/]"
     app, _ = make_app(data)
@@ -6557,6 +6643,9 @@ async def test_the_form_sets_the_login_user(monkeypatch) -> None:
     can still create from the TUI)."""
     scripted_link(monkeypatch, [])
     data = FakeData([])
+    # A default image the daemon resolves (#1531): the bare
+    # create flies with the user field beside the name.
+    data.images_rows = [catalog_row()]
     app, _ = make_app(data)
     async with app.run_test() as pilot:
         await pilot.press("c")
