@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.17.1] - 2026-12-16
+
 ### Fixed
 
 - **`msks egress watch <workspace> --decide` (#1529).** A scoped
