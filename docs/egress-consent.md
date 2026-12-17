@@ -49,10 +49,11 @@ decider or `msks egress decide` resolves while a prompt is open loses its
 race: the watcher prints one line and keeps serving, and a request resolved
 while queued is never asked.
 
-One window comes with the prompt: while a connection is down, no decider is
-registered, and new off-allowlist connects fail fast. The reconnect waits
-for an open prompt to finish, so the window lasts exactly as long as the
-operator takes to answer it.
+One window comes with the prompt: while the watcher's connection is down,
+its decider registration is gone, and new off-allowlist connects fail fast
+unless a second decider is connected. The reconnect waits for an open
+prompt to finish, so the window lasts exactly as long as the operator takes
+to answer it.
 
 Without a decider, a connect against an off-allowlist destination fails
 fast. The prompt shows the DNS name (e.g. `api.anthropic.com:443`). The

@@ -287,7 +287,7 @@ async def run_watch_connection(
             # valid by reconnecting — one line, no spin.
             raise SystemExit(f"msks: {wsauth.AUTH_FAILED_MESSAGE}") from None
     except EOFError:
-        # stdin closed (no TTY, nohup, a closed pty): the lane's
+        # stdin closed (no TTY, a redirect, nohup): the lane's
         # prompt can never be answered, and neither can any later
         # one (#1529 review).
         raise SystemExit(
@@ -385,8 +385,8 @@ async def settle_decide_lane(lane: DecideLane, worker: asyncio.Task) -> None:
     the reconnect's snapshot re-sends whatever still pends — and
     the open prompt finishes before the reconnect dials, so two
     prompts never share the terminal. The cost is a window: while
-    the operator answers, no decider is registered, and new
-    off-allowlist connects fail fast (#1529 review)."""
+    the operator answers, this connection's registration is gone,
+    and new off-allowlist connects fail fast (#1529 review)."""
     while not lane.prompts.empty():
         lane.prompts.get_nowait()
     lane.prompts.put_nowait(None)

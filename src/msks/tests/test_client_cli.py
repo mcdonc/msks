@@ -4532,7 +4532,7 @@ async def test_maybe_decide_tolerates_a_lost_race(monkeypatch, capsys) -> None:
 
 
 async def test_the_decide_lane_dies_on_a_closed_stdin(monkeypatch) -> None:
-    """stdin EOF (no TTY, nohup, a closed pty) ends the lane with
+    """stdin EOF (no TTY, a redirect, nohup) ends the lane with
     the raw EOFError (#1529 review): the reader converts it to the
     watch's one-line exit — a SystemExit raised inside a task
     would crash the loop, not the watch."""
