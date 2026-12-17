@@ -8,6 +8,16 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **`msks egress watch <workspace> --decide` (#1529).** A scoped
+  watcher now prompts for that workspace's requests only: another
+  workspace's requests neither print nor prompt. A request resolved
+  elsewhere while the y/n prompt was open (a second decider,
+  `msks egress decide`, or its timeout) prints one line instead of
+  killing the watcher with a 404, so the workspace keeps its
+  decider. The workspace argument also resolves before the dial,
+  so a name works and an unknown workspace answers the CLI's
+  not-found exit.
+
 - **The clone prompts' and the CLI's name check (#1533).** The
   GUI and TUI clone prompts, and the CLI's `create`, `clone`,
   and `rename` commands, now refuse a workspace name outside the

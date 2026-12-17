@@ -3838,22 +3838,14 @@ async def test_handle_frame_prints_and_prompts(capsys, monkeypatch) -> None:
                     "requested_at": 1.0,
                 }
             },
-        },
-        decide=False,
-        duration="once",
-        url="https://x",
-        token="t",
+        }
     )
     assert "api.example:443" in capsys.readouterr().out
     await eg.handle_frame(
         {
             "event": "egress.resolved",
             "data": {"request_id": "d" * 8, "decision": "allowed"},
-        },
-        decide=False,
-        duration="once",
-        url="https://x",
-        token="t",
+        }
     )
     assert "resolved: allowed" in capsys.readouterr().out
 
@@ -4012,6 +4004,7 @@ async def test_run_watch_registers_and_streams(monkeypatch, capsys) -> None:
                 {
                     "event": "egress.request",
                     "data": {
+                        "workspace_id": "ws1",
                         "request": {
                             "id": "r1",
                             "workspace_id": "ws1",
@@ -4019,7 +4012,7 @@ async def test_run_watch_registers_and_streams(monkeypatch, capsys) -> None:
                             "dest_port": 443,
                             "decision": "pending",
                             "requested_at": 1.0,
-                        }
+                        },
                     },
                 }
             ),
@@ -4042,6 +4035,7 @@ async def test_run_watch_registers_and_streams(monkeypatch, capsys) -> None:
     monkeypatch.setattr(eg.websockets, "connect", connect)
     monkeypatch.setattr(eg, "env_token", lambda: "tok")
     monkeypatch.setattr(eg, "env_url", lambda: "https://d:8660")
+    monkeypatch.setattr(eg, "watch_scope", resolve_scope("ws1"))
     rc = await eg.run_watch("ws1", decide=False, duration="once")
     assert rc == 0
     assert ws1.sent == [
@@ -4089,12 +4083,6 @@ async def test_watch_one_without_a_workspace_streams_anonymously(
 async def test_handle_frame_prompts_on_decide(monkeypatch, capsys) -> None:
     from msks.client import egress as eg
 
-    prompted = []
-
-    async def fake_maybe(row, duration, url, token):
-        prompted.append((row["dest_host"], duration))
-
-    monkeypatch.setattr(eg, "maybe_decide", fake_maybe)
     frame = {
         "event": "egress.request",
         "data": {
@@ -4107,11 +4095,12 @@ async def test_handle_frame_prompts_on_decide(monkeypatch, capsys) -> None:
             }
         },
     }
-    await eg.handle_frame(
-        frame, decide=True, duration="15m", url="https://x", token="t"
-    )
-    assert prompted == [("ask.example", "15m")]
-    assert "ask.example:443" in capsys.readouterr().out
+    lane = eg.DecideLane()
+    await eg.handle_frame(frame, lane=lane)
+    assert lane.prompts.qsize() == 1
+    queued = lane.prompts.get_nowait()
+    assert queued is not None
+    assert queued["dest_host"] == "ask.example"
 
 
 async def test_run_watch_exits_on_a_4401_refusal(
@@ -4140,6 +4129,7 @@ async def test_run_watch_exits_on_a_4401_refusal(
     monkeypatch.setattr(eg.websockets, "connect", connect)
     monkeypatch.setattr(eg, "env_token", lambda: "tok")
     monkeypatch.setattr(eg, "env_url", lambda: "https://d")
+    monkeypatch.setattr(eg, "watch_scope", resolve_scope("ws1"))
     with pytest.raises(SystemExit, match="authentication failed"):
         await eg.run_watch("ws1", decide=False, duration="once")
 
@@ -4184,6 +4174,7 @@ async def test_run_watch_reconnects_after_a_closed_connection(
     monkeypatch.setattr(eg.websockets, "connect", connect)
     monkeypatch.setattr(eg, "env_token", lambda: "tok")
     monkeypatch.setattr(eg, "env_url", lambda: "https://d")
+    monkeypatch.setattr(eg, "watch_scope", resolve_scope("ws1"))
     # The reconnect loop spins on the closed connection until the
     # connect iterator ends; both connections consumed = the arm ran.
     rc = await eg.run_watch("ws1", decide=False, duration="once")
@@ -4193,14 +4184,342 @@ async def test_run_watch_reconnects_after_a_closed_connection(
 async def test_handle_frame_ignores_unknown_events(capsys) -> None:
     from msks.client import egress as eg
 
-    await eg.handle_frame(
-        {"event": "workspace.status", "data": {}},
-        decide=False,
-        duration="once",
-        url="https://x",
-        token="t",
-    )
+    await eg.handle_frame({"event": "workspace.status", "data": {}})
     assert capsys.readouterr().out == ""
+
+
+async def test_handle_frame_skips_other_workspaces_frames(capsys) -> None:
+    """A scoped decider answers its own workspace's requests only
+    (#1529): another workspace's frame prints and prompts
+    nowhere."""
+    from msks.client import egress as eg
+
+    frame = {
+        "event": "egress.request",
+        "data": {
+            "workspace_id": "ws2",
+            "request": {
+                "id": "r5",
+                "dest_host": "other.example",
+                "dest_port": 443,
+                "decision": "pending",
+                "requested_at": 1.0,
+            },
+        },
+    }
+    lane = eg.DecideLane()
+    await eg.handle_frame(frame, scope="ws1", lane=lane)
+    assert capsys.readouterr().out == ""
+    assert lane.prompts.qsize() == 0
+    # Without a scope the same frame streams: the anonymous watch.
+    await eg.handle_frame(frame)
+    assert "other.example:443" in capsys.readouterr().out
+
+
+async def test_handle_frame_exits_on_a_refused_registration() -> None:
+    """A registration the daemon refuses is an error the operator
+    sees (#1529), not a silent promptless stream."""
+    from msks.client import egress as eg
+
+    frame = {
+        "event": "egress.decider_rejected",
+        "data": {"reason": "unknown workspace"},
+    }
+    with pytest.raises(SystemExit, match="refused: unknown workspace"):
+        await eg.handle_frame(frame)
+
+
+async def test_handle_frame_records_resolutions_on_the_lane(capsys) -> None:
+    """The lane learns the stream's resolutions (#1529): a request
+    resolved while queued is dropped, never asked."""
+    from msks.client import egress as eg
+
+    lane = eg.DecideLane()
+    await eg.handle_frame(
+        {
+            "event": "egress.resolved",
+            "data": {"request_id": "r7", "decision": "denied"},
+        },
+        lane=lane,
+    )
+    assert lane.resolved == {"r7"}
+    assert "resolved: denied" in capsys.readouterr().out
+
+
+async def test_watch_scope_resolves_the_ref_to_the_id(monkeypatch) -> None:
+    """The workspace argument resolves to the row's immutable id
+    before the dial (#1529): the frames the stream filters on name
+    the id, and the argument may be a name."""
+    from msks.client import egress as eg
+
+    got = {}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+    async def fake_request(client, method, path, body=None):
+        got["method"] = method
+        got["path"] = path
+        return {"id": "ws-9"}
+
+    monkeypatch.setattr(eg, "api_client", lambda *_a, **_k: FakeClient())
+    monkeypatch.setattr(eg, "request", fake_request)
+    assert await eg.watch_scope("https://x", "t", "dev-box") == "ws-9"
+    assert got["method"] == "GET"
+    assert got["path"] == "/api/v1/workspaces/dev-box"
+
+
+async def test_run_watch_unknown_workspace_propagates_the_not_found(
+    monkeypatch,
+) -> None:
+    """A workspace argument that resolves to nothing answers the
+    CLI's own not-found exit (#1529) — before the dial."""
+    from msks.client import egress as eg
+    from msks.client.jsonio import ApiExit
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+    async def refuse(client, method, path, body=None):
+        raise ApiExit("msks: 404: no such workspace", 404, "no such workspace")
+
+    monkeypatch.setattr(eg, "api_client", lambda *_a, **_k: FakeClient())
+    monkeypatch.setattr(eg, "request", refuse)
+    connect = FakeConnect([])
+    monkeypatch.setattr(eg.websockets, "connect", connect)
+    monkeypatch.setattr(eg, "env_token", lambda: "tok")
+    monkeypatch.setattr(eg, "env_url", lambda: "https://d")
+    with pytest.raises(SystemExit, match="no such workspace"):
+        await eg.run_watch("nope", decide=False, duration="once")
+    # The refusal answered before the dial: no connection consumed.
+    assert connect.connections == []
+
+
+class GatedWS:
+    """One websocket connection yielding scripted frames, then
+    holding the stream open until released (#1529's lane tests: a
+    scripted end would settle the lane before the worker prompts)."""
+
+    def __init__(self, frames: list[str]) -> None:
+        self.frames = list(frames)
+        self.sent: list[str] = []
+        self.gate = asyncio.Event()
+
+    async def send(self, text: str) -> None:
+        self.sent.append(text)
+
+    def __aiter__(self):
+        return self
+
+    async def __anext__(self):
+        if self.frames:
+            return self.frames.pop(0)
+        await self.gate.wait()
+        raise StopAsyncIteration
+
+
+async def spin_until(cond) -> None:
+    """Yield to the loop until *cond* holds: the lane tests' one
+    prompt at a time is an ordering the test must wait for."""
+
+    async def poll() -> None:
+        while not cond():
+            await asyncio.sleep(0)
+
+    await asyncio.wait_for(poll(), timeout=5)
+
+
+def resolve_scope(workspace_id: str):
+    """A watch_scope stub answering one id: run_watch-level tests
+    wire the resolve, watch_scope's own test covers the body."""
+
+    async def stub(url, token, ref):
+        return workspace_id
+
+    return stub
+
+
+def request_frame(request_id: str, workspace_id: str = "ws1") -> str:
+    """A scripted egress.request frame row (#1529)."""
+    return json.dumps(
+        {
+            "event": "egress.request",
+            "data": {
+                "workspace_id": workspace_id,
+                "request": {
+                    "id": request_id,
+                    "workspace_id": workspace_id,
+                    "dest_host": f"{request_id}.example",
+                    "dest_port": 443,
+                    "decision": "pending",
+                    "requested_at": 1.0,
+                },
+            },
+        }
+    )
+
+
+def resolved_frame(request_id: str) -> str:
+    """A scripted egress.resolved frame (#1529)."""
+    return json.dumps(
+        {
+            "event": "egress.resolved",
+            "data": {
+                "workspace_id": "ws1",
+                "request_id": request_id,
+                "decision": "allowed",
+            },
+        }
+    )
+
+
+async def watch_with_decide(monkeypatch, ws) -> tuple[list, asyncio.Event]:
+    """A --decide watch over *ws* with a maybe_decide that records
+    and blocks on the answering event: the operator is thinking."""
+    from msks.client import egress as eg
+
+    prompted: list[str] = []
+    answering = asyncio.Event()
+
+    async def fake_maybe(row, duration, url, token):
+        prompted.append(row["id"])
+        await answering.wait()
+
+    monkeypatch.setattr(eg, "maybe_decide", fake_maybe)
+    monkeypatch.setattr(eg.websockets, "connect", FakeConnect([ws]))
+    monkeypatch.setattr(eg, "env_token", lambda: "tok")
+    monkeypatch.setattr(eg, "env_url", lambda: "https://d")
+    monkeypatch.setattr(eg, "watch_scope", resolve_scope("ws1"))
+    return prompted, answering
+
+
+async def test_watch_decide_drops_a_request_resolved_while_queued(
+    monkeypatch, capsys
+) -> None:
+    """The reader keeps reading while a prompt is open (#1529): a
+    request another decider resolved while queued is dropped, never
+    asked — its resolved frame already printed."""
+    from msks.client import egress as eg
+
+    ws = GatedWS(
+        [request_frame("r1"), request_frame("r2"), resolved_frame("r2")]
+    )
+    prompted, answering = await watch_with_decide(monkeypatch, ws)
+    watch = asyncio.ensure_future(
+        eg.run_watch("ws1", decide=True, duration="once")
+    )
+    await spin_until(lambda: prompted == ["r1"])
+    answering.set()  # the operator answers r1
+    ws.gate.set()  # the connection ends
+    rc = await watch
+    assert rc == 0
+    assert prompted == ["r1"]  # r2 was resolved while queued
+    out = capsys.readouterr().out
+    assert "r2.example:443" in out
+    assert "r2  resolved: allowed" in out
+
+
+async def test_watch_decide_drops_the_backlog_at_disconnect(
+    monkeypatch, capsys
+) -> None:
+    """The connection's end settles the lane (#1529): an open
+    prompt finishes first, the unasked backlog drops (the
+    reconnect's snapshot re-sends whatever still pends)."""
+    from msks.client import egress as eg
+
+    ws = GatedWS([request_frame("r1"), request_frame("r2")])
+    prompted, answering = await watch_with_decide(monkeypatch, ws)
+    watch = asyncio.ensure_future(
+        eg.run_watch("ws1", decide=True, duration="once")
+    )
+    await spin_until(lambda: prompted == ["r1"])
+    ws.gate.set()  # the connection ends with r2 still queued
+    await asyncio.sleep(0)  # the settle drains the backlog first
+    answering.set()  # the open prompt finishes
+    rc = await watch
+    assert rc == 0
+    assert prompted == ["r1"]  # r2 dropped, never asked
+
+
+async def test_watch_decide_survives_a_failed_decide_post(
+    monkeypatch, capsys
+) -> None:
+    """A decide POST that fails prints one line and the lane keeps
+    working (#1529): the watch stream is a separate transport, and
+    one failed verdict must not take the decider down with it."""
+    from msks.client import egress as eg
+
+    ws = GatedWS([request_frame("r1"), request_frame("r2")])
+    prompted, _ = await watch_with_decide(monkeypatch, ws)
+
+    async def failing_maybe(row, duration, url, token):
+        prompted.append(row["id"])
+        if row["id"] == "r1":
+            raise SystemExit("msks: cannot reach https://d")
+
+    monkeypatch.setattr(eg, "maybe_decide", failing_maybe)
+    watch = asyncio.ensure_future(
+        eg.run_watch("ws1", decide=True, duration="once")
+    )
+    await spin_until(lambda: prompted == ["r1", "r2"])
+    ws.gate.set()
+    rc = await watch
+    assert rc == 0
+    assert "decide failed: msks: cannot reach" in capsys.readouterr().err
+
+
+async def test_maybe_decide_tolerates_a_lost_race(monkeypatch, capsys) -> None:
+    """A request resolved elsewhere while the prompt was open
+    answers the POST 404 or 409: the lost race prints one line, not
+    a dead watcher (#1529). Any other status still raises."""
+    from msks.client import egress as eg
+    from msks.client.jsonio import ApiExit
+
+    statuses = []
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return None
+
+    async def refuse(client, method, path, body=None):
+        status = statuses.pop(0)
+        raise ApiExit(
+            f"msks: {status}: no held request with that id", status, "x"
+        )
+
+    monkeypatch.setattr(eg, "api_client", lambda *_a, **_k: FakeClient())
+    monkeypatch.setattr(eg, "request", refuse)
+    monkeypatch.setattr(eg.asyncio, "to_thread", lambda fn, *a: _answer("y"))
+    row = {
+        "id": "r3",
+        "workspace_id": "ws1",
+        "dest_host": "api.example",
+        "dest_port": 443,
+    }
+
+    async def _answer(value):
+        return value
+
+    statuses.extend([404, 409])
+    await eg.maybe_decide(row, "once", "https://x", "t")
+    out = capsys.readouterr().out
+    assert "already resolved" in out
+    await eg.maybe_decide(row, "once", "https://x", "t")
+    assert "already resolved" in capsys.readouterr().out
+    statuses.append(403)
+    with pytest.raises(SystemExit, match="403"):
+        await eg.maybe_decide(row, "once", "https://x", "t")
 
 
 async def test_maybe_decide_denies_on_a_no(monkeypatch) -> None:

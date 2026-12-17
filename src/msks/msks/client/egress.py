@@ -2,12 +2,13 @@
 
 import asyncio
 import json
+import sys
 
 import websockets
 
 from . import wsauth, wsdial
 from .env import env_token, env_url, is_unix, ssl_context
-from .jsonio import emit, json_line, outcome
+from .jsonio import ApiExit, emit, json_line, outcome
 from .rest import api_client, request
 from .tabular import listing_text
 
@@ -16,6 +17,10 @@ DURATIONS = ("once", "5m", "15m", "tilrestart", "forever")
 #: The egress modes a switch names (#280); the daemon owns the
 #: tokens — the client duplicates them per the CLI-isolation rule.
 MODES = ("allow", "static", "interactive")
+
+#: The egress frames a workspace argument scopes the watch to
+#: (#1529): the family whose data carries a ``workspace_id``.
+EGRESS_EVENTS = ("egress.request", "egress.resolved", "egress.rules")
 
 
 def events_url(base_url: str) -> str:
@@ -230,27 +235,56 @@ async def run_watch(
     Registers this client as a decider (interactive workspaces hold
     SYNs only while a decider is connected), prints every request,
     and — with ``--decide`` — prompts y/n on the terminal instead of
-    only hinting at the decide command.
+    only hinting at the decide command. A workspace argument scopes
+    the stream to that workspace's frames alone (#1529): the
+    argument resolves to the row's id before the dial, so a name
+    works, and a decider for one workspace never answers another
+    workspace's requests.
     """
     token = env_token()
     url = env_url()
+    # The token's shape gate runs before any dial: a token that
+    # cannot ride the websocket handshake (#116) cannot ride the
+    # REST resolve's header either.
     try:
-        async for ws in dial_events(url, token):
-            try:
-                await watch_one(ws, workspace_id, decide, duration, url, token)
-            except websockets.ConnectionClosed as closed:
-                if refused(closed):
-                    # A token the daemon does not hold cannot become
-                    # valid by reconnecting — one line, no spin.
-                    raise SystemExit(
-                        f"msks: {wsauth.AUTH_FAILED_MESSAGE}"
-                    ) from None
-                continue  # reconnect; the server re-sends the snapshot
+        dial = dial_events(url, token)
     except wsauth.UnusableToken as exc:
         # One line without the token in it — the websocket library's
         # own refusal embeds the credential whole (#116 review).
         raise SystemExit(f"msks: {exc}") from None
+    scope = None
+    if workspace_id is not None:
+        scope = await watch_scope(url, token, workspace_id)
+    async for ws in dial:
+        await run_watch_connection(ws, scope, decide, duration, url, token)
     return 0
+
+
+async def run_watch_connection(
+    ws, scope, decide, duration, url, token
+) -> None:
+    """One connection of the watch loop (#1529): the watch body,
+    or — on a refused dial — the one-line auth exit. A plain close
+    returns to the loop: the reconnect's snapshot re-sends the
+    workspace's pending holds."""
+    try:
+        await watch_one(ws, scope, decide, duration, url, token)
+    except websockets.ConnectionClosed as closed:
+        if refused(closed):
+            # A token the daemon does not hold cannot become
+            # valid by reconnecting — one line, no spin.
+            raise SystemExit(f"msks: {wsauth.AUTH_FAILED_MESSAGE}") from None
+
+
+async def watch_scope(url: str, token: str | None, ref: str) -> str:
+    """The watch's workspace argument as the row's immutable id
+    (#1529): the frames the stream filters on name the id, and the
+    argument may be a name. A ref that resolves to nothing answers
+    the CLI's own not-found exit here — before the dial, not as a
+    silent promptless stream."""
+    async with api_client(url, token) as client:
+        row = await request(client, "GET", f"/api/v1/workspaces/{ref}")
+    return row["id"]
 
 
 def refused(closed: websockets.ConnectionClosed) -> bool:
@@ -276,35 +310,152 @@ def env_dial_events():
     return dial_events(env_url(), env_token())
 
 
-async def watch_one(ws, workspace_id, decide, duration, url, token) -> None:
+class DecideLane:
+    """``--decide``'s prompt lane (#1529): the queue of pending
+    requests the stream's reader feeds, and the request ids the
+    stream has already seen resolved. One prompt runs at a time
+    (the terminal is one conversation), and the reader keeps
+    reading while it is open — a request that resolves while
+    queued is dropped, never asked."""
+
+    def __init__(self) -> None:
+        self.prompts: asyncio.Queue[dict | None] = asyncio.Queue()
+        self.resolved: set[str] = set()
+
+
+async def watch_one(ws, scope, decide, duration, url, token) -> None:
     """One connection's lifetime: announce, then print every
-    frame."""
-    if workspace_id is not None:
+    frame. ``--decide`` prompts through the lane, so the reader
+    keeps reading while the operator answers; the connection's
+    end settles the lane."""
+    if scope is not None:
         await ws.send(
-            json.dumps({"type": "egress.decider", "workspace": workspace_id})
+            json.dumps({"type": "egress.decider", "workspace": scope})
         )
-    async for raw in ws:
-        await handle_frame(json.loads(raw), decide, duration, url, token)
+    lane = DecideLane() if decide else None
+    if lane is None:
+        async for raw in ws:
+            await handle_frame(json.loads(raw), scope, None)
+        return
+    await watch_deciding(ws, scope, lane, duration, url, token)
+
+
+async def watch_deciding(
+    ws, scope, lane: DecideLane, duration: str, url: str, token: str | None
+) -> None:
+    """One ``--decide`` connection (#1529): the reader keeps
+    reading while the lane prompts, and the connection's end
+    settles the lane."""
+    worker = asyncio.create_task(run_decide_lane(lane, duration, url, token))
+    try:
+        async for raw in ws:
+            await handle_frame(json.loads(raw), scope, lane)
+    finally:
+        await settle_decide_lane(lane, worker)
+
+
+async def settle_decide_lane(lane: DecideLane, worker: asyncio.Task) -> None:
+    """The connection's end (#1529): the unasked backlog drops —
+    the reconnect's snapshot re-sends whatever still pends — and
+    the open prompt finishes before the reconnect dials, so two
+    prompts never share the terminal."""
+    while not lane.prompts.empty():
+        lane.prompts.get_nowait()
+    lane.prompts.put_nowait(None)
+    await worker
+
+
+async def run_decide_lane(
+    lane: DecideLane, duration: str, url: str, token: str | None
+) -> None:
+    """The lane's worker (#1529): one prompt at a time, in arrival
+    order. A request another decider (or its own timeout) resolved
+    while queued is dropped, never asked. A decide POST that fails
+    prints one line and the lane keeps working — the watch stream
+    is a separate transport, and one failed verdict must not take
+    the decider down with it."""
+    while True:
+        row = await lane.prompts.get()
+        if row is None:
+            return
+        if row["id"] in lane.resolved:
+            continue
+        try:
+            await maybe_decide(row, duration, url, token)
+        except SystemExit as exc:
+            # The decide POST's own one-line exit (a dead dial, an
+            # API status): flashed here, and the lane answers the
+            # next prompt.
+            print(
+                f"{row['id']} decide failed: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
 
 
 async def handle_frame(
-    frame: dict, decide: bool, duration: str, url: str, token: str | None
+    frame: dict, scope: str | None = None, lane: DecideLane | None = None
 ) -> None:
-    """Print one frame; optionally prompt for a verdict."""
+    """Print one frame; queue the prompts. *scope* (#1529) filters
+    the egress family to one workspace's frames — another
+    workspace's requests print and prompt nowhere. *lane* carries
+    ``--decide``'s prompts; without it the request only prints."""
     event = frame.get("event")
     data = frame.get("data", {})
-    if event == "egress.request":
-        row = data["request"]
-        print(request_line(data), flush=True)
-        if decide:
-            await maybe_decide(row, duration, url, token)
-    elif event == "egress.resolved":
-        print(
-            f"{data['request_id']}  resolved: {data['decision']}",
-            flush=True,
+    if event == "egress.decider_rejected":
+        # The registration's refusal (#1529): the daemon names the
+        # reason, and a decider that cannot register is an error,
+        # not a silent promptless stream.
+        raise SystemExit(
+            f"msks: decider registration refused: {data['reason']}"
         )
+    if out_of_scope(event, data, scope):
+        return
+    dispatch_egress_event(event, data, lane)
+
+
+def dispatch_egress_event(
+    event: str | None, data: dict, lane: DecideLane | None
+) -> None:
+    """Route one in-scope egress frame to its print and its lane
+    note."""
+    if event == "egress.request":
+        request_arrived(data, lane)
+    elif event == "egress.resolved":
+        request_resolved(data, lane)
     elif event == "egress.rules":
         print(rules_line(data), flush=True)
+
+
+def out_of_scope(event: str | None, data: dict, scope: str | None) -> bool:
+    """Whether a scoped watch skips this frame (#1529): the
+    egress family's frames name their workspace, and a decider
+    for one workspace skips every other's."""
+    return (
+        scope is not None
+        and event in EGRESS_EVENTS
+        and data.get("workspace_id") != scope
+    )
+
+
+def request_arrived(data: dict, lane: DecideLane | None) -> None:
+    """One pending request: the line prints, and the lane queues
+    the prompt (``--decide``)."""
+    row = data["request"]
+    print(request_line(data), flush=True)
+    if lane is not None:
+        lane.prompts.put_nowait(row)
+
+
+def request_resolved(data: dict, lane: DecideLane | None) -> None:
+    """One resolution: the line prints, and the lane records the
+    id — a request resolved while queued is never asked (#1529)."""
+    if lane is not None:
+        lane.resolved.add(data["request_id"])
+    print(
+        f"{data['request_id']}  resolved: {data['decision']}",
+        flush=True,
+    )
 
 
 async def maybe_decide(
@@ -312,15 +463,25 @@ async def maybe_decide(
 ) -> None:
     """The y/n prompt for a pending request (``--decide``): y
     allows for the duration; anything else denies now — the held
-    connection fails fast instead of waiting out the timeout."""
+    connection fails fast instead of waiting out the timeout. A
+    request resolved elsewhere while the prompt was open (a second
+    decider, ``egress decide``, or its timeout) answers the POST
+    404 or 409: the lost race prints one line, not a dead watcher
+    (#1529)."""
     answer = await asyncio.to_thread(input, f"allow {dest_label(row)}? [y/N] ")
     decision = "allow" if answer.strip().lower() in ("y", "yes") else "deny"
-    async with api_client(url, token) as client:
-        await request(
-            client,
-            "POST",
-            f"/api/v1/workspaces/{row['workspace_id']}/egress/requests/"
-            f"{row['id']}",
-            {"decision": decision, "duration": duration},
-        )
+    try:
+        async with api_client(url, token) as client:
+            await request(
+                client,
+                "POST",
+                f"/api/v1/workspaces/{row['workspace_id']}/egress/requests/"
+                f"{row['id']}",
+                {"decision": decision, "duration": duration},
+            )
+    except ApiExit as exc:
+        if exc.api_status not in (404, 409):
+            raise
+        print(f"{row['id']} already resolved", flush=True)
+        return
     print(f"{row['id']} {decision}d", flush=True)

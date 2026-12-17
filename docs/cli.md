@@ -1370,14 +1370,19 @@ msks egress mode ws-dev static --offline     # ... the allowlist (--offline
                                               # confirms an empty static)
 msks egress watch ws-dev          # stream frames; registers this client as
                                   # a decider (holds wait only while one is
-                                  # connected)
+                                  # connected); only ws-dev's frames print
 msks egress watch ws-dev --decide --duration forever
-                                  # the same, prompting y/n per request
+                                  # the same, prompting y/n per request; a
+                                  # request resolved elsewhere never prompts
 ```
 
 `decide` and `revoke` identify the request by the id `watch` and `requests`
 print (the full id, copy-pasteable). Both act only on the given workspace's
-requests. A portless destination (a non-TCP/UDP flow) prompts as `host (all
+requests. `watch` with a workspace argument resolves the argument first (a
+name works) and answers an unknown workspace with the CLI's not-found exit.
+A request resolved elsewhere while a `--decide` prompt is open is not an
+error: the watcher prints one line and keeps serving. A portless
+destination (a non-TCP/UDP flow) prompts as `host (all
 ports)`: an allow opens every port on the host for the duration. Durations:
 `once` (this connection only; a reconnect re-prompts), `5m`, `15m`,
 `tilrestart` (until the workspace VM stops; the default), `forever` (the

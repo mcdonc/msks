@@ -43,6 +43,12 @@ or `msks egress watch <workspace>`. New holds wait for a decider only while
 at least one is connected: the connection is the liveness signal. A hold
 created before the last decider left still runs its timeout.
 
+`watch` with a workspace argument is that workspace's decider, and only
+that workspace's requests reach its prompt (#1529). A request another
+decider or `msks egress decide` resolves while a prompt is open loses its
+race: the watcher prints one line and keeps serving, and a request resolved
+while queued is never asked.
+
 Without a decider, a connect against an off-allowlist destination fails
 fast. The prompt shows the DNS name (e.g. `api.anthropic.com:443`). The
 resolver is the one the DHCP lease hands the guest. It remembers which
