@@ -2992,7 +2992,9 @@ async def test_an_edit_refusal_flashes_on_the_page(monkeypatch) -> None:
 
 async def test_the_clone_action_prompts_and_clones(monkeypatch) -> None:
     """The page's Clone row (#773): the name prompt takes the
-    new workspace's name, the daemon call carries the source's id
+    new workspace's name — a name the create grammar refuses
+    shows its note on the prompt itself and the prompt keeps
+    standing (#1533) — the daemon call carries the source's id
     and that name alone, and the outcome flash names the label
     and the id the daemon minted."""
     scripted_link(monkeypatch, [rules_frame()])
@@ -3012,7 +3014,9 @@ async def test_the_clone_action_prompts_and_clones(monkeypatch) -> None:
         await wait_for(lambda: on_page(app))
         assert ("clone", WS) not in data.calls
         # The real walk: the prompt again, a blank submit stays
-        # standing, a named one clones.
+        # standing, a refused name shows its note on the prompt
+        # itself and keeps it standing (#1533), a named one
+        # clones.
         await page.run_page_action("clone")
         await pilot.pause()
         blank = app.screen.query_one("#clone-input", Input)
@@ -3020,6 +3024,15 @@ async def test_the_clone_action_prompts_and_clones(monkeypatch) -> None:
         await blank.action_submit()
         await pilot.pause()
         assert isinstance(app.screen, CloneNameScreen)  # nothing sent
+        box = app.screen.query_one("#clone-input", Input)
+        box.value = "Pi"
+        await box.action_submit()
+        await pilot.pause()
+        assert isinstance(app.screen, CloneNameScreen)  # still nothing sent
+        assert "lowercase letters, digits" in str(
+            app.screen.query_one("#clone-note", Static).content
+        )
+        assert ("clone", WS, "Pi") not in data.calls
         box = app.screen.query_one("#clone-input", Input)
         box.value = "task-42"
         await box.action_submit()

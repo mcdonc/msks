@@ -26,7 +26,7 @@ from .bridge import Bridge
 from .connectionbar import ConnectionButton
 from .dictatepill import DictationPill, seat_pill
 from .edit import EditDialog
-from .forms import confirm, prompt_text
+from .forms import confirm, prompt_workspace_name
 from .listcells import (
     ACTION_COLUMN,
     COLUMNS,
@@ -832,13 +832,13 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         grammar takes, and the daemon owns the stopped-source
         rule — and a submitted name clones the workspace through
         the bridge, one action flight out like the others. A
-        cancelled or empty prompt sends nothing."""
+        cancelled, empty, or refused prompt sends nothing (#1533)."""
         if self.action_pending:
             return
-        name = prompt_text(
+        name = prompt_workspace_name(
             self, "Clone workspace", f"Clone {workspace[1]} into:"
         )
-        if not name:
+        if name is None:
             return
         self.action_pending = True
         self.action_flight = workspace

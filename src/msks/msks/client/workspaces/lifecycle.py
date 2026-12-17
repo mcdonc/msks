@@ -30,6 +30,7 @@ from ..context import (
 )
 from ..create import (
     checked_login_name,
+    checked_workspace_name,
     create_workspace_core,
     invoking_user,
     operator_pubkey,
@@ -300,15 +301,16 @@ def cmd_clone(
     """``msks clone`` (#773): copy a stopped workspace into a new
     one — both disks and the create-time config. The daemon owns
     the whole rule set (the stopped-source gate, the full-fork
-    copy, the fresh id); the command sends the name and prints
-    the confirmation.
+    copy, the fresh id); the command checks the new label against
+    the create grammar locally (#1533), sends the name, and
+    prints the confirmation.
 
     ``copy_allowlist`` (#773's one option) opts the clone into
     the source's egress allowlist; without it the clone starts
     with an empty list under the copied mode. *owner* is the
     ``--user`` scope (#1084) the source resolve carries.
     """
-    body = {"name": name}
+    body = {"name": checked_workspace_name(name, "the new workspace's name")}
     if copy_allowlist:
         body["copy_allowlist"] = True
     row = asyncio.run(
@@ -335,10 +337,12 @@ def cmd_rename(
 
     The daemon owns the whole rule set (the create grammar, the
     one-namespace rule, the per-owner uniqueness); the command
-    sends the new name and prints the confirmation — the label
+    checks the new label against the create grammar locally
+    (#1533), sends it, and prints the confirmation — the label
     and the id the rename never moves. *owner* is the
     ``--user`` scope (#1084) the resolve carries.
     """
+    name = checked_workspace_name(name, "the new name")
     row = asyncio.run(
         call(
             "POST",
@@ -707,9 +711,13 @@ def read_user_data(path: str) -> str:
 
 
 def create_body(args: CreateFlags) -> dict:
-    """The POST body: only the fields the operator set."""
+    """The POST body: only the fields the operator set — a name
+    outside the daemon's grammar refused here, one local line
+    before the identity resolves (#1533)."""
     fields = {
-        "name": args.workspace_id,
+        "name": checked_workspace_name(
+            args.workspace_id, "the workspace name"
+        ),
         "image": args.image,
         "kernel": args.kernel,
         "initrd": args.initrd,

@@ -18,6 +18,7 @@ flashes in the TUI).
 """
 
 import getpass
+import re
 import sys
 from pathlib import Path
 
@@ -158,6 +159,40 @@ def checked_login_name(name: str, what: str) -> str:
             "lowercase letters, digits, dashes, and underscores, "
             "starting with a lowercase letter or underscore, at most "
             "32 characters; pass --user <name>"
+        )
+    return name
+
+
+#: The workspace label grammar (#1533): the daemon's create rule
+#: (`WORKSPACE_ID_PATTERN` and the 64 bound, server/api/schemas.py)
+#: mirrored client-side — the same mirror the GUI's and TUI's
+#: name notes carry, so the CLI's create, clone, and rename
+#: refuse a bad label locally instead of surfacing the daemon's
+#: raw 422. ``fullmatch`` anchors both ends: the pattern's ``$``
+#: alone still admits a trailing newline, and the CLI is the one
+#: surface whose names arrive raw from argv, unstripped — the
+#: daemon would refuse what the mirror passed (checked_login_name
+#: above is exact the same way).
+WORKSPACE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+#: The label's length bound, the daemon's own.
+WORKSPACE_NAME_MAX = 64
+
+
+def checked_workspace_name(name: str, what: str) -> str:
+    """One workspace label the daemon's create grammar takes, or
+    the named refusal (#1533): the DNS-label charset and the
+    64-character bound checked before the wire, the rename
+    path's note serving the CLI's create, clone, and rename —
+    one local line, not the daemon's raw 422."""
+    if (
+        len(name) > WORKSPACE_NAME_MAX
+        or WORKSPACE_NAME_RE.fullmatch(name) is None
+    ):
+        raise SystemExit(
+            f"msks: {what} ({name!r}): lowercase letters, digits, "
+            f"and hyphens — an ASCII letter or digit first, at "
+            f"most {WORKSPACE_NAME_MAX} characters"
         )
     return name
 

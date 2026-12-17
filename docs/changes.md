@@ -8,6 +8,15 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The clone prompts' and the CLI's name check (#1533).** The
+  GUI and TUI clone prompts, and the CLI's `create`, `clone`,
+  and `rename` commands, now refuse a workspace name outside the
+  daemon's charset with a local note, the same one the rename
+  path gives, instead of sending it to the daemon and answering
+  its raw 422. See [docs/cli.md](cli.md#msks-create),
+  [docs/gui.md](gui.md#the-workspace-list), and
+  [docs/tui.md](tui.md#the-workspace-page).
+
 - **The create forms' empty-catalog refusal (#1531).** The GUI
   and TUI create forms now refuse a create that picks no image
   when the daemon cannot resolve a default (an empty catalog, or
