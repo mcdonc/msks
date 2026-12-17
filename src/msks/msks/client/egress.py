@@ -22,6 +22,16 @@ MODES = ("allow", "static", "interactive")
 #: (#1529): the family whose data carries a ``workspace_id``.
 EGRESS_EVENTS = ("egress.request", "egress.resolved", "egress.rules")
 
+#: The decide endpoint's lost-race answers (#1529): a 404 whose
+#: detail is one of these — the daemon owns the strings, the client
+#: duplicates them the same way it duplicates DURATIONS and MODES.
+#: A workspace-gone 404 ("no such workspace") is not here: it
+#: still raises.
+LOST_RACE_DETAILS = (
+    "no held request with that id",
+    "no consent request with that id for that workspace",
+)
+
 
 def events_url(base_url: str) -> str:
     """The events websocket URL for a daemon base URL. The token
@@ -266,7 +276,9 @@ async def run_watch_connection(
     """One connection of the watch loop (#1529): the watch body,
     or — on a refused dial — the one-line auth exit. A plain close
     returns to the loop: the reconnect's snapshot re-sends the
-    workspace's pending holds."""
+    workspace's pending holds. A stdin EOF from the decide lane
+    ends the watch instead: no later prompt can be answered
+    either."""
     try:
         await watch_one(ws, scope, decide, duration, url, token)
     except websockets.ConnectionClosed as closed:
@@ -274,6 +286,13 @@ async def run_watch_connection(
             # A token the daemon does not hold cannot become
             # valid by reconnecting — one line, no spin.
             raise SystemExit(f"msks: {wsauth.AUTH_FAILED_MESSAGE}") from None
+    except EOFError:
+        # stdin closed (no TTY, nohup, a closed pty): the lane's
+        # prompt can never be answered, and neither can any later
+        # one (#1529 review).
+        raise SystemExit(
+            "msks: --decide cannot prompt: stdin is closed"
+        ) from None
 
 
 async def watch_scope(url: str, token: str | None, ref: str) -> str:
@@ -345,11 +364,18 @@ async def watch_deciding(
 ) -> None:
     """One ``--decide`` connection (#1529): the reader keeps
     reading while the lane prompts, and the connection's end
-    settles the lane."""
+    settles the lane. The lane's worker task death (a closed
+    stdin) surfaces on the next frame: the watch exits instead of
+    queueing prompts nobody answers."""
     worker = asyncio.create_task(run_decide_lane(lane, duration, url, token))
     try:
         async for raw in ws:
             await handle_frame(json.loads(raw), scope, lane)
+            if worker.done():
+                # The lane died (stdin closed, #1529 review): surface
+                # its exit on the next frame, not at the next
+                # disconnect — a deciderless watch must not look alive.
+                await worker
     finally:
         await settle_decide_lane(lane, worker)
 
@@ -358,7 +384,9 @@ async def settle_decide_lane(lane: DecideLane, worker: asyncio.Task) -> None:
     """The connection's end (#1529): the unasked backlog drops —
     the reconnect's snapshot re-sends whatever still pends — and
     the open prompt finishes before the reconnect dials, so two
-    prompts never share the terminal."""
+    prompts never share the terminal. The cost is a window: while
+    the operator answers, no decider is registered, and new
+    off-allowlist connects fail fast (#1529 review)."""
     while not lane.prompts.empty():
         lane.prompts.get_nowait()
     lane.prompts.put_nowait(None)
@@ -373,7 +401,8 @@ async def run_decide_lane(
     while queued is dropped, never asked. A decide POST that fails
     prints one line and the lane keeps working — the watch stream
     is a separate transport, and one failed verdict must not take
-    the decider down with it."""
+    the decider down with it. A closed stdin ends the watch: no
+    later prompt can be answered either."""
     while True:
         row = await lane.prompts.get()
         if row is None:
@@ -385,7 +414,11 @@ async def run_decide_lane(
         except SystemExit as exc:
             # The decide POST's own one-line exit (a dead dial, an
             # API status): flashed here, and the lane answers the
-            # next prompt.
+            # next prompt. EOFError is deliberately not caught: a
+            # closed stdin ends the lane, and the reader converts
+            # it to the watch's one-line exit (#1529 review) — a
+            # SystemExit raised inside a task would crash the
+            # loop, not the watch.
             print(
                 f"{row['id']} decide failed: {exc}",
                 file=sys.stderr,
@@ -466,8 +499,9 @@ async def maybe_decide(
     connection fails fast instead of waiting out the timeout. A
     request resolved elsewhere while the prompt was open (a second
     decider, ``egress decide``, or its timeout) answers the POST
-    404 or 409: the lost race prints one line, not a dead watcher
-    (#1529)."""
+    with a lost-race 404: that prints one line, not a dead watcher
+    (#1529). Every other status — a workspace gone, a refused
+    verdict — still raises."""
     answer = await asyncio.to_thread(input, f"allow {dest_label(row)}? [y/N] ")
     decision = "allow" if answer.strip().lower() in ("y", "yes") else "deny"
     try:
@@ -480,7 +514,7 @@ async def maybe_decide(
                 {"decision": decision, "duration": duration},
             )
     except ApiExit as exc:
-        if exc.api_status not in (404, 409):
+        if exc.api_status != 404 or exc.api_detail not in LOST_RACE_DETAILS:
             raise
         print(f"{row['id']} already resolved", flush=True)
         return

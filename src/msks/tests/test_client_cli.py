@@ -4478,12 +4478,14 @@ async def test_watch_decide_survives_a_failed_decide_post(
 
 async def test_maybe_decide_tolerates_a_lost_race(monkeypatch, capsys) -> None:
     """A request resolved elsewhere while the prompt was open
-    answers the POST 404 or 409: the lost race prints one line, not
-    a dead watcher (#1529). Any other status still raises."""
+    answers the POST with a lost-race 404: the lost race prints
+    one line, not a dead watcher (#1529). The decide endpoint's
+    other answers — a workspace gone (404, other detail), a
+    refused verdict (403) — still raise."""
     from msks.client import egress as eg
     from msks.client.jsonio import ApiExit
 
-    statuses = []
+    answers = []
 
     class FakeClient:
         async def __aenter__(self):
@@ -4492,14 +4494,12 @@ async def test_maybe_decide_tolerates_a_lost_race(monkeypatch, capsys) -> None:
         async def __aexit__(self, *exc):
             return None
 
-    async def refuse(client, method, path, body=None):
-        status = statuses.pop(0)
-        raise ApiExit(
-            f"msks: {status}: no held request with that id", status, "x"
-        )
+    async def respond(client, method, path, body=None):
+        status, detail = answers.pop(0)
+        raise ApiExit(f"msks: {status}: {detail}", status, detail)
 
     monkeypatch.setattr(eg, "api_client", lambda *_a, **_k: FakeClient())
-    monkeypatch.setattr(eg, "request", refuse)
+    monkeypatch.setattr(eg, "request", respond)
     monkeypatch.setattr(eg.asyncio, "to_thread", lambda fn, *a: _answer("y"))
     row = {
         "id": "r3",
@@ -4511,15 +4511,128 @@ async def test_maybe_decide_tolerates_a_lost_race(monkeypatch, capsys) -> None:
     async def _answer(value):
         return value
 
-    statuses.extend([404, 409])
-    await eg.maybe_decide(row, "once", "https://x", "t")
-    out = capsys.readouterr().out
-    assert "already resolved" in out
+    # The two lost-race details the decide endpoint answers.
+    answers.extend(
+        [
+            (404, "no held request with that id"),
+            (404, "no consent request with that id for that workspace"),
+        ]
+    )
     await eg.maybe_decide(row, "once", "https://x", "t")
     assert "already resolved" in capsys.readouterr().out
-    statuses.append(403)
+    await eg.maybe_decide(row, "once", "https://x", "t")
+    assert "already resolved" in capsys.readouterr().out
+    # A workspace-gone 404 carries a different detail: it raises.
+    answers.append((404, "no such workspace"))
+    with pytest.raises(SystemExit, match="no such workspace"):
+        await eg.maybe_decide(row, "once", "https://x", "t")
+    answers.append((403, "not an owner"))
     with pytest.raises(SystemExit, match="403"):
         await eg.maybe_decide(row, "once", "https://x", "t")
+
+
+async def test_the_decide_lane_dies_on_a_closed_stdin(monkeypatch) -> None:
+    """stdin EOF (no TTY, nohup, a closed pty) ends the lane with
+    the raw EOFError (#1529 review): the reader converts it to the
+    watch's one-line exit — a SystemExit raised inside a task
+    would crash the loop, not the watch."""
+    from msks.client import egress as eg
+
+    async def eof_maybe(row, duration, url, token):
+        raise EOFError
+
+    monkeypatch.setattr(eg, "maybe_decide", eof_maybe)
+    lane = eg.DecideLane()
+    lane.prompts.put_nowait(
+        {"id": "r1", "workspace_id": "ws1", "dest_host": "x", "dest_port": 1}
+    )
+    with pytest.raises(EOFError):
+        await eg.run_decide_lane(lane, "once", "https://x", "t")
+
+
+async def test_the_watch_exits_when_the_decide_lane_dies(monkeypatch) -> None:
+    """A dead lane surfaces on the next frame (#1529 review): the
+    watch exits instead of queueing prompts nobody answers while
+    it looks alive."""
+    from msks.client import egress as eg
+
+    class YieldingWS:
+        """Frames that suspend between yields: the scheduling point
+        a real socket gives every frame, so the lane's worker runs
+        mid-stream and its death surfaces through the reader's
+        worker-done check."""
+
+        def __init__(self, frames: list[str]) -> None:
+            self.frames = list(frames)
+            self.sent: list[str] = []
+
+        async def send(self, text: str) -> None:
+            self.sent.append(text)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self):
+            if not self.frames:
+                raise StopAsyncIteration
+            await asyncio.sleep(0)
+            return self.frames.pop(0)
+
+    prompted = []
+
+    async def eof_maybe(row, duration, url, token):
+        prompted.append(row["id"])
+        raise EOFError
+
+    ws = YieldingWS([request_frame("r1"), request_frame("r2")])
+    monkeypatch.setattr(eg, "maybe_decide", eof_maybe)
+    monkeypatch.setattr(eg.websockets, "connect", FakeConnect([ws]))
+    monkeypatch.setattr(eg, "env_token", lambda: "tok")
+    monkeypatch.setattr(eg, "env_url", lambda: "https://d")
+    monkeypatch.setattr(eg, "watch_scope", resolve_scope("ws1"))
+    with pytest.raises(SystemExit, match="stdin is closed"):
+        await eg.run_watch("ws1", decide=True, duration="once")
+    assert prompted == ["r1"]  # r2 queued after the death, never asked
+
+
+async def test_settle_surfaces_a_dead_worker_and_drains_the_backlog() -> None:
+    """The connection's end settles a dead lane (#1529 review):
+    the backlog drains, the sentinel lands, and the worker's
+    exception surfaces — the quiet-connection path to the watch's
+    one-line exit."""
+    from msks.client import egress as eg
+
+    lane = eg.DecideLane()
+    lane.prompts.put_nowait(
+        {"id": "r2", "workspace_id": "ws1", "dest_host": "x", "dest_port": 1}
+    )
+
+    async def dead_worker():
+        raise EOFError
+
+    worker = asyncio.create_task(dead_worker())
+    with pytest.raises(EOFError):
+        await eg.settle_decide_lane(lane, worker)
+    assert lane.prompts.qsize() == 1  # the backlog dropped, the sentinel in
+    assert lane.prompts.get_nowait() is None
+
+
+async def test_run_watch_connection_converts_a_dead_lane_to_one_line(
+    monkeypatch,
+) -> None:
+    """An EOFError out of the watch body (settle surfacing the
+    lane's death on a quiet connection) exits the watch with one
+    line (#1529 review) — the same shape as the auth refusal."""
+    from msks.client import egress as eg
+
+    async def eofing_watch_one(ws, scope, decide, duration, url, token):
+        raise EOFError
+
+    monkeypatch.setattr(eg, "watch_one", eofing_watch_one)
+    with pytest.raises(SystemExit, match="stdin is closed"):
+        await eg.run_watch_connection(
+            None, "ws1", True, "once", "https://d", "tok"
+        )
 
 
 async def test_maybe_decide_denies_on_a_no(monkeypatch) -> None:

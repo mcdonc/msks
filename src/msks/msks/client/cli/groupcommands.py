@@ -295,8 +295,8 @@ def egress_watch(
     decide: bool = typer.Option(
         False,
         "--decide",
-        help="prompt y/n for each pending request (a request "
-        "resolved elsewhere never prompts)",
+        help="prompt y/n for each pending request; a request that "
+        "loses its race prints one line",
     ),
     duration: DurationChoice = typer.Option(
         DurationChoice.tilrestart,
