@@ -8,6 +8,11 @@ tagged `vX.Y.Z`.
 
 ### Fixed
 
+- **The create forms' name check (#1530).** The GUI and TUI create
+  forms now refuse a workspace name outside the daemon's charset
+  (lowercase letters, digits, and dashes, at most 64 characters)
+  with a local note, the same one the rename path gives, instead
+  of sending it to the daemon and answering its raw 422.
 - **`msks forward` (#1525).** A forward session whose pump died from an
   unexpected error exited 0 with no diagnostic. It now ends with a
   one-line nonzero exit naming the failure; under `--local` the line goes

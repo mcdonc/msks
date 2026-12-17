@@ -1,8 +1,9 @@
 """The create-workspace dialog (#962): the GUI counterpart of
 the TUI's create form (#309) — one labeled field per row, blank
 fields left to the daemon's defaults, sizes read in the human
-units the rest of the client speaks (#1164), whole numbers
-checked locally with the daemon's validation the authority.
+units the rest of the client speaks (#1164), whole numbers and
+the name's grammar checked locally, the daemon's validation the
+authority.
 The hints (the image catalog, the create defaults) load
 through the bridge; a refusal keeps the dialog standing with
 the failure on its note line; a landed create closes the
@@ -37,6 +38,7 @@ from .dialogs import (
     seed_size,
     whole_number,
 )
+from .edit import name_error
 
 #: The create call's key (#962): every open dialog shares it —
 #: an answer lands on the dialog whose flight is open, the
@@ -192,11 +194,14 @@ def land_value(field: str, value: str, body: dict) -> str | None:
 
 def read_value(field: str, value: str) -> tuple[object, str | None]:
     """One filled field's value for the body and its refusal
-    note (#1164): a size as its MiB count, the vcpu count as a
-    whole number, any other field as its text — the note in
-    place of the value when the form refuses."""
+    note (#1164, #1530): a size as its MiB count, the vcpu count
+    as a whole number, the name through its own grammar check,
+    any other field as its text — the note in place of the value
+    when the form refuses."""
     if field in SIZE_FIELDS:
         return read_size(field, value)
+    if field == "name":
+        return read_name(value)
     if field != "cpus":
         return value, None
     if whole_number(value):
@@ -206,10 +211,10 @@ def read_value(field: str, value: str) -> tuple[object, str | None]:
 
 def create_body(values: dict) -> tuple[dict | None, str]:
     """The create body from the filled fields (#962, #309's
-    arithmetic): only the fields the operator filled, whole
-    numbers checked locally — the daemon's validation stays the
-    authority. A local refusal answers ``(None, note)``; a
-    whole body ``((body), "")``."""
+    arithmetic, #1530): only the fields the operator filled,
+    whole numbers and the name's grammar checked locally — the
+    daemon's validation stays the authority. A local refusal
+    answers ``(None, note)``; a whole body ``((body), "")``."""
     body: dict = {}
     for field, _label in FORM_FIELDS:
         error = land_value(field, (values.get(field) or "").strip(), body)
@@ -218,6 +223,15 @@ def create_body(values: dict) -> tuple[dict | None, str]:
     if "name" not in body:
         return None, "a workspace name is required"
     return body, ""
+
+
+def read_name(value: str) -> tuple[object, str | None]:
+    """The name field's value and its refusal note (#1530): the
+    rename path's grammar check serving the create path — the
+    value when the grammar holds, the note in its place when it
+    refuses."""
+    error = name_error(value)
+    return (None, error) if error is not None else (value, None)
 
 
 def image_plain_refs(rows: list[dict]) -> dict[str, str]:

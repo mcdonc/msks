@@ -1754,6 +1754,14 @@ async def test_the_create_form_refuses_local_junk() -> None:
         await pilot.press("c")
         await wait_for(lambda: type(app.screen).__name__ == "CreateScreen")
         screen = app.screen
+        # A name outside the grammar stays home with the rename
+        # path's own note (#1530) — the daemon's 422 never happens.
+        screen.query_one("#field-name", Input).value = "Pi"
+        screen.submit()
+        await pilot.pause()
+        note = str(screen.query_one("#form-note", Static).content)
+        assert "lowercase letters, digits, and hyphens" in note
+        assert data.calls == []
         screen.query_one("#field-name", Input).value = "brand-new"
         screen.query_one("#field-cpus", Input).value = "four"
         screen.submit()
@@ -6501,9 +6509,11 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
 ) -> None:
     """The daemon echoes operator-typed text back in its refusals
     — a stray rich markup bracket in one must render literally on
-    the failure panel, not crash the tree. The title's identity is
-    the same threat: a name carrying a truncated closing tag
-    renders literally too."""
+    the failure panel, not crash the tree. The title's identity
+    is the same threat: the create form's grammar check keeps a
+    bracketed name home (#1530), so a valid create carries the
+    panel under test and the unit pin below carries the
+    bracketed identity."""
     scripted_link(monkeypatch, [])
     data = FakeData([])
     data.fail.add("create")
@@ -6513,7 +6523,7 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
         await pilot.press("c")
         await wait_for(lambda: type(app.screen).__name__ == "CreateScreen")
         screen = app.screen
-        screen.query_one("#field-name", Input).value = "ws[/x"
+        screen.query_one("#field-name", Input).value = "ws-x"
         screen.submit()
         await wait_for(lambda: on_failure(app))
         # Rendered literally (rich's escape form in the raw
@@ -6523,7 +6533,7 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
         await pilot.pause()  # lay the title out before reading it
         title = app.screen.query_one("#failure-title", Static)
         line = "".join(seg.text for seg in title.render_line(0))
-        assert "create failed: ws[/x" in line
+        assert "create failed: ws-x" in line
         await pilot.pause()
     # The panel's body keeps a refusal's own line breaks (a panel
     # wraps them); the one-row status line collapses them.
@@ -6532,6 +6542,13 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
     # The panel's escape renders a truncated tag literally — the
     # parse keeps the brackets, with no stray backslash.
     assert Content.from_markup(panel_safe("ws[/x")).plain == "ws[/x"
+    # The title's identity escapes the same way — the import
+    # panel's ref is operator-typed text, so a bracketed
+    # identity still reaches a real title.
+    panel = FailurePanel("import", "debian[/x", "no such image")
+    assert Content.from_markup(panel.heading()).plain == (
+        "import failed: debian[/x"
+    )
 
 
 async def test_the_form_sets_the_login_user(monkeypatch) -> None:
