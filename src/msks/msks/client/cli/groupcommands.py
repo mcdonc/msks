@@ -290,12 +290,13 @@ def egress_watch(
     workspace_id: str | None = typer.Argument(
         None,
         help="decide for this workspace (hold SYNs only while a "
-        "decider is connected)",
+        "decider is connected); only its frames print and prompt",
     ),
     decide: bool = typer.Option(
         False,
         "--decide",
-        help="prompt y/n for each pending request",
+        help="prompt y/n for each pending request; a request that "
+        "loses its race prints one line",
     ),
     duration: DurationChoice = typer.Option(
         DurationChoice.tilrestart,
