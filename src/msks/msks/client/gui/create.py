@@ -101,7 +101,8 @@ DEFAULT_IMAGE_LABEL = "the daemon's default"
 #: The bare-create refusal's empty-catalog note (#1531): where
 #: the dialog points the operator when nothing exists to pick.
 #: The dialog holds the window, so the note names the cancel
-#: first — the Images tab's import, then Add again.
+#: first — the import lives on the Images tab, and the next Add
+#: reads the picker afresh.
 EMPTY_CATALOG_NOTE = (
     "no image in the catalog — cancel, then import one on the Images tab"
 )
