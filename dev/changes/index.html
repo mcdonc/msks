@@ -4047,6 +4047,13 @@ tagged <code>vX.Y.Z</code>.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong>The create forms' name check (#1530).</strong> The GUI and TUI create
+  forms now refuse a workspace name outside the daemon's charset
+  (lowercase letters, digits, and dashes, at most 64 characters)
+  with a local note, the same one the rename path gives, instead
+  of sending it to the daemon and answering its raw 422. See
+  <a href="../gui/#creating-a-workspace">docs/gui.md</a> and
+  <a href="../tui/#workspace-creation">docs/tui.md</a>.</li>
 <li>
 <p><strong><code>msks forward</code> (#1525).</strong> A forward session whose pump died from an
   unexpected error exited 0 with no diagnostic. It now ends with a

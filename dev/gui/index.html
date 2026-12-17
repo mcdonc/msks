@@ -1763,7 +1763,11 @@ an empty list blanks it.</p>
 <h2 id="creating-a-workspace">Creating a workspace<a class="headerlink" href="#creating-a-workspace" title="Permanent link">&para;</a></h2>
 <p><img alt="The create dialog: the fields, the image picker, the size placeholders, the summary line" src="../screens/gui-create.png" /></p>
 <p><strong>Add</strong> opens the create dialog over the list, centered on the
-window. Name is the only required field. The image picker offers
+window. Name is the only required field. The name takes the
+daemon's workspace charset: lowercase letters, digits, and
+dashes, a letter or digit first, at most 64 characters. A name
+outside it is refused in the dialog, with the reason on its note
+line. The image picker offers
 the daemon's default first, then every catalog ref. Each size
 field takes a whole number of MiB. It also takes a size with a
 <code>G</code>, <code>GiB</code>, <code>M</code>, or <code>MiB</code> suffix: <code>8G</code>, <code>8GiB</code>, and <code>8192M</code> all

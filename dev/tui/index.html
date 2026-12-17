@@ -1498,7 +1498,11 @@ session to its window.</p>
 <h2 id="workspace-creation">Workspace creation<a class="headerlink" href="#workspace-creation" title="Permanent link">&para;</a></h2>
 <p>When you create a workspace, it looks like this:</p>
 <p><img alt="The create form over the list" src="../screens/create-form.svg" /></p>
-<p>The only required field is <code>name</code>. You may need to <a href="../first-run/#importing-a-guest-vm-image">import an
+<p>The only required field is <code>name</code>. The name takes the daemon's
+workspace charset: lowercase letters, digits, and dashes, a
+letter or digit first, at most 64 characters. A name outside it
+is refused in the form, with the reason on its note line. You
+may need to <a href="../first-run/#importing-a-guest-vm-image">import an
 image</a> before you can successfully
 create a workspace. There are Debian, Fedora, and NixOS images available for
 import. You can also <a href="../images/#building-your-own">build your own</a>.</p>
