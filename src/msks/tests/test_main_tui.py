@@ -6603,7 +6603,7 @@ async def test_a_markup_refusal_renders_literally_on_the_panel(
     # carries.
     data.images_rows = [catalog_row()]
     data.fail.add("create")
-    data.refusal = "no such image: debian-12[/][/]]"
+    data.refusal = "no such image: debian-12[/][/]"
     app, _ = make_app(data)
     async with app.run_test() as pilot:
         await pilot.press("c")

@@ -594,10 +594,21 @@ def test_a_bare_create_without_a_default_image_sends_nothing(qt) -> None:
     bridge.succeeded.emit(IMAGES_KEY, [])
     fill(dialog, {"name": "alpha"})
     dialog.submit()
-    assert dialog.note.text() == (
-        "no image in the catalog — import one on the Images tab, "
-        "then pick it here"
+    assert dialog.note.text() == EMPTY_CATALOG_NOTE
+    assert bridge.calls[2:] == []
+    # Several images, none designated: the same bare create, the
+    # note naming the pick.
+    dialog, bridge = make_dialog(qt)
+    bridge.succeeded.emit(
+        IMAGES_KEY,
+        [
+            {"name": "msks", "version": "41", "hash": "h1"},
+            {"name": "msks", "version": "40", "hash": "h2"},
+        ],
     )
+    fill(dialog, {"name": "alpha"})
+    dialog.submit()
+    assert dialog.note.text() == NO_DEFAULT_NOTE
     assert bridge.calls[2:] == []
     dialog, bridge = make_dialog(qt)
     bridge.succeeded.emit(

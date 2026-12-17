@@ -137,9 +137,11 @@ outside it is refused in the dialog, with the reason on its note
 line. The image picker offers
 the daemon's default first, then every catalog ref. A create
 that picks no image takes the daemon's default. An empty
-catalog has no default, and several images hold none until one
-is designated: the dialog refuses the create with a note
-pointing at the Images tab, where the import lives. Each size
+catalog has no default, and none of several images is the
+default until one is designated: the dialog refuses the create
+with a note that says to cancel and import on the Images tab
+(the dialog holds the window, so the tab needs the cancel
+first). Each size
 field takes a whole number of MiB. It also takes a size with a
 `G`, `GiB`, `M`, or `MiB` suffix: `8G`, `8GiB`, and `8192M` all
 mean 8192 MiB, and `0.5G` means 512 MiB. Their placeholders show

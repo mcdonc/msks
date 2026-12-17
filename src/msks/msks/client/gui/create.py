@@ -99,17 +99,20 @@ UNKNOWN = "—"
 DEFAULT_IMAGE_LABEL = "the daemon's default"
 
 #: The bare-create refusal's empty-catalog note (#1531): where
-#: the dialog points the operator when nothing exists to pick —
-#: the Images tab's import.
+#: the dialog points the operator when nothing exists to pick.
+#: The dialog holds the window, so the note names the cancel
+#: first — the Images tab's import, then Add again.
 EMPTY_CATALOG_NOTE = (
-    "no image in the catalog — import one on the Images tab, then pick it here"
+    "no image in the catalog — cancel, then import one on the Images tab"
 )
 
 #: The bare-create refusal's undesignated note (#1531): the
 #: catalog holds several images and none is the default — the
-#: picker's own list, or the Images tab's designation.
+#: picker's own list serves the pick, the Images tab the
+#: designation after the cancel.
 NO_DEFAULT_NOTE = (
-    "no image is the default — pick one, or set the default on the Images tab"
+    "no image is the default — pick one, or cancel and set the "
+    "default on the Images tab"
 )
 
 #: The dialog's title line, the note label's standing text.
