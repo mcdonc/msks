@@ -6234,18 +6234,32 @@ def test_the_name_taking_commands_refuse_a_bad_name_locally(
     """The CLI's create, clone, and rename refuse a name outside
     the daemon's grammar with one local line before any request
     (#1533): the rename path's note, the create dialogs' own —
-    the daemon's raw 422 never reaches the operator."""
+    the daemon's raw 422 never reaches the operator. The bad
+    names cover the grammar's arms: the uppercase, the newline
+    argv can carry (the pattern's ``$`` alone would admit it,
+    the daemon would not), and the length bound's 65th
+    character."""
     client_env(monkeypatch)
 
     def no_calls(request: httpx.Request) -> httpx.Response:
         raise AssertionError("the refusal must precede any request")
 
+    note = (
+        "lowercase letters, digits, and hyphens — an ASCII letter "
+        "or digit first, at most 64 characters"
+    )
     for words in (
         ["create", "Pi"],
         ["clone", "seed", "Pi"],
         ["rename", "seed", "Pi"],
+        ["create", "task-42\n"],
+        ["clone", "seed", "task-42\n"],
+        ["rename", "seed", "task-42\n"],
+        ["create", "x" * 65],
+        ["clone", "seed", "x" * 65],
+        ["rename", "seed", "x" * 65],
     ):
-        with pytest.raises(SystemExit, match="lowercase letters, digits"):
+        with pytest.raises(SystemExit, match=note):
             cli.main(words, transport=mock(no_calls))
 
 

@@ -14,7 +14,7 @@ tagged `vX.Y.Z`.
   daemon's charset with a local note, the same one the rename
   path gives, instead of sending it to the daemon and answering
   its raw 422. See [docs/cli.md](cli.md#msks-create),
-  [docs/gui.md](gui.md#the-workspace-page), and
+  [docs/gui.md](gui.md#the-workspace-list), and
   [docs/tui.md](tui.md#the-workspace-page).
 
 - **The create forms' empty-catalog refusal (#1531).** The GUI

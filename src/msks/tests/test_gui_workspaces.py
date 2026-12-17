@@ -141,7 +141,6 @@ def qt(tmp_path: Path):
     fonts.write_text("<fontconfig/>\n")
     os.environ["FONTCONFIG_FILE"] = str(fonts)
     os.environ["QT_QPA_PLATFORM"] = "offscreen"
-    from msks.client.gui import edit as edit_mod
     from msks.client.gui import forms as forms_mod
     from msks.client.gui import listcells as listcells_mod
     from msks.client.gui import workspaces as workspaces_mod
@@ -159,7 +158,6 @@ def qt(tmp_path: Path):
         QtGui=QtGui,
         QtWidgets=QtWidgets,
         screen_mod=workspaces_mod,
-        edit_mod=edit_mod,
         forms_mod=forms_mod,
         cells_mod=listcells_mod,
     )
