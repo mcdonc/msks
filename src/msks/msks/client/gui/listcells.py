@@ -10,6 +10,8 @@ This module imports PySide6 at module scope — the screens'
 own contract: nothing imports it at CLI parse time (#927).
 """
 
+from collections.abc import Sequence
+
 from PySide6 import QtCore, QtWidgets
 
 from .rows import (
@@ -104,6 +106,39 @@ def clone_reply_text(reply: object) -> str:
     if isinstance(reply, dict) and reply.get("id"):
         return f"cloned into {workspace_label(reply)} (id {reply['id']})"
     return "cloned"
+
+
+#: How many of a batch's refusals the flash names by workspace
+#: before the rest count (#1537): the status line stays one
+#: readable line however many the batch carried.
+NAMED_FAILURES = 3
+
+
+def deletions_reply_text(
+    removed: int,
+    failures: Sequence[tuple[str, object]],
+    untried: Sequence[str],
+) -> str:
+    """The batch delete's own flash (#1537, the TUI's #776 mask):
+    the removals counted, each refusal named beside its message —
+    three by name, the rest counted, the line bounded — and the
+    workspaces an outage left unattempted counted after them,
+    so the operator reads what moved and what did not."""
+    total = removed + len(failures) + len(untried)
+    message = f"Deleted {removed} of {total} workspaces"
+    if failures:
+        named = ", ".join(
+            f"{name}: {failure}" for name, failure in failures[:NAMED_FAILURES]
+        )
+        message = f"{message}. {named}"
+        if len(failures) > NAMED_FAILURES:
+            message = f"{message}, and {len(failures) - NAMED_FAILURES} more"
+    if untried:
+        message = (
+            f"{message}. {len(untried)} not attempted:"
+            " the daemon stopped answering"
+        )
+    return message
 
 
 def state_text(model: WorkspaceRow) -> str:

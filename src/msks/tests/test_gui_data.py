@@ -257,6 +257,9 @@ async def test_every_screen_action_makes_its_exchange(
 
 
 async def test_remove_many_continues_after_a_refusal(monkeypatch) -> None:
+    """The batch remove (#1537): each refusal is collected by
+    name and the batch carries on — the daemon answered, so
+    the next workspace stays its own ask."""
     gui_env(monkeypatch)
     seen = []
     deleted = httpx.Response(200, json={"status": "gone"})
@@ -267,14 +270,47 @@ async def test_remove_many_continues_after_a_refusal(monkeypatch) -> None:
         ("DELETE", "/api/v1/workspaces/ws-3", deleted),
     ]
     data = data_mod.GuiData(transport=scripted(requests, seen))
-    removed, failures = await data.remove_many(
+    removed, failures, untried = await data.remove_many(
         [("ws-1", "alpha"), ("ws-2", "beta"), ("ws-3", "gamma")]
     )
     assert seen == [(verb, path, None) for verb, path, _ in requests]
     assert removed == 2
+    assert untried == []
     [(name, error)] = failures
     assert name == "beta"
     assert "workspace is running" in str(error)
+
+
+async def test_remove_many_stops_when_the_daemon_stops_answering(
+    monkeypatch,
+) -> None:
+    """The batch remove's outage rule (#1537): the first
+    failure the daemon never answered stops the batch, and
+    the names it never reached come back untried — the screen
+    reports them instead of waiting out their timeouts."""
+    gui_env(monkeypatch)
+    seen = []
+    deleted = httpx.Response(200, json={"status": "gone"})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.method, str(request.url.path), None))
+        if len(seen) == 1:
+            return deleted
+        raise httpx.ConnectError("connection closed")
+
+    data = data_mod.GuiData(transport=httpx.MockTransport(handler))
+    removed, failures, untried = await data.remove_many(
+        [("ws-1", "alpha"), ("ws-2", "beta"), ("ws-3", "gamma")]
+    )
+    assert seen == [
+        ("DELETE", "/api/v1/workspaces/ws-1", None),
+        ("DELETE", "/api/v1/workspaces/ws-2", None),
+    ]
+    assert removed == 1
+    [(name, error)] = failures
+    assert name == "beta"
+    assert error.reach
+    assert untried == ["gamma"]
 
 
 async def test_the_import_rides_the_import_budget(

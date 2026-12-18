@@ -103,10 +103,17 @@ row acts on that workspace alone.
 
 The page's bottom bar carries **Add**, **Edit**, **Clone**, and
 **Remove**, then the status line, then the connection picker at the
-right end. Add opens the create dialog. Edit and Clone act on the
-focused workspace. Remove acts on the whole selection. Delete and
-Remove list the workspace names in one confirmation and delete their
-data along with them. Clone asks for the new workspace's name
+right end. Add opens the create dialog. Edit and Clone act on
+the focused workspace, or the first selected row when the
+focus sits outside the selection. Remove acts on the whole
+selection. With one workspace selected, Remove asks the
+one-workspace question and removes that workspace. With
+several selected, one confirmation lists every name and each
+deletion is attempted in turn. The status line reports a
+refusal by name, and a batch whose names run long counts the
+rest. A daemon that stops answering mid-batch leaves the
+remaining workspaces in place. The status line counts them.
+Clone asks for the new workspace's name
 there too, and the clone takes the same route the `msks clone`
 command takes: both disks copy under the source's egress mode.
 A stopped workspace clones; a running one answers a refusal that
