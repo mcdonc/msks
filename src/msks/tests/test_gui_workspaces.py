@@ -1587,6 +1587,8 @@ def test_delete_selection_confirms_once(
     else:
         pos = screen.table.visualItemRect(screen.table.item(0, 0)).center()
         screen.menu_requested(pos)
+        # findChildren reaches the popped menu through its parent
+        # (the menu is built on the table, workspaces.py row_menu).
         menu = screen.findChildren(qt.QtWidgets.QMenu)[-1]
         delete = menu.actions()[-1].trigger
     bridge.calls.clear()
@@ -1622,11 +1624,14 @@ def test_the_batch_answer_counts_what_the_daemon_never_reached(
 ) -> None:
     """The batch's answer (#1537): an outage stopped the batch,
     so the summary counts the unattempted beside the refusal
-    and the outage stands on the line — and a long run of
-    refusals names three before the count, the line bounded
-    however many the batch carried."""
-    screen, window, _bridge = make_screen(qt)
+    and the outage stands on the line — the listing refresh
+    waits for the daemon's next answer, so its own failure
+    cannot wipe the summary — and a long run of refusals names
+    three before the count, the line bounded however many the
+    batch carried."""
+    screen, window, bridge = make_screen(qt)
     outage = clientdata.RestFailure("connection closed", reach=True)
+    bridge.calls.clear()
     screen.on_succeeded(
         "workspaces-delete-many",
         (1, [("beta", outage)], ["gamma", "delta", "epsilon"]),
@@ -1636,6 +1641,7 @@ def test_the_batch_answer_counts_what_the_daemon_never_reached(
         " 3 not attempted: the daemon stopped answering"
     )
     assert screen.daemon_down
+    assert bridge.calls == []  # the outage holds the refresh back
     refused = [
         (name, clientdata.RestFailure("workspace is running", reach=False))
         for name in ("a", "b", "c", "d", "e")
@@ -1647,6 +1653,7 @@ def test_the_batch_answer_counts_what_the_daemon_never_reached(
         " and 2 more"
     )
     assert not screen.daemon_down
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
     window.close()
 
 

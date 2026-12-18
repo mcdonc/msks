@@ -111,8 +111,9 @@ one-workspace question and removes that workspace. With
 several selected, one confirmation lists every name and each
 deletion is attempted in turn. The status line reports a
 refusal by name, and a batch whose names run long counts the
-rest. A daemon that stops answering mid-batch leaves the
-remaining workspaces in place. The status line counts them.
+rest. A daemon that stops answering mid-batch stops the batch.
+The status line counts the workspaces it never reached, and the
+rows on screen stand until the daemon answers again.
 Clone asks for the new workspace's name
 there too, and the clone takes the same route the `msks clone`
 command takes: both disks copy under the source's egress mode.

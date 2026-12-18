@@ -581,9 +581,9 @@ class WorkspaceList(
         own flash — and the rows already on screen stand: the
         operator keeps the list the last answer built, and a
         failed action takes nothing away either. The batch's own
-        refusal (#1537) refreshes behind its flash: the rows it
-        removed are gone whatever the failure was. Another key's
-        failure is not this screen's to show."""
+        failure (#1537) refreshes behind its flash — the flight
+        never ran, so the listing answers with the truth.
+        Another key's failure is not this screen's to show."""
         if key in (
             START_KEY,
             STOP_KEY,
@@ -788,24 +788,31 @@ class WorkspaceList(
         """The batch's answer (#1537): the summary counts the
         removals, names each refusal, and counts the workspaces
         the daemon never reached — an outage stops the batch at
-        its first reach failure, the rest unattempted — then
-        the listing refreshes. An outage among the failures
-        stands on the line until an answer resolves it, the
-        flash contract the single actions keep. An answer that
-        is not the batch's own tuple reads as nothing moved."""
-        removed, failures, untried = (
-            result if isinstance(result, tuple) else (0, [], [])
-        )
+        its first reach failure, the rest unattempted. An
+        outage among the failures stands on the line until an
+        answer resolves it, the flash contract the single
+        actions keep, and the rows stand with it: the refresh
+        waits for the daemon's next answer, so the LIST behind
+        it cannot wipe the summary the operator is reading. A
+        batch without an outage refreshes at once, which shows
+        what it moved."""
+        if not isinstance(result, tuple):  # pragma: no cover —
+            # the bridge delivers remove_many's own tuple or
+            # routes the flight to on_failed; an answer of
+            # another shape reaches this screen through no arm.
+            self.action_landed()
+            self.refresh()
+            return
+        removed, failures, untried = result
+        outage = any(failure.reach for _, failure in failures)
         self.action_landed()
         message = deletions_reply_text(removed, failures, untried)
         if failures:
-            self.refuse(
-                message,
-                reach=any(failure.reach for _, failure in failures),
-            )
+            self.refuse(message, reach=outage)
         else:
             self.outcome(message)
-        self.refresh()
+        if not outage:
+            self.refresh()
 
     def clone_workspace(self, workspace: tuple[str, str]) -> None:
         """The Clone action (#1063, the daemon's #773 route): the
