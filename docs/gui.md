@@ -90,18 +90,31 @@ chapter](mounts.md) lists every kind of skip. A row with pending
 changes spells the count out in its tooltip: `2 changes apply at
 the next start`.
 
-A click selects the whole row. A double-click or Enter opens the
+A click selects the whole row. Shift-click selects a range, and
+Ctrl-click (Command-click on macOS) adds or removes individual rows.
+A double-click or Enter opens the
 workspace's page. The row's toggle starts a stopped workspace or
 stops a running one, and a stop asks first. The shell button
 opens the workspace's page with a shell in it. A right-click
 opens the row's menu: Edit, Start or Stop, Open a shell, Clone,
-and Delete. Clone asks for the new workspace's name. Delete asks
-for confirmation, and the workspace's data goes with it.
+and Delete. Clone asks for the new workspace's name. Delete on a
+selected row acts on the whole selection. Delete on an unselected
+row acts on that workspace alone.
 
 The page's bottom bar carries **Add**, **Edit**, **Clone**, and
 **Remove**, then the status line, then the connection picker at the
-right end. Add opens the create dialog. Edit, Clone, and Remove
-act on the selected row. Clone asks for the new workspace's name
+right end. Add opens the create dialog. Edit and Clone act on
+the focused workspace, or the first selected row when the
+focus sits outside the selection. Remove acts on the whole
+selection. With one workspace selected, Remove asks the
+one-workspace question and removes that workspace. With
+several selected, one confirmation lists every name and each
+deletion is attempted in turn. The status line reports a
+refusal by name, and a batch whose names run long counts the
+rest. A daemon that stops answering mid-batch stops the batch.
+The status line counts the workspaces it never reached, and the
+rows on screen stand until the daemon answers again.
+Clone asks for the new workspace's name
 there too, and the clone takes the same route the `msks clone`
 command takes: both disks copy under the source's egress mode.
 A stopped workspace clones; a running one answers a refusal that

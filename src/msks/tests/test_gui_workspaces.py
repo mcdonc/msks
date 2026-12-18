@@ -1532,6 +1532,192 @@ def test_delete_asks_and_removes(qt, monkeypatch) -> None:
     window.close()
 
 
+@pytest.mark.parametrize("entry, partial", [("remove", False), ("menu", True)])
+def test_delete_selection_confirms_once(
+    qt, monkeypatch, entry, partial
+) -> None:
+    """The batch delete (#1537): four rows selected, one
+    confirmation names them all — the Remove button and the
+    row menu's Delete both — a refusal sends nothing, and the
+    confirmation sends one batch flight whose flash tells the
+    operator it is out and whose answer reports the batch
+    whole, the partial failures included, before the listing
+    refresh."""
+    from PySide6 import QtTest
+
+    screen, window, bridge = make_screen(qt)
+    model = daemon_rows()[0]
+    rows = [
+        dict(
+            model,
+            id=f"ws-{n}",
+            name=f"workspace-{n}",
+            created_at=f"2026-01-0{n}T00:00:00",
+        )
+        for n in range(5, 0, -1)
+    ]
+    screen.on_succeeded("workspaces-list", rows)
+    for row, modifier in (
+        (0, qt.QtCore.Qt.KeyboardModifier.NoModifier),
+        (3, qt.QtCore.Qt.KeyboardModifier.ShiftModifier),
+    ):
+        cell = screen.table.visualItemRect(screen.table.item(row, 0)).center()
+        QtTest.QTest.mouseClick(
+            screen.table.viewport(),
+            qt.QtCore.Qt.MouseButton.LeftButton,
+            modifier,
+            cell,
+        )
+
+    prompts = []
+
+    def respond_to_dialog(dialog):
+        listed = dialog.findChild(qt.QtWidgets.QListWidget)
+        prompts.append(
+            [listed.item(row).text() for row in range(listed.count())]
+        )
+        assert bridge.calls == []
+        if len(prompts) == 1:
+            return qt.QtWidgets.QDialog.DialogCode.Rejected
+        return qt.QtWidgets.QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(qt.QtWidgets.QDialog, "exec", respond_to_dialog)
+    if entry == "remove":
+        delete = screen.remove_button.click
+    else:
+        pos = screen.table.visualItemRect(screen.table.item(0, 0)).center()
+        screen.menu_requested(pos)
+        # findChildren reaches the popped menu through its parent
+        # (the menu is built on the table, workspaces.py row_menu).
+        menu = screen.findChildren(qt.QtWidgets.QMenu)[-1]
+        delete = menu.actions()[-1].trigger
+    bridge.calls.clear()
+    selected = [(row["id"], row["name"]) for row in rows[:4]]
+    names = [name for _, name in selected]
+    delete()
+    assert prompts == [names]
+    assert bridge.calls == []
+    delete()
+    assert prompts == [names, names]
+    assert bridge.calls == [
+        ("workspaces-delete-many", "remove_many", (selected,))
+    ]
+    assert not screen.remove_button.isEnabled()
+    assert screen.status.text() == "Deleting 4 workspaces"
+    if partial:
+        failure = clientdata.RestFailure("workspace is running", reach=False)
+        screen.on_succeeded(
+            "workspaces-delete-many", (3, [(names[0], failure)], [])
+        )
+        assert screen.status.text() == (
+            f"Deleted 3 of 4 workspaces. {names[0]}: workspace is running"
+        )
+    else:
+        screen.on_succeeded("workspaces-delete-many", (4, [], []))
+        assert screen.status.text() == "Deleted 4 of 4 workspaces"
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
+    window.close()
+
+
+def test_the_batch_answer_counts_what_the_daemon_never_reached(
+    qt,
+) -> None:
+    """The batch's answer (#1537): an outage stopped the batch,
+    so the summary counts the unattempted beside the refusal
+    and the outage stands on the line — the listing refresh
+    waits for the daemon's next answer, so its own failure
+    cannot wipe the summary — and a long run of refusals names
+    three before the count, the line bounded however many the
+    batch carried."""
+    screen, window, bridge = make_screen(qt)
+    outage = clientdata.RestFailure("connection closed", reach=True)
+    bridge.calls.clear()
+    screen.on_succeeded(
+        "workspaces-delete-many",
+        (1, [("beta", outage)], ["gamma", "delta", "epsilon"]),
+    )
+    assert screen.status.text() == (
+        "Deleted 1 of 5 workspaces. beta: connection closed."
+        " 3 not attempted: the daemon stopped answering"
+    )
+    assert screen.daemon_down
+    assert bridge.calls == []  # the outage holds the refresh back
+    refused = [
+        (name, clientdata.RestFailure("workspace is running", reach=False))
+        for name in ("a", "b", "c", "d", "e")
+    ]
+    screen.on_succeeded("workspaces-delete-many", (2, refused, []))
+    assert screen.status.text() == (
+        "Deleted 2 of 7 workspaces. a: workspace is running,"
+        " b: workspace is running, c: workspace is running,"
+        " and 2 more"
+    )
+    assert not screen.daemon_down
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
+    window.close()
+
+
+def test_the_row_menu_delete_follows_the_selection(qt, monkeypatch) -> None:
+    """The row menu's Delete follows the selection (#1537): the
+    selected row's menu asks the one-workspace question the
+    context menu keeps, and the unselected row's menu acts on
+    that row alone behind the same question."""
+    asked = []
+
+    def refuse_or_allow(parent, title, text):
+        asked.append(text)
+        return len(asked) > 1
+
+    monkeypatch.setattr(qt.screen_mod, "confirm", refuse_or_allow)
+    screen, window, bridge = make_screen(qt)
+    bridge.calls.clear()
+    row = screen.row_ids()["ws-1"]
+    screen.table.selectRow(row)
+    screen.row_menu(row).actions()[-1].trigger()
+    assert bridge.calls == []  # the refusal sent nothing
+    assert "alpha" in asked[0]
+    screen.row_menu(screen.row_ids()["ws-2"]).actions()[-1].trigger()
+    assert bridge.calls == [("workspaces-delete", "remove", ("ws-2",))]
+    assert "beta" in asked[1]
+    window.close()
+
+
+class StoppedBatchBridge(StubBridge):
+    """The stub with the batch's one real arm: the remove_many
+    call reaches the real Bridge.call, whose never-started
+    loop answers failed at once — the production path the
+    batch's failure arm takes (the worker loop gone, or a bug
+    raised past the data layer's own catches)."""
+
+    def call(self, key: str, method: str, *args: object) -> None:
+        self.calls.append((key, method, args))
+        if method == "remove_many":
+            Bridge.call(self, key, method, *args)
+
+
+def test_the_batch_reports_a_stopped_bridge_and_refreshes(
+    qt, monkeypatch
+) -> None:
+    """The batch flight's failure arm (#1537): a bridge whose
+    loop never started answers the batch's call failed at
+    once — the action row frees, the failure flashes, and the
+    listing refreshes behind it."""
+    monkeypatch.setattr(
+        qt.screen_mod, "confirm_workspace_deletions", lambda *args: True
+    )
+    bridge = StoppedBatchBridge()
+    screen = qt.screen_mod.WorkspaceList(bridge)
+    window = qt.QtWidgets.QMainWindow()
+    window.setCentralWidget(screen)
+    window.show()
+    screen.on_succeeded("workspaces-list", daemon_rows())
+    screen.delete_workspaces([("ws-1", "alpha"), ("ws-2", "beta")])
+    assert screen.remove_button.isEnabled()
+    assert screen.status.text() == "the GUI's bridge is stopped"
+    assert bridge.calls[-1] == ("workspaces-list", "workspaces", ())
+    window.close()
+
+
 def test_clone_asks_for_a_name_and_clones(qt, monkeypatch) -> None:
     """The Clone action (#1063, the daemon's #773 route): the
     name prompt names the workspace — a cancelled or empty

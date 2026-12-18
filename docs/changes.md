@@ -6,6 +6,14 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+### Fixed
+
+- **Deleting selected workspaces in the GUI (#1537).** Delete and Remove list
+  all selected workspaces in one confirmation. After confirmation,
+  the GUI attempts each deletion and reports any failures by name.
+  When the daemon stops answering, the remaining workspaces are
+  left in place and the status line counts them.
+
 ## \[v0.17.1] - 2026-12-16
 
 ### Fixed

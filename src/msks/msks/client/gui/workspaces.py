@@ -9,7 +9,9 @@ holds no business logic: daemon rows arrive as row models
 refresh failure flashes the status line while the rows on
 screen stand. The row's menu (#972) opens the editor, and the
 bottom button row carries the create, edit, clone, and delete.
-This module imports PySide6 at module scope. That is safe
+The selection seam — what the operator holds on the table, and
+its restore across a rebuild — sits in :mod:`.selection`
+(#1537). This module imports PySide6 at module scope. That is safe
 because nothing imports it at CLI parse time: the package init
 pins only the Qt-free ``.app``, ``.data``, and ``.rows``
 (#927), and ``.app``'s window path imports this module lazily,
@@ -26,7 +28,7 @@ from .bridge import Bridge
 from .connectionbar import ConnectionButton
 from .dictatepill import DictationPill, seat_pill
 from .edit import EditDialog
-from .forms import confirm, prompt_workspace_name
+from .forms import confirm, confirm_workspace_deletions, prompt_workspace_name
 from .listcells import (
     ACTION_COLUMN,
     COLUMNS,
@@ -44,6 +46,7 @@ from .listcells import (
     StateItem,
     action_reply_text,
     clone_reply_text,
+    deletions_reply_text,
     read_only_item,
     state_text,
     text_item,
@@ -57,6 +60,7 @@ from .rows import (
     workspace_costs,
     workspace_rows,
 )
+from .selection import SelectionHold
 from .statusflash import StatusFlash
 from .tintedlabel import TintedLabel
 
@@ -74,6 +78,7 @@ LIST_GROUP = "Workspaces"
 START_KEY = "workspaces-start"
 STOP_KEY = "workspaces-stop"
 DELETE_KEY = "workspaces-delete"
+DELETE_MANY_KEY = "workspaces-delete-many"
 CLONE_KEY = "workspaces-clone"
 
 #: The capacity report's key (#849, the GUI's read): the detail
@@ -101,7 +106,9 @@ def action_reply(key: str, label: str, reply: object) -> str:
     return action_reply_text(label, reply)
 
 
-class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
+class WorkspaceList(
+    SelectionHold, StatusFlash, OutageOffer, QtWidgets.QWidget
+):
     """The main window's central screen (#939): the table of row
     models, the Add / Edit / Clone / Remove button row at the
     page's bottom (#1011, the Mounts and Proxies pattern), and the
@@ -170,6 +177,9 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         # row highlight a listing of records reads by.
         self.table.setSelectionBehavior(
             QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.table.setSelectionMode(
+            QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection
         )
         # No vertical dividers between cells (#939): the columns
         # read by their headers and alignment alone, and the row
@@ -258,10 +268,10 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         # The page's action row (#1011): Add, Edit, Clone, and
         # Remove at the bottom of the page, the detail pages'
         # Mounts and Proxies pattern — the create ask crosses to
-        # the shell that owns the dialog, Edit and Remove acting
-        # on the selected row, Clone asking its name first
-        # (#1063). Built before the first sync: the sync's slot
-        # reads the buttons.
+        # the shell that owns the dialog, Edit acting on the
+        # focused row, Remove on the whole selection (#1537),
+        # Clone asking its name first (#1063). Built before the
+        # first sync: the sync's slot reads the buttons.
         self.add_button = QtWidgets.QPushButton("Add")
         self.add_button.clicked.connect(self.request_create)
         self.edit_button = QtWidgets.QPushButton("Edit")
@@ -503,102 +513,32 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
             for model in models
         )
 
-    def held_rows(self) -> tuple[set[str], tuple[str, int] | None]:
-        """What the operator holds on the table (#939): the rows
-        selected — as their workspaces' ids — and the current
-        cell, the form that survives a rebuild. A row with no
-        name item holds nothing."""
-        held: set[str] = set()
-        for index in self.table.selectedIndexes():
-            name = self.table.item(index.row(), NAME_COLUMN)
-            if name is not None:
-                held.add(name.data(ROW_ID_ROLE))
-        current = self.table.currentIndex()
-        now = None
-        if current.isValid():
-            name = self.table.item(current.row(), NAME_COLUMN)
-            if name is not None:
-                now = (name.data(ROW_ID_ROLE), current.column())
-        return held, now
-
-    def restore_rows(
-        self, held: tuple[set[str], tuple[str, int] | None]
-    ) -> None:
-        """The held rows back on the rebuilt table (#939): each
-        whole row on its workspace's new place, the current cell
-        with it. A workspace the new listing dropped simply loses
-        its hold."""
-        held_rows, now = held
-        rows = self.row_ids()
-        self.restore_selection(held_rows, rows)
-        self.restore_current(now, rows)
-
-    def row_ids(self) -> dict[str, int]:
-        """The workspace id per table row (#939): where each
-        hold lands after a rebuild."""
-        return {
-            name.data(ROW_ID_ROLE): row
-            for row in range(self.table.rowCount())
-            if (name := self.table.item(row, NAME_COLUMN)) is not None
-        }
-
-    def restore_selection(self, held: set[str], rows: dict[str, int]) -> None:
-        """The held rows back (#939): the whole set at once, each
-        row every cell of it, so a hold the new listing dropped
-        clears rather than lingers on whatever row landed under
-        its slot."""
-        selection = QtCore.QItemSelection()
-        for workspace in held:
-            row = rows.get(workspace)
-            if row is not None:
-                selection.select(
-                    self.table.model().index(row, 0),
-                    self.table.model().index(row, ACTION_COLUMN),
-                )
-        self.table.selectionModel().select(
-            selection,
-            QtCore.QItemSelectionModel.SelectionFlag.ClearAndSelect,
-        )
-
-    def restore_current(
-        self, now: tuple[str, int] | None, rows: dict[str, int]
-    ) -> None:
-        """The held current cell back (#939): on its workspace's
-        row when the listing still carries it, else gone — not
-        onto whatever row landed under the old slot."""
-        if now is None:
-            return  # pragma: no cover — no current cell to hold:
-            # the first-row hold sets one from the first listing
-            # that shows rows, and an empty answer skips the
-            # rebuild whole, so only a Qt-internal clear (none
-            # our UI performs) reaches this arm.
-        if now[0] in rows:
-            self.table.setCurrentIndex(
-                self.table.model().index(rows[now[0]], now[1])
-            )
-        else:
-            self.table.selectionModel().clearCurrentIndex()
-
     @QtCore.Slot(str, object)
     def on_succeeded(self, key: str, result: object) -> None:
         """One answered call (#939, #940): a listing rebuilds the
         table — the presenter's plain data in — with the status
         line clearing (the flash names a failure the next answer
         resolved); an action's answer lands the flight and
-        refreshes the listing, which shows what the action moved.
+        refreshes the listing, which shows what the action moved,
+        and the batch's own answer (#1537) lands the batch whole.
         Another key's answer is not this screen's to take."""
-        if key in (START_KEY, STOP_KEY, DELETE_KEY, CLONE_KEY):
-            label = self.action_flight[1] if self.action_flight else ""
-            self.action_landed()
-            self.outcome(action_reply(key, label, result))
-            self.refresh()
-            return
-        if key == STORAGE_KEY:
+        if key == LIST_KEY:
+            self.listing_landed(result)
+        elif key == STORAGE_KEY:
             self.storage_landed(result)
-            return
-        if key != LIST_KEY:
-            return
-        self.listing_landed(result)
+        elif key == DELETE_MANY_KEY:
+            self.deletions_landed(result)
+        elif key in (START_KEY, STOP_KEY, DELETE_KEY, CLONE_KEY):
+            self.single_action_landed(key, result)
+
+    def single_action_landed(self, key: str, result: object) -> None:
+        """One action's landing (#940): the flight's label beside
+        the status the answer carries, then the listing refresh
+        that shows what the action moved."""
+        label = self.action_flight[1] if self.action_flight else ""
+        self.action_landed()
+        self.outcome(action_reply(key, label, result))
+        self.refresh()
 
     def listing_landed(self, result: object) -> None:
         """One answered listing (#939, #940): the table rebuilds
@@ -640,11 +580,21 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         answer: a standing outage resolves behind the refusal's
         own flash — and the rows already on screen stand: the
         operator keeps the list the last answer built, and a
-        failed action takes nothing away either. Another key's
-        failure is not this screen's to show."""
-        if key in (START_KEY, STOP_KEY, DELETE_KEY, CLONE_KEY):
+        failed action takes nothing away either. The batch's own
+        failure (#1537) refreshes behind its flash — the flight
+        never ran, so the listing answers with the truth.
+        Another key's failure is not this screen's to show."""
+        if key in (
+            START_KEY,
+            STOP_KEY,
+            DELETE_KEY,
+            DELETE_MANY_KEY,
+            CLONE_KEY,
+        ):
             self.action_landed()
             self.refuse(str(failure), reach=failure.reach)
+            if key == DELETE_MANY_KEY:
+                self.refresh()
             return
         if key == STORAGE_KEY:
             # The TUI strip's own silence (#849): the strip is a
@@ -668,21 +618,6 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         name = self.table.item(index.row(), NAME_COLUMN)
         if name is not None:
             self.opened.emit(name.data(ROW_ID_ROLE))
-
-    def held_workspace(self) -> tuple[str, str] | None:
-        """The workspace the detail strip reads (#940, #972):
-        the current row's — else the first selected row's — id
-        and label."""
-        rows = sorted({index.row() for index in self.table.selectedIndexes()})
-        if not rows:
-            return None
-        row = self.table.currentIndex().row()
-        if row not in rows:
-            row = rows[0]
-        name = self.table.item(row, NAME_COLUMN)
-        if name is None:
-            return None
-        return name.data(ROW_ID_ROLE), name.text()
 
     @QtCore.Slot()
     def sync_actions(self) -> None:
@@ -719,18 +654,16 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
 
     @QtCore.Slot()
     def remove_held(self) -> None:
-        """The page's Remove action (#1011): the held row removes
-        behind the Delete confirmation the context menu keeps,
-        with nothing held deciding nothing."""
-        held = self.held_workspace()
-        if held is not None:
-            self.delete_workspace(held)
+        """The page's Remove action (#1011, #1537): the whole
+        selection removes behind the one confirmation that names
+        it, with nothing selected deciding nothing."""
+        self.delete_workspaces(self.selected_workspaces())
 
     @QtCore.Slot()
     def clone_held(self) -> None:
         """The page's Clone action (#1063): the held row opens the
-        name prompt — the same path the row's context menu takes
-        — with nothing held deciding nothing."""
+        name prompt — the same path the row's context menu takes —
+        with nothing held deciding nothing."""
         held = self.held_workspace()
         if held is not None:
             self.clone_workspace(held)
@@ -815,8 +748,8 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
 
     def delete_workspace(self, workspace: tuple[str, str]) -> None:
         """The Delete action (#972): the workspace removes after
-        the operator confirms, its data with it — a refusal sends
-        nothing to the daemon."""
+        the operator confirms, its data with it — a refusal
+        sends nothing to the daemon."""
         if self.action_pending:
             return
         if not self.confirm_delete(workspace[1]):
@@ -825,6 +758,61 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
         self.action_flight = workspace
         self.sync_actions()
         self.bridge.call(DELETE_KEY, "remove", workspace[0])
+
+    def delete_workspaces(self, workspaces: list[tuple[str, str]]) -> None:
+        """Route the delete ask (#1537): one workspace behind the
+        single question the row's own menu keeps, several behind
+        the one confirmation that names them all."""
+        if len(workspaces) == 1:
+            self.delete_workspace(workspaces[0])
+        elif workspaces and not self.action_pending:
+            self.delete_many(workspaces)
+
+    def delete_many(self, workspaces: list[tuple[str, str]]) -> None:
+        """The batch delete (#1537): one confirmation names every
+        workspace, then one flight carries the batch whole. No
+        per-workspace flight interleaves — the one
+        ``action_pending`` gate, the single actions' own rule
+        (#940) — and the flash tells the operator the batch is
+        out before its answer names what moved."""
+        if not confirm_workspace_deletions(
+            self, [name for _, name in workspaces]
+        ):
+            return
+        self.action_pending = True
+        self.sync_actions()
+        self.flash(f"Deleting {len(workspaces)} workspaces")
+        self.bridge.call(DELETE_MANY_KEY, "remove_many", workspaces)
+
+    def deletions_landed(self, result: object) -> None:
+        """The batch's answer (#1537): the summary counts the
+        removals, names each refusal, and counts the workspaces
+        the daemon never reached — an outage stops the batch at
+        its first reach failure, the rest unattempted. An
+        outage among the failures stands on the line until an
+        answer resolves it, the flash contract the single
+        actions keep, and the rows stand with it: the refresh
+        waits for the daemon's next answer, so the LIST behind
+        it cannot wipe the summary the operator is reading. A
+        batch without an outage refreshes at once, which shows
+        what it moved."""
+        if not isinstance(result, tuple):  # pragma: no cover —
+            # the bridge delivers remove_many's own tuple or
+            # routes the flight to on_failed; an answer of
+            # another shape reaches this screen through no arm.
+            self.action_landed()
+            self.refresh()
+            return
+        removed, failures, untried = result
+        outage = any(failure.reach for _, failure in failures)
+        self.action_landed()
+        message = deletions_reply_text(removed, failures, untried)
+        if failures:
+            self.refuse(message, reach=outage)
+        else:
+            self.outcome(message)
+        if not outage:
+            self.refresh()
 
     def clone_workspace(self, workspace: tuple[str, str]) -> None:
         """The Clone action (#1063, the daemon's #773 route): the
@@ -894,9 +882,9 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
     def row_menu(self, row: int) -> QtWidgets.QMenu | None:
         """The row's menu (#972, #986, #1063) — ``None`` for a row
         the table does not hold. Edit joins the row's own verb,
-        the shell, Clone behind its name prompt, and Delete: the
-        editor opens for the workspace's name, sizes, and
-        topology."""
+        the shell, and Clone behind its name prompt. Delete
+        follows the selection (#1537): the whole set when the
+        row is in it, the row's own workspace when it is not."""
         name = self.table.item(row, NAME_COLUMN)
         if name is None:
             return None
@@ -914,7 +902,11 @@ class WorkspaceList(StatusFlash, OutageOffer, QtWidgets.QWidget):
             lambda: self.shell_requested.emit(workspace[0]),
         )
         menu.addAction("Clone", lambda: self.clone_workspace(workspace))
-        menu.addAction("Delete", lambda: self.delete_workspace(workspace))
+        selected = self.selected_workspaces()
+        delete_targets = selected if workspace in selected else [workspace]
+        menu.addAction(
+            "Delete", lambda: self.delete_workspaces(delete_targets)
+        )
         return menu
 
     def showEvent(self, event: QtGui.QShowEvent) -> None:

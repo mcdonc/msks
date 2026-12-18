@@ -21,6 +21,7 @@ from msks.client.gui.forms import (  # noqa: E402
     about_box,
     confirm,
     confirm_box,
+    confirm_workspace_deletions,
     muted_note,
     pick_item,
     prompt_password,
@@ -96,6 +97,32 @@ def test_the_about_box_opens_centered_on_the_window(qt) -> None:
     assert box.text() == "msks 0.9.2"
     assert box.icon() == qt.QtWidgets.QMessageBox.Icon.Information
     assert box.geometry().center() == window.geometry().center()
+
+
+@pytest.mark.parametrize("accept", [False, True])
+def test_workspace_delete_dialog_lists_every_name(
+    qt, monkeypatch, accept
+) -> None:
+    names = [f"workspace-{number}" for number in range(20)]
+
+    def click_button(dialog):
+        listed = dialog.findChild(QtWidgets.QListWidget)
+        assert [
+            listed.item(row).text() for row in range(listed.count())
+        ] == names
+        buttons = dialog.findChild(QtWidgets.QDialogButtonBox)
+        cancel = buttons.button(
+            QtWidgets.QDialogButtonBox.StandardButton.Cancel
+        )
+        assert cancel.isDefault()
+        delete = next(
+            button for button in buttons.buttons() if button.text() == "Delete"
+        )
+        (delete if accept else cancel).click()
+        return dialog.result()
+
+    monkeypatch.setattr(QtWidgets.QDialog, "exec", click_button)
+    assert confirm_workspace_deletions(make_window(qt), names) is accept
 
 
 def test_the_question_box_carries_yes_no_with_no_the_default(qt) -> None:
