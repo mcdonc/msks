@@ -6,6 +6,8 @@ tagged `vX.Y.Z`.
 
 ## \[Unreleased]
 
+## \[v0.17.2] - 2026-12-17
+
 ### Fixed
 
 - **Deleting selected workspaces in the GUI (#1537).** Delete and Remove list
